@@ -118,18 +118,14 @@ void ModuleIO::save_mat(const int istep,
 
             if (drank == 0)
             {
-                for (int j = (tri ? i : 0); j < dim; ++j)
-                {
-                    fwrite(&line[tri ? j - i : j], sizeof(T), 1, out_matrix);
-                }
+                // Write the whole row in one fwrite instead of one per element.
+                fwrite(line.data(), sizeof(T), line_len, out_matrix);
             }
 
             MPI_Barrier(DIAG_WORLD);
 #else
-            for (int j = (tri ? i : 0); j < dim; ++j)
-            {
-                fwrite(&line[tri ? j - i : j], sizeof(T), 1, out_matrix);
-            }
+            // Write the whole row in one fwrite instead of one per element.
+            fwrite(line.data(), sizeof(T), line_len, out_matrix);
 #endif
         }
 

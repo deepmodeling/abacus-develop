@@ -529,14 +529,14 @@ bool module_charge::write_rhog(
         if (i == irank)
         {
             ofs.open(fchg, std::ios::binary | std::ios::app);
+            // Buffer this rank's G-vector table and write it in one call.
+            std::vector<ModuleBase::Vector3<int>> miller(pw_rho->npw);
             for (int ig = 0; ig < pw_rho->npw; ++ig)
             {
                 const ModuleBase::Vector3<double> g = pw_rho->gdirect[ig];
-                std::vector<int> miller = {int(g.x), int(g.y), int(g.z)};
-                ofs.write(reinterpret_cast<char *>(&miller[0]), sizeof(miller[0]));
-                ofs.write(reinterpret_cast<char *>(&miller[1]), sizeof(miller[1]));
-                ofs.write(reinterpret_cast<char *>(&miller[2]), sizeof(miller[2]));
+                miller[ig] = ModuleBase::Vector3<int>(int(g.x), int(g.y), int(g.z));
             }
+            ofs.write(reinterpret_cast<char *>(miller.data()), pw_rho->npw * sizeof(ModuleBase::Vector3<int>));
             ofs.close();
         }
         Parallel::barrier(pw_world);
@@ -572,8 +572,8 @@ bool module_charge::write_rhog(
                 for (int ig = 0; ig < pw_rho->npw; ++ig)
                 {
                     sum_check += rhog[ispin][ig];
-                    ofs.write(reinterpret_cast<char *>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
                 }
+                ofs.write(reinterpret_cast<char *>(rhog[ispin]), pw_rho->npw * sizeof(rhog[ispin][0]));
                 ofs.close();
             }
             Parallel::barrier(pw_world);

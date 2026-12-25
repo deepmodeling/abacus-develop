@@ -60,7 +60,7 @@ void toW90_LCAO::cal_Mmn(const UnitCell& ucell, const K_Vectors& kv, const psi::
                                  << Mmn(m, n).imag()
                                  // jingan test
                                  // << "    " << std::setw(12) << std::setprecision(9) << std::abs(Mmn(m, n))
-                                 << std::endl;
+                                 << "\n";
                     }
                 }
             }
@@ -109,7 +109,7 @@ void toW90_LCAO::cal_Amn(const UnitCell& ucell, const K_Vectors& kv, const psi::
                              << Amn(ib, iw).imag()
                              // jingan test
                              //<< "   " << std::setw(18) << std::setprecision(13) << std::abs(Amn(ib, iw))
-                             << std::endl;
+                             << "\n";
                 }
             }
         }
