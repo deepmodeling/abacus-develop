@@ -54,7 +54,8 @@ Orbitals extract(const psi::Psi<T>& wf, const elecstate::ElecState& state, const
     Orbitals mo;
     const int nk = kv.get_nks();
     mo.m = wf.get_nbasis();
-    const int nb = wf.get_nbands();
+    const int columns = wf.get_nbands();
+    const int nb = physical_bands(state.ekb, state.wg, nk, columns);
     mo.real = nk == 1;
     if (nk != mesh.count || mesh.origin.norm2() > 1.e-20 || wf.get_nk() != nk || ex.Hexxs.size() != 1)
         throw std::invalid_argument("virtual bands need one spin and a full Gamma-centered mesh");
@@ -136,9 +137,12 @@ void check_state(const Orbitals& mo, const psi::Psi<T>& wf, const elecstate::Ele
     double energy = 0.;
     double weight = 0.;
     double coefficient = 0.;
-    for (int k = 0; k < wf.get_nk(); ++k)
+    const int nk = wf.get_nk();
+    const int columns = wf.get_nbands();
+    const int nb = physical_bands(state.ekb, state.wg, nk, columns);
+    for (int k = 0; k < nk; ++k)
     {
-        for (int b = 0; b < wf.get_nbands(); ++b)
+        for (int b = 0; b < nb; ++b)
         {
             const double dw = std::abs(state.wg(k, b) - mo.occupations[k][b]);
             weight = std::max(weight, dw);

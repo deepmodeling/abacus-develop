@@ -1,9 +1,37 @@
 #include "../ri_rs/virtual_spectrum.h"
+#include "source_psi/psi.h"
 #include <gtest/gtest.h>
 
 namespace
 {
 using namespace rirs::bands;
+
+TEST(VirtualSpectrum, GammaFullWavefunctionStorage)
+{
+    const psi::Psi<double> wf(1, 304, 304, 304, true);
+    const ModuleBase::matrix ekb(1, 84);
+    ModuleBase::matrix wg(1, 84);
+    std::fill_n(wg.c, 72, 2.);
+    const int nk = wf.get_nk();
+    const int columns = wf.get_nbands();
+    const int nb = physical_bands(ekb, wg, nk, columns);
+    ASSERT_EQ(84, nb);
+    const Levels weights(wg.c, wg.c + nb);
+    EXPECT_EQ(72, occupied(weights, 2.));
+}
+
+TEST(VirtualSpectrum, CheckBandAndKPointExtents)
+{
+    const ModuleBase::matrix ekb(2, 8);
+    const ModuleBase::matrix wg(2, 8);
+    const ModuleBase::matrix short_weights(2, 7);
+    const ModuleBase::matrix missing_k(1, 8);
+    EXPECT_EQ(8, physical_bands(ekb, wg, 2, 8));
+    EXPECT_THROW(physical_bands(ekb, short_weights, 2, 8), std::invalid_argument);
+    EXPECT_THROW(physical_bands(ekb, wg, 2, 7), std::invalid_argument);
+    EXPECT_THROW(physical_bands(ekb, missing_k, 2, 8), std::invalid_argument);
+    EXPECT_THROW(physical_bands(missing_k, wg, 2, 8), std::invalid_argument);
+}
 
 TEST(VirtualSpectrum, ClosedShell)
 {

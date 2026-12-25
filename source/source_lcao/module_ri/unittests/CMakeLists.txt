@@ -7,7 +7,7 @@ if(ENABLE_LCAO)
   list(TRANSFORM rirs_host_sources PREPEND "../")
   addtest(
     TARGET rirs_host
-    LIBS base parameter device
+    LIBS base parameter device psi
     SOURCES ${rirs_host_sources}
             test_bloch.cpp
             test_config.cpp

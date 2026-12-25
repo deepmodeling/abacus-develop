@@ -2,6 +2,7 @@
 #define ABACUS_RIRS_VIRTUAL_SPECTRUM_H
 
 #include "source_base/constants.h"
+#include "source_base/matrix.h"
 #include "source_base/module_external/lapack_connector.h"
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,15 @@ namespace bands
 using Scalar = std::complex<double>;
 using Block = std::vector<Scalar>;
 using Levels = std::vector<double>;
+
+// Gamma direct solvers can store NLOCAL columns even when only NBANDS
+// eigenvalues and occupations were requested.
+inline int physical_bands(const ModuleBase::matrix& ekb, const ModuleBase::matrix& wg, int nk, int columns)
+{
+    if (nk <= 0 || ekb.nr != nk || wg.nr != nk || ekb.nc <= 0 || ekb.nc != wg.nc || ekb.nc > columns)
+        throw std::invalid_argument("inconsistent RI-RS virtual band dimensions");
+    return ekb.nc;
+}
 
 inline int occupied(const Levels& weights, double full)
 {
