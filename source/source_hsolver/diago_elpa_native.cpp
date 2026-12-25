@@ -183,7 +183,17 @@ void DiagoElpaNative<T>::diag_pool(ModuleBase::MatrixBlock<T>& h_mat,
 
     if (this->use_gpu)
     {
-        configure_gpu(handle, device_id);
+        try
+        {
+            configure_gpu(handle, device_id);
+        }
+        catch (...)
+        {
+            elpa_deallocate(handle, &success);
+            elpa_uninit(&success);
+            ModuleBase::timer::end("DiagoElpaNative", "elpa_solve");
+            throw;
+        }
     }
 
     elpa_generalized_eigenvectors(handle,
