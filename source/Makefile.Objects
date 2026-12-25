@@ -1040,6 +1040,7 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       symm_rotation.o\
       symm_rot_out.o\
       gaussian_abfs.o\
+      gaussian_abfs_strain.o\
       exx_lri_detail.o\
       exx_workspace.o\
       ri_util.o\

@@ -60,7 +60,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         list_As_Vs = distribution.split(this->mpi_comm, period_Vs);
 
     std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> Vs;
-    std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
+    using Blocks = LRI_CV_Tools::TLRI<Tdata>;
+    std::array<Blocks, Ndim> dVs;
+    std::array<std::array<Blocks, Ndim>, Ndim> dVRs;
     for(const typename CoulombSettings::value_type& settings_list : this->coulomb_settings)
     {
         std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>
@@ -68,7 +70,11 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
                 list_As_Vs.first, list_As_Vs.second[0],
                 {{"writable_Vws",true}});
         this->exx_objs[settings_list.first].cv.Vws = LRI_CV_Tools::get_CVws(ucell,Vs_temp);
-        if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
+        const bool ewald = settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald;
+        Ewald_Vq<Tdata>& evq = this->exx_objs[settings_list.first].evq;
+        double chi = 0.0;
+        Gaussian_Abfs::Strain dchi{};
+        if (ewald)
         {
             this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
             const typename CoulombSettings::mapped_type::second_type& coulomb_param = settings_list.second.second;
@@ -80,7 +86,8 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
                 {
                     case Conv_Coulomb_Pot_K::Coulomb_Type::Fock:
                     {
-                        double chi = this->exx_objs[settings_list.first].evq.get_singular_chi(ucell, param_list.second, 2.0);
+                        Gaussian_Abfs::Strain* strain = calculate_stress ? &dchi : nullptr;
+                        chi = evq.get_singular_chi(ucell, param_list.second, 2.0, strain);
                         Vs_ewald_temp =  this->exx_objs[settings_list.first].evq.cal_Vs(ucell, chi, Vs_temp);
                         break;
                     }
@@ -103,7 +110,46 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
                     list_As_Vs.first, list_As_Vs.second[0],
                     {{"writable_dVws",true}});
             this->exx_objs[settings_list.first].cv.dVws = LRI_CV_Tools::get_dCVws(ucell,dVs_temp);
-            dVs = dVs.empty() ? dVs_temp : LRI_CV_Tools::add(dVs, dVs_temp);
+            // Preserve the bare cache for the local fit. Only the interaction
+            // between fitted products is periodized by the Ewald sum.
+            typename Ewald_Vq<Tdata>::StrainColumns columns;
+            if (ewald)
+            {
+                typename Ewald_Vq<Tdata>::StrainColumns* strain = calculate_stress ? &columns : nullptr;
+                dVs_temp = evq.derivatives(ucell, chi, dVs_temp, dchi, strain);
+            }
+            std::array<Blocks, Ndim> gradient = LRI_CV_Tools::change_order(std::move(dVs_temp));
+            if (calculate_stress)
+            {
+                std::array<std::array<Blocks, Ndim>, Ndim> strain;
+                if (ewald)
+                {
+                    for (size_t b = 0; b < Ndim; ++b)
+                    {
+                        std::array<Blocks, Ndim> ordered = LRI_CV_Tools::change_order(std::move(columns[b]));
+                        for (size_t a = 0; a < Ndim; ++a)
+                        {
+                            strain[a][b] = std::move(ordered[a]);
+                        }
+                    }
+                }
+                else
+                {
+                    strain = LRI_CV_Tools::cal_dMRs(ucell, gradient, this->exx_lri.lri.period);
+                }
+                for (size_t a = 0; a < Ndim; ++a)
+                {
+                    for (size_t b = 0; b < Ndim; ++b)
+                    {
+                        Blocks& sum = dVRs[a][b];
+                        sum = sum.empty() ? std::move(strain[a][b]) : LRI_CV_Tools::add(sum, strain[a][b]);
+                    }
+                }
+            }
+            for (size_t a = 0; a < Ndim; ++a)
+            {
+                dVs[a] = dVs[a].empty() ? std::move(gradient[a]) : LRI_CV_Tools::add(dVs[a], gradient[a]);
+            }
         }
     }
     if (write_cv && GlobalV::MY_RANK == 0)
@@ -118,12 +164,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
 
     if (cal_dCV)
     {
-        std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
-            dVs_order = LRI_CV_Tools::change_order(std::move(dVs));
-        this->exx_lri.set_dVs(std::move(dVs_order), this->info.V_grad_threshold);
+        this->exx_lri.set_dVs(std::move(dVs), this->info.V_grad_threshold);
         if(calculate_stress)
         {
-            std::array<std::array<LRI_CV_Tools::TLRI<Tdata>, 3>, 3> dVRs = LRI_CV_Tools::cal_dMRs(ucell, dVs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
         }
     }
@@ -328,7 +371,7 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
                 {
                 case Conv_Coulomb_Pot_K::Coulomb_Type::Fock:
                 {
-                    double chi = this->exx_objs[settings_list.first].evq.get_singular_chi(ucell, param_list.second, 2.0);
+                    double chi = this->exx_objs[settings_list.first].evq.get_singular_chi(ucell, param_list.second, 2.0, nullptr);
                     Vs_ewald_temp = this->exx_objs[settings_list.first].evq.cal_Vs(ucell, chi, Vs_temp);
                     break;
                 }

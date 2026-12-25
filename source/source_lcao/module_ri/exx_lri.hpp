@@ -21,6 +21,7 @@
 #include "source_base/tool_title.h"
 #include "source_base/timer.h"
 #include "source_lcao/module_ri/mix_dmk_2d.h"
+#include "source_lcao/stress_tools.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_parameter/parameter.h"
 
@@ -432,8 +433,18 @@ void Exx_LRI<Tdata>::cal_exx_stress(const double& omega, const double& lat0)
     }
 
     const double SPIN_multiple = std::map<int,double>{{1,2}, {2,1}, {4,1}}.at(PARAM.inp.nspin);				// why?
-    const double frac = 2 * SPIN_multiple / omega * lat0;		// why?
-    this->stress_exx *= frac;
+    if (coulomb_settings.count(Conv_Coulomb_Pot_K::Coulomb_Method::Ewald))
+    {
+        // The orbital response cancels against the Pulay terms only for the
+        // same shear convention. LCAO evaluates the upper triangle throughout.
+        const double weight = 2 * SPIN_multiple * lat0;
+        StressTools::stress_fill(weight, omega, this->stress_exx);
+    }
+    else
+    {
+        const double frac = 2 * SPIN_multiple / omega * lat0;
+        this->stress_exx *= frac;
+    }
 
     ModuleBase::timer::end("Exx_LRI", "cal_exx_stress");
 }
