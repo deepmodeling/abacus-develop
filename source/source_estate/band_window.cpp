@@ -4,13 +4,12 @@
 #include "source_base/matrix.h"
 #include "source_base/module_parallel/para_band_output.h"
 #include "source_base/module_parallel/para_bridge.h"
-#include "source_base/module_parallel/para_mpi_func.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/tool_quit.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
-#include <numeric>
 #include <sstream>
 
 namespace elecstate
@@ -28,59 +27,37 @@ std::vector<double> gather_band_window_records(const ModuleBase::matrix& ekb,
                                                const int global_nbands,
                                                bool& is_root)
 {
-    const Parallel::ParaWorld band_world = Parallel::make_band_world();
-    const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
-    const Parallel::ParaBandOutput band_output(ekb.nc, global_nbands, band_world);
+    const Parallel::ParaBandOutput band_output(ekb.nc, global_nbands, Parallel::make_band_world());
     const ModuleBase::matrix local_ekb = band_output.gather_matrix(ekb);
     const ModuleBase::matrix local_wg = band_output.gather_matrix(wg);
 
     const int record_size = record_metadata_size + 2 * global_nbands;
-    std::vector<double> local_records;
-    const bool contribute = pw_world.rank() == 0 && band_world.rank() == 0;
+    const int nkstot = klist->get_nkstot();
+    std::vector<double> gathered(static_cast<std::size_t>(nkstot) * record_size, 0.0);
+    const bool contribute = klist->para_k.rank_in_pool == 0 && band_output.band_group() == 0;
+    // The representative rank of pool 0 is the global root.
+    is_root = contribute && klist->para_k.my_pool == 0;
     if (contribute)
     {
-        local_records.reserve(static_cast<std::size_t>(ekb.nr) * record_size);
         for (int ik = 0; ik < ekb.nr; ++ik)
         {
-            local_records.push_back(static_cast<double>(klist->ik2iktot[ik]));
-            local_records.push_back(klist->wk[ik]);
-            local_records.push_back(klist->kvec_d[ik].x);
-            local_records.push_back(klist->kvec_d[ik].y);
-            local_records.push_back(klist->kvec_d[ik].z);
-            local_records.push_back(static_cast<double>(klist->isk[ik]));
+            const int global_k = klist->ik2iktot[ik];
+            const std::size_t record_start = static_cast<std::size_t>(global_k) * record_size;
+            gathered[record_start] = static_cast<double>(global_k);
+            gathered[record_start + 1] = klist->wk[ik];
+            gathered[record_start + 2] = klist->kvec_d[ik].x;
+            gathered[record_start + 3] = klist->kvec_d[ik].y;
+            gathered[record_start + 4] = klist->kvec_d[ik].z;
+            gathered[record_start + 5] = static_cast<double>(klist->isk[ik]);
             for (int ib = 0; ib < global_nbands; ++ib)
             {
-                local_records.push_back(local_ekb(ik, ib));
-            }
-            for (int ib = 0; ib < global_nbands; ++ib)
-            {
-                local_records.push_back(local_wg(ik, ib));
+                gathered[record_start + record_metadata_size + ib] = local_ekb(ik, ib);
+                gathered[record_start + record_metadata_size + global_nbands + ib] = local_wg(ik, ib);
             }
         }
     }
-
-#ifdef __MPI
-    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("band_window", MPI_COMM_WORLD);
-#else
-    const Parallel::ParaWorld world = Parallel::ParaWorld::serial("band_window");
-#endif
-    int local_count = static_cast<int>(local_records.size());
-    std::vector<int> counts(world.size(), 0);
-    Parallel::allgather_int(local_count, counts.data(), world);
-    std::vector<int> offsets(world.size(), 0);
-    for (int rank = 1; rank < world.size(); ++rank)
-    {
-        offsets[rank] = offsets[rank - 1] + counts[rank - 1];
-    }
-    const int total_count = std::accumulate(counts.begin(), counts.end(), 0);
-    std::vector<double> gathered(static_cast<std::size_t>(total_count), 0.0);
-    Parallel::allgatherv_double(local_records.data(),
-                                local_count,
-                                gathered.data(),
-                                counts.data(),
-                                offsets.data(),
-                                world);
-    is_root = world.rank() == 0;
+    const int gathered_size = static_cast<int>(gathered.size());
+    Parallel_Reduce::reduce_all(gathered.data(), gathered_size);
     return gathered;
 }
 
@@ -212,11 +189,7 @@ std::pair<int, int> analyze_band_window(const std::vector<double>& records,
         {
             kpoint_index = global_k + 1 - nkstot / 2;
         }
-        double fermi_energy = efermi.ef;
-        if (efermi.two_efermi)
-        {
-            fermi_energy = spin == 0 ? efermi.ef_up : efermi.ef_dw;
-        }
+        const double fermi_energy = efermi.get_efval(spin);
 
         *details << "spin=" << spin + 1 << ", k-point=" << kpoint_index << ", direct=(" << std::fixed
                  << std::setprecision(3) << records[record_start + 2] << "," << records[record_start + 3] << ","
