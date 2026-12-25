@@ -868,24 +868,62 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/input_default.o\
     module_parameter/input_domain.o\
     module_parameter/read_input.o\
-    module_parameter/read_inp_sys.o\
-    module_parameter/read_inp_estruc.o\
-    module_parameter/read_inp_relax.o\
-    module_parameter/read_input_item_md.o\
-    module_parameter/read_inp_ofdft.o\
-    module_parameter/read_input_item_sdft.o\
-    module_parameter/read_inp_tddft.o\
-    module_parameter/read_inp_bse.o\
-    module_parameter/read_inp_deepks.o\
-    module_parameter/read_inp_model.o\
-    module_parameter/read_inp_sccs.o\
-    module_parameter/sccs_inp_check.o\
-    module_parameter/read_inp_postproc.o\
-    module_parameter/read_inp_exx_dftu.o\
+    module_parameter/read_input_tool.o\
+    module_parameter/read_input_normalize.o\
+    module_parameter/read_input_io.o\
+    module_parameter/read_input_validate.o\
+    module_parameter/read_input_sys.o\
+    module_parameter/read_input_symmetry.o\
+    module_parameter/read_input_sys_grid.o\
+    module_parameter/read_input_sys_init.o\
+    module_parameter/read_input_sys_cell.o\
+    module_parameter/read_input_sys_dev.o\
+    module_parameter/read_input_estruc_basis.o\
+    module_parameter/read_input_estruc_occ.o\
+    module_parameter/read_input_estruc_mix.o\
+    module_parameter/read_input_estruc_iter.o\
+    module_parameter/read_input_estruc_lcao.o\
+    module_parameter/read_input_relax.o\
+    module_parameter/read_input_md_core.o\
+    module_parameter/read_input_md_cell.o\
+    module_parameter/read_input_md_ext.o\
+    module_parameter/read_input_ofdft.o\
+    module_parameter/read_input_ofdft_ml.o\
+    module_parameter/read_input_sdft.o\
+    module_parameter/read_input_tddft.o\
+    module_parameter/read_input_tddft_efield.o\
+    module_parameter/read_input_tddft_waveform.o\
+    module_parameter/read_input_lr_tddft.o\
+    module_parameter/read_input_bse.o\
+    module_parameter/read_input_dfpt.o\
+    module_parameter/read_input_deepks.o\
+    module_parameter/read_input_deepks_pair.o\
+    module_parameter/read_input_deepks_bessel.o\
+    module_parameter/read_input_model.o\
+    module_parameter/read_input_vdw.o\
+    module_parameter/read_input_sccs.o\
+    module_parameter/read_input_sccs_check.o\
+    module_parameter/read_input_postproc.o\
+    module_parameter/read_input_dos_stm.o\
+    module_parameter/read_input_cond.o\
+    module_parameter/read_input_wannier.o\
+    module_parameter/read_input_exx.o\
+    module_parameter/read_input_exx_advanced.o\
+    module_parameter/read_input_rpa.o\
+    module_parameter/read_input_dftu.o\
     dftu_dc_check.o\
-    module_parameter/read_inp_dfpt.o\
-    module_parameter/read_inp_other.o\
-    module_parameter/read_inp_out.o\
+    module_parameter/read_input_other.o\
+    module_parameter/read_input_deltaspin.o\
+    module_parameter/read_input_qo.o\
+    module_parameter/read_input_pexsi.o\
+    module_parameter/read_input_out_basic.o\
+    module_parameter/read_input_out_wfc.o\
+    module_parameter/read_input_out_band.o\
+    module_parameter/read_input_out_mat_hs.o\
+    module_parameter/read_input_out_mat_core.o\
+    module_parameter/read_input_out_misc.o\
+    module_parameter/read_input_out_bands_wfc.o\
+    module_parameter/read_input_out_rpa.o\
     module_parameter/read_set_globalv.o\
     module_op/angmom_op_mat.o\
 
@@ -997,6 +1035,7 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       hybrid_gauge_phase.o\
       hybrid_image_domain.o\
       exx_lri_interface.o\
+      exx_distribution.o\
       symm_rotation.o\
       symm_rot_out.o\
       gaussian_abfs.o\

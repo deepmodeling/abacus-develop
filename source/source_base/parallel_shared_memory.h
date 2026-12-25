@@ -59,6 +59,13 @@ class SharedMemoryContext
         const std::uint64_t layout,
         const std::function<void(double*)>& initialize) const;
 
+    // Each node rank writes a disjoint range before publication. Private
+    // fallback calls initialize(nullptr, 0, 1) on each participant.
+    std::shared_ptr<const SharedDoubleBuffer> build_parallel(
+        const std::size_t count,
+        const std::uint64_t layout,
+        const std::function<void(double*, int, int)>& initialize) const;
+
   private:
     std::shared_ptr<SharedDoubleBuffer> allocate(const std::size_t count,
                                                 const std::uint64_t layout) const;

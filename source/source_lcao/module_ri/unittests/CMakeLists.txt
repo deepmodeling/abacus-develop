@@ -9,6 +9,18 @@ if(ENABLE_LCAO)
   # interface target instead.
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
+  addtest(TARGET MODULE_RI_exx_spin_pair LIBS module_ri_libri_usage
+          SOURCES test_exx_spin_pair.cpp)
+  addtest(TARGET MODULE_RI_exx_distribution
+          LIBS base parameter device module_ri_libri_usage
+          SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
+                  ../../../source_base/test/mpi_test_main.cpp)
+  if(MPIEXEC_EXECUTABLE)
+    add_test(NAME MODULE_RI_exx_distribution_mpi
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4
+                     ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(MODULE_RI_exx_distribution_mpi PROPERTIES PROCESSORS 4)
+  endif()
   addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage
@@ -21,7 +33,7 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_workspace
     LIBS base parameter device module_ri_libri_usage ${math_libs}
-    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../lri_cv.cpp
+    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp ../lri_cv.cpp
             ../../../source_basis/module_ao/orb_atomic_lm.cpp)
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out
   # of this focused geometry-sharing test.

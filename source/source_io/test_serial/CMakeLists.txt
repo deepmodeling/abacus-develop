@@ -5,25 +5,63 @@ abacus_disable_feature_definitions(__MPI)
 
 add_library(
   io_input_serial OBJECT
-  ../module_parameter/read_inp_sys.cpp
-  ../module_parameter/read_inp_estruc.cpp
-  ../module_parameter/read_inp_relax.cpp
-  ../module_parameter/read_input_item_md.cpp
-  ../module_parameter/read_inp_ofdft.cpp
-  ../module_parameter/read_input_item_sdft.cpp
-  ../module_parameter/read_inp_tddft.cpp
-  ../module_parameter/read_inp_bse.cpp
-  ../module_parameter/read_inp_dfpt.cpp
-  ../module_parameter/read_inp_deepks.cpp
-  ../module_parameter/read_inp_model.cpp
-  ../module_parameter/read_inp_sccs.cpp
-  ../module_parameter/sccs_inp_check.cpp
-  ../module_parameter/read_inp_postproc.cpp
-  ../module_parameter/read_inp_exx_dftu.cpp
+  ../module_parameter/read_input_sys.cpp
+  ../module_parameter/read_input_symmetry.cpp
+  ../module_parameter/read_input_sys_grid.cpp
+  ../module_parameter/read_input_sys_init.cpp
+  ../module_parameter/read_input_sys_cell.cpp
+  ../module_parameter/read_input_sys_dev.cpp
+  ../module_parameter/read_input_estruc_basis.cpp
+  ../module_parameter/read_input_estruc_occ.cpp
+  ../module_parameter/read_input_estruc_mix.cpp
+  ../module_parameter/read_input_estruc_iter.cpp
+  ../module_parameter/read_input_estruc_lcao.cpp
+  ../module_parameter/read_input_relax.cpp
+  ../module_parameter/read_input_md_core.cpp
+  ../module_parameter/read_input_md_cell.cpp
+  ../module_parameter/read_input_md_ext.cpp
+  ../module_parameter/read_input_ofdft.cpp
+  ../module_parameter/read_input_ofdft_ml.cpp
+  ../module_parameter/read_input_sdft.cpp
+  ../module_parameter/read_input_tddft.cpp
+  ../module_parameter/read_input_tddft_efield.cpp
+  ../module_parameter/read_input_tddft_waveform.cpp
+  ../module_parameter/read_input_lr_tddft.cpp
+  ../module_parameter/read_input_bse.cpp
+  ../module_parameter/read_input_dfpt.cpp
+  ../module_parameter/read_input_deepks.cpp
+  ../module_parameter/read_input_deepks_pair.cpp
+  ../module_parameter/read_input_deepks_bessel.cpp
+  ../module_parameter/read_input_model.cpp
+  ../module_parameter/read_input_vdw.cpp
+  ../module_parameter/read_input_sccs.cpp
+  ../module_parameter/read_input_sccs_check.cpp
+  ../module_parameter/read_input_postproc.cpp
+  ../module_parameter/read_input_dos_stm.cpp
+  ../module_parameter/read_input_cond.cpp
+  ../module_parameter/read_input_wannier.cpp
+  ../module_parameter/read_input_exx.cpp
+  ../module_parameter/read_input_exx_advanced.cpp
+  ../module_parameter/read_input_rpa.cpp
+  ../module_parameter/read_input_dftu.cpp
   ../../source_lcao/module_dftu/dftu_dc_check.cpp
-  ../module_parameter/read_inp_other.cpp
-  ../module_parameter/read_inp_out.cpp
+  ../module_parameter/read_input_other.cpp
+  ../module_parameter/read_input_deltaspin.cpp
+  ../module_parameter/read_input_qo.cpp
+  ../module_parameter/read_input_pexsi.cpp
+  ../module_parameter/read_input_out_basic.cpp
+  ../module_parameter/read_input_out_wfc.cpp
+  ../module_parameter/read_input_out_band.cpp
+  ../module_parameter/read_input_out_mat_hs.cpp
+  ../module_parameter/read_input_out_mat_core.cpp
+  ../module_parameter/read_input_out_misc.cpp
+  ../module_parameter/read_input_out_bands_wfc.cpp
+  ../module_parameter/read_input_out_rpa.cpp
   ../module_parameter/read_input.cpp
+  ../module_parameter/read_input_tool.cpp
+  ../module_parameter/read_input_normalize.cpp
+  ../module_parameter/read_input_io.cpp
+  ../module_parameter/read_input_validate.cpp
   ../module_parameter/read_set_globalv.cpp
   ../module_parameter/availability.cpp
   ../module_parameter/availability_validator.cpp
@@ -48,8 +86,9 @@ addtest(
 addtest(
   TARGET MODULE_IO_read_item_serial
   LIBS parameter base device io_input_serial
-  SOURCES ../unittests/test_read_input_item.cpp test_read_inp_sccs.cpp
-          ../module_parameter/unittests/test_read_inp_estruc.cpp)
+  SOURCES ../unittests/test_read_input_item.cpp
+          ../unittests/test_read_input_sccs_check.cpp
+          ../module_parameter/unittests/test_read_input_estruc.cpp)
 
 addtest(
   TARGET MODULE_IO_input_domain_reader

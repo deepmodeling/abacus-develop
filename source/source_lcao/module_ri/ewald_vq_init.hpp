@@ -122,19 +122,13 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
 }
 
 template <typename Tdata>
-void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const std::array<Tcell, Ndim>& period_Vs_NAO)
+void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
+                               const ExxDistribution::Lists& partition)
 {
     ModuleBase::TITLE("Ewald_Vq", "init_ions");
     ModuleBase::timer::start("Ewald_Vq", "init_ions");
 
-    const std::array<Tcell, Ndim> period_Vs
-        = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->ccp_rmesh_times, ucell, this->g_lcaos_rcut);
-
-    const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
-        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, this->atoms_vec, period_Vs, 2, false);
-
-    this->list_A0 = list_As_Vs.first;
-    this->list_A1 = list_As_Vs.second[0];
+    ExxDistribution::assign_ewald(partition, this->list_A0, this->list_A1);
 
     const std::array<int, 1> Nks = {this->nks0};
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, TK>>>> list_As_Vq
