@@ -132,57 +132,6 @@ TEST(SocketConstantPotentialTest, JsonNumbersIgnoreTheGlobalDecimalSeparator)
     EXPECT_EQ("{\"fermi_level_eV\":-0.25,\"nelect\":8.125}", json);
 }
 
-TEST(SocketElectronicFrameTest, BindingIsScopedAndRejectsNestedRequests)
-{
-    elecstate::ElectronicSlot slot;
-    elecstate::ElectronicStep first;
-    elecstate::ElectronicStep second;
-    EXPECT_EQ(nullptr, slot.electronic_step);
-    {
-        SocketCP::ScopedElectronicStep binding(&slot, &first);
-        EXPECT_EQ(&first, slot.electronic_step);
-        EXPECT_THROW(SocketCP::ScopedElectronicStep nested(&slot, &second), std::runtime_error);
-        EXPECT_EQ(&first, slot.electronic_step);
-    }
-    EXPECT_EQ(nullptr, slot.electronic_step);
-    try
-    {
-        SocketCP::ScopedElectronicStep binding(&slot, &second);
-        throw std::runtime_error("evaluation failed");
-    }
-    catch (const std::runtime_error &)
-    {
-        EXPECT_EQ(nullptr, slot.electronic_step);
-    }
-}
-
-TEST(SocketElectronicFrameTest, MissingSlotOnlyAcceptsOrdinaryEvaluation)
-{
-    elecstate::ElectronicStep step;
-    EXPECT_NO_THROW(SocketCP::ScopedElectronicStep ordinary(nullptr, nullptr));
-    EXPECT_THROW(SocketCP::ScopedElectronicStep missing(nullptr, &step), std::runtime_error);
-}
-
-TEST(SocketElectronicFrameTest, SeparateSolversDoNotShareRequestState)
-{
-    elecstate::ElectronicSlot first_slot;
-    elecstate::ElectronicSlot second_slot;
-    elecstate::ElectronicStep first;
-    elecstate::ElectronicStep second;
-    first.requested_nelect = 8.25;
-    second.requested_nelect = 7.75;
-    SocketCP::ScopedElectronicStep first_binding(&first_slot, &first);
-    {
-        SocketCP::ScopedElectronicStep second_binding(&second_slot, &second);
-        first_slot.electronic_step->request_applied = true;
-        EXPECT_FALSE(second_slot.electronic_step->request_applied);
-        EXPECT_DOUBLE_EQ(8.25, first_slot.electronic_step->requested_nelect);
-        EXPECT_DOUBLE_EQ(7.75, second_slot.electronic_step->requested_nelect);
-    }
-    EXPECT_EQ(nullptr, second_slot.electronic_step);
-    EXPECT_EQ(&first, first_slot.electronic_step);
-}
-
 TEST(SocketElectronicFrameTest, CollectionConvertsPhysicalUnitsAndKeepsZeroFermi)
 {
     elecstate::ElectronicStep step;

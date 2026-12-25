@@ -1,7 +1,6 @@
 #include "socket_cp.h"
 #include "source_base/constants.h"
 #include "source_base/tool_quit.h"
-#include "source_esolver/esolver.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
 
@@ -53,40 +52,16 @@ double parse_init_number(const std::map<std::string, std::string> &tokens, const
 
 namespace SocketCP
 {
-ScopedElectronicStep::ScopedElectronicStep(elecstate::ElectronicSlot *slot, elecstate::ElectronicStep *step)
-    : slot_(slot)
-{
-    if (slot_ == nullptr)
-    {
-        if (step != nullptr)
-        {
-            throw std::runtime_error("electronic request requires a solver slot");
-        }
-        return;
-    }
-    if (slot_->electronic_step != nullptr)
-    {
-        throw std::runtime_error("an electronic step is already bound to this solver");
-    }
-    slot_->electronic_step = step;
-}
-
-ScopedElectronicStep::~ScopedElectronicStep()
-{
-    if (slot_ != nullptr)
-    {
-        slot_->electronic_step = nullptr;
-    }
-}
-
 void run_electronic_step(
-    ModuleESolver::ESolver &solver,
+    elecstate::ElectronicStepEvaluator &solver,
     UnitCell &cell,
     elecstate::ElectronicStep &step,
     const Input_para &inp,
     const System_para &system,
     int functional_type,
-    int istep)
+    int istep,
+    double &energy_ry,
+    ModuleBase::matrix &force)
 {
     if (step.request_applied || step.result_ready)
     {
@@ -176,10 +151,17 @@ void run_electronic_step(
                 "fractional electron populations per occupied band require a smearing occupation method");
         }
     }
-    solver.runner(cell, istep);
+    if (!solver.runner(cell, istep, step, energy_ry, force))
+    {
+        throw std::runtime_error("SCF did not converge; refusing to return constant-potential results");
+    }
     if (!step.request_applied)
     {
-        throw std::runtime_error("selected ESolver did not apply the constant-potential electron request");
+        throw std::runtime_error("did not apply the constant-potential electron request");
+    }
+    if (!std::isfinite(energy_ry))
+    {
+        throw std::runtime_error("socket energy is not finite");
     }
 }
 

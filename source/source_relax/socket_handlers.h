@@ -3,6 +3,7 @@
 
 #include "source_relax/socket_ipi.h"
 #include "source_relax/socket_utils.h"
+#include "source_estate/electronic_control.h"
 
 #include <fstream>
 #include <vector>
@@ -24,7 +25,7 @@ struct SocketSession
     UnitCell *ucell = nullptr;
     const Input_para *inp = nullptr;
     const System_para *system = nullptr;
-    elecstate::ElectronicSlot *electronic_slot = nullptr;
+    elecstate::ElectronicStepEvaluator *electronic_evaluator = nullptr;
     SocketUtils::DriverState phase = SocketUtils::DriverState::NeedInit;
     int istep = 0;
     int nat_return = 0;

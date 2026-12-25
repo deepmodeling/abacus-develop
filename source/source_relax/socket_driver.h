@@ -12,14 +12,6 @@ namespace ModuleESolver
 class ESolver;
 }
 
-namespace SocketCP
-{
-ModuleESolver::ESolver *create_pw_socket_solver();
-#ifdef __LCAO
-ModuleESolver::ESolver *create_lcao_socket_solver(bool gamma_only);
-#endif
-} // namespace SocketCP
-
 class Socket_Driver
 {
   public:

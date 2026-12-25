@@ -35,7 +35,7 @@ enum class ElectronicFailure
     SecondFrame,
     IgnoreRequest,
     MissingResult,
-    MissingSlot
+    MissingEvaluator
 };
 
 constexpr bool kConverged = true;

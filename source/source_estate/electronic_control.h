@@ -8,13 +8,17 @@ namespace ModulePW
 {
 class PW_Basis;
 }
+namespace ModuleBase
+{
+class matrix;
+}
 
 namespace elecstate
 {
 class ElecState;
 struct Efermi;
 
-// One rank-local evaluation. The driver owns the step and publishes it only
+// One rank-local evaluation. The caller owns the step and publishes it only
 // after the solver has applied the request and collected the physical result.
 struct ElectronicStep
 {
@@ -31,10 +35,19 @@ struct ElectronicStep
     bool result_ready = false;
 };
 
-// Only socket KS adapters borrow a step. Ordinary frames leave this empty.
-struct ElectronicSlot
+// Generic interface for a solver that can evaluate one requested electronic
+// state. The interface contains no transport or driver concepts.
+class ElectronicStepEvaluator
 {
-    ElectronicStep *electronic_step = nullptr;
+  public:
+    virtual ~ElectronicStepEvaluator() = default;
+
+    virtual bool runner(
+        UnitCell &cell,
+        int istep,
+        ElectronicStep &step,
+        double &energy_ry,
+        ModuleBase::matrix &force) = 0;
 };
 
 void prepare_electronic_step(

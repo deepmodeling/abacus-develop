@@ -87,55 +87,61 @@ class FrameESolver : public ModuleESolver::ESolver
     bool converged_;
 };
 
-class ControlledESolver : public FrameESolver, public elecstate::ElectronicSlot
+class ControlledESolver : public FrameESolver, public elecstate::ElectronicStepEvaluator
 {
   public:
     explicit ControlledESolver(const ElectronicFailure failure) : FrameESolver(kConverged), failure_(failure) {}
 
-    void runner(BaseCell &cell, const int step) override
+    bool runner(
+        UnitCell &cell,
+        const int step,
+        elecstate::ElectronicStep &electronic,
+        double &energy_ry,
+        ModuleBase::matrix &force) override
     {
-        if (electronic_step == nullptr || electronic_step->request_applied || electronic_step->result_ready)
+        if (electronic.request_applied || electronic.result_ready)
         {
             throw std::runtime_error("each runner needs one fresh electronic request");
         }
         if (failure_ != ElectronicFailure::IgnoreRequest)
         {
-            nelect = electronic_step->requested_nelect;
-            electronic_step->request_applied = true;
+            nelect = electronic.requested_nelect;
+            electronic.request_applied = true;
             ++control_count;
         }
         FrameESolver::runner(cell, step);
         ++runner_count;
         conv_esolver = failure_ != ElectronicFailure::SecondFrame || step == 0;
-    }
-
-    double cal_energy() override { return FrameESolver::cal_energy() + nelect; }
-
-    void cal_force(BaseCell &cell, ModuleBase::matrix &force) override
-    {
-        FrameESolver::cal_force(cell, force);
-        elecstate::ElectronicStep *electronic = electronic_step;
-        if (!electronic || !electronic->request_applied || electronic->result_ready || !conv_esolver)
+        if (!conv_esolver)
         {
-            throw std::runtime_error("electronic result requires one converged request");
+            return false;
+        }
+        energy_ry = cal_energy();
+        FrameESolver::cal_force(cell, force);
+        if (!electronic.request_applied)
+        {
+            return true;
         }
         if (failure_ == ElectronicFailure::MissingResult)
         {
-            return;
+            return true;
         }
-        electronic->occupied_nelect = nelect;
-        electronic->fermi_ry = -0.125;
-        if (electronic->axis >= 0)
+        electronic.occupied_nelect = nelect;
+        electronic.fermi_ry = -0.125;
+        if (electronic.axis >= 0)
         {
-            if (electronic->axis != 1 || electronic->minimum_A != 0.125 || electronic->maximum_A != 0.375)
+            if (electronic.axis != 1 || electronic.minimum_A != 0.125 || electronic.maximum_A != 0.375)
             {
                 throw std::runtime_error("solver received the wrong potential window");
             }
-            electronic->reference_ry = 0.25;
+            electronic.reference_ry = 0.25;
         }
-        electronic->result_ready = true;
+        electronic.result_ready = true;
         ++feedback_count;
+        return true;
     }
+
+    double cal_energy() override { return FrameESolver::cal_energy() + nelect; }
 
     double nelect = 0.0;
     int control_count = 0;
@@ -205,7 +211,7 @@ DriverResult run_cp_session(
         {
             Input_para input;
             init_cp_input(input);
-            if (failure == ElectronicFailure::MissingSlot)
+            if (failure == ElectronicFailure::MissingEvaluator)
             {
                 FrameESolver solver(kConverged);
                 run_driver(solver, input);
@@ -213,10 +219,6 @@ DriverResult run_cp_session(
             }
             ControlledESolver solver(failure);
             run_driver(solver, input);
-            if (solver.electronic_step != nullptr)
-            {
-                throw std::runtime_error("completed electronic request remained bound to the solver");
-            }
             std::cout << "CP calls: " << solver.control_count << " controls, " << solver.runner_count << " runners, "
                       << solver.feedback_count << " collections\n";
         },
@@ -239,7 +241,6 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     ControlledESolver solver(ElectronicFailure::None);
     elecstate::ElectronicStep request;
     request.requested_nelect = 8.25;
-    SocketCP::ScopedElectronicStep binding(&solver, &request);
 
     constexpr int next_step = 1;
     int functional = kGga;
@@ -249,7 +250,10 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
         EXPECT_EXIT(
             {
                 ::dup2(STDERR_FILENO, STDOUT_FILENO);
-                SocketCP::run_electronic_step(solver, cell, request, input, system, functional, kFirstStep);
+                double energy = 0.0;
+                ModuleBase::matrix force;
+                SocketCP::run_electronic_step(
+                    solver, cell, request, input, system, functional, kFirstStep, energy, force);
             },
             testing::ExitedWithCode(1), reason);
     };
@@ -302,15 +306,19 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     reject("dm_to_rho");
     input.dm_to_rho = false;
 
-    SocketCP::run_electronic_step(solver, cell, request, input, system, kGga, kFirstStep);
+    double energy = 0.0;
+    ModuleBase::matrix force;
+    SocketCP::run_electronic_step(solver, cell, request, input, system, kGga, kFirstStep, energy, force);
     EXPECT_EQ(1, solver.control_count);
     EXPECT_EQ(1, solver.runner_count);
     EXPECT_DOUBLE_EQ(8.25, solver.nelect);
 
     EXPECT_TRUE(request.request_applied);
-    EXPECT_FALSE(request.result_ready);
+    EXPECT_TRUE(request.result_ready);
     EXPECT_THROW(
-        SocketCP::run_electronic_step(solver, cell, request, input, system, kGga, next_step), std::runtime_error);
+        SocketCP::run_electronic_step(
+            solver, cell, request, input, system, kGga, next_step, energy, force),
+        std::runtime_error);
     EXPECT_EQ(1, solver.runner_count);
 }
 
@@ -332,8 +340,10 @@ TEST(SocketDriverTest, FixedOccupationsAcceptFullBandsInEachRequestedChannel)
         ControlledESolver solver(ElectronicFailure::None);
         elecstate::ElectronicStep request;
         request.requested_nelect = separate_fermi ? 7.0 : 8.0;
-        SocketCP::ScopedElectronicStep binding(&solver, &request);
-        EXPECT_NO_THROW(SocketCP::run_electronic_step(solver, cell, request, input, system, kGga, kFirstStep));
+        double energy = 0.0;
+        ModuleBase::matrix force;
+        EXPECT_NO_THROW(SocketCP::run_electronic_step(
+            solver, cell, request, input, system, kGga, kFirstStep, energy, force));
         EXPECT_EQ(1, solver.runner_count);
         EXPECT_DOUBLE_EQ(request.requested_nelect, solver.nelect);
     }
@@ -381,10 +391,10 @@ TEST(SocketDriverTest, PublicDriverBindsRequestAndReturnsWindowFeedback)
 TEST(SocketDriverTest, PublicDriverRejectsConstantPotentialInitForOrdinarySolver)
 {
     const DriverResult session =
-        run_cp_session([](const int fd) { EXPECT_EQ("", read_header(fd)); }, ElectronicFailure::MissingSlot, "");
+        run_cp_session([](const int fd) { EXPECT_EQ("", read_header(fd)); }, ElectronicFailure::MissingEvaluator, "");
     EXPECT_NE(0, session.exit_code);
     EXPECT_THAT(
-        session.diagnostic, testing::HasSubstr("constant-potential socket requires an electronic request slot"));
+        session.diagnostic, testing::HasSubstr("constant-potential socket requires an electronic-step evaluator"));
 }
 
 TEST(SocketDriverTest, ConvergedSolverMustApplyRequestAndCompleteFeedback)

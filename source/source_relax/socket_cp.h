@@ -7,11 +7,6 @@
 class UnitCell;
 struct Input_para;
 struct System_para;
-namespace ModuleESolver
-{
-class ESolver;
-}
-
 namespace SocketCP
 {
 struct Configuration
@@ -31,28 +26,17 @@ struct Observables
     double workfunction_eV = 0.0;
 };
 
-// Borrow one rank-local request through the solver slot for this evaluation.
-class ScopedElectronicStep
-{
-  public:
-    ScopedElectronicStep(elecstate::ElectronicSlot *slot, elecstate::ElectronicStep *step);
-    ~ScopedElectronicStep();
-    ScopedElectronicStep(const ScopedElectronicStep &) = delete;
-    ScopedElectronicStep &operator=(const ScopedElectronicStep &) = delete;
-
-  private:
-    elecstate::ElectronicSlot *slot_;
-};
-
 // Apply one external electron-number request and evaluate the current geometry.
 void run_electronic_step(
-    ModuleESolver::ESolver &solver,
+    elecstate::ElectronicStepEvaluator &solver,
     UnitCell &cell,
     elecstate::ElectronicStep &step,
     const Input_para &input,
     const System_para &system,
     int functional_type,
-    int istep);
+    int istep,
+    double &energy_ry,
+    ModuleBase::matrix &force);
 
 Configuration parse_init(const std::string &metadata);
 double checked_nelect(const Configuration &config, double nelect, int flags);

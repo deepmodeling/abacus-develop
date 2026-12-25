@@ -3,6 +3,7 @@ list(
   objects
   esolver_factory.cpp
   esolver_ks.cpp
+  esolver_ks_electronic.cpp
   esolver_fp.cpp
   esolver_ks_pw.cpp
   esolver_ks_pw_tddft.cpp
@@ -22,6 +23,7 @@ if(ENABLE_LCAO)
     APPEND
     objects
     esolver_ks_lcao.cpp
+    esolver_ks_lcao_electronic.cpp
     esolver_ks_lcao_tddft.cpp
     esolver_lr.cpp
     esolver_gets.cpp

@@ -8,7 +8,6 @@ add_library(
   socket_handlers.cpp
   socket_cp.cpp
   socket_driver.cpp
-  socket_ks.cpp
   cg_base.cpp
   relax_driver.cpp
   relax_stru_io.cpp

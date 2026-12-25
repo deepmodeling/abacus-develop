@@ -184,7 +184,11 @@ void check_posdata_geometry(SocketSession &session, const PosdataPayload &payloa
 }
 
 void run_esolver_for_positions(
-    SocketSession &session, const std::vector<double> &positions, elecstate::ElectronicStep *step)
+    SocketSession &session,
+    const std::vector<double> &positions,
+    elecstate::ElectronicStep *step,
+    double &electronic_energy_ry,
+    ModuleBase::matrix &electronic_force)
 {
     try
     {
@@ -204,8 +208,13 @@ void run_esolver_for_positions(
         {
             session.charge_pending = false;
             const int functional_type = XC_Functional::get_func_type();
+            if (session.electronic_evaluator == nullptr)
+            {
+                throw std::runtime_error("constant-potential socket requires an electronic-step evaluator");
+            }
             SocketCP::run_electronic_step(
-                *session.esolver, *session.ucell, *step, *session.inp, *session.system, functional_type, session.istep);
+                *session.electronic_evaluator, *session.ucell, *step, *session.inp, *session.system, functional_type,
+                session.istep, electronic_energy_ry, electronic_force);
         }
         else
         {
@@ -252,21 +261,8 @@ void compute_energy_hartree(ModuleESolver::ESolver *esolver, ComputedFrame &comp
     }
 }
 
-void compute_forces(UnitCell &ucell, ModuleESolver::ESolver *esolver, ComputedFrame &computed)
+void store_forces(UnitCell &ucell, const ModuleBase::matrix &force, ComputedFrame &computed)
 {
-    ModuleBase::matrix force;
-    try
-    {
-        esolver->cal_force(ucell, force);
-    }
-    catch (const std::exception &exc)
-    {
-        fail_during_collective_stage("cal_force", exc.what());
-    }
-    catch (...)
-    {
-        fail_during_collective_stage("cal_force", "unknown socket force failure");
-    }
     int local_failed = 0;
     std::string local_message;
     try
@@ -285,6 +281,24 @@ void compute_forces(UnitCell &ucell, ModuleESolver::ESolver *esolver, ComputedFr
     }
     throw_if_any_rank_failed(local_failed, local_message);
     computed.forces_present = true;
+}
+
+void compute_forces(UnitCell &ucell, ModuleESolver::ESolver *esolver, ComputedFrame &computed)
+{
+    ModuleBase::matrix force;
+    try
+    {
+        esolver->cal_force(ucell, force);
+    }
+    catch (const std::exception &exc)
+    {
+        fail_during_collective_stage("cal_force", exc.what());
+    }
+    catch (...)
+    {
+        fail_during_collective_stage("cal_force", "unknown socket force failure");
+    }
+    store_forces(ucell, force, computed);
 }
 
 void compute_stress(UnitCell &ucell, ModuleESolver::ESolver *esolver, ComputedFrame &computed)
@@ -346,12 +360,13 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
         step.two_fermi = session.system->two_fermi;
         active_step = &step;
     }
-    const SocketCP::ScopedElectronicStep binding(session.electronic_slot, active_step);
+    double electronic_energy_ry = 0.0;
+    ModuleBase::matrix electronic_force;
 #ifdef __JSON
     // Each POSDATA frame is one electronic-structure output step.
     Json::init_output_array_obj();
 #endif
-    run_esolver_for_positions(session, payload.positions, active_step);
+    run_esolver_for_positions(session, payload.positions, active_step, electronic_energy_ry, electronic_force);
 
     ComputedFrame computed;
     computed.scf_converged = all_ranks_converged(session.esolver->conv_esolver);
@@ -364,10 +379,30 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
         ModuleBase::WARNING(
             "ABACUS socket", "SCF did not converge; returning the available frame and marking it in i-PI extras.");
     }
-    compute_energy_hartree(session.esolver, computed, ofs_running);
+    if (session.cp.enabled)
+    {
+        computed.energy_hartree = electronic_energy_ry * kRyToHartree;
+        if (is_root())
+        {
+            ofs_running << " ABACUS socket return energy " << electronic_energy_ry << " Ry, "
+                        << electronic_energy_ry * ModuleBase::Ry_to_eV << " eV, " << computed.energy_hartree << " Ha"
+                        << std::endl;
+        }
+    }
+    else
+    {
+        compute_energy_hartree(session.esolver, computed, ofs_running);
+    }
     if (session.inp->cal_force)
     {
-        compute_forces(*session.ucell, session.esolver, computed);
+        if (session.cp.enabled)
+        {
+            store_forces(*session.ucell, electronic_force, computed);
+        }
+        else
+        {
+            compute_forces(*session.ucell, session.esolver, computed);
+        }
     }
     if (session.inp->cal_stress)
     {

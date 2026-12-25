@@ -19,6 +19,11 @@ namespace vdw
 struct VdwResult;
 }
 
+namespace elecstate
+{
+struct ElectronicStep;
+}
+
 //! The First-Principles (FP) Energy Solver Class
 /**
  * This class represents components that needed in
@@ -59,6 +64,9 @@ class ESolver_FP : public ESolver
 
     //! These pointers will be deleted in the free_pointers() function every ion step.
     elecstate::ElecState *pelec = nullptr; ///< Electronic states
+
+    //! Non-owning state for one explicit electronic-step evaluation.
+    elecstate::ElectronicStep *electronic_step_ = nullptr;
 
     //! K points in Brillouin zone
     K_Vectors kv;
