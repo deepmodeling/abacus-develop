@@ -29,12 +29,6 @@ toW90_LCAO_IN_PW::toW90_LCAO_IN_PW(
 {
 }
 
-toW90_LCAO_IN_PW::~toW90_LCAO_IN_PW()
-{
-    delete psi_initer_;
-    delete psi;   
-}
-
 void toW90_LCAO_IN_PW::calculate(
     UnitCell& ucell,
     const ModuleBase::matrix& ekb,
@@ -48,28 +42,7 @@ void toW90_LCAO_IN_PW::calculate(
 {
     this->ParaV = pv;
 
-    Structure_Factor* sf_ptr = const_cast<Structure_Factor*>(&sf);
-    ModulePW::PW_Basis_K* wfcpw_ptr = const_cast<ModulePW::PW_Basis_K*>(wfcpw);
-    using NaoInitCd = psi_init_nao<std::complex<double>>;
-    delete this->psi_initer_;
-    std::unique_ptr<NaoInitCd> nao_initer(new NaoInitCd());
-    nao_initer->prepare_params(nqx_, dq_, nspin_, PARAM.inp.orbital_dir);
-    this->psi_initer_ = nao_initer.release();
-    this->psi_initer_->initialize(sf_ptr, wfcpw_ptr, &ucell, kv.ik2iktot, 1, GlobalV::MY_RANK,
-                                  npol_, nbands_);
-    this->psi_initer_->tabulate();
-    delete this->psi;
-    const int nks_psi = (PARAM.inp.calculation == "nscf" && PARAM.inp.mem_saver == 1)? 1 : wfcpw->nks;
-    const int nks_psig = (PARAM.inp.basis_type == "pw")? 1 : nks_psi;
-    const int nbands_actual = this->psi_initer_->nbands_start();
-    using PsiCdCpu = psi::Psi<std::complex<double>, base_device::DEVICE_CPU>;
-    std::unique_ptr<PsiCdCpu> psi_new(new PsiCdCpu(nks_psig,
-                                                   nbands_actual,
-                                                   wfcpw->npwk_max*npol_,
-                                                   kv.ngk,
-                                                   true));
-    this->psi = psi_new.release();
-    read_nnkp(ucell,kv);
+    read_nnkp(ucell, kv);
 
     if (nspin_ == 2)
     {
@@ -87,7 +60,7 @@ void toW90_LCAO_IN_PW::calculate(
         }
     }
 
-    std::unique_ptr<psi::Psi<std::complex<double>>> unk_inLcao = get_unk_from_lcao(ucell,*psi, wfcpw, kv);
+    std::unique_ptr<psi::Psi<std::complex<double>>> unk_inLcao = get_unk_from_lcao(ucell, sf, *psi, wfcpw, kv);
 
     if (out_wannier_eig)
     {
@@ -123,13 +96,29 @@ void toW90_LCAO_IN_PW::calculate(
 
 std::unique_ptr<psi::Psi<std::complex<double>>> toW90_LCAO_IN_PW::get_unk_from_lcao(
     const UnitCell& ucell,
+    const Structure_Factor& sf,
     const psi::Psi<std::complex<double>>& psi_in,
     const ModulePW::PW_Basis_K* wfcpw,
-    const K_Vectors& kv
-)
+    const K_Vectors& kv)
 {
-    // init
-    int npwx = wfcpw->npwk_max;
+    // Each spinor coefficient pair (2*iw, 2*iw+1) multiplies the same
+    // spatial NAO. The spin-rotated initialization basis has a different
+    // row order and already contains spin amplitudes.
+    const int components = nspin_ == 4 ? 2 : 1;
+    psi_init_nao<std::complex<double>> spatial_nao;
+    spatial_nao.prepare_params(nqx_, dq_, 1, PARAM.inp.orbital_dir);
+    // Request one polarization with no random band padding.
+    spatial_nao.initialize(&sf, wfcpw, &ucell, kv.ik2iktot, 1, GlobalV::MY_RANK, 1, 0);
+    const int num_orbitals = spatial_nao.nbands_start();
+    if (npol_ != components || num_orbitals * components != PARAM.globalv.nlocal)
+    {
+        ModuleBase::WARNING_QUIT("toW90_LCAO_IN_PW::get_unk_from_lcao",
+                                 "Spatial NAO count does not match the LCAO spin layout");
+    }
+    spatial_nao.tabulate();
+
+    const int npwx = wfcpw->npwk_max;
+    ModuleBase::ComplexMatrix orbital_in_G(num_orbitals, npwx);
     using PsiCd = psi::Psi<std::complex<double>>;
     std::unique_ptr<PsiCd> unk_inLcao(new PsiCd(num_kpts,
                                                 num_bands,
@@ -141,8 +130,7 @@ std::unique_ptr<psi::Psi<std::complex<double>>> toW90_LCAO_IN_PW::get_unk_from_l
     for (int ik = 0; ik < num_kpts; ik++)
     {
         int npw = kv.ngk[ik];
-        ModuleBase::ComplexMatrix orbital_in_G(PARAM.globalv.nlocal, npwx*npol_);
-        nao_G_expansion(ik, wfcpw, orbital_in_G);
+        spatial_nao.init_psig(orbital_in_G.c, ik);
 
         ModuleBase::ComplexMatrix lcao_wfc_global;
         get_lcao_wfc_global_ik(ik, psi_in, lcao_wfc_global);
@@ -153,7 +141,7 @@ std::unique_ptr<psi::Psi<std::complex<double>>> toW90_LCAO_IN_PW::get_unk_from_l
             {
                 for (int ig = 0; ig < npw; ig++)
                 {
-                    for (int iw = 0; iw < PARAM.globalv.nlocal; iw++)
+                    for (int iw = 0; iw < num_orbitals; iw++)
                     {
                         (*unk_inLcao)(ik, ib, ig) +=  lcao_wfc_global(ib, iw) * orbital_in_G(iw, ig);
                     }
@@ -179,8 +167,7 @@ std::unique_ptr<psi::Psi<std::complex<double>>> toW90_LCAO_IN_PW::get_unk_from_l
             {
                 for (int ig = 0; ig < npw; ig++)
                 {
-                    int basis_num = PARAM.globalv.nlocal / 2;
-                    for (int iw = 0; iw < basis_num; iw++)
+                    for (int iw = 0; iw < num_orbitals; iw++)
                     {
                         (*unk_inLcao)(ik, ib, ig) +=  lcao_wfc_global(ib, 2*iw) * orbital_in_G(iw, ig);
                         (*unk_inLcao)(ik, ib, ig+npwx) +=  lcao_wfc_global(ib, 2*iw+1) * orbital_in_G(iw, ig);
@@ -211,26 +198,6 @@ std::unique_ptr<psi::Psi<std::complex<double>>> toW90_LCAO_IN_PW::get_unk_from_l
 #endif
 
     return unk_inLcao;
-}
-
-void toW90_LCAO_IN_PW::nao_G_expansion(
-    const int& ik,
-    const ModulePW::PW_Basis_K* wfcpw,
-    ModuleBase::ComplexMatrix& psi
-)
-{
-    int npwx = wfcpw->npwk_max;
-    this->psi->fix_k(ik);
-    this->psi_initer_->init_psig(this->psi->get_pointer(), ik);
-    int nbands = PARAM.globalv.nlocal;
-    int nbasis = npwx*npol_;
-    for (int ib = 0; ib < nbands; ib++)
-    {
-        for (int ig = 0; ig < nbasis; ig++)
-        {
-            psi(ib, ig) = this->psi->operator()(ib, ig);
-        }
-    }
 }
 
 void toW90_LCAO_IN_PW::get_lcao_wfc_global_ik(
