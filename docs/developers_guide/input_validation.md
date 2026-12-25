@@ -59,15 +59,14 @@ information the default requires:
 INPUT-reading rank (probed lazily when `device` resolves to `gpu`), and the
 process count supplied through `Parameter::set_pal_param`. These facts do not
 select a default by themselves.
-Declare a constant with `InputDefault(stage, value)`, a parameter reference with
-`InputDefault::from_parameter(stage, name)`, or the execution process count with
-`InputDefault::process_count(stage)`. The process-count expression also accepts
-explicit zero as its documented automatic option. For example, the declaration
-for `md_plast` inherits the resolved pressure when omitted:
-
-```cpp
-item.default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
-```
+Declare constants with `InputDefault(stage, value)` and references or arithmetic
+with `InputDefault::formula(stage, expr)`. The same declaration drives dependency
+tracking, evaluation and the default shown in `--help`, YAML and the manual.
+INPUT accepts only scalar values for these parameters. References preserve their
+scalar type. Arithmetic supports `+`, `-`, `*`, `/` and parentheses and must yield
+a finite real number. Document any sentinel that requests an automatic default.
+When two parameters can be inferred from each other, read the reverse conversion
+from a snapshot of explicit requests to avoid a dependency cycle.
 
 The reader parses all explicit tokens before resolution. The graph checks its
 schema and resolves stages in the order above, visiting dependencies before
