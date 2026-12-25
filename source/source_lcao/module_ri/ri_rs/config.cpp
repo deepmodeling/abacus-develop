@@ -176,6 +176,7 @@ LinearConfig::LinearConfig(const char* spec)
         else if (key == "tol") tol = parse_positive(key, value);
         else if (key == "ftol") force_tol = parse_positive(key, value);
         else if (key == "tail") tail = parse_positive(key, value);
+        else if (key == "mix") mix_operator = parse_flag(key, value);
         else if (key == "it") max_iter = parse_count(key, value);
         else throw std::invalid_argument("unknown linear option " + key);
     }

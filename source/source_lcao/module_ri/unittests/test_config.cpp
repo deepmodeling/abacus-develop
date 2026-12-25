@@ -54,6 +54,9 @@ TEST(RirsConfig, OptionsAreIndependentAndFullyConsumed)
     EXPECT_NO_THROW(split.validate(true, 0.));
     EXPECT_THROW(split.validate(false, .5), std::invalid_argument);
     const rirs::RirsConfig local("alpha=4,linear=atom:it=100:ftol=1e-7");
+    EXPECT_FALSE(local.linear.mix_operator);
+    EXPECT_TRUE(rirs::RirsConfig("alpha=4,linear=cell:mix=1").linear.mix_operator);
+    EXPECT_THROW(rirs::RirsConfig("alpha=4,linear=atom:mix=2"), std::invalid_argument);
     EXPECT_NO_THROW(local.validate(true, .11));
     EXPECT_THROW(local.validate(false, .11), std::invalid_argument);
     EXPECT_THROW(local.validate(true, 0.), std::invalid_argument);

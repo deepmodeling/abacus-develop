@@ -1,5 +1,7 @@
 #include "../ri_rs/kernels.h"
 #include "../ri_rs/local_fit.h"
+#include "../ri_rs/linear_coefficients.h"
+#include "linear_fixture.h"
 #include "../ri_rs/distributed_matrix.h"
 #include "source_base/module_external/blacs_connector.h"
 #include <cmath>
@@ -85,10 +87,53 @@ class LocalFit : public ::testing::Test
         solver.factor_v_diagonals(layout);
     }
 
+    double run_fit(bool warm, double tolerance, Row* h, SparseBlocks* metric, Row* forces)
+    {
+        using namespace rirs::linear;
+        const Row empty(4, 0.);
+        const Row& contribution = layout.rank ? empty : density;
+        const SpinBlocks spin = spin_blocks(geometry.ao, contribution);
+        const AtomPairs all = density_pairs(spin, 2, MPI_COMM_WORLD);
+        const DensityBlocks d(geometry.ao, spin, all, all, MPI_COMM_WORLD);
+        const AtomPairs requested = fock_pairs(all, all);
+        FockBlocks fock(geometry.ao, requested, all);
+        NodeValues coeff;
+        if (!c.empty())
+            coeff.publish(c.size(), MPI_COMM_WORLD, [&](double* dst, int rank, int) {
+                if (!rank) std::copy(c.begin(), c.end(), dst);
+            });
+        Row local;
+        for (int b : layout.local_blocks)
+            local.insert(local.end(), y.begin() + layout.c_offsets[b], y.begin() + layout.c_offsets[b + 1]);
+        const std::function<void()> collect = [&]() {
+            if (coeff.size()) c.assign(coeff.data(), coeff.data() + coeff.size());
+            if (!h) return;
+            SpinBlocks out;
+            fock.finish(spin, MPI_COMM_WORLD, out);
+            // The analytical adjoint in this two-site problem is symmetric.
+            for (int a = 0; a < 2; ++a)
+                for (int b = 0; b < 2; ++b)
+                    (*h)[a + 2 * b] -= 0.5 * out.at(a).at({b, {0, 0, 0}})(0, 0);
+        };
+        FockBlocks* adjoint = h ? &fock : nullptr;
+        double energy = 0.;
+        try
+        {
+            energy = solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg, sx, d, local, coeff,
+                                                      warm, tolerance, MPI_COMM_WORLD, adjoint, metric, forces);
+        }
+        catch (...)
+        {
+            collect();
+            throw;
+        }
+        collect();
+        return energy;
+    }
+
     double solve(bool warm, double tolerance)
     {
-        return solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg, sx, density,
-                                              y, c, warm, tolerance, MPI_COMM_WORLD, nullptr, nullptr, nullptr);
+        return run_fit(warm, tolerance, nullptr, nullptr, nullptr);
     }
 
     // With X = I the restricted system has diagonal block A = (1+ridge) V_00
@@ -149,8 +194,7 @@ class LocalFit : public ::testing::Test
         const bool warm = !previous.empty();
         try
         {
-            solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg, sx, density,
-                                           y, c, warm, cfg.force_tol, MPI_COMM_WORLD, &h, &metric, &forces);
+            run_fit(warm, cfg.force_tol, &h, &metric, &forces);
             FAIL() << "unconverged local fit returned an energy";
         }
         catch (const std::runtime_error& ex)
@@ -203,9 +247,7 @@ TEST_F(LocalFit, ZeroRhsReplacesWarmCoefficientsAndZerosMetricAdjoints)
     density.assign(4, 0.0);
     SparseBlocks metric;
     Row h(4, 0.0);
-    const double energy = solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg,
-                                                         sx, density, y, c, true, cfg.force_tol,
-                                                         MPI_COMM_WORLD, &h, &metric, nullptr);
+    const double energy = run_fit(true, cfg.force_tol, &h, &metric, nullptr);
     EXPECT_DOUBLE_EQ(energy, 0.0);
     EXPECT_EQ(c, Row(4, 0.0));
     EXPECT_EQ(h, Row(4, 0.0));
@@ -259,9 +301,7 @@ TEST_F(LocalFit, CoupledFitReturnsDensityAndMetricAdjoints)
     factor(cross);
     Row h(4);
     SparseBlocks metric;
-    const double energy = solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg,
-                                                         sx, density, y, c, false, cfg.force_tol,
-                                                         MPI_COMM_WORLD, &h, &metric, nullptr);
+    const double energy = run_fit(false, cfg.force_tol, &h, &metric, nullptr);
     check_fit(energy);
     const Row coeff = exact();
     ASSERT_EQ(metric.size(), layout.local_blocks.size());
@@ -341,4 +381,35 @@ TEST_F(LocalFit, SquaredGramAndRidgeAdjoint)
     EXPECT_NEAR(q, 1e-32 + ridge * 1e-30, 1e-46);
     EXPECT_NEAR(w, -1e-16 * w_host[0], 1e-29);
 }
+
+TEST(LocalFitPanels, OwnerOnlyRhsAcrossCoefficientPanels)
+{
+    using namespace rirs::linear;
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("test", MPI_COMM_WORLD);
+    constexpr size_t panel = 1u << 20;
+    rirs::LinearLayout layout;
+    layout.c_offsets = {0, 3, panel + 2, panel + 5};
+    layout.c_total = layout.c_offsets.back();
+    for (int b = 0; b < 3; ++b)
+        if (b % 2 % world.size() == world.rank()) layout.local_blocks.push_back(b);
+
+    rirs::Row rhs;
+    CoefficientPanels::reduce_y(layout, MPI_COMM_WORLD, [&](size_t start, size_t length, double* dst) {
+        for (size_t i = 0; i < length; ++i) dst[i] = world.rank() == 0 ? double(start + i) : 0.;
+    }, rhs);
+    size_t expected = 0;
+    for (int b : layout.local_blocks)
+    {
+        EXPECT_EQ(rhs.at(expected), layout.c_offsets[b]);
+        expected += layout.c_offsets[b + 1] - layout.c_offsets[b];
+        EXPECT_EQ(rhs.at(expected - 1), layout.c_offsets[b + 1] - 1);
+    }
+    EXPECT_EQ(rhs.size(), expected);
+    NodeValues published;
+    CoefficientPanels::publish(layout, MPI_COMM_WORLD, rhs, published);
+    ASSERT_EQ(published.size(), layout.c_total);
+    for (size_t i : {size_t(0), size_t(2), size_t(3), panel - 1, panel, panel + 1, panel + 2, panel + 4})
+        EXPECT_DOUBLE_EQ(published.data()[i], i);
+}
+
 } // namespace

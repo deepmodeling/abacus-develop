@@ -1,4 +1,5 @@
 #include "local_fit.h"
+#include "linear_coefficients.h"
 #include "distributed_matrix.h"
 #include "distribution.h"
 #include "kernels.h"
@@ -44,22 +45,6 @@ double dot(const Row& a, const Row& b, MPI_Comm comm)
     for (size_t i = 0; i < a.size(); ++i) sum += a[i] * b[i];
     sum_matrix(&sum, 1, comm);
     return sum;
-}
-
-void gather(const LinearLayout& layout, const Row& local, Row& global, MPI_Comm comm)
-{
-    global.assign(layout.c_total, 0.0);
-    size_t pos = 0;
-    for (int block : layout.local_blocks)
-    {
-        const size_t start = layout.c_offsets[block];
-        const size_t length = layout.c_offsets[block + 1] - start;
-        const double* src = local.data() + pos;
-        double* dst = global.data() + start;
-        std::copy_n(src, length, dst);
-        pos += length;
-    }
-    sum_matrix(global.data(), global.size(), comm);
 }
 } // namespace
 
@@ -119,15 +104,7 @@ void BlockPCGSolver::factor_v_diagonals(const LinearLayout& layout) try
     work.clear();
     const size_t budget = available_elements();
     if (!v_pool.count || v_pool.count > budget / 3) return;
-    v_pool.device.reserve(v_pool.count);
-    for (size_t i = 0; i < nlocal; ++i)
-    {
-        for (size_t k = 0; k < v_blocks[i].size(); ++k)
-        {
-            double* dst = v_pool.device.data + v_pool.offsets[i][k];
-            distributed::upload(dst, v_blocks[i][k].data(), v_blocks[i][k].size());
-        }
-    }
+    v_pool.upload(v_blocks);
     SparseBlocks().swap(v_blocks);
 }
 catch (const std::exception& error)
@@ -174,19 +151,21 @@ struct FitOperator
                 cublasHandle_t blas) : factors(factors), layout(layout), cfg(cfg), blas(blas) {}
 
     // Only the diagonal of the squared Gram matrix receives the ridge correction.
-    void build(const Geometry& geometry, const SparseX& sx, const Row& density)
+    void build(const Geometry& geometry, const SparseX& sx, const DensityBlocks& density)
     {
         BlockPool& pool = factors.gram_pool;
         lq.reserve(factors.lq_count);
         lv.reserve(factors.lv_count);
         if (!layout.local_blocks.empty()) search.reserve(layout.c_total);
         const size_t budget = available_elements();
+        if (pool.count <= budget) pool.device.reserve(pool.count);
+        else gram.resize(layout.local_blocks.size());
         if (pool.count <= budget / 2)
         {
-            pool.device.reserve(pool.count);
             q.reserve(pool.count);
+            BlockPool& v = factors.v_pool;
+            if (!v.device.data && v.count <= budget - 2 * pool.count) v.upload(factors.v_blocks);
         }
-        else gram.resize(layout.local_blocks.size());
 
         const double one = 1.0;
         const double zero = 0.0;
@@ -203,17 +182,20 @@ struct FitOperator
             const std::vector<int>& neighbors = layout.q_nbrs[block];
             const LocalAOs left = ao_union(geometry, sx, layout, {block});
             const LocalAOs right = ao_union(geometry, sx, layout, neighbors);
-            const Row sub = pack_density(geometry, density, left, right);
-            d.load(sub);
             pack_block_x(sx, g, left, host);
             x.load(host);
             const int m = left.width();
             const int n = right.width();
             const size_t elements = size_t(g.nrows) * n;
             xd.reserve(elements);
-            if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, g.nrows, n, m, &one,
-                            x.data, g.nrows, d.data, m, &zero, xd.data, g.nrows) != CUBLAS_STATUS_SUCCESS)
-                throw std::runtime_error("RI-RS local XD GEMM");
+            ao_panels(right.offsets, [&](size_t first, size_t last, int width) {
+                density.pack(left.atoms, left.offsets, right.atoms, right.offsets, first, last, host);
+                d.load(host);
+                double* dst = xd.data + size_t(g.nrows) * right.offsets[first];
+                if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, g.nrows, width, m, &one,
+                                x.data, g.nrows, d.data, m, &zero, dst, g.nrows) != CUBLAS_STATUS_SUCCESS)
+                    throw std::runtime_error("RI-RS local XD GEMM");
+            });
 
             if (!pool.device.data) gram[i].resize(neighbors.size());
             for (size_t k = 0; k < neighbors.size(); ++k)
@@ -221,11 +203,8 @@ struct FitOperator
                 const BlockInfo& h = layout.blocks[neighbors[k]];
                 const size_t count = size_t(g.nrows) * h.nrows;
                 const size_t offset = pool.offsets[i][k];
-                if (!pool.device.data)
-                {
-                    g_tile.reserve(count);
-                    q_tile.reserve(count);
-                }
+                if (!pool.device.data) g_tile.reserve(count);
+                if (!q.data) q_tile.reserve(count);
                 double* gp = pool.device.data ? pool.device.data + offset : g_tile.data;
                 double* qp = q.data ? q.data + offset : q_tile.data;
                 pack_block_x(sx, h, right, host);
@@ -234,7 +213,7 @@ struct FitOperator
                                 xd.data, g.nrows, x.data, h.nrows, &zero, gp, g.nrows) != CUBLAS_STATUS_SUCCESS)
                     throw std::runtime_error("RI-RS local Gram GEMM");
                 const bool diagonal = neighbors[k] == block;
-                linear_square_gram(g.nrows, h.nrows, diagonal, cfg.ridge, gp, qp);
+                if (q.data || diagonal) linear_square_gram(g.nrows, h.nrows, diagonal, cfg.ridge, gp, qp);
                 if (!pool.device.data)
                 {
                     gram[i][k].resize(count);
@@ -252,12 +231,21 @@ struct FitOperator
         }
     }
 
-    ~FitOperator() { factors.gram_pool.device.clear(); }
-
-    void action(const Row& coefficients, Row& output)
+    ~FitOperator()
     {
-        if (layout.local_blocks.empty()) return;
-        search.load(coefficients);
+        factors.gram_pool.device.clear();
+        if (!factors.v_blocks.empty()) factors.v_pool.device.clear();
+    }
+
+    void action(Row& owned, Row& output, MPI_Comm comm)
+    {
+        CoefficientPanels::gather(layout, comm, owned, [&](size_t first, size_t length, const double* panel) {
+            if (!layout.local_blocks.empty())
+            {
+                double* dst = search.data + first;
+                distributed::upload(dst, panel, length);
+            }
+        });
         const double one = 1.0;
         const double zero = 0.0;
         size_t pos = 0;
@@ -281,8 +269,8 @@ struct FitOperator
                 else
                 {
                     const bool diagonal = h == block;
-                    g_tile.load(gram[i][k]);
-                    linear_square_gram(ng, nh, diagonal, cfg.ridge, g_tile.data, q_tile.data);
+                    const double* gp = factors.gram_pool.read(i, k, gram, g_tile);
+                    linear_square_gram(ng, nh, diagonal, cfg.ridge, gp, q_tile.data);
                     squared = q_tile.data;
                 }
                 const size_t count = size_t(nh) * pg;
@@ -335,16 +323,13 @@ struct FitOperator
         }
     }
 
-    FitStatus solve(const Row& rhs, const Row& previous, bool warm, double tolerance, MPI_Comm comm, Row& candidate)
+    FitStatus solve(const Row& y, const NodeValues& previous, bool warm, double tolerance, MPI_Comm comm, Row& c)
     {
-        Row y;
-        Row c;
         for (int block : layout.local_blocks)
         {
             const size_t begin = layout.c_offsets[block];
             const size_t end = layout.c_offsets[block + 1];
-            y.insert(y.end(), rhs.begin() + begin, rhs.begin() + end);
-            if (warm) c.insert(c.end(), previous.begin() + begin, previous.begin() + end);
+            if (warm) c.insert(c.end(), previous.data() + begin, previous.data() + end);
         }
         const size_t count = y.size();
         if (!warm) c.resize(count);
@@ -363,8 +348,7 @@ struct FitOperator
             if (verify)
             {
                 // Recompute the true residual from the assembled candidate before acceptance.
-                gather(layout, c, candidate, comm);
-                if (warm || fit.iterations) action(candidate, ap);
+                if (warm || fit.iterations) action(c, ap, comm);
                 for (size_t i = 0; i < count; ++i) r[i] = y[i] - ap[i];
                 fit.relative_residual = std::sqrt(dot(r, r, comm)) / norm;
                 if (!std::isfinite(fit.relative_residual)) return fit;
@@ -397,8 +381,7 @@ struct FitOperator
             rz = next;
             #pragma omp parallel for
             for (size_t i = 0; i < count; ++i) p[i] = z[i] + beta * p[i];
-            gather(layout, p, candidate, comm);
-            action(candidate, ap);
+            action(p, ap, comm);
             const double curvature = dot(p, ap, comm);
             if (!std::isfinite(curvature)) return fit;
             if (curvature <= 0.0)
@@ -425,12 +408,13 @@ struct FitOperator
 
 double BlockPCGSolver::solve_and_differentiate(const Geometry& g, const LocalBasis& basis, const Points& points,
                                                double cutoff, const LinearLayout& layout, const LinearConfig& cfg,
-                                               const SparseX& sx, const Row& d, const Row& y,
-                                               Row& c, bool warm_start, double tolerance,
-                                               MPI_Comm comm, Row* h, SparseBlocks* metric, Row* forces)
+                                               const SparseX& sx, const DensityBlocks& d, const Row& y,
+                                               NodeValues& c, bool warm_start, double tolerance,
+                                               MPI_Comm comm, FockBlocks* h, SparseBlocks* metric, Row* forces)
 {
     // Decide on one path for all owners, including ranks without any blocks.
-    const bool invalid = y.size() != layout.c_total || !(tolerance > 0.0) || !std::isfinite(tolerance);
+    const size_t owned = CoefficientPanels::owned_count(layout);
+    const bool invalid = y.size() != owned || !(tolerance > 0.0) || !std::isfinite(tolerance);
     const bool nonzero = std::any_of(y.begin(), y.end(), [](double v) { return v != 0.0; });
     const bool cold = !warm_start || c.size() != layout.c_total;
     double flags[] = {double(invalid), double(nonzero), double(cold)};
@@ -454,11 +438,13 @@ double BlockPCGSolver::solve_and_differentiate(const Geometry& g, const LocalBas
                 }
             }
         }
-        c.assign(layout.c_total, 0.0);
+        Row zeros(owned);
+        CoefficientPanels::publish(layout, comm, zeros, c);
         return 0.0;
     }
 
-    Row candidate;
+    Row local;
+    NodeValues candidate;
     FitStatus fit;
     try
     {
@@ -466,7 +452,8 @@ double BlockPCGSolver::solve_and_differentiate(const Geometry& g, const LocalBas
         FitOperator op(*this, layout, cfg, work.handle);
         op.build(g, sx, d);
         const bool warm = !flags[2];
-        fit = op.solve(y, c, warm, tolerance, comm, candidate);
+        fit = op.solve(y, c, warm, tolerance, comm, local);
+        if (fit.reason == FitStatus::converged) CoefficientPanels::publish(layout, comm, local, candidate);
         if (fit.reason == FitStatus::converged && (h || metric || forces))
         {
             op.q.clear();
@@ -489,7 +476,7 @@ double BlockPCGSolver::solve_and_differentiate(const Geometry& g, const LocalBas
         throw;
     }
     fit.require_convergence(tolerance);
-    c.swap(candidate);
+    c = std::move(candidate);
     return fit.energy;
 }
 } // namespace linear

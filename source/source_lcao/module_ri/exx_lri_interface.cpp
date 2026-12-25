@@ -122,6 +122,8 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
         try
         {
             if (!ri_rs_config) ri_rs_config = std::make_shared<const rirs::RirsConfig>(input.exx_rirs);
+            if (ri_rs_config->linear.mix_operator && (!info_global.separate_loop || info_global.mixing_beta_for_loop1 != 1.))
+                throw std::invalid_argument("RI-RS linear operator mixing requires a separate loop and exx_mixing_beta=1");
             const size_t kernels = ex.exx_objs.size();
             rirs::check_exchange(input, kernels, write_cv);
             const bool real = std::is_same<Tdata, double>::value;

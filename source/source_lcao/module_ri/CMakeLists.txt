@@ -49,6 +49,7 @@ if(ENABLE_LIBRI)
           ri_rs/coulomb_kernels.cu
           ri_rs/coulomb_projection.cpp
           ri_rs/fine.cu
+          ri_rs/local_adjoint.cpp
           ri_rs/local_domains.cpp
           ri_rs/local_fit.cpp
           ri_rs/local_quadrature.cpp

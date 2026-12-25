@@ -255,51 +255,6 @@ LocalAOs ao_union(const Geometry& g, const SparseX& sx, const LinearLayout& layo
     return LocalAOs(g, std::move(atoms));
 }
 
-// Visit the same column-major spans to gather D and scatter its adjoint.
-template<class Operation>
-static void ao_spans(const Geometry& g, const LocalAOs& rows, const LocalAOs& cols, Operation visit)
-{
-    const int m = g.ao.back();
-    #pragma omp parallel for schedule(static)
-    for (size_t block = 0; block < cols.atoms.size(); ++block)
-    {
-        const int b = cols.atoms[block];
-        for (int j = 0; j < g.width(b); ++j)
-        {
-            const size_t global = size_t(g.ao[b] + j) * m;
-            const size_t local = size_t(cols.offsets[block] + j) * rows.width();
-            for (size_t i = 0; i < rows.atoms.size(); ++i)
-            {
-                const int a = rows.atoms[i];
-                const size_t src = global + g.ao[a];
-                const size_t dst = local + rows.offsets[i];
-                const int width = g.width(a);
-                visit(src, dst, width);
-            }
-        }
-    }
-}
-
-Row pack_density(const Geometry& g, const Row& d, const LocalAOs& rows, const LocalAOs& cols)
-{
-    const size_t count = size_t(rows.width()) * cols.width();
-    Row packed(count);
-    ao_spans(g, rows, cols, [&](size_t global, size_t local, int length) {
-        const double* src = d.data() + global;
-        double* dst = packed.data() + local;
-        std::copy_n(src, length, dst);
-    });
-    return packed;
-}
-
-void scatter_exchange(const Geometry& g, const Row& submatrix, const LocalAOs& rows,
-                      const LocalAOs& cols, Row& h)
-{
-    ao_spans(g, rows, cols, [&](size_t global, size_t local, int length) {
-        for (int i = 0; i < length; ++i) h[global + i] += submatrix[local + i];
-    });
-}
-
 bool SamplePanel::next(const SparseX& sx, const BlockInfo& block)
 {
     constexpr int max_rows = 2048;

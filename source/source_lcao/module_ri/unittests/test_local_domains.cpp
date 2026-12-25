@@ -1,4 +1,5 @@
 #include "../ri_rs/local_domains.h"
+#include "linear_fixture.h"
 #include <limits>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -229,16 +230,31 @@ TEST(LocalDomains, SparseRowsAndAdjointShareColumnOrdering)
     const LocalAOs columns = ao_union(g, sx, layout, {1});
     rirs::Row density(36);
     for (size_t i = 0; i < density.size(); ++i) density[i] = i;
-    const rirs::Row sub = pack_density(g, density, orbitals, columns);
+    const SpinBlocks spin = spin_blocks(g.ao, density);
+    const AtomPairs present = density_pairs(spin, g.type.size(), MPI_COMM_SELF);
+    AtomPairs products(g.type.size());
+    products.include(orbitals.atoms, columns.atoms);
+    const DensityBlocks d(g.ao, spin, present, products, MPI_COMM_SELF);
+    rirs::Row sub;
+    const size_t count = columns.atoms.size();
+    d.pack(orbitals.atoms, orbitals.offsets, columns.atoms, columns.offsets, 0, count, sub);
     const rirs::Row reference = {18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 33, 34, 35};
     EXPECT_EQ(sub, reference);
-    rirs::Row exchange(36, 1);
-    scatter_exchange(g, sub, orbitals, columns, exchange);
-    for (int i = 0; i < 36; ++i)
-    {
-        const double value = i >= 18 && i % 6 != 2 ? i + 1 : 1;
-        EXPECT_EQ(exchange[i], value);
-    }
+    const AtomPairs requested = fock_pairs(present, products);
+    FockBlocks fock(g.ao, requested, products);
+    fock.accumulate(orbitals.atoms, orbitals.offsets, columns.atoms, columns.offsets, 0, count, sub.data());
+    SpinBlocks out;
+    fock.finish(spin, MPI_COMM_SELF, out);
+    for (int a = 0; a < 4; ++a)
+        for (int b = 0; b < 4; ++b)
+            for (int i = g.ao[a]; i < g.ao[a + 1]; ++i)
+                for (int j = g.ao[b]; j < g.ao[b + 1]; ++j)
+                {
+                    const double forward = j >= 3 && i != 2 ? i + 6 * j : 0;
+                    const double reverse = i >= 3 && j != 2 ? j + 6 * i : 0;
+                    const RI::Tensor<double>& h = out.at(a).at({b, {0, 0, 0}});
+                    EXPECT_EQ(h(i - g.ao[a], j - g.ao[b]), -forward - reverse);
+                }
 }
 
 TEST(LocalDomains, PanelsKeepAtomRowsTogether)

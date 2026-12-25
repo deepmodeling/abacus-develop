@@ -159,10 +159,6 @@ struct LocalAOs
 LocalAOs ao_union(const Geometry& g, const SparseX& sx, const LinearLayout& layout,
                   const std::vector<int>& blocks);
 
-Row pack_density(const Geometry& g, const Row& d, const LocalAOs& rows, const LocalAOs& cols);
-void scatter_exchange(const Geometry& g, const Row& submatrix, const LocalAOs& rows,
-                      const LocalAOs& cols, Row& h);
-
 // Row panels never split an atom. The fit also packs a whole block as one panel.
 struct SamplePanel
 {

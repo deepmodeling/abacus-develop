@@ -1,4 +1,7 @@
 #include "exx_lri_interface.h"
+#ifdef __CUDA
+#include "ri_rs/gamma_exchange.h"
+#endif
 
 #include "source_base/formatter.h"
 #include "source_estate/elecstate_lcao.h"
@@ -136,7 +139,14 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     else
     { // has separate_loop case
         const double ediff = std::abs(etot - etot_last_outer_loop) * ModuleBase::Ry_to_eV;
-        const bool converged = iter == 1 || ediff < scf_ene_thr;
+        bool converged = iter == 1 || ediff < scf_ene_thr;
+#ifdef __CUDA
+        if (ri_rs && ri_rs->linear && ri_rs->config.linear.mix_operator
+            && ri_rs->linear->mixing.require_physical(converged, two_level_step, hybrid_step_))
+        {
+            converged = false;
+        }
+#endif
         if (two_level_step)
             { std::cout << FmtCore::format(" deltaE (eV) from outer loop: %.8e \n", ediff); }
         if (two_level_step == hybrid_step_ || (two_level_step != 0 && converged))

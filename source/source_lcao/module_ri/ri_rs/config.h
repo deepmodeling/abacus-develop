@@ -41,6 +41,7 @@ struct LinearConfig
     double force_tol = 1e-6;
     double tail = 3.8;
     int max_iter = 128;
+    bool mix_operator = false;
 
     explicit LinearConfig(const char* spec);
 };

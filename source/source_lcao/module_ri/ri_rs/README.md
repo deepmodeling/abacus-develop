@@ -60,6 +60,16 @@ A local fit at real Gamma can use
 exx_rirs alpha=6,linear=atom:rq=18:ro=18:it=256:tol=1e-7:ftol=1e-8:tail=3.8,grid=60x974:0:1e-12:becke2:equal:tail=3.8
 ```
 
+Local fitting keeps the required density blocks and converged coefficients
+in read-only storage shared by ranks on a node. Each rank holds its own
+PCG right-hand side and returns symmetric exchange blocks to the original
+density owners. The active density support can still be dense.
+
+Append `:mix=1` to the `linear` value to mix the distributed symmetric
+operator across outer iterations. This requires `exx_separate_loop 1` and
+`exx_mixing_beta 1`. The default is `:mix=0`. A final physical exchange
+update checks convergence after extrapolation.
+
 The `cell` and `cluster` options request spatial blocks, as does `linear=1`.
 For a repeating composition the least populous species determines the block
 count. Recursive coordinate bisection assigns atoms without requiring exact

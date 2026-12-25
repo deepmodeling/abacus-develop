@@ -257,6 +257,22 @@ void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex)
     ex.Eexx=0;
     k.densities.clear();
     k.differentiated=false;
+    if (k.linear)
+    {
+        k.linear->densities.clear();
+        std::unique_ptr<linear::OperatorSlice> op;
+        if (k.config.linear.mix_operator) op.reset(new linear::OperatorSlice(k.ao, k.rank, k.ranks));
+        const double weight = ds.size() == 1 ? 2. : 1.;
+        for (size_t s = 0; s < ds.size(); ++s)
+        {
+            const double value = k.linear->exchange_spin(s, k.points, ds[s], ex.Hexxs[s], k.keep_density,
+                                                         k.comm, op.get());
+            if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
+            ex.Eexx -= weight * value;
+        }
+        if (op) k.linear->mixing.update(*op, ex.Hexxs, k.comm);
+        return;
+    }
     for (size_t s=0;s<ds.size();++s)
     {
         Row d(size_t(m)*m);
@@ -271,8 +287,7 @@ void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex)
             }
         sum_matrix(d.data(),d.size(),k.comm);
         Row h;
-        const double value = k.linear ? k.linear->exchange_spin(s, k.points, d, h, k.keep_density, k.comm)
-                                      : fit_gamma(k, gpu, d, &h, nullptr);
+        const double value = fit_gamma(k, gpu, d, &h, nullptr);
         if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
         ex.Eexx-=(ds.size()==1?2.:1.)*value;
         for (const typename D::value_type::value_type& left : ds[s])
@@ -296,7 +311,7 @@ void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex)
                 ex.Hexxs[s][a][{b, {0, 0, 0}}] = std::move(block);
             }
         }
-        if (k.keep_density || !k.linear) k.densities.push_back(std::move(d));
+        k.densities.push_back(std::move(d));
     }
 }
 template<class D>
@@ -381,13 +396,14 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     if (k.differentiated) return;
     release_ks_solver(k.config.ks_release);
     const size_t nf = size_t(3) * cell.nat;
-    const double spin_factor = k.densities.size() == 1 ? -2. : -1.;
+    const size_t spins = k.linear ? k.linear->densities.size() : k.densities.size();
+    const double spin_factor = spins == 1 ? -2. : -1.;
     Row sum(nf + (k.strain ? 9 : 0));
     if (k.linear)
     {
-        for (size_t s = 0; s < k.densities.size(); ++s)
+        for (size_t s = 0; s < spins; ++s)
         {
-            k.linear->differentiate_spin(s, cv, cell, k.points, k.densities[s],
+            k.linear->differentiate_spin(s, cv, cell, k.points, *k.linear->densities[s],
                                          k.strain, k.radial, k.comm, spin_factor, sum);
         }
     }

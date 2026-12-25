@@ -26,7 +26,8 @@ if(ENABLE_LCAO)
     endif()
     addtest(
       TARGET rirs_gpu
-      LIBS base parameter device abacus::link_libs CUDA::cusparse
+      LIBS base parameter device module_ri_libri_usage abacus::link_libs
+           CUDA::cusparse
       SOURCES ${rirs_host_sources}
               ${rirs_cuda_sources}
               ../../../source_base/test/mpi_test_main.cpp
@@ -66,8 +67,8 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_distribution
     LIBS base parameter device module_ri_libri_usage
-    SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
-            ../../../source_base/test/mpi_test_main.cpp)
+    SOURCES test_exx_distribution.cpp test_linear_blocks.cpp
+            ../exx_distribution.cpp ../../../source_base/test/mpi_test_main.cpp)
   if(MPIEXEC_EXECUTABLE)
     add_test(
       NAME MODULE_RI_exx_distribution_mpi
