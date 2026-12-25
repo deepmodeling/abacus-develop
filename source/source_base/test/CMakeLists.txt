@@ -140,9 +140,6 @@ addtest(
   LIBS parameter base device
   SOURCES opt_cg_test.cpp opt_test_tools.cpp mpi_test_main.cpp)
 
-addtest(TARGET MODULE_BASE_opt_dcsrch SOURCES test_opt_dcsrch.cpp
-                                              ../opt_dcsrch.cpp)
-
 addtest(
   TARGET MODULE_BASE_opt_tn
   LIBS parameter base device

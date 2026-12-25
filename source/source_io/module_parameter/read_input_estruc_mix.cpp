@@ -159,7 +159,8 @@ If SCF convergence is difficult with spin polarization (nspin=2 or nspin=4), try
         item.description = R"(It indicates the mixing dimensions in Pulay or Broyden. Pulay and Broyden method use the density from previous mixing_ndim steps and do a charge mixing based on this density.
 
 For systems that are difficult to converge, one could try increasing the value of 'mixing_ndim' to enhance the stability of the self-consistent field (SCF) calculation.)";
-        item.default_value = "8";
+        const InputValue default_mixing_ndim(8);
+        item.default_rule = InputDefault(InputStage::Numerical, default_mixing_ndim);
         item.unit = "";
         read_sync_int(input.mixing_ndim);
         this->add_item(item);

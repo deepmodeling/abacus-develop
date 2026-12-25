@@ -132,6 +132,9 @@ addtest(
   LIBS parameter base device
   SOURCES test_math_ylmreal.cpp)
 
+addtest(TARGET MODULE_BASE_opt_dcsrch SOURCES test_opt_dcsrch.cpp
+                                              ../opt_dcsrch.cpp)
+
 if(ENABLE_GOOGLEBENCH)
   addtest(
     TARGET MODULE_BASE_perf_sphbes
