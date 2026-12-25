@@ -234,10 +234,10 @@ Lowering `ecutexx` below `ecutrho` discards more Fourier components and can redu
     {
         Input_Item item("exx_batch_size");
         item.domain.set_rule("value>=0");
-        item.annotation = "band chunk width of the EXX batched path, 0 = all bands";
+        item.annotation = "band chunk width of the EXX batched path, 0 = automatic";
         item.category = "Exact Exchange (PW)";
         item.type = "Integer";
-        item.description = "Number of bands processed per round of the EXX batched FFT path. 0 (the default) processes all bands in one round, which is fastest but needs nbands * nxyz work buffers; a positive value processes the bands in chunks of that width, trading some performance for a proportionally smaller memory footprint. The result is independent of the chunking.";
+        item.description = "Number of bands processed per round of the EXX batched FFT path. 0 (the default) automatically selects a cache- and memory-aware band chunk width (targeting 32 MiB per batch on GPU and 64 MiB on CPU, keeping all bands together on small grids and chunking large cells to avoid L2 thrashing); a positive value forces an explicit chunk width. The result is independent of the chunking.";
         item.default_value = "0";
         read_sync_int(input.exx_batch_size);
         this->add_item(item);

@@ -2,6 +2,7 @@
 
 #include "source_base/parallel_reduce.h"
 #include "source_base/tool_quit.h"
+#include "source_pw/module_pwdft/exx_fft_grid_policy.h"
 #include "source_pw/module_pwdft/kernels/cal_density_real_op.h"
 #include "source_pw/module_pwdft/kernels/exx_batch_op.h"
 #include "source_pw/module_pwdft/kernels/mul_potential_op.h"
@@ -156,15 +157,10 @@ bool OperatorEXXPW<T, Device>::exx_grid_active() const
 template <typename T, typename Device>
 int OperatorEXXPW<T, Device>::exx_band_chunk(const int nbands) const
 {
-    if (!exx_grid_active())
-    {
-        return 1;
-    }
-    if (exx_batch_size_ > 0 && exx_batch_size_ < nbands)
-    {
-        return exx_batch_size_;
-    }
-    return nbands;
+    if (!exx_grid_active()) { return 1; }
+    if (exx_batch_size_ > 0) { return std::min(exx_batch_size_, nbands); }
+    const bool is_gpu = device_ == ct::DeviceType::GpuDevice;
+    return choose_auto_exx_batch_size(nbands, exx_grid_size(), sizeof(T), is_gpu);
 }
 
 template <typename T, typename Device>

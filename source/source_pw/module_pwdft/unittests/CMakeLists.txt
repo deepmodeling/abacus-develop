@@ -149,10 +149,12 @@ addtest(
        container
   SOURCES test_op_pw_exx.cpp
           test_op_pw_exx_ace.cpp
+          test_exx_fft_grid_policy.cpp
           ../op_pw_exx.cpp
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../exx_fft_grid_policy.cpp
           ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp
@@ -188,6 +190,7 @@ addtest(
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../exx_fft_grid_policy.cpp
           ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp

@@ -21,6 +21,7 @@ list(
   op_pw_exx_ace.cpp
   op_pw_exx_fft.cpp
   op_pw_exx_pot.cpp
+  exx_fft_grid_policy.cpp
   exx_slab.cpp
   kernels/exx_batch_op.cpp)
 
