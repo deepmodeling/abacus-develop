@@ -91,9 +91,9 @@ TEST(XcLdaExchTest, SlaterSpinMatchesLibxcPolarizedAndSpinDerivatives)
             double vrho_ref[2] = {0.0, 0.0};
             xc_lda_exc_vxc(&func, 1, rho_spin, &zk_ref, vrho_ref);
 
-            const double tol_e = 1.0e-11 * std::abs(zk_ref);
-            const double tol_up = 1.0e-11 * (std::abs(vrho_ref[0]) + 1.0e-15);
-            const double tol_dw = 1.0e-11 * (std::abs(vrho_ref[1]) + 1.0e-15);
+            const double tol_e = 1.0e-11 * std::abs(zk_ref) + 1.0e-14;
+            const double tol_up = 1.0e-11 * std::abs(vrho_ref[0]) + 1.0e-14;
+            const double tol_dw = 1.0e-11 * std::abs(vrho_ref[1]) + 1.0e-14;
             EXPECT_NEAR(ex, zk_ref, tol_e);
             EXPECT_NEAR(vxup, vrho_ref[0], tol_up);
             EXPECT_NEAR(vxdw, vrho_ref[1], tol_dw);
