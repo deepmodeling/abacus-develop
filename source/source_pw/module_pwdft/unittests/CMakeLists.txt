@@ -150,6 +150,7 @@ addtest(
   SOURCES test_op_pw_exx.cpp
           test_op_pw_exx_ace.cpp
           test_exx_fft_grid_policy.cpp
+          test_exx_rotate_op.cpp
           ../op_pw_exx.cpp
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
@@ -158,6 +159,7 @@ addtest(
           ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp
+          ../kernels/exx_rotate_op.cpp
           ../../../source_hamilt/operator.cpp
           ../../../source_psi/psi.cpp
           ../../../source_cell/klist.cpp
@@ -194,6 +196,7 @@ addtest(
           ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp
+          ../kernels/exx_rotate_op.cpp
           ../../../source_hamilt/operator.cpp
           ../../../source_psi/psi.cpp
           ../../../source_cell/klist.cpp

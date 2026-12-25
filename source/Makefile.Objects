@@ -457,6 +457,7 @@ OBJS_HAMILT=hamilt_pw.o\
     mul_potential_op.o\
     exx_batch_op.o\
     exx_batch_op_float_stub.o\
+    exx_rotate_op.o\
 
 OBJS_HAMILT_OF=kedf_tf.o\
     kedf_extwt.o\

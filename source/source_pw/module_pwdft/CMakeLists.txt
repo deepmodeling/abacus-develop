@@ -23,7 +23,8 @@ list(
   op_pw_exx_pot.cpp
   exx_fft_grid_policy.cpp
   exx_slab.cpp
-  kernels/exx_batch_op.cpp)
+  kernels/exx_batch_op.cpp
+  kernels/exx_rotate_op.cpp)
 
 if(ENABLE_FLOAT_FFTW)
   list(APPEND objects kernels/exx_batch_op_float.cpp)
