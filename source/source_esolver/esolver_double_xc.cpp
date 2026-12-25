@@ -2,7 +2,6 @@
 
 #include "source_base/global_variable.h"
 #include "source_base/tool_quit.h"
-#include "source_estate/module_charge/chg_dmr.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/module_xc/xc_functional.h"
@@ -278,51 +277,14 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
     }
 #endif
 
-    // 6) overwrite occ_mat.txt with the latest occupation matrix and the
-    // actual charge-density residual; ESolver_KS::iter_finish() above has
-    // computed drho for this electronic step.
     const DFTU_BASE::OccmatStepInfo occmat_step{istep, iter, this->scf_thr, this->drho};
     const DFTU_BASE::OccmatSocLayout occmat_soc_layout = DFTU_BASE::lcao_soc_layout(this->inp_->dft_plus_u);
     DFTU_BASE::write_latest_occmat(*this->dftu_, ucell, global_out_dir, occmat_step, occmat_cfg, occmat_soc_layout);
 
-    // append the current SCF-iteration section to occ_matg{#}.txt
-    // LCAO computes the occupation matrix in every electronic iteration, so
-    // the snapshot always carries a real matrix.
     DFTU_BASE::append_ion_step_snapshot(
         *this->dftu_, ucell, global_out_dir, occmat_step, conv_esolver, true, occmat_cfg, occmat_soc_layout);
 
-    // 7) update grid-integration precision
-    const bool precision_switched = this->gint_precision_controller_.update_after_iteration(this->drho, this->scf_thr);
-    this->gint_info_->set_exec_precision(this->gint_precision_controller_.current_precision());
-    if (precision_switched)
-    {
-        GlobalV::ofs_running << "\n >> Gint precision switched: fp32 -> fp64 (drho = " << this->drho << ")"
-                             << std::endl;
-        std::cout << " >> NOTICE: Gint grid-integration precision switched from fp32 to fp64" << std::endl;
-    }
-
-    // 8) mix the density matrix after a mixing restart when mixing_dmr is enabled,
-    // except at convergence or the maximum iteration count.
-    if (iter != iter_limit && !conv_esolver)
-    {
-        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
-        {
-            // Extract the contiguous per-spin DMR buffers expected by the
-            // stateless mixing kernel.
-            const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
-            const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
-            std::vector<double *> dmr_out;
-            std::vector<const double *> dmr_in;
-            for (std::size_t is = 0; is < dmr_containers.size(); ++is)
-            {
-                dmr_out.push_back(dmr_containers[is]->get_wrapper());
-                dmr_in.push_back(dmr_save[is].data());
-            }
-            module_charge::mix_dmr(
-                dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
-                this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
-        }
-    }
+    const bool precision_switched = this->update_precision_and_mix(iter, iter_limit, conv_esolver);
 
     // 9) evaluate the two XC Hamiltonians and energies at the sampled density
 #ifdef __MLALGO

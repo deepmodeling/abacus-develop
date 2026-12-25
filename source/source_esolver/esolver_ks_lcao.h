@@ -53,6 +53,9 @@ class ESolver_KS_LCAO : public ESolver_KS
     void after_all_runners(BaseCell &basecell) override;
 
   protected:
+    /// Apply the post-iteration grid and density updates. Return whether precision changed.
+    bool update_precision_and_mix(int iter, int iter_limit, bool converged);
+
     //! Optional solver-owned RT state passed to LCAO consumers.
     virtual TD_info *get_td_info() const { return nullptr; }
 

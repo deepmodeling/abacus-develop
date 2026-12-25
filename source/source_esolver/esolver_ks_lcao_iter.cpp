@@ -295,6 +295,18 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     DFTU_BASE::append_ion_step_snapshot(
         *this->dftu_, ucell, global_out_dir, occmat_step, conv_esolver, true, occmat_cfg, occmat_soc_layout);
 
+    this->update_precision_and_mix(iter, iter_limit, conv_esolver);
+
+    // control the output related to the finished iteration
+    ModuleIO::ctrl_iter_lcao<TK, TR>(
+        ucell, *this->inp_, this->kv, this->pelec, *this->dmat.dm, this->pv, this->gd, this->psi, this->chr,
+        this->p_chgmix, hamilt_lcao, this->orb_, this->deepks, this->exx_nao, this->exx_info_, iter, istep,
+        conv_esolver, this->scf_ene_thr);
+}
+
+template <typename TK, typename TR>
+bool ESolver_KS_LCAO<TK, TR>::update_precision_and_mix(int iter, int iter_limit, bool converged)
+{
     const bool precision_switched = this->gint_precision_controller_.update_after_iteration(this->drho, this->scf_thr);
     this->gint_info_->set_exec_precision(this->gint_precision_controller_.current_precision());
     if (precision_switched)
@@ -306,7 +318,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
 
     // Mix the density matrix after a mixing restart when mixing_dmr is enabled,
     // except at convergence or the maximum iteration count.
-    if (iter != iter_limit && !conv_esolver)
+    if (iter != iter_limit && !converged)
     {
         if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
         {
@@ -326,21 +338,19 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
                 this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
         }
     }
-
-    // control the output related to the finished iteration
-    ModuleIO::ctrl_iter_lcao<TK, TR>(
-        ucell, *this->inp_, this->kv, this->pelec, *this->dmat.dm, this->pv, this->gd, this->psi, this->chr,
-        this->p_chgmix, hamilt_lcao, this->orb_, this->deepks, this->exx_nao, this->exx_info_, iter, istep,
-        conv_esolver, this->scf_ene_thr);
+    return precision_switched;
 }
 
 template void ESolver_KS_LCAO<double, double>::iter_init(UnitCell&, int, int);
 template void ESolver_KS_LCAO<double, double>::hamilt2rho_single(UnitCell&, int, int, double);
+template bool ESolver_KS_LCAO<double, double>::update_precision_and_mix(int, int, bool);
 template void ESolver_KS_LCAO<double, double>::iter_finish(UnitCell&, int, int&, bool&);
 template void ESolver_KS_LCAO<std::complex<double>, double>::iter_init(UnitCell&, int, int);
 template void ESolver_KS_LCAO<std::complex<double>, double>::hamilt2rho_single(UnitCell&, int, int, double);
+template bool ESolver_KS_LCAO<std::complex<double>, double>::update_precision_and_mix(int, int, bool);
 template void ESolver_KS_LCAO<std::complex<double>, double>::iter_finish(UnitCell&, int, int&, bool&);
 template void ESolver_KS_LCAO<std::complex<double>, std::complex<double>>::iter_init(UnitCell&, int, int);
 template void ESolver_KS_LCAO<std::complex<double>, std::complex<double>>::hamilt2rho_single(UnitCell&, int, int, double);
+template bool ESolver_KS_LCAO<std::complex<double>, std::complex<double>>::update_precision_and_mix(int, int, bool);
 template void ESolver_KS_LCAO<std::complex<double>, std::complex<double>>::iter_finish(UnitCell&, int, int&, bool&);
 } // namespace ModuleESolver
