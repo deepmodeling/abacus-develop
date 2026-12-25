@@ -288,7 +288,7 @@ void linear_quadrature_pass(const Geometry& g, const ImageCells& aux_cells,
         if (pts.empty())
         {
             const RadialShells& shells = quadrature[g.type[c]];
-            becke.screen<3>(plan, shells, *sites, center_c, nat, 0, 1, false, dev_becke, pts);
+            becke.screen<3>(plan, shells, *sites, center_c, nat, 0, 1, dev_becke, pts);
         }
         const size_t npts = pts.size() / 4;
         if (!npts) continue;

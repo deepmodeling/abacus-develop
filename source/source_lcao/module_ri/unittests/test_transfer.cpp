@@ -2,10 +2,10 @@
 #include "../ri_rs/distributed_matrix.h"
 #include "../ri_rs/gpu.h"
 #include "../ri_rs/transfer.h"
-#include "../ri_rs/translations.h"
 #include "source_base/module_external/blacs_connector.h"
 #include <gtest/gtest.h>
 #include <cmath>
+#include <functional>
 #include <complex>
 #include <memory>
 #include <vector>
@@ -75,142 +75,148 @@ double orbital(double distance)
 TEST_F(Transfer, ComplexProjectionAndAdjointWithDisplacement)
 {
     Chain chain;
-    Geometry g(chain, chain);
+    rirs::Geometry g(chain,chain);
     g.grid_radius = .25;
     g.aux_radius = {1.5};
     g.ao_radius = {1.5};
     g.extent[0] = 1;
-    for (int r = -1; r <= 1; ++r)
-        for (int j = 0; j < 6; ++j)
+    for (int r=-1; r<=1; ++r)
+        for (int j=0; j<6; ++j)
         {
             const double x = j == 2 ? 2.125 : j;
-            g.images.push_back({j, {r, 0, 0}});
-            const double center = x + 6 * r;
-            g.centers.emplace_back(center, 0., 0.);
+            g.images.push_back({j,{r,0,0}});
+            g.centers.emplace_back(x+6*r,0.,0.);
         }
-    const Point origin;
-    const Mesh mesh({3, 1, 1}, origin);
-    const Point& q = mesh.transfers[1];
-    const RirsConfig config("alpha=1");
-    const ImageGrid grid(g, mesh, true, config);
-    const Geometry& expanded = grid.orbitals;
-    TranslationGrid folded;
-    ASSERT_TRUE(translation_sites(g, folded, false));
-    ASSERT_EQ(folded.aux.defects.size(), 1u);
-    folded.offsets.push_back({.25, 0., 0.});
-    Sublattice& family = folded.sublattices.front();
-    family.kept.push_back(0);
-    for (SiteSamples& site : family.sites)
-    {
-        const double weight = .5 + .1 * site.atom;
-        site.weights.push_back(weight);
-    }
-
-    const std::vector<std::vector<std::vector<int>>> basis = {{{0}}};
-    Row tables = {1., 1., 2., 1., 3., 1.};
+    const rirs::Mesh mesh({3,1,1},rirs::Point());
+    const rirs::Point& q = mesh.transfers[1];
+    const rirs::RirsConfig config("alpha=1");
+    const rirs::ImageGrid grid(g, mesh, true, config);
+    const rirs::Geometry& expanded = grid.orbitals;
+    rirs::Row tables = {1.,1.,2.,1.,3.,1.};
     std::vector<size_t> offsets;
     std::vector<int> counts;
-    for (int i = 0; i < expanded.ao.back(); ++i)
+    for (int i=0; i<expanded.ao.back(); ++i)
     {
         offsets.push_back(tables.size());
         counts.push_back(2);
-        const double aux_column = -1. - i;
-        tables.insert(tables.end(), {1.5, 1., 0., 0., double(i), 1.5, 1., 0., 0., aux_column});
+        tables.insert(tables.end(),{1.5,1.,0.,0.,double(i),1.5,1.,0.,0.,-1.-i});
     }
-    translation_grid(g, basis, basis, offsets, counts, tables, folded);
-    BlasHandle lib;
-    Buffer dt;
+    rirs::BlasHandle lib;
+    rirs::Buffer dt;
     dt.load(tables);
-    Buffer translations;
-    const Row phase_table = grid.translation_table(mesh, 1);
-    translations.load(phase_table);
-    Row density(18);
-    for (size_t j = 0; j < density.size(); ++j)
-    {
-        const double angle = .7 * j;
-        density[j] = std::sin(angle);
-    }
-    Buffer source;
+    rirs::Buffer translations;
+    translations.load(grid.translation_table(mesh,1));
+    rirs::Row density(18);
+    for (size_t j=0; j<density.size(); ++j) density[j] = std::sin(.7*j);
+    rirs::Buffer source;
     source.load(density);
-    Row actual(12);
-    Row gradient(18);
-    Buffer integral;
-    Buffer back;
+    rirs::Row actual(12);
+    rirs::Row gradient(18);
+    rirs::Buffer integral;
+    rirs::Buffer back;
     integral.load(actual);
     back.load(gradient);
-    const int images = dimension(grid.shifts.size());
-    Buffer zero_phases;
-    const Row zero_table = grid.translation_table(mesh, 0);
+    const int images = grid.shifts.size();
+    rirs::Buffer zero_phases;
+    const rirs::Row zero_table = grid.translation_table(mesh,0);
     zero_phases.load(zero_table);
-    Buffer real;
-    Row zero_q(6);
+    rirs::Buffer real;
+    rirs::Row zero_q(6);
     real.load(zero_q);
-    std::vector<TransferPanel> panels(2);
+    std::vector<rirs::TransferPanel> panels(2);
     panels[0].q = 0;
     panels[1].q = 1;
-    TransferTile tile(panels);
-    tile.transfers.push_back({3, images, 6, 6, 1, 1, .5, zero_phases.data, source.data,
-                              real.data, back.data, nullptr});
-    tile.transfers.push_back({3, images, 6, 6, 1, 2, 1., translations.data, source.data,
-                              integral.data, back.data, nullptr});
-    transfer_sites(lib.handle, tile, 1, expanded, folded, mesh.transfers, offsets, counts, tables, dt.data, false);
-    distributed::download(zero_q.data(), real.data, zero_q.size());
-    distributed::download(actual.data(), integral.data, actual.size());
-    transfer_sites(lib.handle, tile, 1, expanded, folded, mesh.transfers, offsets, counts, tables, dt.data, true);
-    distributed::download(gradient.data(), back.data, gradient.size());
-
-    Matrix expected(6);
-    Row real_expected(6);
-    Row derivative(18);
-    for (const SiteSamples& site : family.sites)
+    rirs::TransferTile tile(panels);
+    tile.transfers.push_back({3,images,6,6,1,1,.5,zero_phases.data,source.data,real.data,back.data,nullptr});
+    tile.transfers.push_back({3,images,6,6,1,2,1.,translations.data,source.data,integral.data,back.data,nullptr});
+    rirs::Row descriptors;
+    for (size_t i=0; i<expanded.images.size(); ++i)
     {
-        if (site.atom < 0) continue;
-        Matrix aux(6);
-        Row unphased(6);
-        const double x = site.center[0] + .25;
-        for (size_t j = 0; j < g.images.size(); ++j)
+        const int a = expanded.images[i].first;
+        const rirs::Point& c = expanded.centers[i];
+        descriptors.insert(descriptors.end(), {c.x, c.y, c.z, double(offsets[a]), double(counts[a]), 0., 1.5});
+    }
+    rirs::Row samples;
+    for (int a=0; a<6; ++a)
+    {
+        const double x = a == 2 ? 2.125 : a;
+        samples.insert(samples.end(), {x+.25, 0., 0., .5+.1*a});
+    }
+    rirs::Buffer pts;
+    rirs::Buffer desc;
+    rirs::Buffer phi;
+    rirs::Buffer psi;
+    rirs::Buffer scratch;
+    rirs::Buffer packed;
+    desc.load(descriptors);
+    pts.load(samples);
+    const int width = expanded.ao.back();
+    const int count = expanded.images.size();
+    const size_t elements = size_t(6)*width;
+    const size_t fields = 6*tile.stride(1);
+    phi.reserve(elements);
+    psi.reserve(elements);
+    scratch.reserve(fields);
+    packed.reserve(width);
+    tile.prepare(scratch.data,1,6,width,false);
+    const std::function<void(bool)> project = [&](bool reverse) {
+        tile.run(lib.handle,1,6,count,width,pts.data,desc.data,dt.data,phi.data,psi.data,nullptr,
+                 nullptr,width,packed.data,reverse,nullptr,0,nullptr,6);
+    };
+    project(false);
+    rirs::distributed::download(zero_q.data(),real.data,zero_q.size());
+    rirs::distributed::download(actual.data(),integral.data,actual.size());
+    project(true);
+    rirs::distributed::download(gradient.data(),back.data,gradient.size());
+
+    rirs::Matrix expected(6);
+    rirs::Row real_expected(6);
+    rirs::Row derivative(18);
+    for (int a=0; a<6; ++a)
+    {
+        rirs::Matrix aux(6);
+        rirs::Row unphased(6);
+        const double x = samples[4*a];
+        for (size_t j=0; j<g.images.size(); ++j)
         {
             const int atom = g.images[j].first;
-            const double delta = x - g.centers[j].x;
-            const double distance = std::abs(delta);
-            aux[atom] += orbital(distance) * Mesh::phase(q, g.images[j].second);
+            const double distance = std::abs(x-g.centers[j].x);
+            aux[atom] += orbital(distance)*rirs::Mesh::phase(q,g.images[j].second);
             unphased[atom] += orbital(distance);
         }
-        for (const CellIndex& l : mesh.cells)
+        for (const rirs::CellIndex& l:mesh.cells)
         {
-            const Complex cell_phase = Mesh::phase(q, l);
-            const Complex phase = std::conj(cell_phase);
-            Row phi(18);
+            const rirs::Complex phase = std::conj(rirs::Mesh::phase(q,l));
+            rirs::Row phi(18);
             double projection = 0.;
-            for (size_t j = 0; j < g.images.size(); ++j)
+            for (size_t j=0; j<g.images.size(); ++j)
             {
-                const int r = mesh.difference(g.images[j].second, l);
-                const int col = g.images[j].first + 6 * r;
-                const double delta = x - g.centers[j].x;
-                const double distance = std::abs(delta);
+                const int r = mesh.difference(g.images[j].second,l);
+                const int col = g.images[j].first+6*r;
+                const double distance = std::abs(x-g.centers[j].x);
                 phi[col] += orbital(distance);
-                projection += density[col] * orbital(distance);
+                projection += density[col]*orbital(distance);
             }
             double multiplier = 0.;
-            for (int k = 0; k < 6; ++k)
+            for (int k=0; k<6; ++k)
             {
-                const Complex coefficient = site.weights[0] * phase * aux[k];
-                expected[k] += projection * projection * coefficient;
-                const double scalar = site.weights[0] * unphased[k];
-                real_expected[k] += projection * projection * scalar;
-                multiplier += .5 * zero_q[k] * scalar;
-                multiplier += actual[k] * coefficient.real() + actual[6 + k] * coefficient.imag();
+                const rirs::Complex coefficient = samples[4*a+3]*phase*aux[k];
+                expected[k] += projection*projection*coefficient;
+                const double scalar = samples[4*a+3]*unphased[k];
+                real_expected[k] += projection*projection*scalar;
+                multiplier += .5*zero_q[k]*scalar;
+                multiplier += actual[k]*coefficient.real()+actual[6+k]*coefficient.imag();
             }
-            for (int k = 0; k < 18; ++k) derivative[k] += projection * multiplier * phi[k];
+            for (int k=0; k<18; ++k) derivative[k] += projection*multiplier*phi[k];
         }
     }
-    for (int j = 0; j < 6; ++j)
+    for (int j=0; j<6; ++j)
     {
-        EXPECT_NEAR(actual[j], expected[j].real(), 1.e-13);
-        EXPECT_NEAR(zero_q[j], real_expected[j], 1.e-13);
-        EXPECT_NEAR(actual[j + 6], expected[j].imag(), 1.e-13);
+        EXPECT_NEAR(actual[j],expected[j].real(),1.e-13);
+        EXPECT_NEAR(zero_q[j],real_expected[j],1.e-13);
+        EXPECT_NEAR(actual[j+6],expected[j].imag(),1.e-13);
     }
-    for (int j = 0; j < 18; ++j) EXPECT_NEAR(gradient[j], derivative[j], 1.e-13);
+    for (int j=0; j<18; ++j) EXPECT_NEAR(gradient[j],derivative[j],1.e-13);
 }
 
 // Independent scalar contraction with one sample row, one grid point
@@ -329,7 +335,7 @@ TEST_F(Transfer, ShiftedComplementAndVirial)
     field.stride = 7;
     field.waves = {q, 0., 0., 1., 0., 0., 0.};
     field.columns = {.53, 0., 0., M_PI / 2., 0., 1., .53, 0., 0., M_PI, 0., 1.};
-    std::shared_ptr<SitePotential> workspace;
+    std::shared_ptr<Potential> workspace;
     const double center[3] = {};
     Row forces(15);
     const TransferPotential split = {field, workspace, 0, center, &forces, 2};

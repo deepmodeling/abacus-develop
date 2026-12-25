@@ -6,7 +6,6 @@
 #include "local_domains.h"
 #include "distribution.h"
 #include "sampling.h"
-#include "translations.h"
 
 #include <type_traits>
 #include <vector>
@@ -43,7 +42,6 @@ void build_potential(PotentialData& field, const RangeSplit& split, const Geomet
     const size_t count=waves.indices.size();
     const size_t length=checked_product(count,field.stride);
     field.waves.resize(length);
-    field.residues.resize(3*count);
     #pragma omp parallel for
     for (size_t k=0;k<count;++k)
     {
@@ -54,7 +52,6 @@ void build_potential(PotentialData& field, const RangeSplit& split, const Geomet
         const double slope=2*weight*v.slope;
         double* packet=field.waves.data()+k*field.stride;
         pack.amplitudes(packet,k,scale,slope);
-        for (int i=0;i<3;++i) field.residues[3*k+i]=waves.indices[k][i];
     }
     if (strain && half)
     {
@@ -80,97 +77,28 @@ void build_potential(PotentialData& field, const RangeSplit& split, const Geomet
             }
         }
     }
-    const double radius=*std::max_element(g.aux_radius.begin(),g.aux_radius.end());
 }
 
 namespace distributed
 {
-// One span is contiguous both on this process and in a single atom's basis.
-struct OrbitalRange
-{
-    int atom;
-    int offset;
-    int begin;
-    int count;
-};
-
-template<class T>
-struct MetricColumns
-{
-    std::vector<OrbitalRange> right;
-    int rows;
-    int cols;
-    const std::vector<T>* adjoint;
-    std::vector<T>* metric;
-};
-
-// A dense owner has one block. A local owner has one block per neighbor.
-template<class T>
-struct MetricRow
-{
-    std::vector<OrbitalRange> left;
-    std::vector<MetricColumns<T>> blocks;
-};
-
 struct WavePackets
 {
     Row host;
     Buffer device;
 
-    int load(const GammaProjector& pack, const std::vector<size_t>* indices, size_t first, int chunk);
+    int load(const GammaProjector& pack, size_t first, int chunk);
 };
 
-struct FourierDomain
-{
-    int rank;
-    int ranks;
-    const ProcessGrid* grid;
-
-    void sum(Row& panel, size_t count) const;
-};
-
-template<class T>
-Row project_modes(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                  const TranslationGrid& grid, const FourierDomain& domain, const Point& transfer,
-                  const std::vector<MetricRow<T>>& tiles, bool differentiate);
-
-template<class T>
-Row transfer_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                    const ProcessGrid& shape, const std::vector<T>* adjoint, const Point& transfer,
-                    std::vector<T>& metric, const FourierOptions& options);
-
-template<class T>
-Row transfer_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                    const ProcessGrid& shape, const std::vector<T>* adjoint, const Point& transfer,
-                    std::vector<T>& metric)
-{
-    const FourierOptions options{};
-    return transfer_blocks(g, centers, pack, shape, adjoint, transfer, metric, options);
-}
-
+// Dense Gamma and complex transfer blocks share the same packet loop.
 template<class T>
 Row project_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                   const ProcessGrid& shape, const std::vector<T>* adjoint, std::vector<T>& metric)
-{
-    FourierOptions options;
-    options.direct = true;
-    const Point origin;
-    return transfer_blocks(g, centers, pack, shape, adjoint, origin, metric, options);
-}
+                   const ProcessGrid& shape, const std::vector<T>* adjoint, std::vector<T>& metric);
 
 Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                   const ProcessGrid& shape, const Row* adjoint, const FourierOptions& options);
-
-inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                          const ProcessGrid& shape, const Row* adjoint)
-{
-    const FourierOptions options{};
-    return fourier_blocks(g, centers, pack, shape, adjoint, options);
-}
+                   const ProcessGrid& shape, const Row* adjoint);
 } // namespace distributed
 
-// Only the central image enters the reciprocal metric. Its position is
-// shared by the direct projection and translation-family detection.
+// Only the central image enters the reciprocal metric.
 template<class CV, class Cell, class Project>
 Row project_metric(CV& cv, const Cell& cell, RadialTable& table, const Point& shift,
                    bool half, bool strain, Project project)
@@ -197,7 +125,7 @@ Row distributed_fourier(CV& cv, const Cell& cell, const distributed::ProcessGrid
     const Point origin;
     return project_metric(cv, cell, table, origin, true, strain,
         [&](const Geometry& g, const GammaProjector& pack) {
-            return distributed::fourier_blocks(g, g.centers, pack, shape, adjoint, table.projection);
+            return distributed::fourier_blocks(g, g.centers, pack, shape, adjoint);
         });
 }
 
@@ -208,8 +136,7 @@ Row shifted_metric(CV& cv, const Cell& cell, const distributed::ProcessGrid& gri
 {
     return project_metric(cv, cell, table, transfer, false, strain,
         [&](const Geometry& g, const GammaProjector& pack) {
-            return distributed::transfer_blocks(g, g.centers, pack, grid, adjoint, transfer,
-                                                metric, table.projection);
+            return distributed::project_blocks(g, g.centers, pack, grid, adjoint, metric);
         });
 }
 
@@ -230,7 +157,7 @@ namespace linear
 using SparseBlocks = std::vector<std::vector<Row>>;
 
 Row sparse_blocks(const Geometry& g, const GammaProjector& pack, const LinearLayout& layout,
-                  SparseBlocks* metric, const SparseBlocks* adjoint, const FourierOptions& options);
+                  SparseBlocks* metric, const SparseBlocks* adjoint);
 
 template<class CV, class Cell>
 Row sparse_fourier(CV& cv, const Cell& cell, const LinearLayout& layout, SparseBlocks* metric,
@@ -239,7 +166,7 @@ Row sparse_fourier(CV& cv, const Cell& cell, const LinearLayout& layout, SparseB
     const Point origin;
     return project_metric(cv, cell, table, origin, true, strain,
         [&](const Geometry& g, const GammaProjector& pack) {
-            return sparse_blocks(g, pack, layout, metric, adjoint, table.projection);
+            return sparse_blocks(g, pack, layout, metric, adjoint);
         });
 }
 } // namespace linear

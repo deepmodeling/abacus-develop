@@ -149,19 +149,11 @@ struct GammaRadials
     }
 };
 
-// Geometry and projection policy are selected once before the ionic step.
-struct FourierOptions
-{
-    bool direct = false;
-    bool anchored = false;
-};
-
 struct RadialTable
 {
     RangeSplit split;
     ReciprocalSphere sphere;
     GammaRadials radial;
-    FourierOptions projection;
 
     template<class Basis>
     GammaWaves sample(const Basis& basis, const ModuleBase::Matrix3& lattice, const Point& shift, bool half)

@@ -22,15 +22,6 @@ __global__ void ionic_pairs(double* o, double* back, const double* q, int n, dou
 
 namespace rirs
 {
-inline void transform(cublasHandle_t h, int rows, int cells, double* x, double* matrix, double* out, bool inverse)
-{
-    const double one = 1.0;
-    const double zero = 0.0;
-    const cublasOperation_t op = inverse ? CUBLAS_OP_T : CUBLAS_OP_N;
-    if (cublasDgemm(h, CUBLAS_OP_N, op, rows, cells, cells, &one, x, rows, matrix, cells, &zero, out, rows))
-        throw std::runtime_error("periodic basis transform");
-}
-
 // Dense tiles only remap AO columns. Local tiles independently compact AO
 // and auxiliary columns. A negative mapped index drops the entire shell.
 struct LocalColumns
@@ -149,12 +140,10 @@ __device__ inline void real_harmonics(int top, double x, double y, double z, dou
 }
 } // namespace rirs
 
-// Each image contributes to all m components of a shell. A second panel
-// holds the imaginary part for translated Bloch samples.
+// Each image contributes to all m components of a shell.
 template<class Columns>
 __global__ void sample_grid(const double* points, int s, const double* images, const double* tables,
-                            double* phi, double* psi, Columns mapping, int count,
-                            const double* phases, size_t panel)
+                            double* phi, double* psi, Columns mapping, int count)
 {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     const unsigned int site = sample_column();
@@ -187,14 +176,7 @@ __global__ void sample_grid(const double* points, int s, const double* images, c
         {
             const double value = radial.value * yl[l * l + m];
             double* dst = out + k + size_t(first + m) * s;
-            const double re = phases ? phases[2 * site] * value : value;
-            atomicAdd(dst, re);
-            if (panel)
-            {
-                const double im = phases[2 * site + 1] * value;
-                double* imaginary = dst + panel;
-                atomicAdd(imaginary, im);
-            }
+            atomicAdd(dst, value);
         }
     }
 }
@@ -229,9 +211,8 @@ __device__ inline void point_gradient(const double* q, const double* image, cons
     }
 }
 
-// Periodic projection needs three derivative panels. Otherwise contract
-// against the incoming orbital adjoints and accumulate per image or atom.
-template<bool sample, bool point, class Columns>
+// Contract orbital adjoints and accumulate per image or atom.
+template<bool point, class Columns>
 __global__ void ionic_sample(const double* points, int s, const double* images, const double* tables,
                              const double* phi, const double* psi, double* result, Columns mapping,
                              int groups, size_t width, int count)
@@ -276,7 +257,7 @@ __global__ void ionic_sample(const double* points, int s, const double* images, 
         if (r >= shell[0]) continue;
         const int raw = int(shell[4]);
         const double* src = raw < 0 ? psi : phi;
-        if (!sample && !src) continue;
+        if (!src) continue;
         const int first = rirs::orbital_column(raw, mapping);
         if (first < 0) continue;
         const int l = int(shell[2]);
@@ -285,21 +266,6 @@ __global__ void ionic_sample(const double* points, int s, const double* images, 
         {
             const int lm = l * l + m;
             const size_t index = k + size_t(first + m) * s;
-            if (sample)
-            {
-                const double dot = x * d.dx[lm] + y * d.dy[lm] + z * d.dz[lm];
-                const double component = f.slope * yl[lm] - f.value * dot / r;
-                const double dx = x * component + f.value * d.dx[lm] / r;
-                const double dy = y * component + f.value * d.dy[lm] / r;
-                const double dz = z * component + f.value * d.dz[lm] / r;
-                double* x_panel = result + index;
-                double* y_panel = x_panel + width;
-                double* z_panel = y_panel + width;
-                atomicAdd(x_panel, dx);
-                atomicAdd(y_panel, dy);
-                atomicAdd(z_panel, dz);
-                continue;
-            }
             const double weight = src[index];
             radial += f.slope * weight * yl[lm];
             gx += f.value * weight * d.dx[lm];
@@ -307,7 +273,6 @@ __global__ void ionic_sample(const double* points, int s, const double* images, 
             gz += f.value * weight * d.dz[lm];
         }
     }
-    if (sample) return;
     radial -= (x * gx + y * gy + z * gz) / r;
     const double grad[3] = {gx / r + x * radial, gy / r + y * radial, gz / r + z * radial};
     if (point)

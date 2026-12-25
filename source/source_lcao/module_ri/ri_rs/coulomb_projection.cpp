@@ -5,16 +5,16 @@
 #include "gpu.h"
 
 #include <algorithm>
+#include <deque>
 #include <stdexcept>
 
 namespace rirs
 {
 namespace distributed
 {
-// A null list selects consecutive waves. A translation mode supplies its residues.
-int WavePackets::load(const GammaProjector& pack, const std::vector<size_t>* indices, size_t first, int chunk)
+int WavePackets::load(const GammaProjector& pack, size_t first, int chunk)
 {
-    const size_t length = indices ? indices->size() : pack.waves.vectors.size();
+    const size_t length = pack.waves.vectors.size();
     const size_t remaining = length - first;
     const int count = std::min<size_t>(chunk, remaining);
     const int stride = pack.stride();
@@ -24,7 +24,7 @@ int WavePackets::load(const GammaProjector& pack, const std::vector<size_t>* ind
     for (int i = 0; i < count; ++i)
     {
         double* wave = host.data() + size_t(i) * stride;
-        const size_t k = indices ? (*indices)[first + i] : first + i;
+        const size_t k = first + i;
         pack(wave, k);
     }
     device.load(host);
@@ -33,133 +33,9 @@ int WavePackets::load(const GammaProjector& pack, const std::vector<size_t>* ind
 
 namespace
 {
-void describe_ranges(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                     const std::vector<OrbitalRange>& ranges, Row& orbitals)
-{
-    for (const OrbitalRange& span : ranges)
-    {
-        const int atom = span.atom;
-        for (int i = 0; i < span.count; ++i)
-        {
-            const int orbital = span.offset + i;
-            pack.describe(orbitals, centers[atom], atom, g.type[atom], orbital, 0);
-        }
-    }
-}
-
-// Concatenate neighboring columns in their original order. One dense tile
-// already has this layout and can transfer directly from its owner's storage.
-template<class T>
-Row direct_projection(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                      const std::vector<MetricRow<T>>& tiles, bool differentiate)
-{
-    const size_t forces = size_t(3) * centers.size();
-    const int stress_offset = pack.strain ? dimension(forces) : 0;
-    const size_t responses = differentiate ? forces + (pack.strain ? 9 : 0) : 0;
-    Row response(responses);
-    if (tiles.empty()) return response;
-    BlasHandle workspace;
-    Buffer rowmap;
-    Buffer colmap;
-    Buffer left;
-    Buffer right;
-    Buffer metric;
-    Buffer back;
-    Buffer gradient;
-    gradient.load(response);
-    WavePackets packets;
-    Row row_descriptors;
-    Row col_descriptors;
-    std::vector<T> packed;
-    const int stride = pack.stride();
-    constexpr int chunk = 1024;
-    // When the whole sphere fits in one packet, all local rows can use
-    // the same upload. Larger spheres keep the same bounded workspace.
-    const size_t waves = pack.waves.vectors.size();
-    const int resident = waves <= chunk ? packets.load(pack, nullptr, 0, chunk) : 0;
-    for (const MetricRow<T>& tile : tiles)
-    {
-        if (tile.blocks.empty()) continue;
-        const int rows = tile.blocks.front().rows;
-        row_descriptors.clear();
-        col_descriptors.clear();
-        describe_ranges(g, centers, pack, tile.left, row_descriptors);
-        int cols = 0;
-        for (const MetricColumns<T>& block : tile.blocks)
-        {
-            describe_ranges(g, centers, pack, block.right, col_descriptors);
-            cols += block.cols;
-        }
-        if (!rows || !cols) continue;
-        rowmap.load(row_descriptors);
-        colmap.load(col_descriptors);
-        const size_t elements = size_t(rows) * cols;
-        const size_t words = elements * (sizeof(T) / sizeof(double));
-        const size_t row_work = size_t(2) * chunk * rows;
-        const size_t col_work = size_t(2) * chunk * cols;
-        left.reserve(row_work);
-        right.reserve(col_work);
-        metric.reserve(words);
-        T* values = reinterpret_cast<T*>(metric.data);
-        const bool single = tile.blocks.size() == 1;
-        if (!single) packed.resize(elements);
-        if (differentiate)
-        {
-            back.reserve(row_work);
-            if (!single)
-            {
-                T* column = packed.data();
-                for (const MetricColumns<T>& block : tile.blocks)
-                    column = std::copy(block.adjoint->begin(), block.adjoint->end(), column);
-            }
-            const T* input = single ? tile.blocks.front().adjoint->data() : packed.data();
-            upload(values, input, elements);
-        }
-        for (size_t first = 0; first < waves; first += chunk)
-        {
-            const int count = resident ? resident : packets.load(pack, nullptr, first, chunk);
-            const bool initial = first == 0;
-            if (std::is_same<T, double>::value)
-                gamma_block(workspace.handle, rows, cols, count, stride, packets.device.data, rowmap.data,
-                            colmap.data, left.data, right.data, metric.data, back.data, gradient.data,
-                            initial, stress_offset);
-            else
-                transfer_block(workspace.handle, rows, cols, count, stride, packets.device.data, rowmap.data,
-                               colmap.data, left.data, right.data, metric.data, back.data, gradient.data,
-                               initial, stress_offset);
-        }
-        if (differentiate) continue;
-        T* output = single ? tile.blocks.front().metric->data() : packed.data();
-        download(output, values, elements);
-        if (!single)
-        {
-            for (const MetricColumns<T>& block : tile.blocks)
-            {
-                const size_t count = block.metric->size();
-                std::copy_n(output, count, block.metric->data());
-                output += count;
-            }
-        }
-    }
-    if (differentiate) download(response.data(), gradient.data, responses);
-    return response;
-}
-
-// Empty ranks may skip direct work. They still own reciprocal modes and
-// participate in the panel collectives when translation symmetry is used.
-template<class T>
-Row project_tiles(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                  const FourierDomain& domain, const Point& transfer, const FourierOptions& options,
-                  const std::vector<MetricRow<T>>& tiles, bool differentiate)
-{
-    TranslationGrid grid;
-    if (!options.direct && translation_sites(g, grid, options.anchored) && grid.cells >= domain.ranks)
-        return project_modes(g, centers, pack, grid, domain, transfer, tiles, differentiate);
-    return direct_projection(g, centers, pack, tiles, differentiate);
-}
-
-void cyclic_ranges(const Geometry& g, const ProcessGrid& shape, int process, int processes,
-                   int length, std::vector<OrbitalRange>& ranges)
+void cyclic_ranges(const Geometry& g, const Points& centers, const GammaProjector& pack,
+                    const ProcessGrid& shape, int process, int processes,
+                   int length, Row& descriptors)
 {
     for (int first = 0; first < length;)
     {
@@ -169,16 +45,16 @@ void cyclic_ranges(const Geometry& g, const ProcessGrid& shape, int process, int
         const int tile = shape.block - first % shape.block;
         const int count = std::min(extent, tile);
         const int offset = orbital - g.aux[atom];
-        ranges.push_back({atom, offset, first, count});
+        for (int i = 0; i < count; ++i)
+            pack.describe(descriptors, centers[atom], atom, g.type[atom], offset + i, 0);
         first += count;
     }
 }
 } // namespace
 
 template<class T>
-Row transfer_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                    const ProcessGrid& shape, const std::vector<T>* adjoint, const Point& transfer,
-                    std::vector<T>& metric, const FourierOptions& options)
+Row project_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
+                    const ProcessGrid& shape, const std::vector<T>* adjoint, std::vector<T>& metric)
 {
     const int p = g.aux.back();
     const int rows = local_count(p, shape.ir, shape.nr, shape.block);
@@ -186,36 +62,70 @@ Row transfer_blocks(const Geometry& g, const Points& centers, const GammaProject
     const size_t elements = size_t(rows) * cols;
     if (adjoint && adjoint->size() != elements) throw std::invalid_argument("Fourier adjoint shape");
     if (!adjoint) metric.resize(elements);
-    std::vector<MetricRow<T>> tiles;
-    if (elements)
+    const size_t force_size = size_t(3) * centers.size();
+    const size_t responses = adjoint ? force_size + (pack.strain ? 9 : 0) : 0;
+    Row response(responses);
+    if (!elements) return response;
+
+    Row row_descriptors;
+    Row col_descriptors;
+    cyclic_ranges(g, centers, pack, shape, shape.ir, shape.nr, rows, row_descriptors);
+    cyclic_ranges(g, centers, pack, shape, shape.ic, shape.nc, cols, col_descriptors);
+    BlasHandle workspace;
+    Buffer rowmap;
+    Buffer colmap;
+    Buffer left;
+    Buffer right;
+    Buffer values;
+    Buffer back;
+    Buffer gradient;
+    gradient.load(response);
+    rowmap.load(row_descriptors);
+    colmap.load(col_descriptors);
+    constexpr int chunk = 1024;
+    const size_t row_work = size_t(2) * chunk * rows;
+    const size_t col_work = size_t(2) * chunk * cols;
+    left.reserve(row_work);
+    right.reserve(col_work);
+    values.reserve(elements * (sizeof(T) / sizeof(double)));
+    T* data = reinterpret_cast<T*>(values.data);
+    if (adjoint)
     {
-        tiles.resize(1);
-        MetricRow<T>& tile = tiles.front();
-        cyclic_ranges(g, shape, shape.ir, shape.nr, rows, tile.left);
-        tile.blocks.resize(1);
-        MetricColumns<T>& block = tile.blocks.front();
-        block.rows = rows;
-        block.cols = cols;
-        block.adjoint = adjoint;
-        block.metric = &metric;
-        cyclic_ranges(g, shape, shape.ic, shape.nc, cols, block.right);
+        back.reserve(row_work);
+        upload(data, adjoint->data(), elements);
     }
-    const FourierDomain domain{shape.rank, shape.size, &shape};
-    const bool differentiate = adjoint != nullptr;
-    return project_tiles(g, centers, pack, domain, transfer, options, tiles, differentiate);
+    WavePackets packets;
+    const int stride = pack.stride();
+    const int stress_offset = pack.strain ? dimension(force_size) : 0;
+    const size_t waves = pack.waves.vectors.size();
+    for (size_t first = 0; first < waves; first += chunk)
+    {
+        const int count = packets.load(pack, first, chunk);
+        const bool initial = first == 0;
+        if (std::is_same<T, double>::value)
+            gamma_block(workspace.handle, rows, cols, count, stride, packets.device.data, rowmap.data,
+                        colmap.data, left.data, right.data, values.data, back.data, gradient.data,
+                        initial, stress_offset);
+        else
+            transfer_block(workspace.handle, rows, cols, count, stride, packets.device.data, rowmap.data,
+                           colmap.data, left.data, right.data, values.data, back.data, gradient.data,
+                           initial, stress_offset);
+    }
+    if (adjoint) download(response.data(), gradient.data, responses);
+    else download(metric.data(), data, elements);
+    return response;
 }
 
-template Row transfer_blocks<double>(const Geometry&, const Points&, const GammaProjector&, const ProcessGrid&,
-                                     const Row*, const Point&, Row&, const FourierOptions&);
-template Row transfer_blocks<Complex>(const Geometry&, const Points&, const GammaProjector&, const ProcessGrid&,
-                                      const rirs::Matrix*, const Point&, rirs::Matrix&, const FourierOptions&);
+template Row project_blocks<double>(const Geometry&, const Points&, const GammaProjector&, const ProcessGrid&,
+                                     const Row*, Row&);
+template Row project_blocks<Complex>(const Geometry&, const Points&, const GammaProjector&, const ProcessGrid&,
+                                      const rirs::Matrix*, rirs::Matrix&);
 
 Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                   const ProcessGrid& shape, const Row* adjoint, const FourierOptions& options)
+                   const ProcessGrid& shape, const Row* adjoint)
 {
-    const Point gamma;
     Row metric;
-    Row response = transfer_blocks(g, centers, pack, shape, adjoint, gamma, metric, options);
+    Row response = project_blocks(g, centers, pack, shape, adjoint, metric);
     if (!adjoint) return metric;
     if (!pack.strain || pack.split.omega) return response;
 
@@ -255,57 +165,201 @@ Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjecto
 
 namespace linear
 {
-namespace
-{
-void local_ranges(const Geometry& g, const BlockInfo& block, std::vector<distributed::OrbitalRange>& ranges)
-{
-    for (size_t i = 0; i < block.atoms.size(); ++i)
-    {
-        const int atom = block.atoms[i];
-        const int count = g.naux(atom);
-        ranges.push_back({atom, 0, block.col_off[i], count});
-    }
-}
-} // namespace
-
+// Sample the union of neighboring physical columns once per wave packet.
 Row sparse_blocks(const Geometry& g, const GammaProjector& pack, const LinearLayout& layout,
-                  SparseBlocks* metric, const SparseBlocks* adjoint, const FourierOptions& options)
+                  SparseBlocks* v_out, const SparseBlocks* adjoint)
 {
-    const size_t rows = layout.local_blocks.size();
-    if (adjoint && adjoint->size() != rows) throw std::invalid_argument("local Fourier adjoint rows");
-    if (!adjoint) metric->resize(rows);
-    std::vector<distributed::MetricRow<double>> tiles(rows);
-    for (size_t i = 0; i < rows; ++i)
+    const int nlocal = static_cast<int>(layout.local_blocks.size());
+    if (adjoint && adjoint->size() != layout.local_blocks.size())
+        throw std::invalid_argument("local Fourier adjoint rows");
+    if (v_out)
     {
-        const int index = layout.local_blocks[i];
-        const BlockInfo& left = layout.blocks[index];
-        const std::vector<int>& neighbors = layout.q_nbrs[index];
-        distributed::MetricRow<double>& tile = tiles[i];
-        local_ranges(g, left, tile.left);
-        const size_t count = neighbors.size();
-        tile.blocks.resize(count);
-        if (adjoint && (*adjoint)[i].size() != count)
-            throw std::invalid_argument("local Fourier adjoint neighbors");
-        if (!adjoint) (*metric)[i].resize(count);
-        for (size_t k = 0; k < count; ++k)
+        v_out->resize(nlocal);
+        for (int lg = 0; lg < nlocal; ++lg)
         {
-            const BlockInfo& right = layout.blocks[neighbors[k]];
-            distributed::MetricColumns<double>& block = tile.blocks[k];
-            block.rows = left.ncols;
-            block.cols = right.ncols;
-            block.adjoint = adjoint ? &(*adjoint)[i][k] : nullptr;
-            block.metric = adjoint ? nullptr : &(*metric)[i][k];
-            const size_t elements = size_t(block.rows) * block.cols;
-            if (adjoint && block.adjoint->size() != elements)
-                throw std::invalid_argument("local Fourier adjoint block shape");
-            if (!adjoint) block.metric->resize(elements);
-            local_ranges(g, right, block.right);
+            const int blk_g = layout.local_blocks[lg];
+            const int rows = layout.blocks[blk_g].ncols;
+            const std::vector<int>& nbrs = layout.q_nbrs[blk_g];
+            (*v_out)[lg].resize(nbrs.size());
+            for (size_t k = 0; k < nbrs.size(); ++k)
+            {
+                const int cols = layout.blocks[nbrs[k]].ncols;
+                (*v_out)[lg][k].assign(size_t(rows) * cols, 0.0);
+            }
         }
     }
-    const distributed::FourierDomain domain{layout.rank, layout.ranks, nullptr};
-    const Point gamma;
-    const bool differentiate = adjoint != nullptr;
-    return distributed::project_tiles(g, g.centers, pack, domain, gamma, options, tiles, differentiate);
+
+    const int stride = pack.stride();
+    const int nf = dimension(3 * g.centers.size());
+    const bool strain = pack.strain;
+    BlasHandle workspace;
+    cublasHandle_t h = workspace.handle;
+    Row result;
+    {
+        struct NeighborMetric
+        {
+            int rows = 0;
+            int cols = 0;
+            int first = 0;
+            std::vector<int> order;
+            std::vector<std::pair<int, int>> spans;
+            Buffer metric;
+        };
+        Buffer gradient;
+        if (adjoint)
+        {
+            result.assign(size_t(nf) + (strain ? 9 : 0), 0.0);
+            gradient.load(result);
+        }
+        const int stress_offset = strain ? nf : 0;
+        const int chunk = 1024;
+        size_t free_bytes = 0;
+        size_t total = 0;
+        if (cudaMemGetInfo(&free_bytes, &total) != cudaSuccess)
+            throw std::runtime_error("RI-RS sparse metric memory query");
+        const size_t budget = free_bytes / (2 * sizeof(double));
+        for (int start = 0; start < nlocal;)
+        {
+            // Keep the sum of resident sparse tiles bounded. The orbital
+            // union is indexed by physical column, never by species alone.
+            std::vector<std::vector<int>> consumers(layout.blocks.size());
+            std::vector<int> active;
+            std::deque<NeighborMetric> tiles;
+            size_t resident = size_t(chunk) * stride;
+            int max_rows = 0;
+            size_t covered = 0;
+            for (int lg = start; lg < nlocal; ++lg)
+            {
+                const int block = layout.local_blocks[lg];
+                const std::vector<int>& neighbors = layout.q_nbrs[block];
+                const int rows = layout.blocks[block].ncols;
+                if (adjoint && (*adjoint)[lg].size() != neighbors.size())
+                    throw std::invalid_argument("local Fourier adjoint neighbors");
+                int cols = 0;
+                size_t orbitals = covered;
+                for (int neighbor : neighbors)
+                {
+                    const size_t width = layout.blocks[neighbor].ncols;
+                    cols = dimension(size_t(cols) + width);
+                    if (consumers[neighbor].empty()) orbitals += layout.blocks[neighbor].ncols;
+                }
+                const size_t next = resident + size_t(rows) * cols;
+                const int row_cap = std::max(max_rows, rows);
+                const size_t scratch = 2 * chunk * (orbitals + row_cap);
+                if (!tiles.empty() && next + scratch + 6 * orbitals > budget) break;
+                resident = next;
+                max_rows = row_cap;
+                covered = orbitals;
+                for (int neighbor : neighbors)
+                {
+                    if (consumers[neighbor].empty()) active.push_back(neighbor);
+                    consumers[neighbor].push_back(lg);
+                }
+                tiles.emplace_back();
+                tiles.back().rows = rows;
+                tiles.back().cols = cols;
+            }
+            // Adjacent blocks with the same owners form a single GEMM operand.
+            // Each column of chi is sampled once, with no per-wave gather.
+            std::stable_sort(active.begin(), active.end(), [&](int a, int b) {
+                return consumers[a] < consumers[b];
+            });
+            Row descriptors;
+            std::vector<int> offset(layout.blocks.size());
+            for (int id : active)
+            {
+                offset[id] = descriptors.size() / 6;
+                for (int atom : layout.blocks[id].atoms)
+                    for (int j = 0; j < g.naux(atom); ++j)
+                        pack.describe(descriptors, g.centers[atom], atom, g.type[atom], j, 0);
+            }
+            int local = start;
+            for (NeighborMetric& tile : tiles)
+            {
+                const int block = layout.local_blocks[local];
+                tile.first = offset[block];
+                const std::vector<int>& neighbors = layout.q_nbrs[block];
+                for (int j = 0; j < int(neighbors.size()); ++j) tile.order.push_back(j);
+                std::sort(tile.order.begin(), tile.order.end(), [&](int i, int j) {
+                    return offset[neighbors[i]] < offset[neighbors[j]];
+                });
+                const size_t elements = size_t(tile.rows) * tile.cols;
+                Row packed;
+                if (adjoint) packed.reserve(elements);
+                for (int j : tile.order)
+                {
+                    const int id = neighbors[j];
+                    const int first = offset[id];
+                    if (tile.spans.empty() || tile.spans.back().second != first)
+                        tile.spans.emplace_back(first, first);
+                    tile.spans.back().second += layout.blocks[id].ncols;
+                    if (adjoint)
+                    {
+                        const Row& part = (*adjoint)[local][j];
+                        if (part.size() != size_t(tile.rows) * layout.blocks[id].ncols)
+                            throw std::invalid_argument("local Fourier adjoint block shape");
+                        packed.insert(packed.end(), part.begin(), part.end());
+                    }
+                }
+                if (adjoint) tile.metric.load(packed);
+                else tile.metric.reserve(elements);
+                ++local;
+            }
+            const int columns = descriptors.size() / 6;
+            const size_t memory = 2 * size_t(chunk);
+            Buffer maps;
+            Buffer chi;
+            Buffer back;
+            distributed::WavePackets packet;
+            maps.load(descriptors);
+            chi.reserve(memory * columns);
+            if (adjoint) back.reserve(memory * max_rows);
+            const size_t wave_count = pack.waves.vectors.size();
+            for (size_t first = 0; first < wave_count; first += chunk)
+            {
+                const int count = packet.load(pack, first, chunk);
+                gamma_samples(columns, count, stride, packet.device.data, maps.data, chi.data);
+                const bool init = first == 0;
+                for (NeighborMetric& tile : tiles)
+                {
+                    const double* rowmap = maps.data + size_t(6) * tile.first;
+                    const double* left = chi.data + tile.first;
+                    double* metric = tile.metric.data;
+                    for (const std::pair<int, int>& span : tile.spans)
+                    {
+                        const int cols = span.second - span.first;
+                        const double* right = chi.data + span.first;
+                        const bool reset = &span == &tile.spans.front();
+                        const bool finish = &span == &tile.spans.back();
+                        gamma_span(h, tile.rows, cols, count, stride, packet.device.data, rowmap, columns,
+                                 left, right, metric, back.data, gradient.data, init, reset, finish, stress_offset);
+                        metric += size_t(tile.rows) * cols;
+                    }
+                }
+            }
+            if (!adjoint)
+            {
+                int lg = start;
+                for (const NeighborMetric& tile : tiles)
+                {
+                    Row packed_v(size_t(tile.rows) * tile.cols);
+                    distributed::download(packed_v.data(), tile.metric.data, packed_v.size());
+                    size_t offset = 0;
+                    for (int j : tile.order)
+                    {
+                        Row& part = (*v_out)[lg][j];
+                        std::copy_n(packed_v.data() + offset, part.size(), part.data());
+                        offset += part.size();
+                    }
+                    ++lg;
+                }
+            }
+            start += tiles.size();
+        }
+        if (adjoint) distributed::download(result.data(), gradient.data, result.size());
+    }
+
+    return result;
 }
 } // namespace linear
 } // namespace rirs

@@ -38,68 +38,15 @@ inline RadialSample hermite_radial(const double* p, double h, double t)
     return {value, slope};
 }
 constexpr size_t direct_points = 4096;
-inline int sample_batch_count(size_t rows, int m, int p, size_t available)
+inline size_t sample_row_capacity(int m, int p, size_t available)
 {
-    if (!rows) return 0;
     if (m < 0 || p < 0) throw std::invalid_argument("RI-RS negative basis size");
-    // The direct pass over displaced sites precedes the folded
-    // tiles. Allow for both directions and a packed copy of all AO columns.
+    // Allow for both directions and a packed copy of all AO columns.
     const size_t fixed = direct_points * (size_t(m) + p);
     const size_t per_row = size_t(3) * m + p + 2 * direct_points;
     const size_t margin = size_t(1) << 30;
     const size_t budget = available > margin ? (available - margin) / sizeof(double) : 0;
-    if (budget < fixed + per_row) throw std::bad_alloc();
-    const size_t limit = (budget - fixed) / per_row;
-    const size_t batches = 1 + (rows - 1) / limit;
-    return dimension(batches);
-}
-
-// Column-major XD has m columns on entry to the forward integral, and
-// m+p columns on return to the quadrature. Each slice keeps its row IDs.
-template<class Integrate>
-void sample_in_batches(const Row& xd, const std::vector<int>& rows, Row& result,
-                       int batches, Integrate integrate)
-{
-    const size_t local = rows.size();
-    if (!local) return;
-    if (batches < 1 || size_t(batches) > local || xd.size() % local || result.size() % local)
-        throw std::invalid_argument("invalid sample row slices");
-    if (batches == 1)
-    {
-        integrate(xd, rows, result);
-        return;
-    }
-    const size_t inputs = xd.size() / local;
-    const size_t outputs = result.size() / local;
-    std::vector<int> ids;
-    Row sample;
-    Row integral;
-    for (int batch = 0; batch < batches; ++batch)
-    {
-        const size_t start = local * batch / batches;
-        const size_t end = local * (batch + 1) / batches;
-        const size_t length = end - start;
-        const int* first = rows.data() + start;
-        const int* last = rows.data() + end;
-        ids.assign(first, last);
-        sample.resize(length * inputs);
-        integral.assign(length * outputs, 0.);
-        #pragma omp parallel for
-        for (size_t j = 0; j < inputs; ++j)
-        {
-            const double* column = xd.data() + local * j + start;
-            double* slice = sample.data() + length * j;
-            std::copy_n(column, length, slice);
-        }
-        integrate(sample, ids, integral);
-        #pragma omp parallel for
-        for (size_t j = 0; j < outputs; ++j)
-        {
-            const double* slice = integral.data() + length * j;
-            double* column = result.data() + local * j + start;
-            std::copy_n(slice, length, column);
-        }
-    }
+    return budget > fixed ? (budget - fixed) / per_row : 0;
 }
 
 // Fold a tall matrix onto the two 65535-wide axes of a CUDA launch.

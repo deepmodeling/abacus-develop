@@ -43,8 +43,10 @@ TEST(GammaKernel, OnlyAcceptsOneFiniteUntruncatedErfcTerm)
 
 TEST(RirsConfig, OptionsAreIndependentAndFullyConsumed)
 {
-    const rirs::RirsConfig real("alpha=3,compact=0,linear=0,q_reuse=0,fourier_direct=0,ks_release=0");
-    EXPECT_FALSE(real.compact || real.linear.enabled || real.q_reuse || real.fourier_direct || real.ks_release);
+    EXPECT_THROW(rirs::RirsConfig("alpha=3,fourier_direct=0"), std::invalid_argument);
+    EXPECT_THROW(rirs::RirsConfig("alpha=3,fourier_direct=1"), std::invalid_argument);
+    const rirs::RirsConfig real("alpha=3,compact=0,linear=0,q_reuse=0,ks_release=0");
+    EXPECT_FALSE(real.compact || real.linear.enabled || real.q_reuse || real.ks_release);
     const rirs::RirsConfig split("alpha=4,grid=64x974:becke2:equal:tail,gamma=.45,split_gmax=6");
     EXPECT_EQ(4, split.alpha);
     EXPECT_EQ(64, split.grid.nr);

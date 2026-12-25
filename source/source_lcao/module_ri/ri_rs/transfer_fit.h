@@ -151,10 +151,10 @@ struct ImageGrid
                                       density.data,projection[k].data,adjoint,nullptr});
         }
         const TransferPanel& first=panels.front();
-        const GridPass pass = {samples, tile, g, mesh.transfers};
+        const GridPass pass = {samples, tile};
         Row unused;
         fine_rhs<true>(data.library.handle, basis, aux, orbitals, unused, n, 0, 1, unused, &points,
-                       reverse, gradient, &pass, first.field, config);
+                       reverse, gradient, &pass, first.field, config, nullptr);
         for (size_t k=0;!reverse && k<panels.size();++k)
         {
             Row& values=panels[k].integral;

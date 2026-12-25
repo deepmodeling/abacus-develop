@@ -81,8 +81,6 @@ struct BlochExchange
     {
         keep_integrals=input.cal_force || input.cal_stress;
         fit.radial.split=split;
-        fit.radial.projection.direct = config.fourier_direct;
-        fit.radial.projection.anchored = config.grid.anchored;
         const double omega=split.omega;
         alpha=config.alpha;
         const int m=g.ao.back();
@@ -330,8 +328,6 @@ std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& 
     const bool real_gamma = use_gamma(kv, real);
     config.validate(real_gamma, split.omega);
     split.gamma = config.gamma;
-    kernel->radial.projection.anchored = config.grid.anchored;
-    kernel->radial.projection.direct = config.fourier_direct;
     split.split_gmax = config.split_gmax;
     const GridPlan& plan = config.grid;
     if (config.linear.enabled)

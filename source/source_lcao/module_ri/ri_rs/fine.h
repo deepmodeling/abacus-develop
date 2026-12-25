@@ -12,13 +12,28 @@
 #include "partition.h"
 #include "becke_sampling.h"
 #include "orbital_grid.h"
-#include "translations.h"
 #include "coulomb_projection.h"
 namespace rirs {
+
+// Retain sampling buffers only for the current exchange pass.
+struct GridWorkspace
+{
+    Buffer dt;
+    Buffer di;
+    Buffer dq;
+    Buffer dx;
+    Buffer dr;
+    Buffer phi;
+    Buffer psi;
+    Buffer o;
+    Buffer map;
+    Buffer packed;
+};
 
 // Cache immutable orbital samples across forward and reverse Bloch passes.
 struct Samples
 {
+    GridWorkspace workspace;
     struct Batch
     {
         Buffer phi;
@@ -27,9 +42,8 @@ struct Samples
 
     std::vector<std::shared_ptr<Batch>> blocks;
     size_t cached=0;
-    std::vector<Row> vertices;
 
-    Batch* lookup(size_t index,size_t elements)
+    Batch* lookup(size_t index,size_t elements,bool center)
     {
         if (index<blocks.size()) return blocks[index].get();
         size_t available=0;
@@ -38,7 +52,7 @@ struct Samples
             throw std::runtime_error("cannot query RI-RS sampling memory");
         const size_t bytes=checked_product(elements,sizeof(double));
         blocks.emplace_back();
-        const size_t cap = std::min(total/4, size_t(1)<<30);
+        const size_t cap = center ? total/2 : std::min(total/4, size_t(1)<<30);
         if (bytes<=cap && cached<=cap-bytes && available>bytes+total/3)
         {
             blocks.back()=std::make_shared<Batch>();
@@ -48,20 +62,28 @@ struct Samples
     }
 };
 
+// Reuse samples while different row panels traverse the same centre.
+struct DirectCenter
+{
+    int atom = -1;
+    int tile = 0;
+    Samples samples;
+};
+
 struct GridPass
 {
     Samples& cache;
     TransferTile& tile;
-    const Geometry& primitive;
-    const Points& shifts;
 };
 
 template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
               int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,const GridPass* pass,
-              const PotentialData& field,const RirsConfig& config)
+              const PotentialData& field,const RirsConfig& config,DirectCenter* direct)
 {
-    Samples* samples_gpu=pass?&pass->cache:nullptr;
+    Samples single_rank;
+    Samples& samples = pass ? pass->cache : (direct ? direct->samples : single_rank);
+    GridWorkspace& work = samples.workspace;
     constexpr int iterations=bloch_samples?2:3;
     const std::vector<int>& columns=g.ao;
     const std::vector<int>& right=g.aux;
@@ -73,16 +95,16 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
     std::vector<size_t> offsets;
     std::vector<int> counts;
     orbital_tables(basis,&aux,g,plan,tables,offsets,counts);
-    Buffer dt;
-    Buffer di;
-    Buffer dq;
-    Buffer dx;
-    Buffer dr;
-    Buffer phi;
-    Buffer psi;
-    Buffer o;
-    Buffer map;
-    Buffer packed;
+    Buffer& dt=work.dt;
+    Buffer& di=work.di;
+    Buffer& dq=work.dq;
+    Buffer& dx=work.dx;
+    Buffer& dr=work.dr;
+    Buffer& phi=work.phi;
+    Buffer& psi=work.psi;
+    Buffer& o=work.o;
+    Buffer& map=work.map;
+    Buffer& packed=work.packed;
     const bool local=bloch_samples || config.compact;
     if (!bloch_samples)
     {
@@ -92,34 +114,25 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
     const int ordinary_limit=n>10000 || (!bloch_samples && p>10000)?4096:16384;
     // The force kernel needs one writable copy of both sample arrays.
     int limit=bloch_samples?std::min(ordinary_limit,transfer_points(size_t(m)+p)):ordinary_limit;
-    TranslationGrid folded;
-    std::shared_ptr<SitePotential> site_projection;
+    std::shared_ptr<Potential> site_projection;
     const bool split = !bloch_samples && field.stride;
-    const Geometry& primitive=pass ? pass->primitive : g;
-    const bool projected=bloch_samples && !field.stride && !forces;
-    const bool translate=(projected || !bloch_samples) && local && translation_sites(primitive,folded,plan.anchored);
-    if (bloch_samples && translate)
-    {
-        samples_gpu->vertices.resize(cache->size());
-        cache=&samples_gpu->vertices;
-    }
-    if (split && translate) folded.potential=&field;
     const std::vector<RadialShells> quadrature = radial_shells(g, plan);
-    if (translate)
-    {
-        for (const RadialShells& rules : quadrature) folded.offsets.push_back(rules.offsets());
-        translation_grid(primitive,basis,aux,offsets,counts,tables,folded);
-    }
     dt.load(tables);
-    if(forces && !bloch_samples && (!translate || !folded.aux.defects.empty()))
+    if(forces && !bloch_samples)
     {
         const size_t pack_size=local ? size_t(n)*m : 0;
-        limit=sampling_tile_points(pack_size,size_t(m)+p+size_t(2)*n+5,2048);
+        if (direct && direct->tile) limit=direct->tile;
+        else
+        {
+            limit=sampling_tile_points(pack_size,size_t(m)+p+size_t(2)*n+5,2048);
+            if (direct) direct->tile=limit;
+        }
     }
-    const int centers=bloch_samples?int(cache->size()):nat;
+    const int begin = direct ? direct->atom : 0;
+    const int end = direct ? begin + 1 : int(cache->size());
     BeckeSampling becke(plan,bloch_samples);
     size_t block=0;
-    for(int a=0;a<centers;++a)
+    for(int a=begin;a<end;++a)
     {
         Point center;
         for(size_t j=0;j<g.images.size();++j)
@@ -127,20 +140,14 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
         Row temporary;
         Row& pts=cache?cache->at(a):temporary;
         const RadialShells& shells=quadrature[g.type[a]];
-        const bool periodic=translate && folded.family[a]>=0;
         std::unique_ptr<PartitionSites> sites;
-        if(pts.empty() || (forces && !periodic)) sites.reset(new PartitionSites(g,a,center,plan));
+        if(pts.empty() || forces) sites.reset(new PartitionSites(g,a,center,plan));
         const bool device_partition=sites && becke.prepare(*sites);
         if (pts.empty())
         {
             const int first = bloch_samples ? rank : 0;
             const int step = bloch_samples ? size : 1;
-            becke.screen<iterations>(plan, shells, *sites, center, nat, first, step, periodic, device_partition, pts);
-        }
-        if(periodic)
-        {
-            translation_site(folded,a,pts);
-            continue;
+            becke.screen<iterations>(plan, shells, *sites, center, nat, first, step, device_partition, pts);
         }
         std::vector<int> atoms;
         Row images;
@@ -195,7 +202,8 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
                 packed.reserve(size_t(n)*active);
             }
             const size_t elements=size_t(s)*(size_t(m)+p);
-            Samples::Batch* saved=bloch_samples && !translate?samples_gpu->lookup(block,elements):nullptr;
+            const bool cacheable = bloch_samples || (direct && (!forces || split));
+            Samples::Batch* saved = cacheable ? samples.lookup(block,elements,!bloch_samples) : nullptr;
             ++block;
             const bool sampled=saved && saved->phi.data;
             Buffer& orbitals=saved && !forces?saved->phi:phi;
@@ -225,7 +233,7 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
             const double origin[3]={center.x,center.y,center.z};
             if (split && !sampled)
                 split_grid(handle,field,s,p,image_count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,
-                      map.data,m,a,origin,nullptr,nat,folded,site_projection);
+                      map.data,m,a,origin,nullptr,nat,site_projection);
             const int count=sampled || split ? -image_count : image_count;
             if (bloch_samples)
             {
@@ -240,7 +248,7 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
             {
                 if (split)
                     split_grid(handle,field,s,p,image_count,dq.data,di.data,dt.data,phi.data,psi.data,
-                          map.data,m,a,origin,forces,nat,folded,site_projection);
+                          map.data,m,a,origin,forces,nat,site_projection);
                 const int skip=device_partition?s:0;
                 if(device_partition) becke.accumulate(s,nat,dq.data,dr.data,*forces);
                 Row bars(s+3*image_atoms.size()-skip);
@@ -260,57 +268,6 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
                 const double* batch_points=pts.data()+4*start;
                 if(!device_partition) partition_force<iterations>(nat,*sites,s,batch_points,bars.data(),*forces);
             }
-        }
-    }
-    if(translate)
-    {
-        site_projection.reset();
-        di.clear();
-        phi.clear();
-        psi.clear();
-        packed.clear();
-        o.clear();
-        for(Sublattice& group:folded.sublattices)
-        {
-            const int count=quadrature[group.type].size();
-            for(int i=0;i<count;++i)
-                for(const SiteSamples& site:group.sites)
-                    if(!site.weights.empty() && site.weights[i])
-                    {
-                        group.kept.push_back(i);
-                        break;
-                    }
-        }
-        if (bloch_samples)
-            transfer_sites(handle,pass->tile,n,g,folded,pass->shifts,
-                           offsets,counts,tables,dt.data,reverse);
-        else if(forces)
-        {
-            double* strain=forces->size()>size_t(3)*nat ? forces->data()+size_t(3)*nat : nullptr;
-            BeckeGrid families;
-            const bool stress=strain!=nullptr;
-            const bool device=becke.enabled() && becke_families(g,plan,folded,stress,families);
-            const BeckeGrid* response=device?&families:nullptr;
-            periodic_response(handle,n,m,p,dx.data,dt.data,folded,forces->data(),strain,response);
-            if(!device) for(const Sublattice& group:folded.sublattices)
-                for(const SiteSamples& site:group.sites) if(site.atom>=0)
-                {
-                    const Point center(site.center[0],site.center[1],site.center[2]);
-                    const PartitionSites sites(g,site.atom,center,plan);
-                    Row pts;
-                    pts.reserve(4*group.kept.size());
-                    for(int i:group.kept) if(site.weights[i])
-                    {
-                        const double* q=folded.offsets[group.type].data()+size_t(3)*i;
-                        pts.insert(pts.end(),{center.x+q[0],center.y+q[1],center.z+q[2],site.weights[i]});
-                    }
-                    const int retained_points=pts.size()/4;
-                    partition_force<iterations>(nat,sites,retained_points,pts.data(),nullptr,*forces);
-                }
-        }
-        else
-        {
-            periodic_integrate(handle,n,m,p,dx.data,dr.data,dt.data,folded,reverse);
         }
     }
     if(!bloch_samples && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)

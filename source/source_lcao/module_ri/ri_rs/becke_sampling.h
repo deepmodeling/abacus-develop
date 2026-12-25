@@ -3,7 +3,6 @@
 
 #include "gpu.h"
 #include "partition.h"
-#include "translations.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -23,31 +22,6 @@ inline void append_becke_images(Row& images, int cell, const PartitionSites& sit
         const Point& p = sites.centers[i];
         images.insert(images.end(), {p.x, p.y, p.z, double(sites.owners[i])});
     }
-}
-
-inline bool becke_families(const Geometry& g, const GridPlan& plan, const TranslationGrid& grid,
-                           bool strain, BeckeGrid& becke)
-{
-    becke.families.clear();
-    becke.radius = g.grid_radius;
-    becke.atoms = g.type.size();
-    becke.strain = strain;
-    for (const Sublattice& group : grid.sublattices)
-    {
-        const size_t descriptors = size_t(2) * grid.cells;
-        Row images(descriptors);
-        for (int cell = 0; cell < grid.cells; ++cell)
-        {
-            const SiteSamples& site = group.sites[cell];
-            if (site.atom < 0) continue;
-            const Point center(site.center[0], site.center[1], site.center[2]);
-            const PartitionSites sites(g, site.atom, center, plan);
-            if (!fits_becke_block(sites)) return false;
-            append_becke_images(images, cell, sites);
-        }
-        becke.families.emplace_back(std::move(images));
-    }
-    return true;
 }
 
 // Build each species' radial rules once per quadrature pass.
@@ -95,11 +69,11 @@ class BeckeSampling
     // Preserve shell order across host threads. Only Bloch distributes shells by rank.
     template <int iterations>
     void screen(const GridPlan& plan, const RadialShells& shells, const PartitionSites& sites,
-                const Point& center, int nat, int rank, int size, bool periodic, bool device, Row& retained)
+                const Point& center, int nat, int rank, int size, bool device, Row& retained)
     {
         if (device)
         {
-            weights(plan, shells, center, periodic, retained);
+            weights(plan, shells, center, retained);
             return;
         }
         std::vector<Row> rings(plan.nr);
@@ -115,17 +89,15 @@ class BeckeSampling
                 const double part = sample.weight<iterations>(sites, q, nat, 0.0, nullptr);
                 const double w = part * shell.dr * r * r * shell.rule->get_weight()[k];
                 if (!(std::abs(w) > plan.cut)) continue;
-                if (periodic) rings[j].insert(rings[j].end(), {double(shell.first + k), w});
-                else rings[j].insert(rings[j].end(), {q.x, q.y, q.z, w});
+                rings[j].insert(rings[j].end(), {q.x, q.y, q.z, w});
             }
         }
         for (const Row& ring : rings) retained.insert(retained.end(), ring.begin(), ring.end());
     }
 
-    // Stream complete or partial shells in Lebedev order. The point index
-    // carried by a translated site is relative to the full unfiltered grid.
+    // Stream complete or partial shells in Lebedev order.
     void weights(const GridPlan& plan, const RadialShells& shells, const Point& center,
-                 bool periodic, Row& retained)
+                 Row& retained)
     {
         if (!limit) limit = sampling_tile_points(0, 5, 16384);
         const int extent = shells.size();
@@ -166,8 +138,7 @@ class BeckeSampling
                 const double w = weight[i] * ring.dr * r * r * ring.rule->get_weight()[k];
                 if (k + 1 == ring.count) ++shell;
                 if (!(std::abs(w) > plan.cut)) continue;
-                if (periodic) retained.insert(retained.end(), {double(first + i), w});
-                else retained.insert(retained.end(), {xyz[4*i], xyz[4*i+1], xyz[4*i+2], w});
+                retained.insert(retained.end(), {xyz[4*i], xyz[4*i+1], xyz[4*i+2], w});
             }
             first += count;
         }

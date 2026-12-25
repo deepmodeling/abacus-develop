@@ -267,7 +267,6 @@ class PartitionPoint
     }
 };
 
-// CUDA returns dE/dw for direct samples and w dE/dw for translated sites.
 template<int iterations>
 inline void partition_force(int nat, const PartitionSites& sites, int count, const double* points,
                             const double* bars, Row& forces)
@@ -281,7 +280,7 @@ inline void partition_force(int nat, const PartitionSites& sites, int count, con
         {
             const double* t = points + size_t(4) * l;
             const Point q(t[0], t[1], t[2]);
-            const double weighted = bars ? bars[l] * t[3] : t[3];
+            const double weighted = bars[l] * t[3];
             sample.weight<iterations>(sites, q, nat, weighted, &local);
         }
         #pragma omp critical
@@ -292,14 +291,6 @@ inline void partition_force(int nat, const PartitionSites& sites, int count, con
 // Each site has one (offset,count) descriptor followed, after the descriptor
 // table, by its ordered (x,y,z,atom) images. Image zero carries the point.
 constexpr int becke_image_limit = 512;
-
-struct BeckeGrid
-{
-    double radius = 0.;
-    int atoms = 0;
-    bool strain = false;
-    std::vector<std::vector<double>> families;
-};
 
 inline bool device_partition(const GridPlan& plan, bool bloch)
 {

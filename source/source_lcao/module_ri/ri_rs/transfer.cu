@@ -145,11 +145,11 @@ void project_pairs(cublasHandle_t h, int n, int s, int p, int parts, double* pai
 void transfer_potential(const TransferPotential& split, cublasHandle_t h, int s, const TransferBatch& q,
                         const double* points, std::vector<double>* forces)
 {
-    if (!split.workspace) split.workspace = std::make_shared<SitePotential>();
+    if (!split.workspace) split.workspace = std::make_shared<Potential>();
     const double3 center = make_double3(split.center[0], split.center[1], split.center[2]);
     const size_t columns = size_t(q.aux) * q.parts;
     const int cols = dimension(columns);
-    split.workspace->direct.project(h, split.field, s, points, cols, q.scratch, split.owner,
+    split.workspace->project(h, split.field, s, points, cols, q.scratch, split.owner,
                                     center, forces, split.atoms);
 }
 } // namespace
@@ -267,7 +267,7 @@ void transfer_batch(const TransferBatch* grids, int nq, cublasHandle_t h, int n,
         const size_t point_blocks = (size_t(s) + 127) / 128;
         const dim3 atoms = sampling_grid(point_blocks, count);
         double* gradients = bars + s;
-        ionic_sample<false, false><<<atoms, 128>>>(points, s, images, tables, dphi, psi, gradients,
+        ionic_sample<false><<<atoms, 128>>>(points, s, images, tables, dphi, psi, gradients,
                                                   mapping, 1, s, count);
     }
     sampling_check("RI-RS transfer quadrature");

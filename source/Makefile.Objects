@@ -1052,16 +1052,12 @@ ifeq ($(GPU), CUDA)
 ifeq ($(MPI), ON)
 OBJS_MODULE_RI += ri_rs/bloch_sparse.o\
       ri_rs/coulomb_kernels.o\
-      ri_rs/coulomb_modes.o\
       ri_rs/coulomb_projection.o\
       ri_rs/fine.o\
-      ri_rs/ionic.o\
       ri_rs/local_domains.o\
       ri_rs/local_fit.o\
       ri_rs/local_quadrature.o\
-      ri_rs/transfer.o\
-      ri_rs/translated_grid.o\
-      ri_rs/translated_transfer.o
+      ri_rs/transfer.o
 endif
 endif
 

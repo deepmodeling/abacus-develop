@@ -259,7 +259,7 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
             {
                 BlasHandle work;
                 fine_rhs<false>(work.handle, basis, aux, g, coefficients, count, 0, 1, rhs, &points, false,
-                                nullptr, nullptr, kernel.field, kernel.config);
+                                nullptr, nullptr, kernel.field, kernel.config, nullptr);
                 return Block(rhs.begin(), rhs.end());
             }
             Buffer density;

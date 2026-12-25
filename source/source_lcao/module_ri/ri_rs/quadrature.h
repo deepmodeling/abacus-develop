@@ -205,7 +205,6 @@ class RadialMap
     }
 };
 
-// The same ordered list drives direct samples and every translated site.
 // Lebedev_laikov_grid owns raw arrays, so never copy a rule.
 class RadialShells
 {
@@ -245,22 +244,6 @@ class RadialShells
 
     int size() const { return total; }
     const RadialShell& operator[](int j) const { return shells[j]; }
-
-    std::vector<double> offsets() const
-    {
-        const size_t coordinates = size_t(3) * total;
-        std::vector<double> xyz(coordinates);
-        for (const RadialShell& shell : shells)
-            for (int k = 0; k < shell.count; ++k)
-            {
-                const ModuleBase::Vector3<double> d = shell.radius * shell.rule->get_grid_coor()[k];
-                double* q = xyz.data() + size_t(3) * (shell.first + k);
-                q[0] = d.x;
-                q[1] = d.y;
-                q[2] = d.z;
-            }
-        return xyz;
-    }
 };
 } // namespace rirs
 #endif

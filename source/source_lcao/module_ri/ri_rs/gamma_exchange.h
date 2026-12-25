@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_GAMMA_EXCHANGE_H
 #define ABACUS_RIRS_GAMMA_EXCHANGE_H
 #include "fine.h"
+#include "direct_grid.h"
 #include "fit.h"
 #include "source_lcao/module_ri/exx_lri.h"
 #include <RI/global/Tensor.h>
@@ -169,17 +170,27 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         const Orbitals& bare=cv.raw_basis(false);
         build_potential(k.field,k.radial.split,g,gamma,false,k.reference.lattice,centers,bare,k.radial.radial,k.strain);
     }
-    k.integrate=[&auxiliary,&basis,&k,g,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
+    k.integrate=[&auxiliary,&basis,&k,g,rank,size,points,n,m,p,nat,shape](const Row& a,Row& b,bool back,Row* forces) mutable {
         size_t available=0;
         size_t total=0;
         if (cudaMemGetInfo(&available,&total)!=cudaSuccess)
             throw std::runtime_error("RI-RS sampling memory");
-        const int batches=sample_batch_count(k.rows.size(),g.ao.back(),g.aux.back(),available);
-        sample_in_batches(a,k.rows,b,batches,[&](const Row& input,const std::vector<int>& rows,Row& output) {
-            const int local=rows.size();
-            BlasHandle work;
-            fine_rhs<false>(work.handle, basis, auxiliary, g, input, local, rank, size, output, &points,
-                            back, forces, nullptr, k.field, k.config);
+        const size_t capacity = sample_row_capacity(m,p,available);
+        const int width = std::min<size_t>(n,capacity);
+        const bool ionic = forces != nullptr;
+        const DirectGrid grid(shape,k.comm,n,m,p,width,back,ionic);
+        DirectCenter center;
+        BlasHandle work;
+        grid.integrate(nat,a,b,[&](int atom,int rows,const Row& input,Row& output) {
+            if (center.atom != atom)
+            {
+                center.samples.blocks.clear();
+                center.samples.cached = 0;
+                center.atom = atom;
+                center.tile = 0;
+            }
+            fine_rhs<false>(work.handle, basis, auxiliary, g, input, rows, rank, size, output, &points,
+                            back, forces, nullptr, k.field, k.config, &center);
         });
     };
 }

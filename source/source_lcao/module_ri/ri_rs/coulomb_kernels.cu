@@ -41,24 +41,10 @@ __global__ void fourier_sample(int count, int stride, const double* waves,
     else chi[j + count] = amplitude * sine;
 }
 
-// With paired real/imaginary columns, (-Im, Re) projects the imaginary
-// part of chi_i conj(chi_j). The left derivative is -i G chi_i.
-__global__ void rotate_waves(int rows, int stride, const double* waves, const double* chi,
-                             double* rotated, int axis)
-{
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= rows) return;
-    const int k = blockIdx.y;
-    const size_t j = i + size_t(2 * k) * rows;
-    const double scale = axis < 0 ? 1. : -waves[size_t(k) * stride + axis];
-    rotated[j] = -scale * chi[j + rows];
-    rotated[j + rows] = scale * chi[j];
-}
-
 template<bool bloch>
 __global__ void fourier_response(int rows, int count, int stride, const double* waves,
                                  const double* orbitals, const double* chi,
-                                 const double* back, double* gradient)
+                                 const double* back, double* gradient, int leading)
 {
     const int i = blockIdx.x * blockDim.y + threadIdx.y;
     if (i >= rows) return;
@@ -69,7 +55,7 @@ __global__ void fourier_response(int rows, int count, int stride, const double* 
         double ci;
         double br;
         double bi;
-        fourier_components<bloch>(i,k,rows,chi,cr,ci);
+        fourier_components<bloch>(i,k,leading,chi,cr,ci);
         fourier_components<bloch>(i,k,rows,back,br,bi);
         const double weight = 2 * (br * ci - bi * cr);
         for (int axis = 0; axis < 3; ++axis)
@@ -92,7 +78,7 @@ __global__ void fourier_response(int rows, int count, int stride, const double* 
 // coordinates the phase is constant, so only the amplitude varies.
 template<bool bloch>
 __global__ void gamma_strain(int rows, int stride, const double* waves, const double* orbitals,
-                             const double* chi, const double* back, double* stress)
+                             const double* chi, const double* back, double* stress, int leading)
 {
     const int k = blockIdx.x;
     const double* q = waves + size_t(k)*stride;
@@ -109,7 +95,7 @@ __global__ void gamma_strain(int rows, int stride, const double* waves, const do
         double ci;
         double br;
         double bi;
-        fourier_components<bloch>(i,k,rows,chi,cr,ci);
+        fourier_components<bloch>(i,k,leading,chi,cr,ci);
         fourier_components<bloch>(i,k,rows,back,br,bi);
         const double amp = br*cosine+bi*sine;
         for (int b=0; b<3; ++b) sums[b] += amp*q[3+int(f[4])+(b+1)*width];
@@ -131,113 +117,79 @@ __global__ void gamma_strain(int rows, int stride, const double* waves, const do
             }
 }
 
-dim3 wave_grid(int rows, int count)
+inline void gamma_contract(cublasHandle_t h, int rows, int cols, int count, int stride,
+                           const double* waves, const double* rowmap, const double* left,
+                           const double* right, double* metric, double* back, double* gradient,
+                           bool first, int stress_offset, int ld_left, int ld_right, bool reset, bool finish)
 {
-    const size_t blocks = (size_t(rows) + 255) / 256;
-    return dim3(blocks, count);
-}
-
-template<bool bloch>
-void sample_block(int rows, int cols, int count, int stride, const double* waves,
-                  const double* rowmap, const double* colmap, double* left, double* right)
-{
-    const dim3 left_grid = wave_grid(rows, count);
-    const dim3 right_grid = wave_grid(cols, count);
-    fourier_sample<bloch><<<left_grid, 256>>>(rows, stride, waves, rowmap, left);
-    fourier_sample<bloch><<<right_grid, 256>>>(cols, stride, waves, colmap, right);
-    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Fourier sampling");
-}
-
-template<bool bloch>
-void block_response(int rows, int count, int stride, const double* waves, const double* rowmap,
-                    const double* left, const double* back, double* gradient, int stress_offset)
-{
-    const dim3 threads(32, 8);
-    const size_t blocks = (size_t(rows) + 7) / 8;
-    fourier_response<bloch><<<blocks, threads>>>(rows, count, stride, waves, rowmap, left, back, gradient);
-    if (stress_offset)
+    const double one = 1.;
+    const bool clear = back ? reset : first;
+    const double beta = clear ? 0. : 1.;
+    if (back)
     {
-        double* stress = gradient + stress_offset;
-        gamma_strain<bloch><<<count, 256>>>(rows, stride, waves, rowmap, left, back, stress);
+        if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, rows, 2 * count, cols, &one, metric, rows,
+                        right, ld_right, &beta, back, rows) != CUBLAS_STATUS_SUCCESS)
+        {
+            throw std::runtime_error("Fourier metric adjoint");
+        }
+        if (!finish) return;
+        fourier_response<false><<<(size_t(rows) + 7) / 8, dim3(32, 8)>>>(rows, count, stride, waves, rowmap, left,
+                                                        back, gradient, ld_left);
+        if (stress_offset)
+            gamma_strain<false><<<count,256>>>(rows,stride,waves,rowmap,left,back,gradient+stress_offset,ld_left);
     }
-    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Fourier response");
+    else if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_T, rows, cols, 2 * count, &one, left, ld_left,
+                         right, ld_right, &beta, metric, rows) != CUBLAS_STATUS_SUCCESS)
+    {
+        throw std::runtime_error("Fourier metric block");
+    }
+    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Fourier sampling");
 }
 } // namespace
 
-// Both projections use paired columns. Their rotation is also needed by
-// the strain contraction, so keep both samples intact across the two calls.
-void fourier_mode(cublasHandle_t h, int rows, int count, int stride, const double* waves,
-                  const double* orbitals, double* chi, double* quadrature, double* derivative,
-                  double* coefficients, size_t axis_stride, bool first)
-{
-    const dim3 launch = wave_grid(rows, count);
-    fourier_sample<false><<<launch, 256>>>(rows, stride, waves, orbitals, chi);
-    rotate_waves<<<launch, 256>>>(rows, stride, waves, chi, quadrature, -1);
-    const double one = 1.;
-    const double beta = first ? 0. : 1.;
-    const int axes = derivative ? 3 : 1;
-    const int columns = 2 * count;
-    const double* left = derivative ? derivative : chi;
-    for (int axis = 0; axis < axes; ++axis)
-    {
-        if (derivative) rotate_waves<<<launch, 256>>>(rows, stride, waves, chi, derivative, axis);
-        for (int part = 0; part < 2; ++part)
-        {
-            double* out = coefficients + axis * axis_stride + size_t(part) * rows * rows;
-            const double* right = part ? quadrature : chi;
-            if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_T, rows, rows, columns, &one, left, rows,
-                            right, rows, &beta, out, rows) != CUBLAS_STATUS_SUCCESS)
-                throw std::runtime_error("Fourier mode contraction");
-        }
-    }
-    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Fourier mode projection");
-}
-
-// chi and rotated are the samples of this packet from fourier_mode.
-void gamma_mode_strain(cublasHandle_t handle, int rows, int count, int stride,
-                       const double* waves, const double* orbitals, double* chi,
-                       double* rotated, double* back, const double* coefficients, double* stress)
-{
-    const double one = 1.;
-    const double zero = 0.;
-    const int columns = 2 * count;
-    const double* imag = coefficients + size_t(rows) * rows;
-    if (cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, rows, columns, rows, &one, coefficients, rows,
-                    chi, rows, &zero, back, rows) != CUBLAS_STATUS_SUCCESS ||
-        cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, rows, columns, rows, &one, imag, rows,
-                    rotated, rows, &one, back, rows) != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("Gamma mode strain response");
-    gamma_strain<false><<<count, 256>>>(rows, stride, waves, orbitals, chi, back, stress);
-    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Fourier mode strain");
-}
-
 void gamma_block(cublasHandle_t h, int rows, int cols, int count, int stride,
-                 const double* waves, const double* rowmap, const double* colmap,
-                 double* left, double* right, double* metric, double* back,
-                 double* gradient, bool first, int stress_offset)
+                             const double* waves, const double* rowmap, const double* colmap,
+                             double* left, double* right, double* metric, double* back,
+                             double* gradient, bool first, int stress_offset)
 {
-    sample_block<false>(rows, cols, count, stride, waves, rowmap, colmap, left, right);
-    const int columns = 2 * count;
-    const double one = 1.;
-    const double beta = first || back ? 0. : 1.;
-    if (back)
+    const dim3 row_grid((size_t(rows) + 255) / 256, count);
+    fourier_sample<false><<<row_grid, 256>>>(rows, stride, waves, rowmap, left);
+    if (rowmap == colmap) right = left;
+    else
     {
-        if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, rows, columns, cols, &one, metric, rows,
-                        right, cols, &beta, back, rows) != CUBLAS_STATUS_SUCCESS)
-            throw std::runtime_error("Fourier metric adjoint");
-        block_response<false>(rows, count, stride, waves, rowmap, left, back, gradient, stress_offset);
+        const dim3 col_grid((size_t(cols) + 255) / 256, count);
+        fourier_sample<false><<<col_grid, 256>>>(cols, stride, waves, colmap, right);
     }
-    else if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_T, rows, cols, columns, &one, left, rows,
-                         right, cols, &beta, metric, rows) != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("Fourier metric block");
+    gamma_contract(h, rows, cols, count, stride, waves, rowmap, left, right, metric,
+                   back, gradient, first, stress_offset, rows, cols, true, true);
+}
+
+void gamma_samples(int columns, int count, int stride, const double* waves,
+                               const double* orbitals, double* chi)
+{
+    const dim3 grid((size_t(columns) + 255) / 256, count);
+    fourier_sample<false><<<grid, 256>>>(columns, stride, waves, orbitals, chi);
+    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("RI-RS auxiliary Fourier samples");
+}
+
+void gamma_span(cublasHandle_t h, int rows, int cols, int count, int stride,
+                           const double* waves, const double* rowmap, int columns, const double* left,
+                           const double* right, double* metric, double* back, double* gradient,
+                           bool first, bool reset, bool finish, int stress_offset)
+{
+    gamma_contract(h, rows, cols, count, stride, waves, rowmap, left, right, metric,
+                   back, gradient, first, stress_offset, columns, columns, reset, finish);
 }
 
 void transfer_block(cublasHandle_t h, int rows, int cols, int count, int stride,
-                    const double* waves, const double* rowmap, const double* colmap,
-                    double* left, double* right, double* metric, double* back,
-                    double* gradient, bool first, int stress_offset)
+                               const double* waves, const double* rowmap, const double* colmap,
+                               double* left, double* right, double* metric, double* back,
+                               double* gradient, bool first, int stress_offset)
 {
-    sample_block<true>(rows, cols, count, stride, waves, rowmap, colmap, left, right);
+    const dim3 left_grid((size_t(rows) + 255) / 256, count);
+    const dim3 right_grid((size_t(cols) + 255) / 256, count);
+    fourier_sample<true><<<left_grid,256>>>(rows,stride,waves,rowmap,left);
+    fourier_sample<true><<<right_grid,256>>>(cols,stride,waves,colmap,right);
     const cuDoubleComplex one = {1., 0.};
     const cuDoubleComplex zero = {0., 0.};
     const cuDoubleComplex* beta = first ? &zero : &one;
@@ -247,12 +199,15 @@ void transfer_block(cublasHandle_t h, int rows, int cols, int count, int stride,
     if (back)
     {
         cuDoubleComplex* z = reinterpret_cast<cuDoubleComplex*>(back);
-        if (cublasZgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, rows, count, cols, &one, v, rows,
-                        y, cols, &zero, z, rows) != CUBLAS_STATUS_SUCCESS)
+        if (cublasZgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,rows,count,cols,&one,v,rows,y,cols,&zero,z,rows))
             throw std::runtime_error("Bloch metric adjoint");
-        block_response<true>(rows, count, stride, waves, rowmap, left, back, gradient, stress_offset);
+        const dim3 threads(32,8);
+        const size_t blocks = (size_t(rows) + 7) / 8;
+        fourier_response<true><<<blocks,threads>>>(rows,count,stride,waves,rowmap,left,back,gradient,rows);
+        if (stress_offset)
+            gamma_strain<true><<<count,256>>>(rows,stride,waves,rowmap,left,back,gradient+stress_offset,rows);
     }
-    else if (cublasZgemm(h, CUBLAS_OP_N, CUBLAS_OP_C, rows, cols, count, &one, x, rows,
-                         y, cols, beta, v, rows) != CUBLAS_STATUS_SUCCESS)
+    else if (cublasZgemm(h,CUBLAS_OP_N,CUBLAS_OP_C,rows,cols,count,&one,x,rows,y,cols,beta,v,rows))
         throw std::runtime_error("Bloch metric projection");
+    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Bloch Fourier sampling");
 }

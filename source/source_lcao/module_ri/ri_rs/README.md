@@ -34,7 +34,6 @@ interpolation centres move with the geometry.
 | `gamma` | Split at a positive inverse length greater than the physical screening parameter. Evaluate the short-range part in real space and the remainder in reciprocal space. |
 | `g_tol` | Reciprocal cutoff tolerance in the open interval (0, 1). |
 | `split_gmax` | Explicit reciprocal limit for the split interaction. |
-| `fourier_direct` | Select direct mode projection. |
 | `compact` | Pack active AO columns for dense Gamma quadrature. |
 | `ks_release` | Release the distributed eigensolver workspace before exchange. |
 | `q_group_size` | Ranks per Bloch transfer group. Use `auto`, `all`, or a positive integer. |
@@ -74,6 +73,14 @@ sets the screened extent. PCG checks the true residual against `tol` for
 electronic updates and `ftol` for derivatives. Nonpositive curvature or
 failure to converge stops the calculation. A local fit requires positive
 physical screening and excludes a range split or a Bloch mesh.
+
+## Distributed quadrature
+
+Each real Gamma integration centre belongs to one MPI rank. Bounded row
+panels exchange sampled densities and return the integrals to their row
+owners. Fourier projection uses physical coordinates and shares wave
+packets across local auxiliary blocks. No repeated sublattice is assumed.
+The former `anchored` grid modifier and `fourier_direct` option are rejected.
 
 ## Virtual bands after SCF
 

@@ -18,7 +18,6 @@ struct GridPlan
     int map = cosine;
     double cut = 0.;
     bool pruned = false;
-    bool anchored = false;
     bool smooth_aux = false;
     double tail = 0.;
     double radial_scale = 1.;
@@ -58,7 +57,6 @@ struct RirsConfig
     double gamma = 0.;
     double g_tol = 1.e-10;
     double split_gmax = 0.;
-    bool fourier_direct = false;
     bool compact = false;
     bool ks_release = false;
     bool q_reuse = true;

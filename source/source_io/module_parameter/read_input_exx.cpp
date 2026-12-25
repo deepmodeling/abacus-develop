@@ -358,7 +358,7 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         item.set_availability("basis_type==lcao");
         item.description = R"(Use off for LibRI or specify comma-separated RI-RS options without spaces.
 The required alpha is a positive interpolation-point count per orbital.
-Optional settings are grid, gamma, linear, g_tol, split_gmax, compact, fourier_direct,
+Optional settings are grid, gamma, linear, g_tol, split_gmax, compact,
 ks_release, q_group_size and q_reuse. Boolean values are 0 and 1.
 For example alpha=4,grid=64x974:becke2:equal:tail. Requires MPI, CUDA and LibRI.)";
         read_sync_string(input.exx_rirs);

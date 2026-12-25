@@ -70,10 +70,7 @@ void check_response(Partition kind, bool equal, double radius, double fraction)
     const double point[] = {q.x, q.y, q.z, w};
     const double bar = 1.;
     Row direct(18);
-    Row translated(18);
     partition_force<iterations>(3, sites, 1, point, &bar, direct);
-    partition_force<iterations>(3, sites, 1, point, nullptr, translated);
-    EXPECT_EQ(direct, translated);
     double errors[2] = {};
     const double twice = 2 * h;
     const double minus = -h;
@@ -328,12 +325,9 @@ TEST(BeckeGrid, BatchBoundariesPreserveShellOrderAndMeasure)
     BeckeSampling becke(plan, false);
     ASSERT_TRUE(becke.prepare(sites));
     Row direct;
-    Row periodic;
-    becke.weights(plan, shells, center, false, direct);
-    becke.weights(plan, shells, center, true, periodic);
+    becke.weights(plan, shells, center, direct);
     ASSERT_GT(shells.size(), 16384);
     ASSERT_EQ(direct.size(), 4u * shells.size());
-    ASSERT_EQ(periodic.size(), 2u * shells.size());
     for (int j = 0; j < plan.nr; ++j)
     {
         const RadialShell& ring = shells[j];
@@ -344,8 +338,6 @@ TEST(BeckeGrid, BatchBoundariesPreserveShellOrderAndMeasure)
             const double w = ring.dr * ring.radius * ring.radius * ring.rule->get_weight()[k];
             for (int axis = 0; axis < 3; ++axis) ASSERT_DOUBLE_EQ(direct[4*i+axis], q[axis]);
             ASSERT_DOUBLE_EQ(direct[4*i+3], w);
-            ASSERT_EQ(periodic[2*i], i);
-            ASSERT_DOUBLE_EQ(periodic[2*i+1], w);
         }
     }
 }

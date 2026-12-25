@@ -106,7 +106,6 @@ GridPlan::GridPlan(const char* spec)
         expect_cut = false;
         if (threshold) cut = parse_number("cut", option);
         else if (option == "pruned" && !pruned) pruned = true;
-        else if (option == "anchored" && !anchored) anchored = true;
         else if (option == "smooth" && !smooth_aux && !tail) smooth_aux = true;
         else if (option == "tail" && !tail && !smooth_aux) tail = 4.4;
         else if (option.find("tail=") == 0 && !tail && !smooth_aux)
@@ -206,7 +205,6 @@ RirsConfig::RirsConfig(const std::string& options)
         else if (key == "linear") linear = LinearConfig(spec);
         else if (key == "compact") compact = parse_flag(key, value);
         else if (key == "ks_release") ks_release = parse_flag(key, value);
-        else if (key == "fourier_direct") fourier_direct = parse_flag(key, value);
         else if (key == "g_tol") g_tol = parse_positive(key, value);
         else if (key == "split_gmax") split_gmax = parse_positive(key, value);
         else if (key == "q_reuse") q_reuse = parse_flag(key, value);

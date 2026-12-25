@@ -20,6 +20,8 @@ namespace rirs
 {
 // Each wave holds Cartesian q, then the radial harmonics and optionally
 // their three derivatives. Columns store centre, l*pi/2, harmonic and site.
+struct Potential;
+
 struct PotentialData
 {
     int channels=0;
@@ -27,7 +29,6 @@ struct PotentialData
     std::vector<double> waves;
     std::vector<double> columns;
     std::vector<double> correction;
-    std::vector<int> residues;
 };
 
 // Width in bohr of the compact distance switch used for legacy partitions.

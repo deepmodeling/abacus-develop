@@ -1,7 +1,7 @@
 #include "kernels.h"
 #include "quadrature_gpu.h"
 #include "potential_gpu.h"
-#include "translations.h"
+#include "becke_grid_gpu.h"
 #include <cub/block/block_reduce.cuh>
 #include <climits>
 #include <memory>
@@ -79,7 +79,7 @@ void sample_batch(int s, int m, int p, int count, const double* points, const do
     if (!count) return;
     const size_t blocks = (size_t(s) + 127) / 128;
     const dim3 grid = sampling_grid(blocks, count);
-    sample_grid<<<grid, 128>>>(points, s, images, tables, phi, psi, mapping, count, nullptr, 0);
+    sample_grid<<<grid, 128>>>(points, s, images, tables, phi, psi, mapping, count);
     sampling_check("RI-RS basis samples");
 }
 
@@ -92,7 +92,7 @@ void point_response(int rows, int count, int stress_offset, const double* q,
     const size_t blocks = (size_t(rows) + 127) / 128;
     const dim3 grid = sampling_grid(blocks, count);
     const double* mapping = nullptr;
-    ionic_sample<false, true><<<grid, 128>>>(q, rows, images, tables, bars, nullptr, forces,
+    ionic_sample<true><<<grid, 128>>>(q, rows, images, tables, bars, nullptr, forces,
                                             mapping, stress_offset, 0, count);
     sampling_check("RI-RS sampling point response");
 }
@@ -100,25 +100,14 @@ void point_response(int rows, int count, int stress_offset, const double* q,
 void split_grid(cublasHandle_t h, const rirs::PotentialData& field, int s, int p, int count,
                    double* points, double* images, double* tables, double* phi, double* psi,
                    double* mapping, int m, int owner, const double* center, std::vector<double>* forces,
-                   int nat, const rirs::TranslationGrid& grid, std::shared_ptr<rirs::SitePotential>& sites)
+                   int nat, std::shared_ptr<rirs::Potential>& sites)
 {
     if (!s) return;
     if (count < 0) throw std::invalid_argument("RI-RS negative image count");
     if (!forces) sample_batch(s, m, p, count, points, images, tables, phi, psi, mapping);
     const double3 origin = make_double3(center[0], center[1], center[2]);
-    if (grid.potential)
-    {
-        if (!sites)
-        {
-            sites = std::make_shared<rirs::SitePotential>();
-            const bool strain = !field.correction.empty();
-            sites->initialize(grid, strain);
-        }
-        sites->project(h, s, points, psi, owner, origin, forces);
-        return;
-    }
-    if (!sites) sites = std::make_shared<rirs::SitePotential>();
-    sites->direct.project(h, field, s, points, p, psi, owner, origin, forces, nat);
+    if (!sites) sites = std::make_shared<rirs::Potential>();
+    sites->project(h, field, s, points, p, psi, owner, origin, forces, nat);
 }
 
 void fine_batch(cublasHandle_t handle, int n, int m, int p, int s, int count,
@@ -175,7 +164,7 @@ void fine_batch(cublasHandle_t handle, int n, int m, int p, int s, int count,
             const size_t point_blocks = (size_t(s) + 127) / 128;
             const dim3 grid = sampling_grid(point_blocks, count);
             double* image_gradients = rhs + s;
-            ionic_sample<false, false><<<grid, 128>>>(points, s, images, tables, phi, psi,
+            ionic_sample<false><<<grid, 128>>>(points, s, images, tables, phi, psi,
                                                      image_gradients, mapping, 1, s, count);
             sampling_check("RI-RS ionic samples");
         }
@@ -261,7 +250,7 @@ void linear_quad_batch(cublasHandle_t handle, int n_act, int m_act, int p_act, i
     {
         const size_t blocks = (size_t(s) + 127) / 128;
         grid = sampling_grid(blocks, img_count);
-        sample_grid<<<grid, 128>>>(points, s, images, tables, phi, psi, columns, img_count, nullptr, 0);
+        sample_grid<<<grid, 128>>>(points, s, images, tables, phi, psi, columns, img_count);
         sampling_check("RI-RS linear basis samples");
     }
     const size_t row_blocks = (size_t(n_act) + 255) / 256;
@@ -340,7 +329,7 @@ void linear_quad_batch(cublasHandle_t handle, int n_act, int m_act, int p_act, i
     if (img_count > 0)
     {
         double* image_gradients = grad_out + s;
-        ionic_sample<false, false><<<grid, 128>>>(points, s, images, tables, phi, psi,
+        ionic_sample<false><<<grid, 128>>>(points, s, images, tables, phi, psi,
                                                  image_gradients, columns, 1, s, img_count);
         sampling_check("RI-RS linear ionic samples");
     }
@@ -354,7 +343,7 @@ void linear_point_response(int rows, int count, int stress_offset, const double*
     const size_t blocks = (size_t(rows) + 127) / 128;
     const dim3 grid = sampling_grid(blocks, count);
     const rirs::LocalColumns columns = {ao_map, nullptr};
-    ionic_sample<false, true><<<grid, 128>>>(q, rows, images, tables, bars, nullptr, forces,
+    ionic_sample<true><<<grid, 128>>>(q, rows, images, tables, bars, nullptr, forces,
                                             columns, stress_offset, 0, count);
     sampling_check("RI-RS linear point response");
 }

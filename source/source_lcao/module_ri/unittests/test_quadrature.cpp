@@ -39,7 +39,6 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     const GridPlan defaults(nullptr);
     EXPECT_EQ(defaults.map, GridPlan::cosine);
     EXPECT_EQ(defaults.partition, Partition::legacy);
-    EXPECT_FALSE(defaults.anchored);
     EXPECT_FALSE(defaults.smooth_aux);
     EXPECT_FALSE(defaults.tail);
     EXPECT_DOUBLE_EQ(GridPlan("60x974:becke2:equal:tail").tail, 4.4);
@@ -57,7 +56,7 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     EXPECT_THROW(GridPlan("60x974:m4:scale=2x"), std::invalid_argument);
     EXPECT_TRUE(GridPlan("60x974:mk:becke2:smooth").smooth_aux);
     EXPECT_THROW(GridPlan("60x974:smooth:smooth"), std::invalid_argument);
-    EXPECT_TRUE(GridPlan("60x974:anchored:becke2").anchored);
+    EXPECT_THROW(GridPlan("60x974:anchored:becke2"), std::invalid_argument);
     EXPECT_DOUBLE_EQ(defaults.bragg_fraction, 1.);
     EXPECT_DOUBLE_EQ(GridPlan("60x974:mk:becke2:equal").bragg_fraction, 0.);
     EXPECT_DOUBLE_EQ(GridPlan("60x1202:pruned:half:ssf").bragg_fraction, .5);
@@ -96,12 +95,10 @@ TEST(GridPlan, RejectsMalformedOrUnrepresentableGrids)
 
 TEST(GridPlan, ConsecutiveCalculationsUseIndependentOptions)
 {
-    const rirs::GridPlan first("60x974:anchored:becke2:equal:tail");
+    const rirs::GridPlan first("60x974:becke2:equal:tail");
     const rirs::GridPlan second("60x1202:pruned:ssf");
-    EXPECT_TRUE(first.anchored);
     EXPECT_DOUBLE_EQ(first.tail, 4.4);
     EXPECT_EQ(first.partition, rirs::Partition::becke2);
-    EXPECT_FALSE(second.anchored);
     EXPECT_DOUBLE_EQ(second.tail, 0.);
     EXPECT_EQ(second.partition, rirs::Partition::ssf);
     EXPECT_DOUBLE_EQ(second.bragg_fraction, 1.);
@@ -232,9 +229,7 @@ TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
             grid.na = peak;
             grid.map = mapping;
             const rirs::RadialShells shells(grid, extent, 0.);
-            const std::vector<double> xyz = shells.offsets();
             ASSERT_EQ(shells.size(), nr * peak);
-            ASSERT_EQ(xyz.size(), 3u * shells.size());
             for (int j = 0; j < nr; ++j)
             {
                 const rirs::RadialShell& shell = shells[j];
@@ -248,8 +243,8 @@ TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
                 for (int k = 0; k < peak; ++k)
                 {
                     const ModuleBase::Vector3<double> offset = radius * original.get_grid_coor()[k];
-                    const size_t start = 3 * (j * peak + k);
-                    for (int i = 0; i < 3; ++i) ASSERT_EQ(xyz[start+i], offset[i]);
+                    const ModuleBase::Vector3<double> point = shell.radius * shell.rule->get_grid_coor()[k];
+                    for (int i = 0; i < 3; ++i) ASSERT_EQ(point[i], offset[i]);
                     ASSERT_EQ(shell.rule->get_weight()[k], original.get_weight()[k]);
                 }
             }
@@ -269,9 +264,7 @@ TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndTranslatedOffsets)
             const char* spec = peak == 974 ? "60x974:pruned" : "60x1202:pruned";
             const rirs::GridPlan grid(spec);
             const rirs::RadialShells shells(grid, 10., bragg);
-            const std::vector<double> xyz = shells.offsets();
             ASSERT_LT(shells.size(), 60 * peak);
-            ASSERT_EQ(xyz.size(), 3u * shells.size());
             int count = 0;
             for (int j = 0; j < 60; ++j)
             {
@@ -280,8 +273,7 @@ TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndTranslatedOffsets)
                 double weight = 0.;
                 for (int k = 0; k < shell.count; ++k)
                 {
-                    const double* q = xyz.data() + 3 * count;
-                    const Vector3<double> d(q[0], q[1], q[2]);
+                    const Vector3<double> d = shell.radius * shell.rule->get_grid_coor()[k];
                     const Vector3<double> moved = center + shift + shell.radius * shell.rule->get_grid_coor()[k];
                     ASSERT_LT((moved - shift - (center + d)).norm(), 1.e-13);
                     weight += shell.rule->get_weight()[k];

@@ -7,7 +7,6 @@
 #include <gtest/gtest.h>
 #include "source_lcao/module_ri/ri_rs/distributed_matrix.h"
 #include "source_lcao/module_ri/ri_rs/gpu.h"
-#include "source_lcao/module_ri/ri_rs/translations.h"
 #include <numeric>
 #include "../ri_rs/kernels.h"
 
@@ -18,10 +17,23 @@ struct OneOrbitalCell
     struct Atom
     {
         int nw = 1;
+        rirs::Point tau[16];
     };
     Atom atoms[1];
     int iat2it[16] = {};
     int nat = 1;
+    int iat2ia[16] = {};
+    double omega = 100.;
+    struct Orbital
+    {
+        int getNr() const { return 0; }
+        double getRadial(int) const { return 0.; }
+        double getRab(int) const { return 0.; }
+        double getPsi(int) const { return 0.; }
+    };
+    typedef std::vector<std::vector<std::vector<Orbital>>> Basis;
+    Basis basis = {{{Orbital()}}};
+    const Basis& raw_basis(bool) const { return basis; }
     double lat0 = 1.;
     ModuleBase::Matrix3 latvec{4., .1, 0., 0., 5., 0., 0., 0., 5.};
     int get_index_abfs_size(int) const { return 1; }
@@ -75,88 +87,6 @@ TEST_F(FourierBlocks, DirectProjectionWithEmptyOwners)
     }
 }
 
-TEST_F(FourierBlocks, TranslatedAndDirectAdjointsAgree)
-{
-    OneOrbitalCell cell;
-    cell.nat = 16;
-    cell.latvec = ModuleBase::Matrix3(16.,0.,0.,0.,1.,0.,0.,0.,1.);
-    rirs::Geometry g(cell, cell);
-    rirs::GammaWaves waves;
-    for (int i = 0; i < cell.nat; ++i)
-    {
-        g.centers.emplace_back(i, 0., 0.);
-        g.images.push_back({i, {0,0,0}});
-        waves.indices.push_back({i,0,0});
-        const double x = 2 * M_PI * i / cell.nat;
-        waves.vectors.emplace_back(x, 0., 0.);
-    }
-    const std::vector<std::vector<std::vector<int>>> basis = {{{0}}};
-    rirs::GammaRadials radial;
-    radial.table.assign(2200, {1.,0.});
-    const rirs::GammaProjector pack(waves, radial, 16., .2, true, true, basis);
-    const rirs::distributed::ProcessGrid shape(rank, ranks, cell.nat, cell.nat);
-    const rirs::Row metric = rirs::distributed::fourier_blocks(g, g.centers, pack, shape, nullptr);
-    rirs::Row adjoint(metric.size());
-    for (size_t i = 0; i < adjoint.size(); ++i) adjoint[i] = std::cos(double(i));
-    rirs::Row response = rirs::distributed::fourier_blocks(g, g.centers, pack, shape, &adjoint);
-    rirs::FourierOptions options;
-    options.direct = true;
-    const rirs::Row direct = rirs::distributed::fourier_blocks(g, g.centers, pack, shape, nullptr, options);
-    rirs::Row reference = rirs::distributed::fourier_blocks(g, g.centers, pack, shape, &adjoint, options);
-    rirs::sum_blocks(response.data(), response.size());
-    rirs::sum_blocks(reference.data(), reference.size());
-    ASSERT_EQ(metric.size(), direct.size());
-    ASSERT_EQ(response.size(), reference.size());
-    double error = 0.;
-    for (size_t i = 0; i < direct.size(); ++i) error = std::max(error, std::abs(metric[i] - direct[i]));
-    for (size_t i = 0; i < response.size(); ++i) error = std::max(error, std::abs(response[i] - reference[i]));
-    Parallel_Reduce::reduce_max(error);
-    EXPECT_LT(error, 1.e-10);
-}
-
-TEST_F(FourierBlocks, ShiftedTranslationAndDefectMatchDirectComplexProjection)
-{
-    OneOrbitalCell cell;
-    cell.nat = 16;
-    cell.latvec = ModuleBase::Matrix3(16.,0.,0.,0.,1.,0.,0.,0.,1.);
-    rirs::Geometry g(cell, cell);
-    rirs::GammaWaves waves;
-    const rirs::Point shift(1./3.,0.,0.);
-    for (int i = 0; i < cell.nat; ++i)
-    {
-        const double center = i == 7 ? 7.15 : i;
-        const double k = 2*M_PI*(i+shift.x)/cell.nat;
-        g.centers.emplace_back(center, 0., 0.);
-        g.images.push_back({i, {0,0,0}});
-        waves.indices.push_back({i,0,0});
-        waves.vectors.emplace_back(k, 0., 0.);
-    }
-    const std::vector<std::vector<std::vector<int>>> basis = {{{0}}};
-    rirs::GammaRadials radial;
-    radial.table.assign(2200, {1.,0.});
-    const rirs::GammaProjector pack(waves, radial, 16., .2, true, false, basis);
-    rirs::distributed::ProcessGrid shape(rank, ranks, cell.nat, cell.nat);
-    shape.block = 3;
-    rirs::Matrix metric;
-    rirs::Matrix direct;
-    const rirs::Matrix* empty = nullptr;
-    rirs::distributed::transfer_blocks(g, g.centers, pack, shape, empty, shift, metric);
-    rirs::distributed::project_blocks(g, g.centers, pack, shape, empty, direct);
-    ASSERT_EQ(metric.size(), direct.size());
-    rirs::Matrix adjoint(direct);
-    for (rirs::Complex& entry : adjoint) entry *= .31;
-    rirs::Row response = rirs::distributed::transfer_blocks(g, g.centers, pack, shape, &adjoint, shift, metric);
-    rirs::Row reference = rirs::distributed::project_blocks(g, g.centers, pack, shape, &adjoint, direct);
-    ASSERT_EQ(response.size(), reference.size());
-    rirs::sum_blocks(response.data(), response.size());
-    rirs::sum_blocks(reference.data(), reference.size());
-    double error = 0.;
-    for (size_t i = 0; i < direct.size(); ++i) error = std::max(error, std::abs(metric[i] - direct[i]));
-    for (size_t i = 0; i < response.size(); ++i) error = std::max(error, std::abs(response[i] - reference[i]));
-    Parallel_Reduce::reduce_max(error);
-    EXPECT_LT(error, 1.e-10);
-}
-
 TEST_F(FourierBlocks, FullRangeGammaIncludesMadelungStrain)
 {
     OneOrbitalCell cell;
@@ -201,7 +131,7 @@ TEST_F(FourierBlocks, LocalNeighborColumnsAcrossPacketBoundaries)
         const double k = 2 * M_PI * a / 600.;
         waves.vectors.emplace_back(k, 0., 0.);
     }
-    // One residue owns exactly 2049 waves, crossing both chunk boundaries.
+    // Include 2049 waves with a common x component, crossing both chunk boundaries.
     for (int i = 0; i < 2048; ++i)
     {
         const int j = 1 + i / 46;
@@ -230,38 +160,23 @@ TEST_F(FourierBlocks, LocalNeighborColumnsAcrossPacketBoundaries)
         block.ncols = 2;
         if (i % ranks == rank) layout.local_blocks.push_back(i);
     }
-    rirs::TranslationGrid grid;
-    ASSERT_TRUE(rirs::translation_sites(g, grid, false));
-    ASSERT_EQ(grid.cells, cell.nat);
-    rirs::FourierOptions options;
     rirs::linear::SparseBlocks metric;
-    rirs::linear::sparse_blocks(g, pack, layout, &metric, nullptr, options);
-    rirs::Row response = rirs::linear::sparse_blocks(g, pack, layout, nullptr, &metric, options);
-    options.direct = true;
-    rirs::linear::SparseBlocks direct;
-    rirs::linear::sparse_blocks(g, pack, layout, &direct, nullptr, options);
-    rirs::Row reference = rirs::linear::sparse_blocks(g, pack, layout, nullptr, &metric, options);
+    rirs::linear::sparse_blocks(g, pack, layout, &metric, nullptr);
+    rirs::Row response = rirs::linear::sparse_blocks(g, pack, layout, nullptr, &metric);
     rirs::sum_blocks(response.data(), response.size());
-    rirs::sum_blocks(reference.data(), reference.size());
     ASSERT_EQ(response.size(), 27u);
-    ASSERT_EQ(reference.size(), response.size());
-    for (size_t i = 0; i < reference.size(); ++i)
-        EXPECT_NEAR(response[i], reference[i], 1.e-12);
+    for (double component : response) EXPECT_TRUE(std::isfinite(component));
     ASSERT_EQ(metric.size(), layout.local_blocks.size());
-    ASSERT_EQ(direct.size(), metric.size());
     for (size_t i = 0; i < metric.size(); ++i)
     {
         const int index = layout.local_blocks[i];
         ASSERT_EQ(metric[i].size(), layout.q_nbrs[index].size());
-        ASSERT_EQ(direct[i].size(), metric[i].size());
         for (size_t k = 0; k < metric[i].size(); ++k)
         {
             ASSERT_EQ(metric[i][k].size(), 4u);
-            ASSERT_EQ(direct[i][k].size(), 4u);
             const int neighbor = layout.q_nbrs[index][k];
             for (int j = 0; j < 4; ++j)
             {
-                EXPECT_NEAR(metric[i][k][j], direct[i][k][j], 1.e-12);
                 const int a = layout.blocks[index].atoms[j % 2];
                 const int b = layout.blocks[neighbor].atoms[j / 2];
                 const double dx = g.centers[a].x - g.centers[b].x;
@@ -285,10 +200,153 @@ TEST_F(FourierBlocks, LocalNeighborColumnsAcrossPacketBoundaries)
 
 namespace
 {
-using rirs::Row;
-using rirs::TranslationGrid;
-using rirs::PotentialData;
+template<class T>
+void compare_scalar_projection(bool shifted)
+{
+    int rank;
+    int ranks;
+    BlacsConnector::pinfo(rank, ranks);
+    int devices = 0;
+    ASSERT_EQ(cudaGetDeviceCount(&devices), cudaSuccess);
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    ASSERT_EQ(cudaSetDevice(device), cudaSuccess);
+    OneOrbitalCell cell;
+    cell.nat = 16;
+    cell.latvec = ModuleBase::Matrix3(16.,0.,0.,0.,1.,0.,0.,0.,1.);
+    rirs::Geometry g(cell, cell);
+    rirs::GammaWaves waves;
+    const double shift = shifted ? 1. / 3. : 0.;
+    for (int i = 0; i < cell.nat; ++i)
+    {
+        const double center = shifted && i == 7 ? 7.15 : i;
+        const double k = 2 * M_PI * (i + shift) / cell.nat;
+        g.centers.emplace_back(center, .1 * i, 0.);
+        waves.vectors.emplace_back(k, .2, -.1);
+    }
+    rirs::GammaRadials radial;
+    radial.table.assign(2200, {1., 0.});
+    const bool half = !shifted;
+    const rirs::GammaProjector pack(waves, radial, 16., .2, true, half, cell.basis);
+    rirs::distributed::ProcessGrid shape(rank, ranks, cell.nat, cell.nat);
+    shape.block = 3;
+    const int rows = shape.prefix(cell.nat, shape.block, shape.ir, shape.nr);
+    const int cols = shape.prefix(cell.nat, shape.block, shape.ic, shape.nc);
+    std::vector<T> metric;
+    const std::vector<T>* empty = nullptr;
+    rirs::distributed::project_blocks(g, g.centers, pack, shape, empty, metric);
+    ASSERT_EQ(metric.size(), size_t(rows) * cols);
+    std::vector<T> adjoint(metric);
+    for (T& entry : adjoint) entry *= .31;
+    const rirs::Row response = rirs::distributed::project_blocks(g, g.centers, pack, shape, &adjoint, metric);
+    const int nf = 3 * cell.nat;
+    rirs::Row reference(nf + 9);
+    rirs::Row packet(pack.stride());
+    for (int j = 0; j < cols; ++j)
+        for (int i = 0; i < rows; ++i)
+        {
+            const int a = shape.global(i, shape.ir, shape.nr);
+            const int b = shape.global(j, shape.ic, shape.nc);
+            const rirs::Point delta = g.centers[a] - g.centers[b];
+            const int pos = i + rows * j;
+            rirs::Complex expected = 0.;
+            for (size_t k = 0; k < waves.vectors.size(); ++k)
+            {
+                pack(packet.data(), k);
+                const rirs::Point& q = waves.vectors[k];
+                const double angle = q * delta;
+                const rirs::Complex phase(std::cos(angle), std::sin(angle));
+                const double amp = packet[3];
+                const rirs::Complex weight = rirs::Complex(adjoint[pos]) * std::conj(phase);
+                expected += amp * amp * phase;
+                for (int x = 0; x < 3; ++x)
+                {
+                    reference[3*a+x] += 2 * amp * amp * weight.imag() * q[x];
+                    for (int y = 0; y < 3; ++y)
+                    {
+                        const double trace = x == y ? amp : 0.;
+                        reference[nf+3*x+y] -= weight.real() * amp * (2*q[x]*packet[4+y] + trace);
+                    }
+                }
+            }
+            if (!shifted) expected.imag(0.);
+            EXPECT_NEAR(std::abs(metric[pos] - expected), 0., 1.e-12);
+        }
+    ASSERT_EQ(response.size(), reference.size());
+    for (size_t i = 0; i < response.size(); ++i) EXPECT_NEAR(response[i], reference[i], 1.e-11);
+}
+}
 
+TEST(DirectFourier, GammaMetricAndAdjointMatchScalarProjection)
+{
+    compare_scalar_projection<double>(false);
+}
+
+TEST(DirectFourier, ShiftedDefectAndAdjointMatchComplexProjection)
+{
+    compare_scalar_projection<rirs::Complex>(true);
+}
+
+TEST(DirectFourier, OverlappingOrderedNeighborsMatchDenseProjectionAcrossChunks)
+{
+    int rank;
+    int ranks;
+    BlacsConnector::pinfo(rank, ranks);
+    int devices = 0;
+    ASSERT_EQ(cudaGetDeviceCount(&devices), cudaSuccess);
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    ASSERT_EQ(cudaSetDevice(device), cudaSuccess);
+    OneOrbitalCell cell;
+    cell.nat = 5;
+    rirs::LinearLayout layout;
+    layout.rank = rank;
+    layout.ranks = ranks;
+    layout.blocks.resize(cell.nat);
+    layout.q_nbrs.resize(cell.nat);
+    for (int a = 0; a < cell.nat; ++a)
+    {
+        cell.iat2ia[a] = a;
+        cell.atoms[0].tau[a] = rirs::Point(.67*a, .22*a, .31*a);
+        layout.blocks[a].atoms = {a};
+        layout.blocks[a].ncols = 1;
+        layout.q_nbrs[a] = {(a+1)%cell.nat, a, (a+cell.nat-1)%cell.nat};
+        if (a % ranks == rank) layout.local_blocks.push_back(a);
+    }
+    rirs::RadialTable table;
+    table.sphere.radius = 12.;
+    table.sphere.reference = cell.latvec;
+    table.radial.table.assign(4100, {1., 0.});
+    table.split.omega = .2;
+    rirs::linear::SparseBlocks sparse;
+    rirs::linear::sparse_fourier(cell, cell, layout, &sparse, nullptr, false, table);
+    const rirs::distributed::ProcessGrid single(0, 1, cell.nat, cell.nat);
+    const rirs::Row dense = rirs::distributed_fourier(cell, cell, single, nullptr, false, table);
+    rirs::Row adjoint(dense.size());
+    ASSERT_EQ(sparse.size(), layout.local_blocks.size());
+    for (size_t lg = 0; lg < sparse.size(); ++lg)
+    {
+        const int a = layout.local_blocks[lg];
+        ASSERT_EQ(sparse[lg].size(), layout.q_nbrs[a].size());
+        for (size_t k = 0; k < sparse[lg].size(); ++k)
+        {
+            const int b = layout.q_nbrs[a][k];
+            const size_t pos = a + cell.nat * b;
+            ASSERT_EQ(sparse[lg][k].size(), 1u);
+            EXPECT_NEAR(sparse[lg][k][0], dense[pos], 1.e-12);
+            adjoint[pos] = sparse[lg][k][0];
+        }
+    }
+    const rirs::Row response = rirs::linear::sparse_fourier(cell, cell, layout, nullptr, &sparse, true, table);
+    const rirs::Row reference = rirs::distributed_fourier(cell, cell, single, &adjoint, true, table);
+    ASSERT_EQ(response.size(), reference.size());
+    for (size_t i = 0; i < response.size(); ++i) EXPECT_NEAR(response[i], reference[i], 1.e-10);
+}
+
+namespace
+{
+using rirs::Row;
+using rirs::PotentialData;
 // Three translations exercise both signs of the conjugate residue pair.
 // A fourth, displaced basis and a separate quadrature centre have distinct forces.
 struct Probe
@@ -297,8 +355,7 @@ struct Probe
     Row values;
     Row forces;
 
-
-    double evaluate(bool folded, bool displaced, double movement, double strain, bool reverse)
+    double evaluate(bool displaced, double movement, double strain, bool reverse)
     {
         const double scale = 1. + strain;
         const int columns = displaced ? 4 : 3;
@@ -315,31 +372,11 @@ struct Probe
             const double q = k * M_PI / (3. * scale);
             const double v = 1. / ((k + 1.) * scale);
             data.waves.insert(data.waves.end(), {q, 0., 0., v, 0., 0., 0.});
-            data.residues.insert(data.residues.end(), {k, 0, 0});
         }
         for (int j = 0; j < columns; ++j)
         {
             const double x = j == 3 ? 2.73 : j * 2.;
             data.columns.insert(data.columns.end(), {x * scale, 0., 0., .23, 0., double(j)});
-        }
-        TranslationGrid grid;
-        if (folded)
-        {
-            grid.potential = &data;
-            grid.cells = 3;
-            grid.nx = 3;
-            grid.ny = 1;
-            grid.nz = 1;
-            grid.family.resize(atoms);
-            grid.aux.channels = 1;
-            grid.aux.index = {0., 1., 2.};
-            grid.aux.first = {0, 1};
-            if (displaced) grid.aux.defects = {3.};
-            grid.sublattices.resize(1);
-            grid.sublattices[0].origin = {0., 0., 0.};
-            grid.sublattices[0].sites.resize(3);
-            for (int i = 0; i < 3; ++i) grid.sublattices[0].sites[i].atom = i;
-            rirs::translation_modes(grid);
         }
         Row xyz;
         Row bar;
@@ -353,13 +390,13 @@ struct Probe
         q.load(xyz);
         phi.reserve(points);
         psi.load(bar);
-        std::shared_ptr<rirs::SitePotential> cache;
+        std::shared_ptr<rirs::Potential> cache;
         // Empty samples cannot launch a kernel. Zero images retain the reciprocal part.
         split_grid(library.handle, data, 0, columns, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-              1, owner, center, nullptr, atoms, grid, cache);
+              1, owner, center, nullptr, atoms, cache);
         EXPECT_FALSE(cache);
         split_grid(library.handle, data, points, columns, 0, q.data, nullptr, nullptr, phi.data, psi.data,
-              nullptr, 1, owner, center, nullptr, atoms, grid, cache);
+              nullptr, 1, owner, center, nullptr, atoms, cache);
         EXPECT_TRUE(cache);
         values.resize(bar.size());
         rirs::distributed::download(values.data(), psi.data, values.size());
@@ -368,7 +405,7 @@ struct Probe
             forces.assign(3 * atoms + 9, 0.);
             psi.load(bar);
             split_grid(library.handle, data, points, columns, 0, q.data, nullptr, nullptr, phi.data, psi.data,
-                  nullptr, 1, owner, center, &forces, atoms, grid, cache);
+                  nullptr, 1, owner, center, &forces, atoms, cache);
         }
         return std::inner_product(values.begin(), values.end(), bar.begin(), 0.);
     }
@@ -378,16 +415,16 @@ struct Probe
         const double h = 1.e-4;
         const double dx = strain ? 0. : h;
         const double de = strain ? h : 0.;
-        const double minus2 = evaluate(true, displaced, -2*dx, -2*de, false);
-        const double minus = evaluate(true, displaced, -dx, -de, false);
-        const double plus = evaluate(true, displaced, dx, de, false);
-        const double plus2 = evaluate(true, displaced, 2*dx, 2*de, false);
+        const double minus2 = evaluate(displaced, -2*dx, -2*de, false);
+        const double minus = evaluate(displaced, -dx, -de, false);
+        const double plus = evaluate(displaced, dx, de, false);
+        const double plus2 = evaluate(displaced, 2*dx, 2*de, false);
         return (plus2 - minus2 + 8*(minus - plus)) / (12*h);
     }
 };
 }
 
-TEST(Potential, FoldedAndDisplacedSitesMatchDirectProjectionAndFivePointResponse)
+TEST(Potential, PeriodicAndDisplacedSitesMatchAnalyticProjectionAndFivePointResponse)
 {
     int rank;
     int ranks;
@@ -400,14 +437,23 @@ TEST(Potential, FoldedAndDisplacedSitesMatchDirectProjectionAndFivePointResponse
     Probe probe;
     for (bool displaced : {false, true})
     {
-        probe.evaluate(false, displaced, 0., 0., true);
-        const Row direct = probe.values;
+        probe.evaluate(displaced, 0., 0., true);
         const Row gradient = probe.forces;
-        probe.evaluate(true, displaced, 0., 0., true);
-        ASSERT_EQ(probe.values.size(), direct.size());
-        for (size_t i = 0; i < direct.size(); ++i) EXPECT_NEAR(probe.values[i], direct[i], 1.e-12);
-        ASSERT_EQ(probe.forces.size(), gradient.size());
-        for (size_t i = 0; i < gradient.size(); ++i) EXPECT_NEAR(probe.forces[i], gradient[i], 1.e-11);
+        const int columns = displaced ? 4 : 3;
+        for (int j = 0; j < columns; ++j)
+        {
+            const double x = j == 3 ? 2.73 : j * 2.;
+            for (int i = 0; i < 1025; ++i)
+            {
+                double expected = 0.;
+                for (int k = 0; k < 6; ++k)
+                {
+                    const double phase = k * M_PI * (1.4 + .002 * i - x) / 3. - .23;
+                    expected += std::cos(phase) / (1. + k);
+                }
+                EXPECT_NEAR(probe.values[1025*j+i], expected, 1.e-12);
+            }
+        }
         const size_t virial = gradient.size() - 9;
         EXPECT_NEAR(probe.difference(displaced, false), gradient[virial - 3], 1.e-8);
         EXPECT_NEAR(probe.difference(displaced, true), gradient[virial], 1.e-8);

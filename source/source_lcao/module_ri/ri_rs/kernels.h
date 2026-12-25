@@ -2,7 +2,7 @@
 #define ABACUS_RIRS_KERNELS_H
 
 #include "partition.h"
-#include "translations.h"
+#include "sampling.h"
 #include <cublas_v2.h>
 #include <memory>
 
@@ -16,7 +16,7 @@ void point_response(int rows, int count, int stress_offset, const double* q,
 void split_grid(cublasHandle_t h, const rirs::PotentialData& field, int s, int p, int count,
                    double* points, double* images, double* tables, double* phi, double* psi,
                    double* mapping, int m, int owner, const double* center, std::vector<double>* forces,
-                   int nat, const rirs::TranslationGrid& grid, std::shared_ptr<rirs::SitePotential>& sites);
+                   int nat, std::shared_ptr<rirs::Potential>& sites);
 
 void fine_batch(cublasHandle_t handle, int n, int m, int p, int s, int count,
                    double* points, double* images, double* tables, double* phi, double* psi,
@@ -65,21 +65,16 @@ void sparse_multiply(SparseWorkspace& workspace, const SparseOrbitals& x, int co
 void project_overlap(int rows, int n, int r, const double* ids, double* a, double* gram, const double* diagonal,
                      double* scale, double re, double im, bool complex_density, bool pair, bool reverse);
 
-void periodic_integrate(cublasHandle_t h, int n, int m, int p, double* xd, double* rhs,
-                        double* tables, const TranslationGrid& grid, bool reverse);
-
-void periodic_response(cublasHandle_t h, int n, int m, int p, double* xd, double* tables,
-                          TranslationGrid& grid, double* forces, double* strain, const BeckeGrid* becke);
 }
 
 /// Fourier projections, with paired real columns or complex transfer blocks.
-void fourier_mode(cublasHandle_t h, int rows, int count, int stride, const double* waves,
-                  const double* orbitals, double* chi, double* quadrature, double* derivative,
-                  double* coefficients, size_t axis_stride, bool first);
+void gamma_samples(int columns, int count, int stride, const double* waves,
+                               const double* orbitals, double* chi);
 
-void gamma_mode_strain(cublasHandle_t handle, int rows, int count, int stride,
-                       const double* waves, const double* orbitals, double* chi,
-                       double* rotated, double* back, const double* coefficients, double* stress);
+void gamma_span(cublasHandle_t h, int rows, int cols, int count, int stride,
+                           const double* waves, const double* rowmap, int columns, const double* left,
+                           const double* right, double* metric, double* back, double* gradient,
+                           bool first, bool reset, bool finish, int stress_offset);
 
 void gamma_block(cublasHandle_t h, int rows, int cols, int count, int stride,
                  const double* waves, const double* rowmap, const double* colmap,

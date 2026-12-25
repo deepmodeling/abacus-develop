@@ -76,12 +76,12 @@ __device__ inline void becke_gradient(const BeckeImage* sites, int count, int i,
 // For a value pass, return only the normalized weight. On the reverse pass
 // q[3] includes the quadrature measure and the normalized weight.
 template<bool response>
-__global__ void becke_points(double radius, int stride, int strain_offset, const double* centers,
+__global__ void becke_points(double radius, int strain_offset, const double* centers,
                              const double* points, const double* bars, double* output)
 {
     const int point = blockIdx.x;
     const double* q = points + size_t(4) * point;
-    const double* site = centers + 2 * (point / stride);
+    const double* site = centers;
     const int images = int(site[1]);
     const double weighted = response ? q[3] * bars[point] : 1.;
     if (!images || !weighted) return;
@@ -189,24 +189,12 @@ __global__ void becke_points(double radius, int stride, int strain_offset, const
     }
 }
 
-inline void finish_becke(const BeckeGrid& becke, const double* derivative, double* forces, double* strain)
-{
-    const size_t nf = size_t(3) * becke.atoms;
-    const size_t components = nf + (strain ? 9 : 0);
-    std::vector<double> folded(components);
-    const size_t bytes = folded.size() * sizeof(double);
-    if (cudaMemcpy(folded.data(), derivative, bytes, cudaMemcpyDeviceToHost) != cudaSuccess)
-        throw std::runtime_error("RI-RS partition derivative");
-    for (size_t i = 0; i < nf; ++i) forces[i] += folded[i];
-    if (strain) for (size_t i = 0; i < 9; ++i) strain[i] += folded[nf + i];
-}
-
 void becke_batch(double radius, int count, int strain_offset, const double* centers,
                  const double* points, const double* bars, double* output)
 {
     if (!count) return;
-    if (bars) becke_points<true><<<count, 128>>>(radius, count, strain_offset, centers, points, bars, output);
-    else becke_points<false><<<count, 128>>>(radius, count, 0, centers, points, nullptr, output);
+    if (bars) becke_points<true><<<count, 128>>>(radius, strain_offset, centers, points, bars, output);
+    else becke_points<false><<<count, 128>>>(radius, 0, centers, points, nullptr, output);
     sampling_check("RI-RS Becke partition");
 }
 } // namespace rirs
