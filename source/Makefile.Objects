@@ -22,6 +22,7 @@ VPATH=./src_global:\
 ./source_cell/kernels:\
 ./source_base:\
 ./source_base/kernels:\
+./source_base/module_math:\
 ./source_base/module_external:\
 ./source_base/module_parallel:\
 ./source_base/module_container/base/core:\

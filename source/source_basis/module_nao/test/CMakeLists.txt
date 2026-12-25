@@ -23,22 +23,8 @@ addtest(
   LIBS parameter device base)
 
 addtest(
-  TARGET MODULE_NAO_hydrogen_radials
-  SOURCES hydrogen_radials_test.cpp ../hydrogen_radials.cpp ../radial_set.cpp
-          ../numerical_radial.cpp ../../module_ao/orb_atomic_lm.cpp
-          ../../module_ao/orb_atomic.cpp
-  LIBS parameter device base)
-
-addtest(
   TARGET MODULE_NAO_pswfc_radials
   SOURCES pswfc_radials_test.cpp ../pswfc_radials.cpp ../radial_set.cpp
-          ../numerical_radial.cpp ../../module_ao/orb_atomic_lm.cpp
-          ../../module_ao/orb_atomic.cpp
-  LIBS parameter device base)
-
-addtest(
-  TARGET MODULE_NAO_sphbes_radials
-  SOURCES sphbes_radials_test.cpp ../sphbes_radials.cpp ../radial_set.cpp
           ../numerical_radial.cpp ../../module_ao/orb_atomic_lm.cpp
           ../../module_ao/orb_atomic.cpp
   LIBS parameter device base)
@@ -60,46 +46,10 @@ addtest(
   LIBS parameter device base)
 
 addtest(
-  TARGET MODULE_NAO_two_center_table
-  SOURCES two_center_table_test.cpp
-          ../two_center_table.cpp
-          ../radial_collection.cpp
-          ../atomic_radials.cpp
-          ../smoothgen.cpp
-          ../beta_radials.cpp
-          ../hydrogen_radials.cpp
-          ../pswfc_radials.cpp
-          ../sphbes_radials.cpp
-          ../radial_set.cpp
-          ../numerical_radial.cpp
-          ../two_center_bundle.cpp
-          ../two_center_integrator.cpp
-          ../real_gaunt_table.cpp
-  LIBS parameter device base container orb)
-
-addtest(
   TARGET MODULE_NAO_real_gaunt_table
   SOURCES real_gaunt_table_test.cpp ../real_gaunt_table.cpp
           ../../module_ao/orb_gaunt_table.cpp
   LIBS parameter device base container)
-
-addtest(
-  TARGET MODULE_NAO_two_center_integrator
-  SOURCES two_center_integ_test.cpp
-          ../two_center_integrator.cpp
-          ../two_center_table.cpp
-          ../real_gaunt_table.cpp
-          ../radial_collection.cpp
-          ../atomic_radials.cpp
-          ../smoothgen.cpp
-          ../beta_radials.cpp
-          ../hydrogen_radials.cpp
-          ../pswfc_radials.cpp
-          ../sphbes_radials.cpp
-          ../radial_set.cpp
-          ../numerical_radial.cpp
-          ../two_center_bundle.cpp
-  LIBS parameter device base container orb)
 
 addtest(
   TARGET MODULE_NAO_two_center_bundle

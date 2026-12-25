@@ -103,6 +103,7 @@ GTESTOPTS = -I${GTEST_DIR}/include -L${GTEST_DIR}/lib -lgtest -lpthread -w
 #==========================
 VPATH=../../../source_main\
 ../../../source_base\
+../../../source_base/module_math\
 ../../../source_base/module_device\
 ../../../source_base/module_container/ATen/core\
 ../../../source_base/module_container/ATen\

@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "source_base/cubic_spline.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 
 void smoothgen(const int nr, const double* r, const double* chi, const double rcut, std::vector<double>& alpha)
 {
