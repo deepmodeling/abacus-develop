@@ -121,6 +121,10 @@ if(BUILD_TESTING)
     add_subdirectory(test_parallel)
     add_subdirectory(kernels/unittests)
     add_subdirectory(module_mixing/test)
+    target_sources(
+      MODULE_BASE_MIXING_unittests
+      PRIVATE module_mixing/unittests/test_broyden_mixing.cpp
+              module_mixing/unittests/test_mixing.cpp)
     add_subdirectory(module_device/test)
     add_subdirectory(module_grid/test)
     add_subdirectory(module_parallel/test)
