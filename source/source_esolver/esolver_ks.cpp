@@ -197,32 +197,25 @@ int ESolver_KS::scf_iter_limit(const int istep) const { return this->maxniter; }
 bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
 {
     ModuleBase::timer::start("ESolver_KS", "scf_loop");
-    // 2) SCF iterations
     bool conv_esolver = false;
     this->niter = iter_limit;
     this->diag_ethr = this->inp_->pw_diag_thr;
-    this->scf_nmax_flag = false;     // mohan add 2025-09-21
     this->scf_rerun_ = false;        // clear any stale rerun request before the loop
     this->oscillate_esolver = false; // clear any stale oscillation flag before the loop
     int iter = 1;
     while (iter <= iter_limit)
     {
-        if (iter == iter_limit)
-        {
-            this->scf_nmax_flag = true;
-        }
+        this->scf_nmax_flag = iter == iter_limit;
 
-        // 3) initialization of SCF iterations
         this->iter_init(ucell, istep, iter);
 
-        // 4) use Hamiltonian to obtain charge density
         this->hamilt2rho(ucell, istep, iter, diag_ethr);
 
-        // 5) finish scf iterations
         this->iter_finish(ucell, istep, iter, conv_esolver);
 
-        // 6) check convergence
-        if (conv_esolver || this->oscillate_esolver)
+        // The outer loop can exhaust its own limit before the inner one.
+        const bool exhausted = this->scf_nmax_flag && iter > 0 && !this->scf_rerun_;
+        if (conv_esolver || this->oscillate_esolver || exhausted)
         {
             this->niter = iter;
             if (this->oscillate_esolver && !this->defer_iter_output(istep))

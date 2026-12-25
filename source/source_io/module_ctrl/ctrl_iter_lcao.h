@@ -33,6 +33,7 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
         int &iter,
         const int istep,
         bool &conv_esolver,
+        bool &iteration_limit,
 		const double &scf_ene_thr);
 
 }
