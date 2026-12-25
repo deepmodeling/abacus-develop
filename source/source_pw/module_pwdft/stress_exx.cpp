@@ -107,8 +107,7 @@ void OperatorEXXPW<T, Device>::cal_kq_rho2(
         else if (local_q >= 0)
         {
             const T *source = psi_q + static_cast<std::size_t>(jb) * width;
-            if (qpoint != nullptr) { orbital = prepare_source_orbital(*qpoint, local_q, source); }
-            else { wfc_to_real_exx(source, local_q); }
+            orbital = prepare_source_orbital(qpoint, local_q, source);
         }
 #ifdef __MPI
         if (send_pool >= 0)
@@ -118,7 +117,8 @@ void OperatorEXXPW<T, Device>::cal_kq_rho2(
 #endif
         if (count > 0)
         {
-            add_pair_rho2(count, target_wg, orbital, source_wg[jb] * source_scale, rho2);
+            const double scaled_source_wg = source_wg[jb] * source_scale;
+            add_pair_rho2(count, target_wg, orbital, scaled_source_wg, rho2);
         }
     }
 }

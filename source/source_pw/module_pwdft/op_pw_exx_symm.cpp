@@ -306,7 +306,8 @@ void OperatorEXXPW<T, Device>::compute_reduced_q_grid_shape(int* shape) const
         const int map_extent = std::max(wfc_extent, hmax[axis]);
         const int map_bound = 2 * map_extent;
         const int bound = std::max(pair_bound, map_bound);
-        shape[axis] = next_smooth_fft_dim(bound + 1);
+        const int minimum = bound + 1;
+        shape[axis] = next_smooth_fft_dim(minimum);
     }
 }
 
@@ -387,17 +388,17 @@ bool OperatorEXXPW<T, Device>::select_symmetry_grid() const
 
 template <typename T, typename Device>
 T* OperatorEXXPW<T, Device>::prepare_source_orbital(
-    const ExxQPoint& qp,
+    const ExxQPoint* qp,
     const int rep_local_spin,
     const T* source_pw) const
 {
     wfc_to_real_exx(source_pw, rep_local_spin);
-    const std::size_t grid = static_cast<std::size_t>(exx_grid_size());
-    if (qp.identity)
+    if (qp == nullptr || qp->identity)
     {
         return psi_mq_real;
     }
-    if (qp.conjugate_only)
+    const std::size_t grid = static_cast<std::size_t>(exx_grid_size());
+    if (qp->conjugate_only)
     {
         exx_conjugate_real<T, Device>(psi_mq_real, psi_mq_real, grid);
         return psi_mq_real;
@@ -413,11 +414,11 @@ T* OperatorEXXPW<T, Device>::prepare_source_orbital(
     const int nz = exx_sg_ok ? sg_nz : wfcpw->nz;
     psi_rot_real_.resize({static_cast<int>(grid)});
     ExxRotateParams params;
-    params.gmatrix = qp.gmatrix;
-    params.gtrans = qp.gtrans;
-    params.rep_kvec_d = qp.rep_kvec_d;
-    params.full_kvec_d = qp.qvec_d;
-    params.time_reversal = qp.time_reversal;
+    params.gmatrix = qp->gmatrix;
+    params.gtrans = qp->gtrans;
+    params.rep_kvec_d = qp->rep_kvec_d;
+    params.full_kvec_d = qp->qvec_d;
+    params.time_reversal = qp->time_reversal;
     T* rotated = psi_rot_real_.data<T>();
     exx_rotate_realspace<T, Device>(nx, ny, nz, params, psi_mq_real, rotated);
     return rotated;

@@ -1,6 +1,7 @@
 #include "source_pw/module_pwdft/kernels/exx_rotate_op.h"
 
 #include "source_base/constants.h"
+#include "source_base/module_device/types.h"
 #include "source_base/tool_quit.h"
 
 #include <cmath>

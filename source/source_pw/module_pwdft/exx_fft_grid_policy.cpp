@@ -370,9 +370,12 @@ ExxFftGridPolicyResult choose_exx_fft_grid(const ExxFftGridPolicyInput& input)
             result.grid_points = cand.points;
             return result;
         }
-        enqueue_candidate(xs, ys, zs, cand.x_index + 1u, cand.y_index, cand.z_index, queued, candidates);
-        enqueue_candidate(xs, ys, zs, cand.x_index, cand.y_index + 1u, cand.z_index, queued, candidates);
-        enqueue_candidate(xs, ys, zs, cand.x_index, cand.y_index, cand.z_index + 1u, queued, candidates);
+        const std::size_t next_x = cand.x_index + 1u;
+        const std::size_t next_y = cand.y_index + 1u;
+        const std::size_t next_z = cand.z_index + 1u;
+        enqueue_candidate(xs, ys, zs, next_x, cand.y_index, cand.z_index, queued, candidates);
+        enqueue_candidate(xs, ys, zs, cand.x_index, next_y, cand.z_index, queued, candidates);
+        enqueue_candidate(xs, ys, zs, cand.x_index, cand.y_index, next_z, queued, candidates);
     }
     result.requires_full_k_fallback = true;
     result.stop_reason = memory_bounded ? ExxFftGridStopReason::memory_limit

@@ -185,8 +185,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     void compute_reduced_q_grid_shape(int *shape) const;
     //! Choose a symmetry-compatible EXX FFT box (returning true when handled for reduced-k).
     bool select_symmetry_grid() const;
-    //! Materialize one real-space source orbital for a full-BZ q-point (identity, conjugate, or rotated).
-    T *prepare_source_orbital(const ExxQPoint &qp, int rep_local_spin, const T *source_pw) const;
+    //! Materialize one real-space source orbital for a q-point (unrotated when qp is null or identity).
+    T *prepare_source_orbital(const ExxQPoint *qp, int rep_local_spin, const T *source_pw) const;
     //! Symmetrize the exchange stress tensor when computed from IBZ target k-points.
     void symmetrize_exx_stress(ModuleBase::matrix *sigma) const;
 

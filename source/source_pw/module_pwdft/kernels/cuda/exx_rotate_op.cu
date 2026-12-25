@@ -1,10 +1,13 @@
 #include "source_pw/module_pwdft/kernels/exx_rotate_op.h"
 
+#include "source_base/module_device/device_check.h"
+#include "source_base/module_device/types.h"
+
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cuda_runtime.h>
-#include <source_base/module_device/device_check.h>
 #include <thrust/complex.h>
 
 namespace hamilt

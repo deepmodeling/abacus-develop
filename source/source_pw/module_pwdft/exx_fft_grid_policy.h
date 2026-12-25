@@ -42,7 +42,7 @@ struct ExxFftGrid
 
     bool operator!=(const ExxFftGrid& other) const
     {
-        return !(*this == other);
+        return this->nx != other.nx || this->ny != other.ny || this->nz != other.nz;
     }
 };
 

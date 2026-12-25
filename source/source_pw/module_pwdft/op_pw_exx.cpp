@@ -303,7 +303,11 @@ bool OperatorEXXPW<T, Device>::for_each_q(
         if (!has_reduced_q_ && nspin_ == 2 && source_points_->isk[iq] != isk[ik]) { continue; }
         active_bands(source_wg_, iq, &bands);
         if (bands.empty()) { continue; }
-        if (!has_source) { cache_targets(ik, nbands, nbasis, target); has_source = true; }
+        if (!has_source)
+        {
+            cache_targets(ik, nbands, nbasis, target);
+            has_source = true;
+        }
         const int q = iq % nq;
         if (has_reduced_q_) { get_exx_potential(ik, qp->qvec_c, qp->qvec_d); }
         else { get_exx_potential(ik, source_points_->kvec_c[q], source_points_->kvec_d[q]); }
@@ -337,9 +341,7 @@ void OperatorEXXPW<T, Device>::act_op(
             for (const int ib : bands)
             {
                 const T *source = get_pw(iq, ib);
-                const T *src_real = psi_mq_real;
-                if (qp != nullptr) { src_real = prepare_source_orbital(*qp, iq, source); }
-                else { wfc_to_real_exx(source, iq); }
+                const T *src_real = prepare_source_orbital(qp, iq, source);
                 const Real weight = static_cast<Real>(source_wg_(iq, ib) * wscale / spin_deg);
                 add_source(nbands, weight, src_real);
             }
@@ -538,9 +540,7 @@ double OperatorEXXPW<T, Device>::direct_energy(
                 for (const int ib : bands)
                 {
                     const T *source = get_pw(iq, ib);
-                    const T *src_real = psi_mq_real;
-                    if (qp != nullptr) { src_real = prepare_source_orbital(*qp, iq, source); }
-                    else { wfc_to_real_exx(source, iq); }
+                    const T *src_real = prepare_source_orbital(qp, iq, source);
                     const double scale = source_wg_(iq, ib) * wscale / spin_deg * norm;
                     for (int start = 0; start < count; start += chunk)
                     {

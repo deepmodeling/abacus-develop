@@ -2,10 +2,8 @@
 #define EXX_ROTATE_OP_H
 
 #include "source_base/matrix3.h"
-#include "source_base/module_device/types.h"
 #include "source_base/vector3.h"
 
-#include <complex>
 #include <cstddef>
 
 namespace hamilt
