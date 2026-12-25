@@ -367,6 +367,7 @@ OBJS_ESOLVER=esolver_factory.o\
     pw_others.o\
 
 OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
+      esolver_ks_lcao_iter.o\
       esolver_ks_lcao_tddft.o\
       esolver_gets.o\
       lcao_others.o\
@@ -1035,6 +1036,7 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       hybrid_gauge_phase.o\
       hybrid_image_domain.o\
       exx_lri_interface.o\
+      exx_lri_scf.o\
       exx_distribution.o\
       symm_rotation.o\
       symm_rot_out.o\
