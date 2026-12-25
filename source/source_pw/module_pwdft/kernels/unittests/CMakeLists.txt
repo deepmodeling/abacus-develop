@@ -1,4 +1,5 @@
-target_sources(MODULE_PW_Hamilt_Kernels_UTs PRIVATE test_vnl_op.cpp)
+target_sources(MODULE_PW_Hamilt_Kernels_UTs PRIVATE test_vnl_op.cpp
+                                                    test_stress_op.cpp)
 
 if(USE_CUDA)
   addtest(
