@@ -118,6 +118,7 @@ foreach(
       "-DMPIEXEC_NUMPROC_FLAG=${MPIEXEC_NUMPROC_FLAG}"
       "-DMPIEXEC_PREFLAGS=${MPIEXEC_PREFLAGS}"
       "-DMPIEXEC_POSTFLAGS=${MPIEXEC_POSTFLAGS}" "-DINPUT_CASE=${input_case}"
+      "-DUSE_ROCM=${USE_ROCM}"
       "-DCASE_DIR=${CMAKE_CURRENT_BINARY_DIR}/input_error_${input_case}" -P
       ${CMAKE_CURRENT_SOURCE_DIR}/test_read_input.cmake)
   set_tests_properties(

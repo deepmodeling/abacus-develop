@@ -46,8 +46,13 @@ elseif(INPUT_CASE STREQUAL "md_force_default")
   set(expected_exit 0)
 elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   string(APPEND contents "device gpu\ndevice_xc gpu\n")
-  set(expected
-      "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
+  if(USE_ROCM)
+    set(expected
+        "device_xc gpu is not available in ROCm builds. Use device_xc cpu.")
+  else()
+    set(expected
+        "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
+  endif()
   set(expected_manual "input-main.html#device-xc")
 elseif(INPUT_CASE STREQUAL "stage_defaults" OR INPUT_CASE STREQUAL
                                                "stage_explicit")

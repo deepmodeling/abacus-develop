@@ -41,7 +41,11 @@ std::string validate_input_device_compatibility(const Input_para& input)
     // Return a shared error before any legacy callback can terminate rank 0 alone.
     if (input.device == "gpu" && input.device_xc == "gpu")
     {
+#ifdef __ROCM
+        return "device_xc gpu is not available in ROCm builds. Use device_xc cpu.\nSee "
+#else
         return "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.\nSee "
+#endif
                + input_manual_link("device_xc") + "\n";
     }
 #endif
