@@ -22,8 +22,7 @@
 
 #ifdef __LCAO
 #include "source_basis/module_ao/parallel_orbitals.h"
-
-class Structure_Factor;
+#include "source_cell/stru_fac.h"
 
 class toW90_LCAO_IN_PW : public toW90_PW
 {
