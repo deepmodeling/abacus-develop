@@ -144,7 +144,7 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 
     std::ofstream& running_log = GlobalV::ofs_running;
     std::ofstream& warning_log = GlobalV::ofs_warning;
-    elecstate::report_band_window(this->pelec, *this->inp_, conv_esolver, running_log, warning_log, std::cout);
+    elecstate::report_band_window(this->pelec, *this->inp_, running_log, warning_log, std::cout);
 
     //! Output convergence information
     ModuleIO::output_convergence_after_scf(conv_esolver, this->pelec->f_en.etot, running_log);

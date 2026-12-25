@@ -23,8 +23,7 @@ run_basic_props() {
   # Opt-in band-window diagnostic counts for dedicated bandwindow.ref cases.
   if [ -f bandwindow.ref ]; then
     warning_count=$(grep -c '^\[BAND-WINDOW WARNING\]' "$running_path" || true)
-    info_count=$(grep -c '^\[BAND-WINDOW INFO\]' "$running_path" || true)
-    printf 'warning %s\ninfo %s\n' "$warning_count" "$info_count" > bandwindow.out
+    printf 'warning %s\n' "$warning_count" > bandwindow.out
     record_compare_result "$props_result_file" "BandWindow_pass" bandwindow.ref bandwindow.out 0
   fi
 
