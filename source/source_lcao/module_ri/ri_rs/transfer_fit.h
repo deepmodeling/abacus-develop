@@ -12,6 +12,7 @@
 #include "source_cell/unitcell.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -166,6 +167,36 @@ struct ImageGrid
     }
 };
 
+// A TransferFit owns one geometry, communicator and q mesh. Retain only
+// the host triangle of L(q)^-H. An empty local triangle is still a hit.
+template<class T>
+class TransferMetrics
+{
+    std::map<int, std::vector<T>> factors;
+    size_t remaining;
+
+  public:
+    explicit TransferMetrics(size_t bytes) : remaining(bytes) {}
+
+    template<class Project>
+    const std::vector<T>& whitening(distributed::Grid& grid, int p, int q, std::vector<T>& scratch, Project project)
+    {
+        const typename std::map<int, std::vector<T>>::const_iterator cached = factors.find(q);
+        if (cached != factors.end()) return cached->second;
+
+        std::vector<T> metric;
+        project(metric);
+        scratch = distributed::transfer_whitening(grid, p, metric);
+        // POTRF/TRSM are collective. Even ranks with no local columns
+        // must make the same decision about the next solve.
+        int keep = scratch.capacity() <= remaining / sizeof(T);
+        if (grid.size > 1) Parallel::reduce_min(keep, grid.domain);
+        if (!keep) return scratch;
+        remaining -= scratch.capacity() * sizeof(T);
+        return factors.emplace(q, std::move(scratch)).first->second;
+    }
+};
+
 // The parent domain assembles spin densities and final observables. Each
 // q group owns its own sample slab and uses its communicator for the fit.
 struct TransferFit
@@ -240,6 +271,10 @@ struct TransferFit
     }
 
   private:
+    static constexpr size_t metric_bytes = size_t(64) << 20;
+    TransferMetrics<double> real_metrics{metric_bytes};
+    TransferMetrics<Complex> complex_metrics{metric_bytes};
+
     static size_t available_bytes()
     {
         size_t available = 0;
@@ -265,7 +300,7 @@ struct TransferFit
     // carries the same time-reversal multiplicity as the metric derivative.
     template<class T, class CV>
     double fit_panel(distributed::Grid& grid, CV& cv, const UnitCell& cell, BlochSamples& samples,
-                     TransferPanel& panel, Row* forces)
+                     TransferPanel& panel, Row* forces, TransferMetrics<T>& metrics)
     {
         const Mesh& mesh = samples.mesh;
         const int n = samples.n;
@@ -280,15 +315,17 @@ struct TransferFit
         rows.rhs.resize(elements);
         ImageGrid::unpack(panel.integral, rows.rhs);
         samples.overlap(q, paired, rows.gram, scale, nullptr, grid.domain);
-        std::vector<T> metric;
+        std::vector<T> scratch;
         std::vector<T> adjoint;
-        const std::vector<T>* empty = nullptr;
-        shifted_metric(cv, cell, grid, shift, radial, empty, false, metric);
+        const std::vector<T>& packed = metrics.whitening(grid, p, q, scratch, [&](std::vector<T>& metric) {
+            const std::vector<T>* empty = nullptr;
+            shifted_metric(cv, cell, grid, shift, radial, empty, false, metric);
+        });
         std::vector<T>* response = forces ? &adjoint : nullptr;
-        const double value = distributed::solve_transfer(grid, n, p, scale, rows, metric, response);
+        const double value = distributed::solve_transfer(grid, n, p, scale, rows, packed, response);
         if (forces)
         {
-            const Row grad = shifted_metric(cv, cell, grid, shift, radial, &adjoint, strain, metric);
+            const Row grad = shifted_metric(cv, cell, grid, shift, radial, &adjoint, strain, scratch);
             for (size_t i = 0; i < grad.size(); ++i) (*forces)[i] -= panel.weight * grad[i];
             std::vector<T>().swap(adjoint);
         }
@@ -327,11 +364,11 @@ struct TransferFit
         {
             if (panel.parts == 1)
             {
-                energy += fit_panel<double>(grid, cv, cell, samples, panel, forces);
+                energy += fit_panel(grid, cv, cell, samples, panel, forces, real_metrics);
             }
             else
             {
-                energy += fit_panel<Complex>(grid, cv, cell, samples, panel, forces);
+                energy += fit_panel(grid, cv, cell, samples, panel, forces, complex_metrics);
             }
         }
         fine.integrate(basis, aux, samples, panels, samples.rows, samples.density, &samples.adjoint, forces);

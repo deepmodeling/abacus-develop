@@ -41,6 +41,7 @@ if(ENABLE_LCAO)
               test_local_domains.cpp
               test_local_fit.cpp
               test_transfer.cpp
+              test_transfer_fit.cpp
               test_direct_grid.cpp
               test_virtual_pairs.cpp
               test_virtual_residual.cpp

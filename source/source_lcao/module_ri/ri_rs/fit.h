@@ -357,18 +357,25 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
     return energy;
 }
 
+template<class T>
+std::vector<T> transfer_whitening(Grid& grid, int p, std::vector<T>& metric)
+{
+    Tile<T> v(grid, p, p);
+    v.load(metric);
+    std::vector<T>().swap(metric);
+    std::vector<T> packed;
+    whiten(v, packed);
+    return packed;
+}
+
 // Each transfer has its own V. Preserve Z^H G Z before overwriting G Z.
 template<class T>
 double solve_transfer(Grid& grid, int n, int p, const Row& scale, TransferRows<T>& rows,
-                      std::vector<T>& metric, std::vector<T>* response)
+                      const std::vector<T>& packed, std::vector<T>* response)
 {
-    std::vector<T> packed;
     Tile<T> z(grid, n, p);
     {
         Tile<T> v(grid, p, p);
-        v.load(metric);
-        std::vector<T>().swap(metric);
-        whiten(v, packed);
         load_whitening(v, packed);
         Tile<T> b(grid, n, p);
         b.redistribute(rows.rhs.data(), true);

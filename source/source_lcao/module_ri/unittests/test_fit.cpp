@@ -344,7 +344,8 @@ double loss(Grid& grid, double t, double* derivative)
         }
     ComplexMatrix bar;
     ComplexMatrix* response = derivative ? &bar : nullptr;
-    const double energy = solve_transfer(grid, n, p, scale, rows, v, response);
+    const ComplexMatrix packed = transfer_whitening(grid, p, v);
+    const double energy = solve_transfer(grid, n, p, scale, rows, packed, response);
     if (!derivative) return energy;
     double sum = 0.;
     for (size_t i = 0; i < dg.size(); ++i) sum += std::real(std::conj(rows.gram[i]) * dg[i]);
@@ -422,7 +423,8 @@ double verify_transfer(Grid& grid, T phase)
         whiten(v, t);
     }
     const double gamma_energy = fit(grid, n, n, p, t, x, xd, y, &u, nullptr);
-    const double energy = solve_transfer(grid, n, p, scale, rows, metric, &adjoint);
+    const std::vector<T> packed = transfer_whitening(grid, p, metric);
+    const double energy = solve_transfer(grid, n, p, scale, rows, packed, &adjoint);
     EXPECT_NEAR(gamma_energy, energy, 1.e-11);
     const double inverse = 1. / (1. + lambda);
     const T rhs = .25 * phase * inverse * inverse;

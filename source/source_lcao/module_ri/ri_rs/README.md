@@ -43,6 +43,13 @@ interpolation centres move with the geometry.
 For PBE0 or HF, use `exx_singularity_correction massidda` and a positive
 `gamma`. The zero-mode correction and its strain derivative use the
 Born-von Karman supercell. A screened hybrid can use a split as well.
+For a fixed geometry the Bloch fit reuses the packed upper triangles of
+the real and complex Coulomb whitening factors across electronic iterations
+and spin channels. Each rank retains at most 64 MiB of host factors per
+scalar type. Transfers that exceed either budget are factored on demand.
+Preparing a new geometry discards the factors. Metric derivatives are
+evaluated with the current density.
+
 For example, a split and one transfer group can be requested with
 
 ```text
