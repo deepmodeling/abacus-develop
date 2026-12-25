@@ -1,4 +1,4 @@
-#include "source_lcao/module_ri/streaming/translations.h"
+#include "source_lcao/module_ri/ri_rs/translations.h"
 #include <gtest/gtest.h>
 
 namespace
@@ -73,4 +73,18 @@ TEST(Translations, NegativeAnchorAndPeriodicImagesKeepOriginalSampleIndices)
     EXPECT_THROW(rirs::translation_site(grid, 0, {4., .1}), std::invalid_argument);
     EXPECT_THROW(rirs::translation_site(grid, 0, {0.}), std::invalid_argument);
 }
+}
+
+TEST(TranslationData, ReusesDescriptorsButKeepsBothImageGradients)
+{
+    rirs::TranslationGrid grid;
+    grid.sublattices.resize(2);
+    grid.ao.images = {std::vector<double>(21), std::vector<double>(14)};
+    grid.aux.images = {std::vector<double>(7), std::vector<double>(35)};
+    grid.aux.defect_images.resize(56);
+    const rirs::ImageWorkspace peak(grid, true);
+    EXPECT_EQ(peak.descriptors, 56u);
+    EXPECT_EQ(peak.gradients, 21u);
+    const rirs::ImageWorkspace no_strain(grid, false);
+    EXPECT_EQ(no_strain.gradients, 0u);
 }

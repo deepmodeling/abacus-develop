@@ -1,5 +1,4 @@
 #include "broyden_mixing.h"
-#include <new>
 
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_container/base/third_party/blas.h"
@@ -34,7 +33,7 @@ void Broyden_Mixing::tem_push_data(Mixing_Data& mdata,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-    for (size_t i = 0; i < length; ++i)
+    for (int i = 0; i < length; ++i)
     {
         F_tmp[i] = data_out[i] - data_in[i];
     }
@@ -66,17 +65,15 @@ void Broyden_Mixing::tem_push_data(Mixing_Data& mdata,
         if (F != nullptr)
             free(F);
         F = malloc(sizeof(FPTYPE) * length);
-        if (!F && length) throw std::bad_alloc();
         FP_F = static_cast<FPTYPE*>(F);
         if (dF != nullptr)
             free(dF);
         dF = malloc(sizeof(FPTYPE) * length * mixing_ndim);
-        if (!dF && length) throw std::bad_alloc();
         FP_dF = static_cast<FPTYPE*>(dF);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (size_t i = 0; i < length; ++i)
+        for (int i = 0; i < length; ++i)
         {
             FP_F[i] = F_tmp[i];
         }
@@ -88,7 +85,7 @@ void Broyden_Mixing::tem_push_data(Mixing_Data& mdata,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (size_t i = 0; i < length; ++i)
+        for (int i = 0; i < length; ++i)
         {
             FP_F[i] = F_tmp[i];
             // dF{n} = F{n-1} - F{n} = -(F{n} - F{n-1})
@@ -116,7 +113,7 @@ void Broyden_Mixing::tem_cal_coef(const Mixing_Data& mdata, std::function<double
                 "One Broyden_Mixing object can only bind one Mixing_Data object to calculate coefficients");
     }
 
-    const size_t length = mdata.length;
+    const int length = mdata.length;
     FPTYPE* FP_dF = static_cast<FPTYPE*>(dF);
     FPTYPE* FP_F = static_cast<FPTYPE*>(F);
 
@@ -217,7 +214,7 @@ void Broyden_Mixing::tem_cal_coef(const Mixing_Data& mdata, std::function<double
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-    for (size_t i = 0; i < length; ++i)
+    for (int i = 0; i < length; ++i)
     {
         dFnext[i] = FP_F[i];
     }

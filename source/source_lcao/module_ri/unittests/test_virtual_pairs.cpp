@@ -1,6 +1,6 @@
 #include "../exx_lri_interface.h"
-#include "../streaming/derivative.h"
-#include "../streaming/virtual_pairs.h"
+#include "../ri_rs/gamma_exchange.h"
+#include "../ri_rs/virtual_pairs.h"
 #include <gtest/gtest.h>
 
 namespace

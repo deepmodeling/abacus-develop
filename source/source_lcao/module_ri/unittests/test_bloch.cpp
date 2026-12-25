@@ -1,7 +1,33 @@
-#include "source_lcao/module_ri/streaming/bloch.h"
-#include "source_lcao/module_ri/streaming/becke_response.h"
-#include "source_lcao/module_ri/streaming/sample.h"
+#include "source_lcao/module_ri/ri_rs/bloch.h"
+#include "source_lcao/module_ri/ri_rs/partition.h"
+#include "source_lcao/module_ri/ri_rs/sampling.h"
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <vector>
+
+namespace rirs
+{
+// Complete the real representation of the conjugate Fourier column and
+// its gradient with respect to G+q using exactly the same signs.
+template<class T>
+inline void conjugate_column(T* column,int width)
+{
+    column[width]=-1.*column[size_t(2)*width];
+    column[size_t(3)*width]=column[0];
+}
+
+// With fractional centres fixed, q.r stays constant. The Fourier columns
+// vary through q -> F^-T q and their inverse square root volume factor.
+inline void add_reciprocal_strain(double* strain, const Point& q, const Point& dq, double volume_term)
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+            strain[3*i+j] -= 2 * q[i] * dq[j];
+        strain[3*i+i] -= volume_term;
+    }
+}
+}
 
 TEST(BlochGrid, StrainSurvivesImageFolding)
 {
@@ -207,4 +233,66 @@ TEST(BlochGrid, TimeReversalWithNonzeroImaginaryPart)
                 EXPECT_NEAR(reconstructed, real[r], 2.e-14);
             }
     }
+}
+
+TEST(QGroup, PairedAndTwistedOwnership)
+{
+    const rirs::CellIndex period = {3, 3, 3};
+    const rirs::Point origins[] = {rirs::Point(), rirs::Point(.1, 0., 0.)};
+    for (const rirs::Point& origin : origins)
+    {
+        const rirs::Mesh mesh(period, origin);
+        const bool paired = mesh.real_boundary();
+        for (int groups : {1, 2, 4, 8, 16, 32})
+        {
+            std::vector<int> seen(mesh.count);
+            int weight = 0;
+            for (int group = 0; group < groups; ++group)
+            {
+                const std::vector<int> transfers = rirs::group_transfers(mesh, group, groups);
+                for (int q : transfers)
+                {
+                    const int copies = mesh.multiplicity(q, paired);
+                    ++seen[q];
+                    if (copies == 2) ++seen[mesh.opposite(q)];
+                    weight += copies;
+                }
+            }
+            for (int count : seen) EXPECT_EQ(count, 1);
+            EXPECT_EQ(weight, mesh.count);
+        }
+        EXPECT_THROW(rirs::group_transfers(mesh, 0, 0), std::invalid_argument);
+        EXPECT_THROW(rirs::group_transfers(mesh, 2, 2), std::invalid_argument);
+    }
+}
+
+TEST(QGroup, BudgetAndOverride)
+{
+    const size_t cache = size_t(1) << 30;
+    rirs::TransferMemory estimate = {15066, 2511, 15201, 8, 8, 1, 1, true, true, cache};
+    const double free = 15. * cache;
+    EXPECT_EQ(estimate.width(8, free, "auto"), 1);
+    estimate.parts = 2;
+    EXPECT_GT(estimate.width(8, free, "auto"), 1);
+    EXPECT_EQ(estimate.width(8, free, "all"), 8);
+    EXPECT_EQ(estimate.width(8, free, "4"), 4);
+    EXPECT_EQ(estimate.width(8, 0., "auto"), 8);
+    EXPECT_THROW(estimate.width(0, free, "all"), std::invalid_argument);
+    for (const char* invalid : {"", "0", "-1", " 2", "2 ", "2.0", "+2", "3", "9", "99999999999999999999"})
+    {
+        EXPECT_THROW(estimate.width(8, free, invalid), std::invalid_argument) << invalid;
+    }
+}
+
+TEST(QGroup, SamplingAndPanelLimits)
+{
+    const size_t gibibyte = size_t(1) << 30;
+    const size_t available = 16 * gibibyte;
+    EXPECT_THROW(rirs::transfer_points(0), std::invalid_argument);
+    EXPECT_EQ(rirs::transfer_points(1), 16384);
+    EXPECT_EQ(rirs::transfer_points(8192), 8192);
+    EXPECT_EQ(rirs::transfer_points(gibibyte), 1);
+    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, true, 0, 8), 1);
+    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, true, available, 8), 4);
+    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, false, available, 2), 2);
 }

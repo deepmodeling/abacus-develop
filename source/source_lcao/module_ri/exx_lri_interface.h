@@ -13,7 +13,7 @@
 #include <stdexcept>
 
 #ifdef __CUDA
-namespace rirs { struct Kernel; }
+namespace rirs { struct Kernel; struct RirsConfig; }
 #endif
 class LCAO_Matrix;
 class Charge_Mixing;
@@ -221,7 +221,8 @@ public:
 private:
     void refresh_kernels(const UnitCell& ucell, const K_Vectors& kv, const LCAO_Orbitals& orb, bool use_gpu);
 #ifdef __CUDA
-    std::shared_ptr<rirs::Kernel> polaron;
+    std::shared_ptr<const rirs::RirsConfig> ri_rs_config;
+    std::shared_ptr<rirs::Kernel> ri_rs;
 #endif
 
     Mix_DMk_2D<T> mix_DMk_2D;

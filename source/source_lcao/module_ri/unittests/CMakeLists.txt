@@ -4,96 +4,53 @@ abacus_disable_feature_definitions(__ROCM)
 addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)
-  addtest(TARGET rirs_process_grid SOURCES test_process_grid.cpp)
-  addtest(TARGET rirs_q_group SOURCES test_q_group.cpp)
-  addtest(TARGET rirs_image_cells SOURCES test_image_cells.cpp)
-  addtest(TARGET rirs_matrix_extent SOURCES test_matrix_extent.cpp)
-  addtest(TARGET MODULE_RI_bloch SOURCES test_bloch.cpp)
-  addtest(TARGET rirs_grid_plan SOURCES test_grid_plan.cpp)
-  addtest(TARGET rirs_gamma_kernel SOURCES test_gamma_kernel.cpp)
-  addtest(TARGET rirs_contract SOURCES test_contract.cpp)
-  addtest(TARGET rirs_virtual_spectrum SOURCES test_virtual_spectrum.cpp)
-  addtest(TARGET rirs_exchange_confirmation
-          SOURCES test_exchange_confirmation.cpp)
-  foreach(
-    component IN
-    ITEMS reciprocal
-          support
-          gamma_waves
-          sample
-          partition
-          radial_shells
-          range_split)
-    addtest(
-      TARGET rirs_${component}
-      LIBS base parameter device
-      SOURCES test_${component}.cpp)
-  endforeach()
-  addtest(TARGET rirs_grid SOURCES test_grid.cpp
-                                   ../../../source_base/math_lebedev_laikov.cpp)
-  addtest(TARGET rirs_becke SOURCES test_becke_response.cpp)
-  addtest(TARGET rirs_sample_rows SOURCES test_sample_rows.cpp)
-  foreach(component IN ITEMS grid becke sample_rows)
-    target_compile_options(rirs_${component} PRIVATE -UNDEBUG)
-  endforeach()
-
-  if(TARGET rirs_quadrature)
-    addtest(
-      TARGET rirs_translations
-      LIBS base parameter device CUDA::cudart
-      SOURCES test_translations.cpp
-      KEEP_FEATURE_DEFINITIONS __CUDA)
-    addtest(
-      TARGET rirs_linear_plan
-      LIBS base parameter device CUDA::cudart
-      SOURCES test_linear_plan.cpp
-      KEEP_FEATURE_DEFINITIONS __CUDA)
-    addtest(
-      TARGET rirs_translation_data
-      LIBS CUDA::cudart
-      SOURCES test_translation_data.cpp
-      KEEP_FEATURE_DEFINITIONS __CUDA)
-    addtest(
-      TARGET rirs_sampling_grid
-      LIBS CUDA::cudart
-      SOURCES test_sampling_grid.cpp
-      KEEP_FEATURE_DEFINITIONS __CUDA)
+  list(TRANSFORM rirs_host_sources PREPEND "../")
+  addtest(
+    TARGET rirs_host
+    LIBS base parameter device
+    SOURCES ${rirs_host_sources}
+            test_bloch.cpp
+            test_config.cpp
+            test_coulomb_metric.cpp
+            test_distribution.cpp
+            test_orbital_grid.cpp
+            test_partition.cpp
+            test_quadrature.cpp
+            test_sampling.cpp
+            test_virtual_spectrum.cpp)
+  if(USE_CUDA)
+    list(TRANSFORM rirs_cuda_sources PREPEND "../")
+    if(ENABLE_CUBLASMP)
+      list(APPEND rirs_cuda_sources
+           ../../../source_hsolver/kernels/cublasmp_context.cpp)
+    endif()
     addtest(
       TARGET rirs_gpu
-      LIBS CUDA::cudart CUDA::cublas CUDA::cusolver
-      SOURCES test_gpu.cpp
+      LIBS base parameter device abacus::link_libs CUDA::cusparse
+      SOURCES ${rirs_host_sources}
+              ${rirs_cuda_sources}
+              ../../../source_base/test/mpi_test_main.cpp
+              ../../../source_basis/module_ao/orb_atomic_lm.cpp
+              test_partition.cpp
+              test_bloch_sparse.cpp
+              test_coulomb_projection.cpp
+              test_fit.cpp
+              test_gpu.cpp
+              test_fine.cpp
+              test_local_domains.cpp
+              test_local_fit.cpp
+              test_transfer.cpp
+              test_translations.cpp
+              test_virtual_pairs.cpp
+              test_virtual_residual.cpp
       KEEP_FEATURE_DEFINITIONS __CUDA)
-    target_compile_options(rirs_gpu PRIVATE -UNDEBUG)
-
-    if(ENABLE_MPI)
-      add_executable(
-        rirs_fit_check
-        test_becke_grid.cpp
-        test_bloch_sparse.cpp
-        test_distributed_fit.cpp
-        test_fourier_blocks.cpp
-        test_linear_solver.cpp
-        test_potential.cpp
-        test_transfer_fit.cpp
-        test_transfer_sites.cpp
-        test_transfer_solve.cpp
-        test_transfer_tile.cpp
-        test_virtual_pairs.cpp
-        test_virtual_residual.cpp
-        ../../../source_base/test/mpi_test_main.cpp)
-      add_dependencies(rirs_fit_check rirs_quadrature)
-      target_link_libraries(
-        rirs_fit_check
-        PRIVATE GTest::gtest
-                "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>")
-      set_target_properties(
-        rirs_fit_check
-        PROPERTIES ABACUS_KEPT_FEATURE_DEFINITIONS __CUDA
-                   RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-      add_test(NAME rirs_fit_check COMMAND $<TARGET_FILE:rirs_fit_check>)
-      set_tests_properties(
-        rirs_fit_check PROPERTIES ENVIRONMENT
-                                  "RIRS_LIB=$<TARGET_FILE:rirs_quadrature>")
+    if(MPIEXEC_EXECUTABLE)
+      add_test(
+        NAME rirs_gpu_mpi
+        COMMAND
+          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:rirs_gpu> ${MPIEXEC_POSTFLAGS})
+      set_tests_properties(rirs_gpu_mpi PROPERTIES PROCESSORS 4)
     endif()
   endif()
 

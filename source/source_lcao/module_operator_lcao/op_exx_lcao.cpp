@@ -10,9 +10,8 @@
 
 #include <memory>
 #ifdef __CUDA
-#include <cstdlib>
 #include <type_traits>
-#include "source_lcao/module_ri/streaming/bloch.h"
+#include "source_lcao/module_ri/ri_rs/bloch.h"
 #endif
 
 namespace hamilt
@@ -156,11 +155,12 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                                         &exx_info,
                                         add_hexx_type_in)
 {
+    const Input_para& input = PARAM.inp;
     this->exd = exd_in;
     this->exc = exc_in;
 #ifdef __CUDA
-    if (!std::is_same<TK,double>::value && std::getenv("ABACUS_POLARON")
-        && rirs::direct_exchange(kv_in,exx_info.info_ri.real_number))
+    if (input.exx_rirs != "off" && !std::is_same<TK, double>::value
+        && rirs::direct_exchange(kv_in, exx_info.info_ri.real_number))
         this->add_hexx_type = Add_Hexx_Type::k;
 #endif
     const_cast<int&>(this->istep) = istep_in;
@@ -168,17 +168,8 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
     ModuleBase::TITLE("OperatorEXX", "OperatorEXX");
     const Parallel_Orbitals* const pv = hR_in->get_paraV();
 
-    if (PARAM.inp.calculation == "nscf" && exx_info_ptr->info_global.cal_exx)
+    if (input.calculation == "nscf" && exx_info_ptr->info_global.cal_exx)
     { // for nscf, calculate HexxR from the read-in DM, or read HexxR in
-        auto file_name_list_csr = []() -> std::vector<std::string> {
-            std::vector<std::string> file_name_list;
-            for (int is = 0; is < PARAM.inp.nspin; ++is)
-            {
-                file_name_list.push_back(PARAM.globalv.global_readin_dir
-                                         + ModuleIO::exx_csr_filename(is, false, -1));
-            }
-            return file_name_list;
-        };
         auto file_name_list_cereal = []() -> std::vector<std::string> {
             std::vector<std::string> file_name_list;
             for (int irank = 0; irank < PARAM.globalv.nproc; ++irank)
@@ -199,20 +190,20 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             return true;
         };
 
-        if (PARAM.inp.init_chg == "dmr")
+        if (input.init_chg == "dmr")
         {
             // 1. cal Cs, Vs
             if (exx_info_ptr->info_ri.real_number)
             {
-                this->exd->cal_exx_ions(ucell, PARAM.inp);
+                this->exd->cal_exx_ions(ucell, input);
             }
             else
             {
-                this->exc->cal_exx_ions(ucell, PARAM.inp);
+                this->exc->cal_exx_ions(ucell, input);
             }
 
             // 2. read DM
-            const int nspin_dm = (PARAM.inp.nspin == 2) ? 2 : 1;
+            const int nspin_dm = (input.nspin == 2) ? 2 : 1;
             // dmR_owner owns the HContainers (RAII); dmR_vec is a non-owning view
             // passed to dm_container_to_Ds which expects raw pointers.
             std::vector<std::unique_ptr<hamilt::HContainer<double>>> dmR_owner(nspin_dm);
@@ -238,7 +229,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
             if (exx_info_ptr->info_ri.real_number)
             {
-                const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<double>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, double>(dmR_vec, ucell, *pv, PARAM.inp.nspin);
+                const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<double>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, double>(dmR_vec, ucell, *pv, input.nspin);
                 this->exd->cal_exx_elec(Ds, ucell, *pv);
             }
             else
@@ -246,7 +237,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                 const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<std::complex<double>>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, std::complex<double>>(dmR_vec,
                                                                                               ucell,
                                                                                               *pv,
-                                                                                              PARAM.inp.nspin);
+                                                                                              input.nspin);
                 this->exc->cal_exx_elec(Ds, ucell, *pv);
             }
         }
@@ -255,7 +246,12 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             std::cout << " Attention: The number of MPI processes must be strictly identical between SCF and NSCF when "
                          "computing exact-exchange."
                       << std::endl;
-            if (check_exist(file_name_list_csr()))
+            std::vector<std::string> csr_files;
+            for (int is = 0; is < input.nspin; ++is)
+            {
+                csr_files.push_back(PARAM.globalv.global_readin_dir + ModuleIO::exx_csr_filename(is, false, -1));
+            }
+            if (check_exist(csr_files))
             {
                 // read HexxR first and reallocate hR according to the read-in HexxR
                 const std::string file_dir_exx_csr = PARAM.globalv.global_readin_dir;
@@ -263,11 +259,11 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                 double eexx_read = 0.0;
                 if (exx_info_ptr->info_ri.real_number)
                 {
-                    ModuleIO::read_Hexxs_csr(file_dir_exx_csr, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
+                    ModuleIO::read_Hexxs_csr(file_dir_exx_csr, ucell, input.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
                 }
                 else
                 {
-                    ModuleIO::read_Hexxs_csr(file_dir_exx_csr, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
+                    ModuleIO::read_Hexxs_csr(file_dir_exx_csr, ucell, input.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
                 }
             }
             else if (check_exist(file_name_list_cereal()))
@@ -312,10 +308,8 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
     { // if scf and Add_Hexx_Type::R, init cell_nearest and reallocate hR according to BvK cells
         if (this->add_hexx_type == Add_Hexx_Type::R)
         {
-            // if k points has no shift, use cell_nearest to reduce the memory cost
-            // In the hybrid gauge, BvK-equivalent cells can carry different
-            // finite-field phases, so preserve the original cell indices.
-            const bool hybrid_gauge_rt = PARAM.inp.esolver_type == "tddft" && PARAM.inp.td_stype == 2;
+            // Hybrid-gauge BvK images carry distinct phases.
+            const bool hybrid_gauge_rt = input.esolver_type == "tddft" && input.td_stype == 2;
             this->use_cell_nearest = !hybrid_gauge_rt
                                      && (ModuleBase::Vector3<double>(std::fmod(this->kv.get_koffset(0), 1.0),
                                                                      std::fmod(this->kv.get_koffset(1), 1.0),
@@ -323,7 +317,12 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                                              .norm()
                                          < 1e-10);
 
-            const std::array<int, 3> Rs_period = {this->kv.nmp[0], this->kv.nmp[1], this->kv.nmp[2]};
+            std::array<int, 3> Rs_period;
+#ifdef __CUDA
+            if (input.exx_rirs != "off") Rs_period = rirs::exchange_period(this->kv);
+            else
+#endif
+                Rs_period = RI_Util::get_Born_vonKarmen_period(this->kv);
             if (this->use_cell_nearest)
             {
                 this->cell_nearest = init_cell_nearest(ucell, Rs_period);
@@ -340,7 +339,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             // Both real-space and direct k-space assembly consume the saved R blocks.
             const std::string restart_HR_dir = PARAM.globalv.global_readin_dir;
             int all_exist = 1;
-            for (int is = 0; is < PARAM.inp.nspin; ++is)
+            for (int is = 0; is < input.nspin; ++is)
             {
                 std::ifstream ifs(restart_HR_dir + ModuleIO::exx_csr_filename(is, false, -1));
                 if (!ifs)
@@ -361,12 +360,12 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             double eexx_read = 0.0;
             if (exx_info_ptr->info_ri.real_number)
             {
-                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
+                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, input.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
                 if (this->exd != nullptr) this->exd->set_hexx_loaded(eexx_read);
             }
             else
             {
-                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
+                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, input.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
                 if (this->exc != nullptr) this->exc->set_hexx_loaded(eexx_read);
             }
         }

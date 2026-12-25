@@ -1,9 +1,11 @@
 #ifdef __CUDA
 #include "virtual_bands.h"
 #include "exx_lri_interface.h"
-#include "streaming/derivative.h"
-#include "streaming/virtual_fit.h"
-#include "streaming/virtual_residual.h"
+#include "ri_rs/gamma_exchange.h"
+#include "ri_rs/virtual_fit.h"
+#include "ri_rs/virtual_residual.h"
+#include <cstdio>
+#include <cstdlib>
 #include <sstream>
 
 namespace rirs
@@ -198,16 +200,16 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
     RadialTable radial;
     if (bloch)
     {
-        images.reset(new ImageGrid(g, mesh, false));
+        images.reset(new ImageGrid(g, mesh, false, kernel.config));
         radial = bloch->fit.radial;
     }
     double extra = 0.;
     if (!opts.fits.empty())
     {
-        const double tic = grid_seconds();
+        const double tic = projection_seconds();
         if (opts.alpha)
         {
-            if (bloch || std::getenv("RIRS_GRID_SOCKET"))
+            if (bloch)
                 throw std::invalid_argument("RIRS_VIRTUAL_ALPHA requires a local Gamma grid");
             ReferenceGrid local;
             int lp = 0;
@@ -229,7 +231,7 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
             const Block x(kernel.x.begin(), kernel.x.end());
             mo.sample(x, n, 0);
         }
-        extra += grid_seconds() - tic;
+        extra += projection_seconds() - tic;
     }
     const distributed::ProcessGrid shape = distributed::fit_layout(0, 1, n, p);
     distributed::Grid grid(shape);
@@ -255,14 +257,15 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
             Row rhs(size_t(count) * p);
             if (!bloch)
             {
-                fine_rhs<false>(basis, aux, g, coefficients, count, 0, 1, rhs, &points, false, nullptr, nullptr,
-                                kernel.field);
+                BlasHandle work;
+                fine_rhs<false>(work.handle, basis, aux, g, coefficients, count, 0, 1, rhs, &points, false,
+                                nullptr, nullptr, kernel.field, kernel.config);
                 return Block(rhs.begin(), rhs.end());
             }
             Buffer density;
             density.load(coefficients);
             panel.integral.clear();
-            images->integrate(basis, aux, mesh, g, panels, count, density, nullptr, nullptr, 0, 0);
+            images->integrate(basis, aux, bloch->samples, panels, count, density, nullptr, nullptr);
             if (panel.parts == 1) return Block(panel.integral.begin(), panel.integral.end());
             Block values(size_t(count) * p);
             ImageGrid::unpack(panel.integral, values);
@@ -275,7 +278,7 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
         const char* request = std::getenv("RIRS_VIRTUAL_RESIDUAL");
         if (request && q == 0)
         {
-            const double start = grid_seconds();
+            const double start = projection_seconds();
             try
             {
                 if (bloch) throw std::invalid_argument("residual projection requires Gamma exchange");
@@ -285,7 +288,7 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
                 const Block delta = residual_exchange(grid, kernel, basis, bare, g, mo, v, t, mesh_fft);
                 Augmentation residual = {-1., mesh_fft.bands, 0., {delta}};
                 emit(mo, op, &residual, "B+", opts.windows, alpha);
-                const double elapsed = grid_seconds() - start;
+                const double elapsed = projection_seconds() - start;
                 std::printf("RIRS_VIRTUAL_RESIDUAL,%d,%.9g,%d,%.9g\n",
                             mesh_fft.side, mesh_fft.cutoff, mesh_fft.bands, elapsed);
             }
@@ -295,19 +298,19 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
             }
         }
         if (opts.fits.empty()) continue;
-        const double tic = grid_seconds();
+        const double tic = projection_seconds();
         const std::vector<Pair> oo = mo.pairs(mesh, q, true);
         Block o = integrals(mo, oo, mesh, q, p, quadrature);
         whiten_pairs(grid, o, t, p);
         augment(grid, mo, n, p, oo, o, ov, v, opts.fits);
-        extra += grid_seconds() - tic;
+        extra += projection_seconds() - tic;
     }
     emit(mo, op, nullptr, "B", opts.windows, alpha);
     for (const Augmentation& fit : opts.fits)
     {
-        const double tic = grid_seconds();
+        const double tic = projection_seconds();
         emit(mo, op, &fit, "A", opts.windows, alpha);
-        const double elapsed = grid_seconds() - tic;
+        const double elapsed = projection_seconds() - tic;
         extra += elapsed;
         const double cost = fit.seconds + elapsed;
         std::printf("RIRS_VIRTUAL_FIT,%.9g,%d,%.9g\n", fit.eta, fit.bands, cost);
@@ -323,10 +326,10 @@ void Exx_LRI_Interface<T, D>::virtual_bands(const K_Vectors& kv, const Parallel_
                                             const std::string& request) const
 {
     using namespace rirs;
-    if (!polaron || polaron->linear || !two_level_step || !info_global.separate_loop
+    if (!ri_rs || ri_rs->linear || !two_level_step || !info_global.separate_loop
         || size_t(two_level_step) >= hybrid_step_)
-        throw std::invalid_argument("virtual bands require converged separate-loop adaptive RI-RS");
-    const Kernel& kernel = *polaron;
+        throw std::invalid_argument("virtual bands require converged separate-loop RI-RS");
+    const Kernel& kernel = *ri_rs;
     const int ranks = kernel.bloch ? kernel.bloch->fit.size : kernel.ranks;
     if (ranks != 1) throw std::invalid_argument("virtual bands currently support a single rank");
     const CellIndex one = {1, 1, 1};
@@ -337,7 +340,7 @@ void Exx_LRI_Interface<T, D>::virtual_bands(const K_Vectors& kv, const Parallel_
     const int requested = *std::max_element(opts.windows.begin(), opts.windows.end());
     for (const bands::Augmentation& fit : opts.fits)
         if (fit.bands > requested) throw std::invalid_argument("training window exceeds projection window");
-    const double start = grid_seconds();
+    const double start = bands::projection_seconds();
     std::printf("RIRS_VIRTUAL_BEGIN,%.17g,%.17g,%.17g\n", state.f_en.etot, state.f_en.exx, start);
     std::fflush(stdout);
     bands::Orbitals mo = bands::extract(wf, state, kv, mesh, *kernel.cell, pv, *exx_ptr, requested);
@@ -345,7 +348,7 @@ void Exx_LRI_Interface<T, D>::virtual_bands(const K_Vectors& kv, const Parallel_
         std::printf("RIRS_VIRTUAL_LIMIT,requested=%d,available=%d\n", requested, mo.nv);
     bands::project(kernel, exx_ptr->exx_objs.begin()->second.cv, exx_ptr->lcaos, mo, mesh, opts, info_global.hybrid_alpha);
     bands::check_state(mo, wf, state);
-    const double elapsed = grid_seconds() - start;
+    const double elapsed = bands::projection_seconds() - start;
     std::printf("RIRS_VIRTUAL_END,%.17g,%.17g,%.9g\n", state.f_en.etot, state.f_en.exx, elapsed);
     std::fflush(stdout);
 }

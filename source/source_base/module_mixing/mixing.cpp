@@ -1,5 +1,4 @@
 #include "mixing.h"
-#include <climits>
 
 #include "source_base/module_container/base/third_party/blas.h"
 namespace Base_Mixing
@@ -21,7 +20,7 @@ void Mixing::push_data(Mixing_Data& mdata,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 512)
 #endif
-            for (size_t i = 0; i < length; ++i)
+            for (int i = 0; i < length; ++i)
             {
                 out[i] = in[i] + this->mixing_beta * sres[i];
             }
@@ -46,7 +45,7 @@ void Mixing::push_data(Mixing_Data& mdata,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 256)
 #endif
-            for (size_t i = 0; i < length; ++i)
+            for (int i = 0; i < length; ++i)
             {
                 out[i] = in[i] + this->mixing_beta * sres[i];
             }
@@ -54,31 +53,6 @@ void Mixing::push_data(Mixing_Data& mdata,
         need_calcoef);
     return;
 }
-
-namespace
-{
-// An LP64 GEMV cannot express a history column stride larger than INT_MAX.
-template<class T>
-void combine_history(const Mixing_Data& data, const T* history, const T* weights, T* result)
-{
-    if (data.length <= INT_MAX)
-    {
-        const int rows = static_cast<int>(data.length);
-        container::BlasConnector::gemv('N', rows, data.ndim_use, 1.0, history, rows, weights, 1, 0.0, result, 1);
-        return;
-    }
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-    for (size_t i = 0; i < data.length; ++i)
-    {
-        T value = T();
-        for (int j = 0; j < data.ndim_use; ++j)
-            value += history[i + data.length * j] * weights[j];
-        result[i] = value;
-    }
-}
-} // namespace
 
 void Mixing::mix_data(const Mixing_Data& mdata, double* data_mix)
 {
@@ -90,11 +64,21 @@ void Mixing::mix_data(const Mixing_Data& mdata, double* data_mix)
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 512)
 #endif
-        for (size_t i = 0; i < mdata.length; ++i)
+        for (int i = 0; i < mdata.length; ++i)
             data_mix[i] = FP_data[i];
         return;
     }
-    combine_history(mdata, FP_data, coef.data(), data_mix);
+    container::BlasConnector::gemv('N',
+                                   mdata.length,
+                                   mdata.ndim_use,
+                                   1.0,
+                                   FP_data,
+                                   mdata.length,
+                                   coef.data(),
+                                   1,
+                                   0.0,
+                                   data_mix,
+                                   1);
 }
 void Mixing::mix_data(const Mixing_Data& mdata, std::complex<double>* data_mix)
 {
@@ -106,7 +90,7 @@ void Mixing::mix_data(const Mixing_Data& mdata, std::complex<double>* data_mix)
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 256)
 #endif
-        for (size_t i = 0; i < mdata.length; ++i)
+        for (int i = 0; i < mdata.length; ++i)
             data_mix[i] = FP_data[i];
         return;
     }
@@ -114,6 +98,16 @@ void Mixing::mix_data(const Mixing_Data& mdata, std::complex<double>* data_mix)
     std::vector<std::complex<double>> coef_complex(coef.size());
     for (int i = 0; i < coef.size(); ++i)
         coef_complex[i] = coef[i];
-    combine_history(mdata, FP_data, coef_complex.data(), data_mix);
+    container::BlasConnector::gemv('N',
+                                   mdata.length,
+                                   mdata.ndim_use,
+                                   1.0,
+                                   FP_data,
+                                   mdata.length,
+                                   coef_complex.data(),
+                                   1,
+                                   0.0,
+                                   data_mix,
+                                   1);
 }
 } // namespace Base_Mixing

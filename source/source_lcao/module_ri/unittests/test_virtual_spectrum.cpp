@@ -1,4 +1,4 @@
-#include "../streaming/virtual_spectrum.h"
+#include "../ri_rs/virtual_spectrum.h"
 #include <gtest/gtest.h>
 
 namespace

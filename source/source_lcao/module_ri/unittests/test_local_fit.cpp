@@ -1,0 +1,344 @@
+#include "../ri_rs/kernels.h"
+#include "../ri_rs/local_fit.h"
+#include "../ri_rs/distributed_matrix.h"
+#include "source_base/module_external/blacs_connector.h"
+#include <cmath>
+#include <gtest/gtest.h>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+namespace
+{
+using rirs::Row;
+using rirs::linear::SparseBlocks;
+
+struct PairCell
+{
+    struct Site
+    {
+        int nw = 1;
+    };
+    int nat = 2;
+    double lat0 = 1.0;
+    ModuleBase::Matrix3 latvec;
+    int iat2it[2] = {0, 0};
+    Site atoms[1];
+};
+
+struct Auxiliary
+{
+    int get_index_abfs_size(int) const { return 2; }
+};
+
+class LocalFit : public ::testing::Test
+{
+  protected:
+    PairCell cell;
+    Auxiliary auxiliary;
+    rirs::Geometry geometry{cell, auxiliary};
+    rirs::LinearConfig cfg{"atom:ridge=0.125:tol=1e-7:ftol=1e-12:it=16"};
+    rirs::LinearLayout layout;
+    rirs::linear::SparseX sx;
+    rirs::linear::BlockPCGSolver solver;
+    const rirs::linear::LocalBasis basis;
+    const rirs::Points points;
+    Row density = {1.0, 0.5, 0.5, 1.0};
+    Row y = {1.0, 2.0, -0.5, 3.0};
+    Row c;
+    const Row diagonal = {4.0, 0.5, 0.5, 5.0};
+    const Row cross = {0.2, 0.1, 0.1, 0.3};
+
+    void SetUp() override
+    {
+        int rank = 0;
+        int ranks = 1;
+        BlacsConnector::pinfo(rank, ranks);
+        int devices = 0;
+        ASSERT_EQ(cudaGetDeviceCount(&devices), cudaSuccess);
+        ASSERT_GT(devices, 0);
+        const int device = rank % devices;
+        ASSERT_EQ(cudaSetDevice(device), cudaSuccess);
+        geometry.images = {{0, {0, 0, 0}}, {1, {0, 0, 0}}};
+        geometry.centers = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}};
+        layout = rirs::LinearLayout::build(geometry, 1, 1.0, cfg, rank, ranks);
+        sx.atoms.resize(2);
+        for (int b = 0; b < 2; ++b)
+        {
+            sx.atoms[b].nrows = 1;
+            sx.atoms[b].ncols = 1;
+            sx.atoms[b].nbr_atoms = {b};
+            sx.atoms[b].col_off = {0, 1};
+            sx.atoms[b].values = {1.0};
+        }
+    }
+
+    void factor(const Row& coupling)
+    {
+        solver.v_blocks.clear();
+        for (int b : layout.local_blocks)
+        {
+            std::vector<Row> blocks(2, coupling);
+            blocks[b] = diagonal;
+            solver.v_blocks.push_back(blocks);
+        }
+        solver.factor_v_diagonals(layout);
+    }
+
+    double solve(bool warm, double tolerance)
+    {
+        return solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg, sx, density,
+                                              y, c, warm, tolerance, MPI_COMM_WORLD, nullptr, nullptr, nullptr);
+    }
+
+    // With X = I the restricted system has diagonal block A = (1+ridge) V_00
+    // and off-diagonal block B = D_01^2 V_01. Invert A+B and A-B independently.
+    Row exact() const
+    {
+        Row answer(4, 0.0);
+        for (double sign : {1.0, -1.0})
+        {
+            const double a = 1.125 * diagonal[0] + sign * 0.25 * cross[0];
+            const double b = 1.125 * diagonal[1] + sign * 0.25 * cross[1];
+            const double d = 1.125 * diagonal[3] + sign * 0.25 * cross[3];
+            const double det = a * d - b * b;
+            const double y0 = y[0] + sign * y[2];
+            const double y1 = y[1] + sign * y[3];
+            const double x0 = (d * y0 - b * y1) / det;
+            const double x1 = (a * y1 - b * y0) / det;
+            answer[0] += 0.5 * x0;
+            answer[1] += 0.5 * x1;
+            answer[2] += 0.5 * sign * x0;
+            answer[3] += 0.5 * sign * x1;
+        }
+        return answer;
+    }
+
+    void check_fit(double energy) const
+    {
+        const Row expected = exact();
+        ASSERT_EQ(c.size(), 4u);
+        double norm = 0.0;
+        double residual = 0.0;
+        double reference = 0.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            double ac = 0.0;
+            for (int j = 0; j < 4; ++j)
+            {
+                const int idx = i % 2 + 2 * (j % 2);
+                const double a = i / 2 == j / 2 ? 1.125 * diagonal[idx] : 0.25 * cross[idx];
+                ac += a * c[j];
+            }
+            residual += (ac - y[i]) * (ac - y[i]);
+            norm += y[i] * y[i];
+            reference += y[i] * expected[i];
+            EXPECT_NEAR(c[i], expected[i], 1e-12);
+        }
+        EXPECT_LE(std::sqrt(residual / norm), cfg.force_tol);
+        EXPECT_NEAR(energy, reference, 1e-11);
+    }
+
+    void check_failure(const char* reason)
+    {
+        const Row previous = c;
+        Row h(4, 1.25);
+        Row forces(6, 2.5);
+        SparseBlocks metric(1, std::vector<Row>(1, Row(1, 3.75)));
+        const SparseBlocks before = metric;
+        const bool warm = !previous.empty();
+        try
+        {
+            solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg, sx, density,
+                                           y, c, warm, cfg.force_tol, MPI_COMM_WORLD, &h, &metric, &forces);
+            FAIL() << "unconverged local fit returned an energy";
+        }
+        catch (const std::runtime_error& ex)
+        {
+            const std::string diagnostic(ex.what());
+            EXPECT_NE(diagnostic.find(reason), std::string::npos);
+            EXPECT_NE(diagnostic.find("iterations="), std::string::npos);
+            EXPECT_NE(diagnostic.find("relative residual="), std::string::npos);
+        }
+        EXPECT_EQ(c, previous);
+        EXPECT_EQ(h, Row(4, 1.25));
+        EXPECT_EQ(forces, Row(6, 2.5));
+        EXPECT_EQ(metric, before);
+    }
+};
+
+TEST_F(LocalFit, CoupledBlocksMatchDirectSolutionWithColdAndWarmStarts)
+{
+    factor(cross);
+    const double cold_energy = solve(false, cfg.force_tol);
+    check_fit(cold_energy);
+    c[0] += 0.125;
+    c[2] -= 0.5;
+    const double warm_energy = solve(true, cfg.force_tol);
+    check_fit(warm_energy);
+    const Row previous = c;
+    const double stationary = solve(true, cfg.force_tol);
+    check_fit(stationary);
+    EXPECT_EQ(c, previous);
+}
+
+TEST_F(LocalFit, ForceToleranceRefinesAnAcceptedElectronicFit)
+{
+    factor(cross);
+    c = exact();
+    c[0] += 1e-8;
+    const Row guess = c;
+    solve(true, cfg.tol);
+    EXPECT_EQ(c, guess);
+    const double refined = solve(true, cfg.force_tol);
+    check_fit(refined);
+}
+
+TEST_F(LocalFit, ZeroRhsReplacesWarmCoefficientsAndZerosMetricAdjoints)
+{
+    factor(cross);
+    solve(false, cfg.force_tol);
+    ASSERT_GT(std::abs(c[0]), 0.0);
+    y.assign(4, 0.0);
+    density.assign(4, 0.0);
+    SparseBlocks metric;
+    Row h(4, 0.0);
+    const double energy = solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg,
+                                                         sx, density, y, c, true, cfg.force_tol,
+                                                         MPI_COMM_WORLD, &h, &metric, nullptr);
+    EXPECT_DOUBLE_EQ(energy, 0.0);
+    EXPECT_EQ(c, Row(4, 0.0));
+    EXPECT_EQ(h, Row(4, 0.0));
+    ASSERT_EQ(metric.size(), layout.local_blocks.size());
+    for (const std::vector<Row>& blocks : metric)
+    {
+        ASSERT_EQ(blocks.size(), 2u);
+        for (const Row& block : blocks) EXPECT_EQ(block, Row(4, 0.0));
+    }
+}
+
+TEST_F(LocalFit, RejectsOneStepWithoutOverwritingWarmCoefficients)
+{
+    factor(cross);
+    c = {0.5, -0.25, 0.0, 0.5};
+    cfg.max_iter = 1;
+    check_failure("iteration limit");
+    cfg.max_iter = 16;
+    const double recovered = solve(true, cfg.force_tol);
+    check_fit(recovered);
+}
+
+TEST_F(LocalFit, RejectsNonpositiveCurvature)
+{
+    const Row large_cross = {32, 0, 0, 32};
+    factor(large_cross);
+    y = {1.0, 0.0, -1.0, 0.0};
+    check_failure("nonpositive curvature");
+}
+
+TEST_F(LocalFit, RejectsNonfiniteRhs)
+{
+    factor(cross);
+    c = {0.5, 0.25, 0.0, -0.25};
+    y[2] = std::numeric_limits<double>::quiet_NaN();
+    check_failure("nonfinite");
+}
+
+TEST_F(LocalFit, ChecksPoolOffsetsBeforeAllocatingStorage)
+{
+    layout.local_blocks = {0, 1, 2};
+    layout.blocks.resize(3);
+    layout.q_nbrs.assign(3, layout.local_blocks);
+    for (rirs::BlockInfo& block : layout.blocks) block.nrows = std::numeric_limits<int>::max();
+    rirs::linear::BlockPool pool;
+    EXPECT_THROW(pool.index(layout, false), std::overflow_error);
+}
+
+TEST_F(LocalFit, CoupledFitReturnsDensityAndMetricAdjoints)
+{
+    factor(cross);
+    Row h(4);
+    SparseBlocks metric;
+    const double energy = solver.solve_and_differentiate(geometry, basis, points, 1.0, layout, cfg,
+                                                         sx, density, y, c, false, cfg.force_tol,
+                                                         MPI_COMM_WORLD, &h, &metric, nullptr);
+    check_fit(energy);
+    const Row coeff = exact();
+    ASSERT_EQ(metric.size(), layout.local_blocks.size());
+    for (size_t i = 0; i < layout.local_blocks.size(); ++i)
+    {
+        const int g = layout.local_blocks[i];
+        ASSERT_EQ(metric[i].size(), 2u);
+        for (int b = 0; b < 2; ++b)
+        {
+            const double q = g == b ? 1.125 : 0.25;
+            const double weight = g == b ? -1.125 : -0.5;
+            const Row& v = g == b ? diagonal : cross;
+            ASSERT_EQ(metric[i][b].size(), 4u);
+            double expected = 0.0;
+            for (int j = 0; j < 2; ++j)
+            {
+                for (int k = 0; k < 2; ++k)
+                {
+                    const int idx = k + 2 * j;
+                    const double product = coeff[2 * g + k] * coeff[2 * b + j];
+                    expected += weight * v[idx] * product;
+                    EXPECT_NEAR(metric[i][b][idx], -q * product, 1e-12);
+                }
+            }
+            EXPECT_NEAR(h[g + 2 * b], expected, 1e-12);
+        }
+    }
+}
+
+TEST_F(LocalFit, DiagonalCholeskyFactors)
+{
+    factor(cross);
+    ASSERT_EQ(solver.lv_host.size(), layout.local_blocks.size());
+    for (const Row& lower : solver.lv_host)
+    {
+        ASSERT_EQ(lower.size(), 4u);
+        EXPECT_NEAR(lower[0], 2.0, 1e-12);
+        EXPECT_NEAR(lower[1], 0.25, 1e-12);
+        EXPECT_NEAR(lower[3], std::sqrt(5.0 - 0.25 * 0.25), 1e-12);
+    }
+}
+
+TEST_F(LocalFit, SquaredGramAndRidgeAdjoint)
+{
+    const rirs::Row g_host = {2.0, 0.5, 0.5, 3.0};
+    rirs::Buffer g_dev;
+    rirs::Buffer q_dev;
+    g_dev.load(g_host);
+    q_dev.reserve(4);
+    const double ridge = 1e-6;
+    linear_square_gram(2, 2, true, ridge, g_dev.data, q_dev.data);
+    rirs::Row q_host(4);
+    rirs::distributed::download(q_host.data(), q_dev.data, 4);
+    EXPECT_NEAR(q_host[0], 4.0 * (1.0 + ridge), 1e-12);
+    EXPECT_NEAR(q_host[1], 0.25, 1e-12);
+    EXPECT_NEAR(q_host[2], 0.25, 1e-12);
+    EXPECT_NEAR(q_host[3], 9.0 * (1.0 + ridge), 1e-12);
+
+    rirs::Row w_host = {1.0, 2.0, 3.0, 4.0};
+    rirs::Buffer w_dev;
+    w_dev.load(w_host);
+    linear_gram_adjoint(2, 2, true, ridge, g_dev.data, w_dev.data);
+    rirs::distributed::download(w_host.data(), w_dev.data, 4);
+    EXPECT_NEAR(w_host[0], -2.0 * (1.0 + ridge), 1e-12);
+    EXPECT_NEAR(w_host[1], -1.0, 1e-12);
+    EXPECT_NEAR(w_host[2], -1.5, 1e-12);
+    EXPECT_NEAR(w_host[3], -12.0 * (1.0 + ridge), 1e-12);
+
+    const Row below_floor = {1e-16};
+    g_dev.load(below_floor);
+    linear_square_gram(1, 1, true, ridge, g_dev.data, q_dev.data);
+    linear_gram_adjoint(1, 1, true, ridge, g_dev.data, w_dev.data);
+    double q = 0.0;
+    double w = 0.0;
+    rirs::distributed::download(&q, q_dev.data, 1);
+    rirs::distributed::download(&w, w_dev.data, 1);
+    EXPECT_NEAR(q, 1e-32 + ridge * 1e-30, 1e-46);
+    EXPECT_NEAR(w, -1e-16 * w_host[0], 1e-29);
+}
+} // namespace

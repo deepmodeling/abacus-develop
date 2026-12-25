@@ -9,9 +9,7 @@
 #include "source_estate/fp_energy.h"
 #include "source_io/module_parameter/parameter.h"
 #include <cmath>
-#include <cstdlib>
 #include <iomanip>
-#include <sstream>
 
 #ifdef __MPI
 #include <mpi.h>
@@ -261,13 +259,6 @@ void print_force(
         for (int ia = 0; ia < cell.atoms[it].na; ++ia)
         {
             const std::string atom_labels = cell.atoms[it].label + std::to_string(ia + 1);
-            if (std::getenv("RIRS_PROFILE") && name=="TOTAL-FORCE (eV/Angstrom)")
-            {
-                std::ostringstream raw;
-                raw << std::setprecision(17) << "RAW_FORCE," << atom_labels;
-                for (int j=0; j<3; ++j) raw << ',' << force(iat,j)*fac;
-                ofs_running << raw.str() << '\n';
-            }
             const double fx = std::abs(force(iat, 0)) > output_acc ? force(iat, 0) * fac : 0.0;
             const double fy = std::abs(force(iat, 1)) > output_acc ? force(iat, 1) * fac : 0.0;
             const double fz = std::abs(force(iat, 2)) > output_acc ? force(iat, 2) * fac : 0.0;
@@ -387,14 +378,6 @@ void print_stress(
     std::vector<double> stress_z;
     std::string table;
 
-    if (std::getenv("RIRS_PROFILE") && name=="TOTAL-STRESS" && !ry)
-    {
-        std::ostringstream raw;
-        raw << std::setprecision(17) << "RAW_STRESS";
-        for (int i=0; i<3; ++i)
-            for (int j=0; j<3; ++j) raw << ',' << scs(i,j)*unit_transform;
-        ofs << raw.str() << '\n';
-    }
     ofs << "\n #" << title << "#" << std::endl;
 
     std::vector<std::string> titles({"Stress_x", "Stress_y", "Stress_z"});

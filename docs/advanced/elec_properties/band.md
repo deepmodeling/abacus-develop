@@ -67,7 +67,7 @@ If "out_proj_band" set 1, it will also produce the projected band structure in a
 
 ## Experimental RI-RS virtual bands on the SCF mesh
 
-For a closed-shell LCAO calculation already using adaptive RI-RS, set
+For a closed-shell LCAO calculation using `exx_rirs` in `INPUT`, set
 `calculation scf`, `exx_separate_loop 1`, fixed occupations and `out_band 1 8`.
 Use one CUDA rank with a full Gamma-centered mesh. To compare two virtual
 windows, set the following environment variable before launching ABACUS.
