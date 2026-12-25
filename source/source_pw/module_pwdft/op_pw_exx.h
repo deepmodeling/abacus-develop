@@ -126,6 +126,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     mutable std::vector<double> q_weights_; //!< Gygi quadrature weights per spin.
     mutable std::vector<ExxQPoint> full_q_; //!< Full-BZ q-points reconstructed from IBZ stars.
     mutable bool has_reduced_q_ = false;
+    mutable bool has_kstars_q_ = false;
     mutable bool pool_grid_init_ = false;
 #ifdef __MPI
     mutable std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
@@ -180,8 +181,10 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     void init_pool_grid() const;
     //! Reconstruct full-BZ q-point descriptors from IBZ stars when symmetry reduction is active.
     void init_full_q_mesh() const;
+    //! Compute the aliasing-free minimum FFT box covering rotated full-BZ source orbitals.
+    void compute_reduced_q_grid_shape(int *shape) const;
     //! Choose a symmetry-compatible EXX FFT box (returning true when handled for reduced-k).
-    bool select_symmetry_grid(const int min_shape[3]) const;
+    bool select_symmetry_grid() const;
     //! Materialize one real-space source orbital for a full-BZ q-point (identity, conjugate, or rotated).
     T *prepare_source_orbital(const ExxQPoint &qp, int rep_local_spin, const T *source_pw) const;
     //! Symmetrize the exchange stress tensor when computed from IBZ target k-points.

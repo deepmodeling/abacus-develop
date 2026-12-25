@@ -153,7 +153,7 @@ void Input_Conv::Convert()
         if (ModuleSymmetry::Symmetry::symm_flag != -1)
         {
             const int nproc = PARAM.globalv.nproc;
-            const int poolnproc = inp.kpar > 0 ? (nproc / inp.kpar) : nproc;
+            const int max_poolnproc = inp.kpar > 0 ? ((nproc + inp.kpar - 1) / inp.kpar) : nproc;
             bool rocm_gpu = false;
 #if defined(__ROCM) && !defined(__CUDA)
             rocm_gpu = (inp.device == "gpu");
@@ -161,7 +161,7 @@ void Input_Conv::Convert()
             const bool symm_supported = (inp.nspin == 1 || inp.nspin == 2)
                                         && !inp.gamma_only
                                         && inp.calculation != "nscf"
-                                        && poolnproc <= 1
+                                        && max_poolnproc <= 1
                                         && !rocm_gpu;
             if (!symm_supported)
             {

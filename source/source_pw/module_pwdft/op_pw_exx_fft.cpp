@@ -427,11 +427,11 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return; // batched path assumes the whole box is local
     }
 
+    if (select_symmetry_grid()) { return; }
     // ecut_exx selects the exchange basis; products determine the FFT size.
     int shape[3] = {0, 0, 0};
     const bool shared = source_points_->para_k.kpar > 1;
     exx_grid::grid_shape(*wfcpw, *source_basis_, *rhopw_dev_, shared, shape);
-    if (select_symmetry_grid(shape)) { return; }
     // The small grid must be strictly smaller than the wavefunction box.
     const long long sg_volume = static_cast<long long>(shape[0]) * shape[1] * shape[2];
     if (sg_volume >= wfcpw->nrxx)

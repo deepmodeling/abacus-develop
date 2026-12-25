@@ -157,6 +157,7 @@ addtest(
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
           ../op_pw_exx_symm.cpp
+          ../stress_exx.cpp
           ../exx_fft_grid_policy.cpp
           ../exx_slab.cpp
           ../op_pw.cpp

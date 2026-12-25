@@ -104,7 +104,7 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
 
         const int xc_type = XC_Functional::get_func_type();
         const bool is_pw_hybrid = (inp.basis_type == "pw") && (xc_type == 4 || xc_type == 5);
-        if (is_pw_hybrid && this->pw_rho != nullptr)
+        if (ModuleSymmetry::Symmetry::symm_flag == 1 && is_pw_hybrid && this->pw_rho != nullptr)
         {
             const std::size_t complex_bytes = (inp.precision == "single") ? sizeof(std::complex<float>)
                                                                           : sizeof(std::complex<double>);
