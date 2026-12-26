@@ -185,15 +185,16 @@ TEST_F(KlistParaTest, Set)
     std::string k_file = "./support/KPT1";
     // note: do NOT pre-set kv->spin_mult here; set() takes the physical
     // nspin as input and performs the 4->1 mapping internally.
+    int kpar = 1;
     if (GlobalV::NPROC == 4)
     {
-        GlobalV::KPAR = 2;
+        kpar = 2;
     }
     const int bndpar = 1;
     Parallel_Global::init_pools(GlobalV::NPROC,
                                 GlobalV::MY_RANK,
                                 bndpar,
-                                GlobalV::KPAR,
+                                kpar,
                                 GlobalV::NPROC_IN_BNDGROUP,
                                 GlobalV::RANK_IN_BPGROUP,
                                 GlobalV::MY_BNDGROUP,
@@ -207,7 +208,8 @@ TEST_F(KlistParaTest, Set)
     const double kspacing[3] = {0.0, 0.0, 0.0};
     const std::string kmesh_type = "gamma";
     const double koffset[3] = {0.0, 0.0, 0.0};
-    kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, GlobalV::ofs_running, GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset);
+    kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, GlobalV::ofs_running,
+            GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, kpar);
     EXPECT_TRUE(kv->get_is_mp());
     EXPECT_EQ(kv->get_nkstot(), 35);
     EXPECT_EQ(kv->get_nkstot_nospin(), 512);
@@ -312,15 +314,12 @@ TEST_F(KlistParaTest, SetAfterVC)
     std::string k_file = "./support/KPT1";
     // note: do NOT pre-set kv->spin_mult here; set() takes the physical
     // nspin as input and performs the 4->1 mapping internally.
-    if (GlobalV::NPROC == 4)
-    {
-        GlobalV::KPAR = 1;
-    }
+    const int kpar = 1;
     const int bndpar = 1;
     Parallel_Global::init_pools(GlobalV::NPROC,
                                 GlobalV::MY_RANK,
                                 bndpar,
-                                GlobalV::KPAR,
+                                kpar,
                                 GlobalV::NPROC_IN_BNDGROUP,
                                 GlobalV::RANK_IN_BPGROUP,
                                 GlobalV::MY_BNDGROUP,
@@ -334,7 +333,8 @@ TEST_F(KlistParaTest, SetAfterVC)
     const double kspacing[3] = {0.0, 0.0, 0.0};
     const std::string kmesh_type = "gamma";
     const double koffset[3] = {0.0, 0.0, 0.0};
-    kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, GlobalV::ofs_running, GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset);
+    kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, GlobalV::ofs_running,
+            GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, kpar);
     EXPECT_EQ(kv->get_nkstot(), 35);
     EXPECT_TRUE(kv->kc_done);
     EXPECT_TRUE(kv->kd_done);
