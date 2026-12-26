@@ -13,6 +13,11 @@ addtest(
   SOURCES test_charge_moments.cpp ../charge_moments.cpp)
 
 addtest(
+  TARGET MODULE_ESTATE_band_window
+  LIBS base device
+  SOURCES test_band_window.cpp ../band_window.cpp)
+
+addtest(
   TARGET MODULE_ESTATE_pcc_0d
   LIBS base device
   SOURCES test_pcc_0d.cpp ../pcc_0d.cpp ../charge_moments.cpp

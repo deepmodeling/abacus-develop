@@ -1,3 +1,3 @@
 #ifndef VERSION
-#define VERSION "v3.11.0-beta15"
+#define VERSION "v3.11.0-beta16"
 #endif

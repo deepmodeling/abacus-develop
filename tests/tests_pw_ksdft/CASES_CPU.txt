@@ -89,6 +89,7 @@ scf_cg_float
 scf_dfthalf
 scf_kspacing_shift_4f
 scf_bpcg_kpar_bndpar_ocp
+scf_scan_bpcg_kpar_bndpar
 scf_uspp_bpcg
 scf_uspp_pchg_wfc
 scf_scan_nlcc_upf201
@@ -127,5 +128,6 @@ scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
 dfpt_si_g
 dfpt_si_g_symm
+scf_band_warn
 scf_ppcg_si
 scf_ppcg_uspp_fe_20bands

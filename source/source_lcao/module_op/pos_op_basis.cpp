@@ -24,12 +24,12 @@ void PosOpBasis::setup_tables(const LCAO_Orbitals& orb)
     const double dr = orb.get_dR();
     const double dk = orb.get_dk();
     const int kmesh = orb.get_kmesh() * 4 + 1;
-    int Rmesh = static_cast<int>(orb.get_Rmax() / dr) + 4;
-    Rmesh += 1 - Rmesh % 2;
+    const double pair_cutoff = 2 * orb.get_rcutmax_Phi();
+    const double rmax = std::max(orb.get_Rmax(), pair_cutoff);
 
     const int Lmax = lmax_orb + 1;
     const int Lmax_used = 2 * lmax_orb + 1;
-    Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, Rmesh, psb_);
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
     ModuleBase::Ylm::set_coefficients();
     MGT.init_Gaunt_CH(Lmax);
     MGT.init_Gaunt(Lmax);
@@ -224,6 +224,8 @@ void PosOpBasis::build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal
     build_orbs(ucell, orb, cal_force);
 
     // build center2_orb11 and center2_orb21_r tables
+    center2_orb11.clear();
+    center2_orb21_r.clear();
     for (int TA = 0; TA < orb.get_ntype(); ++TA)
     {
         for (int TB = 0; TB < orb.get_ntype(); ++TB)
@@ -237,7 +239,8 @@ void PosOpBasis::build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal
                         for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
                         {
                             center2_orb11[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB, Center2_Orb::Orb11(orbs[TA][LA][NA], orbs[TB][LB][NB], psb_, MGT)));
+                                std::make_pair(NB,
+                                    Center2_Orb::Orb11(orbs[TA][LA][NA], orbs[TB][LB][NB], bessel_table_, MGT)));
                         }
                     }
                 }
@@ -258,7 +261,8 @@ void PosOpBasis::build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal
                         for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
                         {
                             center2_orb21_r[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB, Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs[TB][LB][NB], psb_, MGT)));
+                                std::make_pair(NB,
+                                    Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs[TB][LB][NB], bessel_table_, MGT)));
                         }
                     }
                 }
@@ -323,6 +327,8 @@ void PosOpBasis::build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb,
     const NonlocalInfoBase& infoNL_ = *ucell.infoNL;
 
     // build center2_orb11_nonlocal and center2_orb21_r_nonlocal tables
+    center2_orb11_nonlocal.clear();
+    center2_orb21_r_nonlocal.clear();
     for (int TA = 0; TA < orb.get_ntype(); ++TA)
     {
         for (int TB = 0; TB < orb.get_ntype(); ++TB)
@@ -334,7 +340,8 @@ void PosOpBasis::build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb,
                     for (int ip = 0; ip < infoNL_.get_nproj(TB); ip++)
                     {
                         center2_orb11_nonlocal[TA][TB][LA][NA].insert(
-                            std::make_pair(ip, Center2_Orb::Orb11(orbs[TA][LA][NA], orbs_nonlocal[TB][ip], psb_, MGT)));
+                            std::make_pair(ip,
+                                Center2_Orb::Orb11(orbs[TA][LA][NA], orbs_nonlocal[TB][ip], bessel_table_, MGT)));
                     }
                 }
             }
@@ -352,7 +359,8 @@ void PosOpBasis::build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb,
                     for (int ip = 0; ip < infoNL_.get_nproj(TB); ip++)
                     {
                         center2_orb21_r_nonlocal[TA][TB][LA][NA].insert(
-                            std::make_pair(ip, Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs_nonlocal[TB][ip], psb_, MGT)));
+                            std::make_pair(ip,
+                                Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs_nonlocal[TB][ip], bessel_table_, MGT)));
                     }
                 }
             }
