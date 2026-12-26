@@ -1,6 +1,6 @@
 #include "../utils/pybind_utils.h"
-#include "source_base/math_integral.h"
-#include "source_base/math_sphbes.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_sphbes.h"
 #include "source_base/sph_bessel_tf.h"
 
 #include <pybind11/numpy.h>

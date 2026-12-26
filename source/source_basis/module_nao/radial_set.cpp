@@ -1,11 +1,13 @@
 #include "source_basis/module_nao/radial_set.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
-#include <memory>
 #include <fstream>
+#include <vector>
 
 #include "source_base/sph_bessel_tf.h"
+#include "source_base/tool_quit.h"
 
 // FIXME: should update with pyabacus
 // #include "source_io/orb_io.h"
@@ -91,11 +93,73 @@ void RadialSet::to_numerical_orbital(Numerical_Orbital& no,
                                      const bool out_element_info,
                                      const bool cal_force) const
 {
-    no.chi().clear();
-    no.chi().resize(nchi_);
-    for (int i = 0; i < nchi_; i++)
+    if (nchi_ == 0)
     {
-        chi_[i].to_numerical_orbital_lm(no.chi()[i], nk_legacy, lcao_dk, out_element_info, cal_force);
+        return;
+    }
+
+    const char *where = "RadialSet::to_numerical_orbital";
+    // Some builders leave rcut_max_ unset. Use the most extended orbital's
+    // grid so all legacy channels end at exactly the same radius.
+    const NumericalRadial *outer = chi_;
+    for (int i = 0; i < nchi_; ++i)
+    {
+        if (chi_[i].nr() < 2)
+        {
+            ModuleBase::WARNING_QUIT(where, "Missing radial grid.");
+        }
+        if (chi_[i].pr() != 0)
+        {
+            ModuleBase::WARNING_QUIT(where, "Expected unweighted orbitals.");
+        }
+        if (chi_[i].rcut() > outer->rcut())
+        {
+            outer = &chi_[i];
+        }
+    }
+    const double *grid = outer->rgrid();
+    const double *end = grid + outer->nr();
+    const double cutoff = outer->rcut();
+    const double *past_cutoff = std::upper_bound(grid, end, cutoff);
+    const int nr = static_cast<int>(past_cutoff - grid);
+    if (nr < 2)
+    {
+        ModuleBase::WARNING_QUIT(where, "The orbital cutoff must be positive.");
+    }
+    const double dr = grid[1] - grid[0];
+    const double grid_tol = 1e-14; // Same tolerance as NumericalRadial's legacy conversion.
+    const std::vector<double> rab(nr, dr);
+    const double *steps = rab.data();
+    const double dr_uniform = 0.001;
+    const bool use_sbpool = true;
+
+    std::vector<Numerical_Orbital_Lm> &channels = no.chi();
+    channels.clear();
+    channels.resize(nchi_);
+    std::vector<double> padded;
+    for (int i = 0; i < nchi_; ++i)
+    {
+        const NumericalRadial &radial = chi_[i];
+        const int l = radial.l();
+        const int izeta = radial.izeta();
+        const double *psi = radial.rvalue();
+        const int ngrid = radial.nr();
+        const int last = std::min(ngrid, nr) - 1;
+        const double delta = radial.rgrid(last) - grid[last];
+        if (std::abs(delta) > grid_tol)
+        {
+            ModuleBase::WARNING_QUIT(where, "Radial grids do not match.");
+        }
+        if (ngrid < nr)
+        {
+            const double *psi_end = psi + ngrid;
+            padded.assign(psi, psi_end);
+            padded.resize(nr);
+            psi = padded.data();
+        }
+        channels[i].set_orbital_info(
+            symbol_, itype_, l, izeta, nr, steps, grid, Numerical_Orbital_Lm::Psi_Type::Psi, psi, nk_legacy, lcao_dk,
+            dr_uniform, out_element_info, use_sbpool, cal_force);
     }
 
     no.set_orbital_info(itype_, symbol_, lmax_, nzeta_, nchi_);

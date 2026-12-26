@@ -75,7 +75,7 @@ void ReadInput::item_md_cell()
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
-        item.default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "md_pfirst");
         item.unit = "kbar";
 
         read_sync_double(input.mdp.md_plast);

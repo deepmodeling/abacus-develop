@@ -32,6 +32,8 @@ class ESolver_DFPT_PW : public ESolver_KS_PW<std::complex<double>, base_device::
     void after_all_runners(BaseCell &basecell) override;
 
   protected:
+    std::string diag_policy(const int istep) const override;
+
     ModuleDFPT::DFPT_PW *dfpt_ = nullptr;
 
     ///< Output-generation state machine: owns the unique run identity,
