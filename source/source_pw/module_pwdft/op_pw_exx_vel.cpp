@@ -188,6 +188,11 @@ void OperatorEXXPW<T, Device>::act_velocity(
     }
 
     maybe_setup_exx_grid();
+    if (has_reduced_q_)
+    {
+        ModuleBase::WARNING_QUIT(
+            "OperatorEXXPW::act_velocity", "EXX velocity operator requires unreduced k-mesh (symmetry=-1)");
+    }
     const int grid = exx_grid_size();
     const int npw_rho = rhopw_dev_->npw;
     const int spin_factor = nspin_ == 2 ? 2 : 1;
@@ -271,6 +276,11 @@ void OperatorEXXPW<T, Device>::act_velocity_kpar(
     }
 
     maybe_setup_exx_grid();
+    if (has_reduced_q_)
+    {
+        ModuleBase::WARNING_QUIT(
+            "OperatorEXXPW::act_velocity_kpar", "EXX velocity operator requires unreduced k-mesh (symmetry=-1)");
+    }
     const int grid = exx_grid_size();
     const int npw_rho = rhopw_dev_->npw;
     const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;

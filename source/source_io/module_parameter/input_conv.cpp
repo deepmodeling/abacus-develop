@@ -152,8 +152,26 @@ void Input_Conv::Convert()
     {
         if (ModuleSymmetry::Symmetry::symm_flag != -1)
         {
-            ModuleBase::WARNING("Input_Conv", "EXX PW works only with symmetry=-1");
-            ModuleSymmetry::Symmetry::symm_flag = -1;
+            const int nproc = PARAM.globalv.nproc;
+            const int max_poolnproc = inp.kpar > 0 ? ((nproc + inp.kpar - 1) / inp.kpar) : nproc;
+            bool rocm_gpu = false;
+#if defined(__ROCM) && !defined(__CUDA)
+            rocm_gpu = (inp.device == "gpu");
+#endif
+            const bool symm_supported = (inp.nspin == 1 || inp.nspin == 2)
+                                        && !inp.gamma_only
+                                        && inp.calculation != "nscf"
+                                        && !inp.cal_cond
+                                        && max_poolnproc <= 1
+                                        && !rocm_gpu;
+            if (!symm_supported)
+            {
+                ModuleBase::WARNING(
+                    "Input_Conv",
+                    "Reduced-k PW EXX symmetry requires collinear SCF without cal_cond and poolnproc=1 "
+                    "(CPU or CUDA); resetting symmetry=-1");
+                ModuleSymmetry::Symmetry::symm_flag = -1;
+            }
         }
 
         // PW EXX does not exchange source orbitals between band groups.
@@ -192,7 +210,7 @@ void Input_Conv::Convert()
     //----------------------------------------------------------
     // In these case, symmetry should be reset to 0
     // efield does not support symmetry=1
-    if (PARAM.inp.efield_flag && ModuleSymmetry::Symmetry::symm_flag == 1)
+    if (inp.efield_flag && ModuleSymmetry::Symmetry::symm_flag == 1)
     {
         ModuleSymmetry::Symmetry::symm_flag = 0;
     }

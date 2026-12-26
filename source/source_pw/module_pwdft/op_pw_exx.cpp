@@ -114,32 +114,26 @@ OperatorEXXPW<T, Device>::OperatorEXXPW(
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::init_pool_grid() const
 {
+    if (pool_grid_init_) { return; }
+    pool_grid_init_ = true;
+    init_full_q();
 #ifdef __MPI
     const K_Vectors &kv = *source_points_;
     const Parallel_Kpoints &pools = kv.para_k;
-    // NSCF installs the complete frozen source in each target pool after construction.
-    if (pools.kpar == 1 || !qvec_c_.empty())
-    {
-        return;
-    }
-    if (KP_WORLD == MPI_COMM_NULL)
-    {
-        slabs_.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, pools));
-    }
+    if (pools.kpar == 1) { return; }
+    if (KP_WORLD == MPI_COMM_NULL) { slabs_.reset(new exx_grid::SlabExchange<T, Device>(*wfcpw, pools)); }
+    if (has_reduced_q_) { return; }
     pools.gatherkvec(kv.kvec_c, qvec_c_);
     pools.gatherkvec(kv.kvec_d, qvec_d_);
     if (std::any_of(terms_.begin(), terms_.end(), uses_gygi))
     {
-        const int nq = kv.get_nkstot_nospin();
+        const int nq = kv.get_nkstot() / kv.get_spin_mult();
         q_weights_.assign(nq, 0.0);
         if (my_rank_ == pools.get_startpro_pool(pools.my_pool))
         {
             const int first = pools.startk_pool[pools.my_pool];
             const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
-            for (int iq = 0; iq < pools.nks_np; ++iq)
-            {
-                q_weights_[first + iq] = kv.wk[iq] / spin_deg;
-            }
+            for (int iq = 0; iq < pools.nks_np; ++iq) { q_weights_[first + iq] = kv.wk[iq] / spin_deg; }
         }
         Parallel_Reduce::reduce_all(q_weights_.data(), nq);
     }
@@ -295,76 +289,64 @@ void OperatorEXXPW<T, Device>::set_source(
 template <typename T, typename Device>
 template <typename Action>
 bool OperatorEXXPW<T, Device>::for_each_q(
-    const int ik,
-    const int nbands,
-    const int nbasis,
-    const T *target,
-    const Action &action) const
+    const int ik, const int nbands, const int nbasis, const T *target, const Action &action) const
 {
     const int nq = source_basis_->nks / (nspin_ == 2 ? 2 : 1);
+    const int spin_offset = (nspin_ == 2 && isk[ik] == 1) ? nq : 0;
+    const int total_q = has_reduced_q_ ? static_cast<int>(full_q_.size()) : source_basis_->nks;
     std::vector<int> bands;
     bool has_source = false;
-    for (int iq = 0; iq < source_basis_->nks; ++iq)
+    for (int idx = 0; idx < total_q; ++idx)
     {
-        if (nspin_ == 2 && source_points_->isk[iq] != isk[ik])
-        {
-            continue;
-        }
+        const ExxQPoint *qp = has_reduced_q_ ? &full_q_[idx] : nullptr;
+        const int iq = has_reduced_q_ ? (qp->rep_local + spin_offset) : idx;
+        if (!has_reduced_q_ && nspin_ == 2 && source_points_->isk[iq] != isk[ik]) { continue; }
         active_bands(source_wg_, iq, &bands);
-        if (bands.empty())
-        {
-            continue;
-        }
+        if (bands.empty()) { continue; }
         if (!has_source)
         {
             cache_targets(ik, nbands, nbasis, target);
             has_source = true;
         }
         const int q = iq % nq;
-        get_exx_potential(ik, source_points_->kvec_c[q], source_points_->kvec_d[q]);
-        action(iq, bands);
+        if (has_reduced_q_) { get_exx_potential(ik, qp->qvec_c, qp->qvec_d); }
+        else { get_exx_potential(ik, source_points_->kvec_c[q], source_points_->kvec_d[q]); }
+        action(iq, qp, bands);
     }
     return has_source;
 }
 
 template <typename T, typename Device>
 void OperatorEXXPW<T, Device>::act_op(
-    const int ik,
-    const int nbands,
-    const int nbasis,
-    const T *tmpsi_in,
-    T *tmhpsi) const
+    const int ik, const int nbands, const int nbasis, const T *tmpsi_in, T *tmhpsi) const
 {
     ModuleBase::timer::start("OperatorEXXPW", "act_op");
     maybe_setup_exx_grid();
-    // Include every trial state, even if its occupation is zero.
     const int grid = exx_grid_size();
     fock_real_.resize({npol_, nbands, grid});
     fock_real_.zero();
     const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
     const bool has_source = for_each_q(
         ik, nbands, nbasis, tmpsi_in,
-        [&](const int iq, const std::vector<int> &bands)
+        [&](const int iq, const ExxQPoint *qp, const std::vector<int> &bands)
         {
             prepare_kernel();
-            // At k=q the ACE construction states are the cached targets.
-            if (exxace_ && iq == ik)
+            if (exxace_ && iq == ik && (qp == nullptr || qp->identity))
             {
-                add_same_k(ik, bands, spin_deg);
+                const double eff_deg = qp != nullptr ? (spin_deg / qp->weight_scale) : spin_deg;
+                add_same_k(ik, bands, eff_deg);
                 return;
             }
+            const double wscale = qp != nullptr ? qp->weight_scale : 1.0;
             for (const int ib : bands)
             {
                 const T *source = get_pw(iq, ib);
-                wfc_to_real_exx(source, iq);
-                const Real weight = source_wg_(iq, ib) / spin_deg;
-                add_source(nbands, weight);
+                const T *src_real = rot_src_wfc(qp, iq, source);
+                const Real weight = static_cast<Real>(source_wg_(iq, ib) * wscale / spin_deg);
+                add_source(nbands, weight, src_real);
             }
         });
-    if (has_source)
-    {
-        project_fock(ik, nbands, nbasis, tmhpsi);
-    }
+    if (has_source) { project_fock(ik, nbands, nbasis, tmhpsi); }
     ModuleBase::timer::end("OperatorEXXPW", "act_op");
 }
 
@@ -552,17 +534,18 @@ double OperatorEXXPW<T, Device>::direct_energy(
         const double norm = local ? 1.0 / grid / grid : 1.0;
         for_each_q(
             ik, count, nbasis, occupied,
-            [&](const int iq, const std::vector<int> &bands)
+            [&](const int iq, const ExxQPoint *qp, const std::vector<int> &bands)
             {
+                const double wscale = qp != nullptr ? qp->weight_scale : 1.0;
                 for (const int ib : bands)
                 {
                     const T *source = get_pw(iq, ib);
-                    wfc_to_real_exx(source, iq);
-                    const double scale = source_wg_(iq, ib) / spin_deg * norm;
+                    const T *src_real = rot_src_wfc(qp, iq, source);
+                    const double scale = source_wg_(iq, ib) * wscale / spin_deg * norm;
                     for (int start = 0; start < count; start += chunk)
                     {
                         const int size = std::min(chunk, count - start);
-                        const T *rho = pair_densities(start, size, spin_stride, psi_mq_real, grid);
+                        const T *rho = pair_densities(start, size, spin_stride, src_real, grid);
                         double *batch_energy = band + start;
                         exx_cal_energy_op<Real, Device>()(
                             size, rhopw_dev_->npw, stride, map, rho, pot, scale, batch_energy);

@@ -433,7 +433,9 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_exx_ace.o\
     op_pw_exx_fft.o\
     op_pw_exx_pot.o\
+    op_pw_exx_symm.o\
     op_pw_exx_vel.o\
+    exx_fft_grid_policy.o\
     exx_slab.o\
     hpsi_norm_op.o\
     op_pw_veff.o\
@@ -459,6 +461,7 @@ OBJS_HAMILT=hamilt_pw.o\
     mul_potential_op.o\
     exx_batch_op.o\
     exx_batch_op_float_stub.o\
+    exx_rotate_op.o\
 
 OBJS_HAMILT_OF=kedf_tf.o\
     kedf_extwt.o\

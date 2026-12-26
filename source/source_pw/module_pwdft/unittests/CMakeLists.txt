@@ -149,15 +149,22 @@ addtest(
        container
   SOURCES test_op_pw_exx.cpp
           test_op_pw_exx_ace.cpp
+          test_op_pw_exx_symm.cpp
           test_op_pw_exx_vel.cpp
+          test_exx_fft_grid_policy.cpp
+          test_exx_rotate_op.cpp
           ../op_pw_exx.cpp
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../op_pw_exx_symm.cpp
           ../op_pw_exx_vel.cpp
+          ../stress_exx.cpp
+          ../exx_fft_grid_policy.cpp
           ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp
+          ../kernels/exx_rotate_op.cpp
           ../../../source_hamilt/operator.cpp
           ../../../source_psi/psi.cpp
           ../../../source_cell/klist.cpp
@@ -190,9 +197,12 @@ addtest(
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../op_pw_exx_symm.cpp
+          ../exx_fft_grid_policy.cpp
           ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp
+          ../kernels/exx_rotate_op.cpp
           ../../../source_hamilt/operator.cpp
           ../../../source_psi/psi.cpp
           ../../../source_cell/klist.cpp
