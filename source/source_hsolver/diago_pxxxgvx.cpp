@@ -481,7 +481,7 @@ void pxxxgvx_diag(const int* const desc,
     Cblacs_gridinfo(desc[1], &nprow, &npcol, &myprow, &mypcol);
     int dsize = nprow * npcol;
 
-    int degeneracy_max = 12; // only used for complex<float> and std::complex<double>
+    int degeneracy_max = 12; // CLUSTERSIZE - 1 of the largest eigenvalue cluster that the workspace has room for
     while (true)
     {
         // The local block can exceed INT_MAX elements (issue #8342); keep the
@@ -574,6 +574,8 @@ void pxxxgvx_diag(const int* const desc,
         else
         {
             get_lwork(lwork, work);
+            // PDSYGVX: LWORK grows by (CLUSTERSIZE-1)*N to reorthogonalize a cluster, as lrwork does above
+            lwork += degeneracy_max * ndim_global;
             work.resize(std::max(lwork, 3), 0);
             liwork = iwork[0];
             iwork.resize(liwork, 0);
@@ -621,12 +623,6 @@ void pxxxgvx_diag(const int* const desc,
             return;
         }
         pxxxgvx_post_processing(info, ifail, iclustr, M, NZ, nbands, degeneracy_max);
-
-        // break the loop for real data type
-        if (std::is_same<T, float>::value || std::is_same<T, double>::value)
-        {
-            return;
-        }
     }
 }
 

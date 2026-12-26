@@ -4,6 +4,11 @@
 #include "source_base/module_container/base/third_party/blas.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
+
+#include <cstdlib>
+#include <limits>
+#include <new>
+
 namespace Base_Mixing
 {
 template void Broyden_Mixing::tem_push_data(Mixing_Data& mdata,
@@ -33,7 +38,7 @@ void Broyden_Mixing::tem_push_data(Mixing_Data& mdata,
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-    for (int i = 0; i < length; ++i)
+    for (size_t i = 0; i < length; ++i)
     {
         F_tmp[i] = data_out[i] - data_in[i];
     }
@@ -46,34 +51,49 @@ void Broyden_Mixing::tem_push_data(Mixing_Data& mdata,
     std::vector<FPTYPE> data(length);
     mix(data.data(), data_in, F_tmp.data());
 
-    mdata.push(data.data());
-
     if (!need_calcoef)
+    {
+        mdata.push(data.data());
         return;
+    }
 
     if (address != &mdata && address != nullptr)
         ModuleBase::WARNING_QUIT(
             "Broyden_Mixing",
             "One Broyden_Mixing object can only bind one Mixing_Data object to calculate coefficients");
 
-    FPTYPE* FP_dF = static_cast<FPTYPE*>(dF);
+    if (mdata.ndim_use == 0)
+    {
+        // Allocate before advancing the history so a failed first push can be retried.
+        const size_t bytes = sizeof(FPTYPE) * length;
+        if (mixing_ndim > 0 && bytes > std::numeric_limits<size_t>::max() / mixing_ndim)
+        {
+            throw std::bad_alloc();
+        }
+        const size_t history_bytes = bytes * mixing_ndim;
+        std::free(F);
+        std::free(dF);
+        F = std::malloc(bytes);
+        dF = std::malloc(history_bytes);
+        if ((bytes != 0 && F == nullptr) || (history_bytes != 0 && dF == nullptr))
+        {
+            std::free(F);
+            std::free(dF);
+            F = nullptr;
+            dF = nullptr;
+            throw std::bad_alloc();
+        }
+        address = &mdata;
+    }
+    mdata.push(data.data());
+
     FPTYPE* FP_F = static_cast<FPTYPE*>(F);
     if (mdata.ndim_use == 1)
     {
-        address = &mdata;
-        // allocate
-        if (F != nullptr)
-            free(F);
-        F = malloc(sizeof(FPTYPE) * length);
-        FP_F = static_cast<FPTYPE*>(F);
-        if (dF != nullptr)
-            free(dF);
-        dF = malloc(sizeof(FPTYPE) * length * mixing_ndim);
-        FP_dF = static_cast<FPTYPE*>(dF);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (int i = 0; i < length; ++i)
+        for (size_t i = 0; i < length; ++i)
         {
             FP_F[i] = F_tmp[i];
         }
@@ -82,10 +102,11 @@ void Broyden_Mixing::tem_push_data(Mixing_Data& mdata,
     {
         this->ndim_cal_dF = std::min(this->ndim_cal_dF + 1, this->mixing_ndim);
         start_dF = (this->start_dF + 1) % this->mixing_ndim;
+        FPTYPE* FP_dF = static_cast<FPTYPE*>(dF);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (int i = 0; i < length; ++i)
+        for (size_t i = 0; i < length; ++i)
         {
             FP_F[i] = F_tmp[i];
             // dF{n} = F{n-1} - F{n} = -(F{n} - F{n-1})
@@ -113,7 +134,7 @@ void Broyden_Mixing::tem_cal_coef(const Mixing_Data& mdata, std::function<double
                 "One Broyden_Mixing object can only bind one Mixing_Data object to calculate coefficients");
     }
 
-    const int length = mdata.length;
+    const size_t length = mdata.length;
     FPTYPE* FP_dF = static_cast<FPTYPE*>(dF);
     FPTYPE* FP_F = static_cast<FPTYPE*>(F);
 
@@ -214,7 +235,7 @@ void Broyden_Mixing::tem_cal_coef(const Mixing_Data& mdata, std::function<double
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-    for (int i = 0; i < length; ++i)
+    for (size_t i = 0; i < length; ++i)
     {
         dFnext[i] = FP_F[i];
     }

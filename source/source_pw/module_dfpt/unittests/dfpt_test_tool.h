@@ -45,6 +45,7 @@ class DFPTResponseTest : public ::testing::Test
     DFPT_PW::Impl &impl();
     DFPT_PW_Data &data();
     void prepare_joint_response();
+    DFPT_PW::ResponseResult run_finite_q();
     DFPT_PW::ResponseResult run_gamma_disp();
     DFPT_PW::ResponseResult run_gamma_field();
     void expect_failure(const DFPT_PW::ResponseResult &result, const std::string &reason);

@@ -124,8 +124,7 @@ void DFPTResponseTest::SetUp()
     qfile_.clear();
     scratch_.clear();
     const int gamma_q = 0;
-    const DFPT_PW::ResponseResult occupied = impl().build_occ_kq(gamma_q);
-    ASSERT_TRUE(occupied.ok) << occupied.message;
+    impl().proj_gamma_occ(gamma_q);
 }
 
 void DFPTResponseTest::TearDown()
