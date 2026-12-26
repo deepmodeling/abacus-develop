@@ -18,7 +18,7 @@ class DiagoElpaNative
   public:
     /// @param nlocal_in global dimension of the NAO Hamiltonian
     /// @param nbands_in number of lowest eigenpairs to compute
-    /// @param use_gpu_in offload to the NVIDIA-GPU ELPA kernels when ELPA was built with GPU support
+    /// @param use_gpu_in request GPU acceleration in ELPA
     DiagoElpaNative(const int nlocal_in, const int nbands_in, const bool use_gpu_in)
         : DiagoElpaNative(nlocal_in, nbands_in, use_gpu_in, DecomposedState) {}
 

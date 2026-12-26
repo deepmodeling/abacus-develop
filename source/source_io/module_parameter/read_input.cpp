@@ -1,5 +1,6 @@
 #include "read_input.h"
 #include "availability_validator.h"
+#include "input_device_compatibility.h"
 #ifdef __MPI
 #include "source_base/parallel_common.h"
 #endif
@@ -208,14 +209,9 @@ std::string ReadInput::prepare_input(Parameter& param)
         readvalue_item->read_value(*readvalue_item, param);
     }
 
-#if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
-    // Return a shared error before any legacy callback can terminate rank 0 alone.
-    if (param.inp.device == "gpu" && param.inp.device_xc == "gpu")
-    {
-        return "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.\nSee "
-               + input_manual_link("device_xc") + "\n";
-    }
-#endif
+    // Return a shared error before a reset callback can probe the device on rank zero.
+    errors = validate_input_device_compatibility(param.inp);
+    if (!errors.empty()) { return errors; }
 
     // Keep legacy request validation unchanged. The staged resolver separately
     // parses the original tokens, so aliases cannot hide a migrated request.

@@ -1,6 +1,7 @@
 #ifndef BASE_THIRD_PARTY_HIPBLAS_H_
 #define BASE_THIRD_PARTY_HIPBLAS_H_
 
+#include <complex>
 #include <cstdint>
 
 #include <hip/hip_runtime.h>
@@ -9,6 +10,60 @@
 
 namespace container {
 namespace hipBlasConnector {
+
+static inline
+void nrm2(hipblasHandle_t handle, int n, const float* x, int incx, float* result)
+{
+    hipblasErrcheck(hipblasSnrm2(handle, n, x, incx, result));
+}
+
+static inline
+void nrm2(hipblasHandle_t handle, int n, const double* x, int incx, double* result)
+{
+    hipblasErrcheck(hipblasDnrm2(handle, n, x, incx, result));
+}
+
+static inline
+void nrm2(hipblasHandle_t handle, int n, const std::complex<float>* x, int incx, float* result)
+{
+    const hipblasComplex* input = reinterpret_cast<const hipblasComplex*>(x);
+    hipblasErrcheck(hipblasScnrm2(handle, n, input, incx, result));
+}
+
+static inline
+void nrm2(hipblasHandle_t handle, int n, const std::complex<double>* x, int incx, double* result)
+{
+    const hipblasDoubleComplex* input = reinterpret_cast<const hipblasDoubleComplex*>(x);
+    hipblasErrcheck(hipblasDznrm2(handle, n, input, incx, result));
+}
+
+static inline
+void copy(hipblasHandle_t handle, int n, const float* x, int incx, float* y, int incy)
+{
+    hipblasErrcheck(hipblasScopy(handle, n, x, incx, y, incy));
+}
+
+static inline
+void copy(hipblasHandle_t handle, int n, const double* x, int incx, double* y, int incy)
+{
+    hipblasErrcheck(hipblasDcopy(handle, n, x, incx, y, incy));
+}
+
+static inline
+void copy(hipblasHandle_t handle, int n, const std::complex<float>* x, int incx, std::complex<float>* y, int incy)
+{
+    const hipblasComplex* input = reinterpret_cast<const hipblasComplex*>(x);
+    hipblasComplex* output = reinterpret_cast<hipblasComplex*>(y);
+    hipblasErrcheck(hipblasCcopy(handle, n, input, incx, output, incy));
+}
+
+static inline
+void copy(hipblasHandle_t handle, int n, const std::complex<double>* x, int incx, std::complex<double>* y, int incy)
+{
+    const hipblasDoubleComplex* input = reinterpret_cast<const hipblasDoubleComplex*>(x);
+    hipblasDoubleComplex* output = reinterpret_cast<hipblasDoubleComplex*>(y);
+    hipblasErrcheck(hipblasZcopy(handle, n, input, incx, output, incy));
+}
 
 static inline
 void dot(hipblasHandle_t& handle, const int& n, const float *x, const int& incx, const float *y, const int& incy, float* result)

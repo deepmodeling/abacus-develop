@@ -9,7 +9,6 @@
 
 #define THREADS_PER_BLOCK 256
 #define FULL_MASK 0xffffffff
-#define WARP_SIZE 64
 
 namespace hamilt
 {
@@ -17,7 +16,7 @@ namespace hamilt
 template <typename FPTYPE>
 __forceinline__ __device__ void warp_reduce(FPTYPE &val)
 {
-    for (int offset = 32; offset > 0; offset >>= 1)
+    for (int offset = warpSize / 2; offset > 0; offset >>= 1)
     {
         val += __shfl_down(val, offset); // ########????
     }
@@ -173,7 +172,7 @@ __global__ void cal_stress_nl(
         sum += nproj;
     } // ia
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress + ipol * 3 + jpol, stress_var);
     }
@@ -318,7 +317,7 @@ __global__ void cal_stress_nl(
         sum += nproj;
     } // ia
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress + ipol * 3 + jpol, stress_var);
     }
@@ -697,57 +696,6 @@ __global__ void cal_stress_drhoc_aux3(
 }
 
 template <typename FPTYPE>
-__global__ void cal_force_npw(
-    const thrust::complex<FPTYPE> *psiv,
-    const FPTYPE *gv_x,
-    const FPTYPE *gv_y,
-    const FPTYPE *gv_z,
-    const FPTYPE *rhocgigg_vec,
-    FPTYPE *force,
-    const FPTYPE pos_x,
-    const FPTYPE pos_y,
-    const FPTYPE pos_z,
-    const int npw,
-    const FPTYPE omega,
-    const FPTYPE tpiba)
-{
-    const double TWO_PI = 2.0 * 3.14159265358979323846;
-    int tid = blockIdx.x * blockDim.x + threadIdx.x;
-    int begin_idx = tid * 1024;
-    if (begin_idx > npw)
-    {
-        return;
-    }
-
-    FPTYPE t_force0 = 0;
-    FPTYPE t_force1 = 0;
-    FPTYPE t_force2 = 0;
-    for (int ig = begin_idx; ig < begin_idx + 1024 && ig < npw; ig++)
-    {
-        const thrust::complex<FPTYPE> psiv_conj = conj(psiv[ig]);
-
-        const FPTYPE arg = TWO_PI * (gv_x[ig] * pos_x + gv_y[ig] * pos_y + gv_z[ig] * pos_z);
-        const FPTYPE sinp = sin(arg);
-        const FPTYPE cosp = cos(arg);
-        const thrust::complex<FPTYPE> expiarg = thrust::complex<FPTYPE>(sinp, cosp);
-
-        const thrust::complex<FPTYPE> tmp_var = psiv_conj * expiarg * tpiba * omega * rhocgigg_vec[ig];
-
-        const thrust::complex<FPTYPE> ipol0 = tmp_var * gv_x[ig];
-        t_force0 += ipol0.real();
-
-        const thrust::complex<FPTYPE> ipol1 = tmp_var * gv_y[ig];
-        t_force1 += ipol1.real();
-
-        const thrust::complex<FPTYPE> ipol2 = tmp_var * gv_z[ig];
-        t_force2 += ipol2.real();
-    }
-    atomicAdd(&force[0], t_force0);
-    atomicAdd(&force[1], t_force1);
-    atomicAdd(&force[2], t_force2);
-}
-
-template <typename FPTYPE>
 void cal_vkb_op<FPTYPE, base_device::DEVICE_GPU>::operator()(
     const base_device::DEVICE_GPU *ctx,
     const int nh,
@@ -883,24 +831,6 @@ void cal_stress_drhoc_aux_op<FPTYPE, base_device::DEVICE_GPU>::operator()(
 
     return;
 }
-template <typename FPTYPE>
-void cal_force_npw_op<FPTYPE, base_device::DEVICE_GPU>::operator()(
-    const std::complex<FPTYPE> *psiv,
-    const FPTYPE *gv,
-    const FPTYPE *rhocgigg_vec,
-    FPTYPE *force,
-    const FPTYPE *tau,
-    const int npw,
-    const FPTYPE omega,
-    const FPTYPE tpiba,
-    const int na)
-{
-    hipLaunchKernelGGL(
-        HIP_KERNEL_NAME(cal_force_npw<FPTYPE>), na, THREADS_PER_BLOCK, 0, 0,
-        reinterpret_cast<const thrust::complex<FPTYPE> *>(psiv), gv, rhocgigg_vec, force, tau, npw, omega, tpiba);
-
-    return;
-}
 
 template <typename FPTYPE>
 FPTYPE cal_multi_dot_op<FPTYPE, base_device::DEVICE_GPU>::operator()(
@@ -1022,9 +952,8 @@ __global__ void cal_stress_onsite(
         sum += nprojs;
         pot_onsite += npol * npol * tlp1_2;
     } // ia
-    __syncwarp();
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress, stress_var);
     }
@@ -1094,9 +1023,8 @@ __global__ void cal_stress_onsite(
         ++iat;
         sum += nprojs;
     } // ia
-    __syncwarp();
     warp_reduce(stress_var);
-    if (threadIdx.x % WARP_SIZE == 0)
+    if (threadIdx.x % warpSize == 0)
     {
         atomicAdd(stress, stress_var);
     }
@@ -1194,9 +1122,6 @@ template struct cal_dbecp_noevc_nl_op<double, base_device::DEVICE_GPU>;
 
 template struct cal_stress_nl_op<float, base_device::DEVICE_GPU>;
 template struct cal_stress_nl_op<double, base_device::DEVICE_GPU>;
-
-template struct cal_force_npw_op<double, base_device::DEVICE_GPU>;
-template struct cal_force_npw_op<float, base_device::DEVICE_GPU>;
 
 template struct cal_multi_dot_op<double, base_device::DEVICE_GPU>;
 template struct cal_multi_dot_op<float, base_device::DEVICE_GPU>;
