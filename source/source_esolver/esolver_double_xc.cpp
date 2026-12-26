@@ -354,11 +354,11 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
     }
 #endif
 
-    // 10) control the output related to the finished iteration
     ModuleIO::ctrl_iter_lcao<TK, TR>(
         ucell, *this->inp_, this->kv, this->pelec, *this->dmat.dm, this->pv, this->gd, this->psi, this->chr,
         this->p_chgmix, hamilt_lcao, this->orb_, this->deepks, this->exx_nao, this->exx_info_, iter, istep,
         conv_esolver, this->scf_ene_thr);
+    this->scf_nmax_flag = this->scf_nmax_flag || (!conv_esolver && iter >= iter_limit);
 #ifdef __MLALGO
     // A precision switch requires rebuilding the sampled density in double precision.
     if (!conv_esolver || precision_switched)
