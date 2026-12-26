@@ -15,7 +15,6 @@ struct Input_para;
 
 namespace elecstate
 {
-class PotPcc;
 class PotSccs;
 struct SolventGridField;
 struct SccsResume;
@@ -250,11 +249,12 @@ class Potential : public PotBase
     /// @return E_ML-EXX
     double get_ml_exx_energy() const;
 
-    /// Results of the registered point-counter-charge (PCC) component, used by
-    /// the energy, force and output stages; neutral values when PCC is off.
-    double pcc_energy_rydberg() const;
-    const std::vector<double>* pcc_electron_potential() const;
-    void add_pcc_force(const UnitCell& cell, ModuleBase::matrix& force) const;
+    /// Aggregate one isolation correction (PCC or MT). Only the registered
+    /// components override the corresponding PotBase hooks.
+    double isolated_energy_rydberg() const;
+    const std::vector<double>* isolated_electron_potential() const;
+    void add_isolated_force(const UnitCell& cell, ModuleBase::matrix& force) const;
+    void correct_isolated_stress(ModuleBase::matrix& stress) const;
 
   private:
     void cal_v_eff(const Charge* const chg, const UnitCell* const ucell, ModuleBase::matrix& v_eff) override;
@@ -264,8 +264,7 @@ class Potential : public PotBase
 
     void allocate();
 
-    // the registered PCC component, or nullptr when PCC is off
-    const PotPcc* pcc_component() const;
+    const PotBase* isolated_component() const;
     const PotSccs* sccs_component() const;
     PotSccs* sccs_component();
     // The SCCS activation and warm start of an earlier ionic step are passed

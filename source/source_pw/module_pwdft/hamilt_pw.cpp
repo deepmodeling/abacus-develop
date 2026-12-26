@@ -93,16 +93,8 @@ HamiltPW<T, Device>::HamiltPW(
         {
             pot_register_in.push_back("sccs");
         }
-        if (input.assume_isolated == "pcc_0d")
-        {
-            pot_register_in.push_back("pcc");
-        }
-        if (input.assume_isolated == "pcc_2d")
-        {
-            const int count = pkv->get_nks();
-            elecstate::PotPcc::validate_kpoints(pkv->kvec_d, count, input.pcc_2d_axis);
-            pot_register_in.push_back("pcc_2d");
-        }
+        const int count = pkv->get_nks();
+        elecstate::register_isolated(pot_register_in, input.assume_isolated, input.pcc_2d_axis, pkv->kvec_d, count);
         if (input.efield_flag)
         {
             pot_register_in.push_back("efield");

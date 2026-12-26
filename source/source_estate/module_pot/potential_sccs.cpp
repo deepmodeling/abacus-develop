@@ -35,7 +35,7 @@ void Potential::write_corr_iter(std::ostream& output, int level, double residual
         return;
     }
     // Active SCCS reports the coupled PCC energy too; a deferred one its start condition.
-    const double pcc_energy = this->pcc_energy_rydberg();
+    const double pcc_energy = this->isolated_energy_rydberg();
     sccs->write_iter(output, level, residual, pcc_energy);
 }
 

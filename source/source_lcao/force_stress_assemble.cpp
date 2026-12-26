@@ -323,6 +323,7 @@ void assemble_stress(
     const Exx_Info &exx_info,
     ModuleSymmetry::Symmetry *symm,
     const LCAOStressParts &sparts,
+    const elecstate::Potential &potential,
     ModuleBase::matrix &scs,
     ModuleBase::matrix &raw_stress)
 {
@@ -338,6 +339,7 @@ void assemble_stress(
         symm->symmetrize_mat3(scs, ucell.lat);
     } // end symmetry
 
+    potential.correct_isolated_stress(scs);
     raw_stress = scs;
     double unit_transform = 0.0;
     unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;

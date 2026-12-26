@@ -20,6 +20,8 @@ list(
   module_pot/pot_xc.cpp
   module_pot/pot_local.cpp
   module_pot/pot_pcc.cpp
+  module_pot/mt_kernel.cpp
+  module_pot/pot_mt.cpp
   module_pot/pot_sccs.cpp
   module_pot/potential_sccs.cpp
   module_pot/sccs_fixed_src.cpp

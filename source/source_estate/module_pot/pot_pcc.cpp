@@ -126,6 +126,24 @@ PotPcc::PotPcc(const ModulePW::PW_Basis* basis,
     this->dynamic_mode = true;
 }
 
+void register_isolated(std::vector<std::string>& components,
+                       const std::string& method,
+                       const int open_axis,
+                       const std::vector<ModuleBase::Vector3<double>>& points,
+                       const int count)
+{
+    if (method == "pcc_0d")
+    {
+        components.push_back("pcc");
+    }
+    else if (method == "pcc_2d" || method == "mt_2d" || method == "mt_0d")
+    {
+        const int axis = method == "mt_0d" ? -1 : open_axis;
+        PotPcc::validate_kpoints(points, count, axis);
+        components.push_back(method);
+    }
+}
+
 void PotPcc::validate_kpoints(const std::vector<ModuleBase::Vector3<double>>& points,
                               const int count,
                               const int open_axis)
@@ -133,8 +151,7 @@ void PotPcc::validate_kpoints(const std::vector<ModuleBase::Vector3<double>>& po
     double maximum = 0.0;
     for (int ik = 0; ik < count; ++ik)
     {
-        const double components[3] = {points[ik].x, points[ik].y, points[ik].z};
-        const double absolute = std::abs(components[open_axis]);
+        const double absolute = open_axis < 0 ? points[ik].norm() : std::abs(points[ik][open_axis]);
         maximum = std::max(maximum, absolute);
     }
 #ifdef __MPI
@@ -143,7 +160,9 @@ void PotPcc::validate_kpoints(const std::vector<ModuleBase::Vector3<double>>& po
 #endif
     if (maximum > 1.0e-12)
     {
-        ModuleBase::WARNING_QUIT("PotPcc::validate_kpoints", "pcc_2d requires Gamma-only sampling along pcc_2d_axis");
+        const std::string message = open_axis < 0 ? "mt_0d requires Gamma-only sampling"
+                                                  : "pcc_2d and mt_2d require Gamma-only sampling along pcc_2d_axis";
+        ModuleBase::WARNING_QUIT("validate_kpoints", message);
     }
 }
 

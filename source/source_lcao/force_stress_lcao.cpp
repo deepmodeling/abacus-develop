@@ -189,7 +189,7 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     if (isforce)
     {
         parts.fpcc.create(ucell.nat, 3);
-        pelec->pot->add_pcc_force(ucell, parts.fpcc);
+        pelec->pot->add_isolated_force(ucell, parts.fpcc);
         // imp_sol 1 fills fsol in cal_vdw_fields_fs; only SCCS uses the component hook.
         if (cfg.imp_sol == 2)
         {
@@ -218,7 +218,7 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     }
     if (isstress)
     {
-        LCAO_domain::assemble_stress(ucell, vdw_result, exx_info, symm, sparts, scs, raw_stress);
+        LCAO_domain::assemble_stress(ucell, vdw_result, exx_info, symm, sparts, *pelec->pot, scs, raw_stress);
     }
 
     ModuleBase::timer::end("Force_Stress_LCAO", "getForceStress");
