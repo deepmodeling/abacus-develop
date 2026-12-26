@@ -1,5 +1,5 @@
-#include "source_base/math_integral.h"
-#include "source_base/math_sphbes.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_sphbes.h"
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
 
