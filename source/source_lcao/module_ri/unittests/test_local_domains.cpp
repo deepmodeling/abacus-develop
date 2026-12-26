@@ -180,6 +180,29 @@ TEST(LocalDomains, ShellReducesSquaredNormsAcrossSpinsAndOwnersIncludingEmptyRan
     EXPECT_DOUBLE_EQ(layout.shell_fraction(coefficients, MPI_COMM_WORLD), .25);
 }
 
+TEST(LocalDomains, ACloserPeriodicImageKeepsTheBlockOutOfTheShell)
+{
+    // The opposite sublattice has images at sqrt(27) and sqrt(99).
+    // Only the latter lies in [8.5, 10]. The far corner at sqrt(108)
+    // is excluded, so the whole-cell exemption cannot hide double counting.
+    const rirs::Geometry g = make_cubic_geometry(2, 2, 2, 6., false);
+    const rirs::LinearConfig cfg("atom:rq=18:ro=10");
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("images", MPI_COMM_WORLD);
+    const int rank = world.rank();
+    const int ranks = world.size();
+    rirs::LinearLayout layout = rirs::LinearLayout::build(g, 2, 5., cfg, rank, ranks);
+    EXPECT_EQ(layout.full_domains, 0);
+    for (const rirs::BlockInfo& block : layout.blocks)
+    {
+        EXPECT_EQ(block.domains, 15);
+        EXPECT_EQ(block.shell_domains, 0);
+    }
+    const rirs::Row c(layout.c_total, 1.);
+    const std::array<const double*, 2> coefficients = {{c.data(), nullptr}};
+    EXPECT_EQ(layout.shell_fraction(coefficients, MPI_COMM_WORLD), 0.);
+    EXPECT_FALSE(layout.check_shell(coefficients, MPI_COMM_WORLD));
+}
+
 TEST(LocalDomains, BoundaryWeightSeparatesHealthyAndShortCutoffs)
 {
     const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("boundary", MPI_COMM_WORLD);
