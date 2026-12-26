@@ -350,6 +350,32 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         this->add_item(item);
     }
     {
+        Input_Item item("exx_rirs");
+        item.annotation = "RI-RS options for LCAO exact exchange";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "String";
+        item.default_value = "off";
+        item.set_availability("basis_type==lcao");
+        item.description = R"(Use off for LibRI or specify comma-separated RI-RS options without spaces.
+The required alpha is a positive interpolation-point count per orbital.
+Optional settings are grid, gamma, linear, g_tol, split_gmax, compact,
+ks_release, q_group_size and q_reuse. Boolean values are 0 and 1.
+For example alpha=4,grid=64x974:becke2:equal:tail. Requires MPI, CUDA and LibRI.)";
+        read_sync_string(input.exx_rirs);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            const Input_para& input = para.input;
+            if (item.str_values.size() > 1)
+                ModuleBase::WARNING_QUIT("ReadInput", "exx_rirs expects a single comma-separated value");
+            if (input.exx_rirs == "off") return;
+#if !defined(__CUDA) || !defined(__MPI) || !defined(__EXX)
+            ModuleBase::WARNING_QUIT("ReadInput", "exx_rirs requires CUDA, MPI and LibRI");
+#endif
+            if (input.out_ri_cv || input.basis_type != "lcao" || input.esolver_type == "tddft")
+                ModuleBase::WARNING_QUIT("ReadInput", "exx_rirs requires LCAO without out_ri_cv or RT-TDDFT");
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_ri_cv");
         item.annotation = "Whether to output the coefficient tensor C and ABFs-representation Coulomb matrix V";
         item.category = "Exact Exchange (LCAO)";

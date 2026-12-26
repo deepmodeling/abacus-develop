@@ -65,6 +65,32 @@ Plot it and you will obtain the energy band structure!
 
 If "out_proj_band" set 1, it will also produce the projected band structure in a file called PBAND_1 in xml format.
 
+## Experimental RI-RS virtual bands on the SCF mesh
+
+For a closed-shell LCAO calculation using `exx_rirs` in `INPUT`, set
+`calculation scf`, `exx_separate_loop 1`, fixed occupations and `out_band 1 8`.
+Use one CUDA rank with a full Gamma-centered mesh. To compare two virtual
+windows, set the following environment variable before launching ABACUS.
+
+```sh
+export RIRS_VIRTUAL_BANDS="10 16"
+```
+
+After convergence, ABACUS projects RI-V exchange onto the empty orbitals
+and prints separate `RIRS_VIRTUAL,B` records on stdout. The last four
+columns give the one-based k-point and band indices, the original energy
+and the corrected energy in eV. Occupied energies remain in `eig_occ.txt`.
+Both `band.txt` and the SCF wavefunctions retain their original values.
+This option is off by default and does not generate a new k-point path.
+
+Increase `nbands` to include the full window and nearby degenerate partners.
+Check convergence as the window grows, especially for small splittings.
+The optional `RIRS_VIRTUAL_RESIDUAL="56 8 16"` adds `B+` records for real
+screened Gamma calculations by integrating the low-frequency residual of
+the auxiliary fit. The three values specify the FFT side, cutoff in inverse
+bohr and number of virtual bands for this extra correction. Converge these
+settings independently.
+
 The PBAND_1 file starts with number of atomic orbitals in the system, the text contents of element `<band structure>` is the same as data in the BANDS_1.dat file, such as:
 
 ```

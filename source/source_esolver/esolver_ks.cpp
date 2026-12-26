@@ -197,7 +197,6 @@ int ESolver_KS::scf_iter_limit(const int istep) const { return this->maxniter; }
 bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
 {
     ModuleBase::timer::start("ESolver_KS", "scf_loop");
-    // 2) SCF iterations
     bool conv_esolver = false;
     this->niter = iter_limit;
     this->diag_ethr = this->inp_->pw_diag_thr;
@@ -207,21 +206,13 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
     int iter = 1;
     while (iter <= iter_limit)
     {
-        if (iter == iter_limit)
-        {
-            this->scf_nmax_flag = true;
-        }
-
-        // 3) initialization of SCF iterations
+        this->scf_nmax_flag = this->scf_nmax_flag || iter == iter_limit;
         this->iter_init(ucell, istep, iter);
-
-        // 4) use Hamiltonian to obtain charge density
         this->hamilt2rho(ucell, istep, iter, diag_ethr);
-
-        // 5) finish scf iterations
         this->iter_finish(ucell, istep, iter, conv_esolver);
+        // EXX can exhaust its outer limit before the last inner iteration.
+        this->scf_nmax_flag = this->scf_nmax_flag || (!conv_esolver && iter >= iter_limit);
 
-        // 6) check convergence
         if (conv_esolver || this->oscillate_esolver)
         {
             this->niter = iter;

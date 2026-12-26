@@ -712,6 +712,7 @@ struct Input_para
     double exx_cs_inv_thr = -1;            ///< threshold to inverse Vq in abfs for generating Cs
     double shrink_abfs_pca_thr = -1;       ///< threshold to shrink auxiliary basis for GW/RPA
     double shrink_LU_inv_thr = 1e-6; ///< threshold to get inverse of overlap matrix by LU decomposition in auxiliary basis representation
+    std::string exx_rirs = "off";       ///< RI-RS interpolation and quadrature options for LCAO exchange
     bool out_ri_cv = false;          ///< Whether to output the coefficient tensor C and ABFs-representation Coulomb matrix V
     bool out_unshrinked_v = false;   ///< whether to output the large Vq matrix in unshrinked auxiliary basis
     int out_librpa_ver = 0;          ///< 0: legacy ABACUS LibRPA text files; 1: LibRPA reader-v1 binary files
@@ -824,7 +825,6 @@ struct Input_para
     // RDMFT    jghan added on 2024-07-06
     bool rdmft = false;               // rdmft, reduced density matrix funcional theory
     double rdmft_power_alpha = 0.656; // the alpha parameter of power-functional, g(occ_number) = occ_number^alpha
-    // double rdmft_wp22_omega;                 // the omega parameter of wp22-functional = exx_erfc_omega
 
     // ==============   #Parameters (22.EXX PW) =====================
     // EXX for planewave basis, rhx0820 2025-03-10

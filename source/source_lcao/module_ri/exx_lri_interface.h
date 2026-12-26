@@ -2,6 +2,7 @@
 #define EXX_LRI_INTERFACE_H
 
 #include "exx_lri.h"
+#include "exx_lri_scf.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/hamilt.h"
@@ -10,7 +11,11 @@
 #include "source_lcao/module_ri/mix_dmk_2d.h"
 #include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include <memory>
+#include <stdexcept>
 
+#ifdef __CUDA
+namespace rirs { struct Kernel; struct RirsConfig; }
+#endif
 class LCAO_Matrix;
 class Charge_Mixing;
 namespace elecstate
@@ -71,6 +76,10 @@ public:
 
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& get_Hexxs() const { return this->exx_ptr->Hexxs; }
     double &get_Eexx() const { return this->exx_ptr->Eexx; }
+#ifdef __CUDA
+    void virtual_bands(const K_Vectors& kv, const Parallel_Orbitals& pv, const elecstate::ElecState& state,
+                       const psi::Psi<T>& orbitals, const std::string& request) const;
+#endif
     ModuleBase::matrix &get_force() const { return this->exx_ptr->force_exx; }
     ModuleBase::matrix &get_stress() const { return this->exx_ptr->stress_exx; }
     int get_two_level_step() const
@@ -185,13 +194,13 @@ public:
                          const int istep,
                          bool& conv_esolver);
     /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
-    bool exx_after_converge(const UnitCell& ucell,
+    ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
                             hamilt::Hamilt<T>& hamilt,
                             const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
                             const K_Vectors& kv,
                             const Parallel_Orbitals& pv,
                             const int& nspin,
-                            int& iter,
+                            int iter,
                             const int& istep,
                             const double& etot,
                             const double& scf_ene_thr,
@@ -211,6 +220,11 @@ public:
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
 
 private:
+    void refresh_kernels(const UnitCell& ucell, const K_Vectors& kv, const LCAO_Orbitals& orb, bool use_gpu);
+#ifdef __CUDA
+    std::shared_ptr<const rirs::RirsConfig> ri_rs_config;
+    std::shared_ptr<rirs::Kernel> ri_rs;
+#endif
 
     Mix_DMk_2D<T> mix_DMk_2D;
     Mix_DMk_2D<std::complex<double>> mix_common_density_;
@@ -256,6 +270,16 @@ private:
         bool elec = false;
         bool force = false;
         bool stress = false;
+
+        void require_ions() const
+        {
+            if (!init || !ions) throw std::runtime_error("Exx init unfinished");
+        }
+        void require_electrons() const
+        {
+            require_ions();
+            if (!elec) throw std::runtime_error("Exx Hamiltonian unfinished");
+        }
     };
     Flag_Finish flag_finish;
 };

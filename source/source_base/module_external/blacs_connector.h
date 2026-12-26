@@ -152,6 +152,7 @@ void Cxgebr2d(int ConTxt, char *scope, char *top, int m, int n, T *A, int lda, i
 extern "C"
 {
     int Csys2blacs_handle(MPI_Comm SysCtxt);
+    void Cfree_blacs_system_handle(int context);
     MPI_Comm Cblacs2sys_handle(int BlacsCtxt);
 }
 #endif // __MPI

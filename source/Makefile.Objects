@@ -1037,7 +1037,11 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       mix_dmk_2d.o\
       hybrid_gauge_phase.o\
       hybrid_image_domain.o\
+      ri_rs/config.o\
+      ri_rs/coulomb_metric.o\
       exx_lri_interface.o\
+      virtual_bands.o\
+      exx_lri_scf.o\
       exx_lri_ions.o\
       exx_distribution.o\
       symm_rotation.o\
@@ -1048,6 +1052,20 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       exx_workspace.o\
       ri_util.o\
       singular_value.o\
+
+ifeq ($(GPU), CUDA)
+ifeq ($(MPI), ON)
+OBJS_MODULE_RI += ri_rs/bloch_sparse.o\
+      ri_rs/coulomb_kernels.o\
+      ri_rs/coulomb_projection.o\
+      ri_rs/fine.o\
+      ri_rs/local_adjoint.o\
+      ri_rs/local_domains.o\
+      ri_rs/local_fit.o\
+      ri_rs/local_quadrature.o\
+      ri_rs/transfer.o
+endif
+endif
 
 OBJS_MODULE_RPA=rpa_lri.o\
       rpa_lri_detail.o\

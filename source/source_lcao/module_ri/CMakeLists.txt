@@ -32,6 +32,8 @@ if(ENABLE_LIBRI)
       gaussian_abfs_strain.cpp
       singular_value.cpp
       exx_lri_interface.cpp
+      virtual_bands.cpp
+      exx_lri_scf.cpp
       exx_lri_ions.cpp
       exx_distribution.cpp
       exx_lri_detail.cpp
@@ -39,6 +41,25 @@ if(ENABLE_LIBRI)
       ri_util.cpp)
   endif()
   add_library(ri OBJECT ${objects})
+
+  if(ENABLE_LCAO AND ENABLE_MPI)
+    set(rirs_host_sources ri_rs/config.cpp ri_rs/coulomb_metric.cpp)
+    target_sources(ri PRIVATE ${rirs_host_sources})
+    if(USE_CUDA)
+      set(rirs_cuda_sources
+          ri_rs/bloch_sparse.cu
+          ri_rs/coulomb_kernels.cu
+          ri_rs/coulomb_projection.cpp
+          ri_rs/fine.cu
+          ri_rs/local_adjoint.cpp
+          ri_rs/local_domains.cpp
+          ri_rs/local_fit.cpp
+          ri_rs/local_quadrature.cpp
+          ri_rs/transfer.cu)
+      target_sources(ri PRIVATE ${rirs_cuda_sources})
+      target_link_libraries(ri PUBLIC CUDA::cusparse)
+    endif()
+  endif()
 
   if(BUILD_TESTING)
     if(ENABLE_MPI)

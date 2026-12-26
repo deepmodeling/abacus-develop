@@ -248,6 +248,11 @@ HONG += -D__SELINV -DMETIS
 ifeq ($(MPI), ON)
     ifdef LIBRI_DIR
         OBJS_ABACUS += $(OBJS_MODULE_RI) $(OBJS_MODULE_RPA) $(OBJS_BSE) ${OBJS_SRC_RI}
+        ifeq ($(GPU), CUDA)
+            LIBS += -lcusolver -lcusparse
+            # Double-precision atomicAdd requires SM 6.0 or newer.
+            CUDA_ARCH ?= sm_70
+        endif
     endif
 endif
 
@@ -319,6 +324,11 @@ $(BIN_DIR)/${VERSION}.$(suffix) : ${FP_OBJS} ${PDIAG_OBJS} ${HEADERS}
 ${OBJ_DIR}/%.o:%.cpp
 	@ mkdir -p $(dir $@)
 	${CXX} ${OPTS} ${OPTS_MPI} -c ${HONG} $< -o $@
+
+# Use the MPI wrapper for the same headers as the RI host objects.
+$(OBJ_DIR)/ri_rs/%.o: $(ABACUS_ROOT)source_lcao/module_ri/ri_rs/%.cu
+	@mkdir -p $(dir $@)
+	$(CUDA_COMPILE) -arch=$(CUDA_ARCH) -ccbin $(CXX) $(OPTS_CUDA) $(filter -D% -O%,$(HONG)) -c $< -o $@
 	
 .PHONY:clean test
 clean:

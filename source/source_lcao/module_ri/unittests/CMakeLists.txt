@@ -4,6 +4,58 @@ abacus_disable_feature_definitions(__ROCM)
 addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)
+  list(TRANSFORM rirs_host_sources PREPEND "../")
+  addtest(
+    TARGET rirs_host
+    LIBS base parameter device psi
+    SOURCES ${rirs_host_sources}
+            test_bloch.cpp
+            test_config.cpp
+            test_coulomb_metric.cpp
+            test_distribution.cpp
+            test_orbital_grid.cpp
+            test_partition.cpp
+            test_quadrature.cpp
+            test_sampling.cpp
+            test_virtual_spectrum.cpp)
+  if(USE_CUDA)
+    list(TRANSFORM rirs_cuda_sources PREPEND "../")
+    if(ENABLE_CUBLASMP)
+      list(APPEND rirs_cuda_sources
+           ../../../source_hsolver/kernels/cublasmp_context.cpp)
+    endif()
+    addtest(
+      TARGET rirs_gpu
+      LIBS base parameter device module_ri_libri_usage abacus::link_libs
+           CUDA::cusparse
+      SOURCES ${rirs_host_sources}
+              ${rirs_cuda_sources}
+              ../../../source_base/test/mpi_test_main.cpp
+              ../../../source_basis/module_ao/orb_atomic_lm.cpp
+              test_partition.cpp
+              test_bloch_sparse.cpp
+              test_coulomb_projection.cpp
+              test_fit.cpp
+              test_gpu.cpp
+              test_fine.cpp
+              test_local_domains.cpp
+              test_local_fit.cpp
+              test_transfer.cpp
+              test_transfer_fit.cpp
+              test_direct_grid.cpp
+              test_virtual_pairs.cpp
+              test_virtual_residual.cpp
+      KEEP_FEATURE_DEFINITIONS __CUDA)
+    if(MPIEXEC_EXECUTABLE)
+      add_test(
+        NAME rirs_gpu_mpi
+        COMMAND
+          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:rirs_gpu> ${MPIEXEC_POSTFLAGS})
+      set_tests_properties(rirs_gpu_mpi PROPERTIES PROCESSORS 4)
+    endif()
+  endif()
+
   # CMake 4.3 rejects imported targets that are linked directly to an
   # executable here, so forward the LibRI usage requirements through a local
   # interface target instead.
@@ -16,8 +68,8 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_distribution
     LIBS base parameter device module_ri_libri_usage
-    SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
-            ../../../source_base/test/mpi_test_main.cpp)
+    SOURCES test_exx_distribution.cpp test_linear_blocks.cpp
+            ../exx_distribution.cpp ../../../source_base/test/mpi_test_main.cpp)
   if(MPIEXEC_EXECUTABLE)
     add_test(
       NAME MODULE_RI_exx_distribution_mpi
@@ -51,7 +103,7 @@ if(ENABLE_LCAO)
   target_link_options(MODULE_RI_lri_cv PRIVATE -Wl,--gc-sections)
   addtest(
     TARGET MODULE_RI_exx_workspace
-    LIBS base parameter device module_ri_libri_usage ${math_libs}
+    LIBS base parameter device module_ri_libri_usage
     SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp
             ../lri_cv.cpp ../../../source_basis/module_ao/orb_atomic_lm.cpp)
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out
@@ -87,6 +139,13 @@ if(ENABLE_LCAO)
                                                     -fdata-sections)
   target_link_options(MODULE_RI_ewald_vq PRIVATE -Wl,--gc-sections)
 
+  addtest(
+    TARGET MODULE_RI_exx_lri_scf
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_lri_scf.cpp ../exx_lri_scf.cpp)
+  target_compile_options(MODULE_RI_exx_lri_scf PRIVATE -ffunction-sections
+                                                       -fdata-sections)
+  target_link_options(MODULE_RI_exx_lri_scf PRIVATE -Wl,--gc-sections)
   addtest(
     TARGET MODULE_RI_exx_lri
     LIBS base parameter device module_ri_libri_usage
@@ -134,7 +193,7 @@ abacus_copy_test_files(support)
 
 addtest(
   TARGET MODULE_RI_invmat_ri
-  LIBS parameter base device ${math_libs}
+  LIBS parameter base device
   SOURCES test_invmat_ri.cpp ../invmat_ri.cpp ../lri_cv_tools.cpp
           ../abfs_construct_pca.cpp
           ../../../source_basis/module_ao/orb_atomic_lm.cpp)
