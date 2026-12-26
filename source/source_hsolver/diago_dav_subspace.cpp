@@ -557,17 +557,19 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
     ModuleBase::timer::start("Diago_DavSubspace", "cal_elem");
     const int matrix_ld = std::max(this->dim, 1);
 
+    const int offset = nbase * this->nbase_x;
+    const int contribution_size = notconv * this->nbase_x;
+    T* const h_contribution = hcc + offset;
+    T* const s_contribution = scc + offset;
     if (this->dim == 0)
     {
-        const int contribution_size = this->nbase_x * notconv;
-        T* const h_contribution = hcc + nbase * this->nbase_x;
-        T* const s_contribution = scc + nbase * this->nbase_x;
         // GEMV does not overwrite its output when the local row count is zero.
         setmem_complex_op()(h_contribution, 0, contribution_size);
         setmem_complex_op()(s_contribution, 0, contribution_size);
     }
 
-    if (notconv > 1){
+    if (notconv > 1)
+    {
 #ifdef __DSP
     ModuleBase::gemm_op_mt<T, Device>()
 #else
@@ -584,7 +586,7 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          &hpsi[nbase * this->dim],
          matrix_ld,
          this->zero,
-         &hcc[nbase * this->nbase_x],
+         h_contribution,
          this->nbase_x);
 
 #ifdef __DSP
@@ -603,11 +605,11 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          spsi + nbase * this->dim,
          matrix_ld,
          this->zero,
-         &scc[nbase * this->nbase_x],
+         s_contribution,
          this->nbase_x);
-
-        } else {
-
+    }
+    else
+    {
 #ifdef __DSP
     ModuleBase::gemv_op_mt<T, Device>()
 #else
@@ -622,7 +624,7 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          &hpsi[nbase * this->dim], // X nbase
          1,                        // incx
          this->zero,               // beta
-         &hcc[nbase * this->nbase_x], // Y dim
+         h_contribution,           // Y dim
          1                         // incy
         );
 #ifdef __DSP
@@ -639,12 +641,10 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          spsi + nbase * this->dim, // X nbase
          1,                        // incx
          this->zero,               // beta
-         &scc[nbase * this->nbase_x], // Y dim
+         s_contribution,           // Y dim
          1                         // incy
         );
-
-        }
-
+    }
 
 #ifdef __MPI
     if (this->diag_comm.nproc > 1)
@@ -654,14 +654,13 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
         mtfunc::dsp_dav_subspace_reduce(hcc, scc, nbase, this->nbase_x, this->notconv, this->diag_comm.comm);
 #else
         assert(this->diag_comm.comm == POOL_WORLD);
-        Parallel_Reduce::reduce_pool(hcc + nbase * this->nbase_x, notconv * this->nbase_x);
-        Parallel_Reduce::reduce_pool(scc + nbase * this->nbase_x, notconv * this->nbase_x);
+        Parallel_Common::reduce_dev<T, Device>(h_contribution, contribution_size, this->diag_comm.comm);
+        Parallel_Common::reduce_dev<T, Device>(s_contribution, contribution_size, this->diag_comm.comm);
 #endif
     }
 #endif
 
-    const size_t last_nbase = nbase; // init: last_nbase = 0
-    nbase = nbase + notconv;
+    nbase += notconv;
 
     ModuleBase::timer::end("Diago_DavSubspace", "cal_elem");
     return;
@@ -807,8 +806,8 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
         // vcc: nbase * nband
         for (int i = 0; i < nband; i++)
         {
-            // fix a bug here when vcc is real: bcast according to the true type
-            Parallel_Common::bcast_data(&vcc[i * this->nbase_x], nbase, this->diag_comm.comm, 0);
+            T* const coefficients = vcc + i * this->nbase_x;
+            Parallel_Common::bcast_dev<T, Device>(coefficients, nbase, this->diag_comm.comm, 0);
         }
         Parallel_Common::bcast_data((*eigenvalue_iter).data(), nband, this->diag_comm.comm, 0);
     }

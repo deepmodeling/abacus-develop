@@ -260,6 +260,10 @@ void Core<T>::solve(double* ekb, const int istep)
         auto write_states = [this, &efile_out, &vfile_out](
                                 const std::string& label, const Real<T>* e, const T* v, int dim, int nst)
         {
+            if (!this->refs.inp->out_wfc_lr)
+            {
+                return;
+            }
             if (this->refs.my_rank == 0)
             {
                 const std::string energy_file = efile_out(label);
@@ -280,8 +284,8 @@ void Core<T>::solve(double* ekb, const int istep)
             }
             *this->refs.log << " Write LR excitation amplitudes to " << amplitude_file << '\n';
         };
+        const bool use_gpu = inp.device == "gpu";
         std::vector<double> precondition(inp.lr_solver == "lapack" ? 0 : this->amp.nloc, 1.0);
-        // allocate and initialize A matrix and density matrix
         if (this->dim.openshell)
         {
             for (int is : {0, 1})
@@ -303,13 +307,11 @@ void Core<T>::solve(double* ekb, const int istep)
                 *this->refs.exx_lri, this->refs.hybrid_alpha,
 #endif
                 this->pot.pot, *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat);
-            LR::HSolver::solve(hulr, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates,
-                               this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, ekb, inp.lr_solver,
-                               inp.lr_thr, precondition, true);
-            if (inp.out_wfc_lr)
-            {
-                write_states("openshell", ekb, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates);
-            }
+            T* const amplitudes = this->amp.x[0].template data<T>();
+            LR::HSolver::solve(hulr, amplitudes, this->amp.nloc, this->dim.nstates, this->dim.nk,
+                               this->dim.nocc, this->dim.nvirt, this->amp.para_x, ekb, inp.lr_solver,
+                               inp.lr_thr, precondition, use_gpu, inp.pw_diag_nmax, true);
+            write_states("openshell", ekb, amplitudes, this->amp.nloc, this->dim.nstates);
         }
         else
         {
@@ -332,14 +334,12 @@ void Core<T>::solve(double* ekb, const int istep)
                     this->pot.pot[is], *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat,
                     spin_types[is], *this->refs.in_dir, *this->refs.out_dir, inp.ri_hartree_benchmark,
                     (inp.ri_hartree_benchmark == "aims" ? inp.aims_nbasis : std::vector<int>({})));
-                LR::HSolver::solve(hlr, this->amp.x[is].template data<T>(), this->amp.nloc, this->dim.nstates,
-                                   this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x,
-                                   ekb + is * this->dim.nstates, inp.lr_solver, inp.lr_thr, precondition, true);
-                if (inp.out_wfc_lr)
-                {
-                    write_states(spin_types[is], ekb + is * this->dim.nstates, this->amp.x[is].template data<T>(),
-                                 this->amp.nloc, this->dim.nstates);
-                }
+                T* const amplitudes = this->amp.x[is].template data<T>();
+                double* const energies = ekb + is * this->dim.nstates;
+                LR::HSolver::solve(hlr, amplitudes, this->amp.nloc, this->dim.nstates, this->dim.nk,
+                                   this->dim.nocc, this->dim.nvirt, this->amp.para_x, energies, inp.lr_solver,
+                                   inp.lr_thr, precondition, use_gpu, inp.pw_diag_nmax, true);
+                write_states(spin_types[is], energies, amplitudes, this->amp.nloc, this->dim.nstates);
             }
         }
     }

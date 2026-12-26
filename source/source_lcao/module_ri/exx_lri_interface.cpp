@@ -54,7 +54,7 @@ void Exx_LRI_Interface<T, Tdata>::prepare_exx_geometry(
         source && source->flag_finish.ions && !unfold && !source->exx_ptr->get_info_ri().unfold_hybrid_images;
     if (share_geometry)
     {
-        this->exx_ptr = source->exx_ptr->make_lr_workspace(ucell, kv);
+        this->exx_ptr = source->exx_ptr->make_lr_workspace(ucell, kv, use_gpu);
         this->flag_finish.init = true;
         this->flag_finish.ions = true;
     }

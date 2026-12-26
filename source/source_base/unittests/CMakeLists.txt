@@ -119,3 +119,8 @@ addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)
 
 addtest(TARGET MODULE_BASE_opt_dcsrch SOURCES test_opt_dcsrch.cpp
                                               ../opt_dcsrch.cpp)
+
+addtest(
+  TARGET MODULE_BASE_blas_connector_matrix
+  LIBS parameter base device container
+  SOURCES test_blas_connector_matrix.cpp)

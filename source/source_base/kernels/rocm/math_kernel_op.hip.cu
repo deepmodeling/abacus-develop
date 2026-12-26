@@ -159,13 +159,10 @@ hipblasOperation_t judge_trans_op(bool is_complex, const char& trans, const char
     {
         return HIPBLAS_OP_N;
     }
-    else if(trans == 'T')
+    else if (trans == 'T' || trans == 'C')
     {
-        return HIPBLAS_OP_T;
-    }
-    else if(is_complex && trans == 'C')
-    {
-        return HIPBLAS_OP_C;
+        // Conjugation has no effect on real amplitudes.
+        return trans == 'C' && is_complex ? HIPBLAS_OP_C : HIPBLAS_OP_T;
     }
     else
     {

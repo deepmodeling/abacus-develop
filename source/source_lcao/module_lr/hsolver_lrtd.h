@@ -26,6 +26,8 @@ namespace HSolver
             const std::string method,
             const Real<T>& diag_ethr, ///< threshold for diagonalization
             const std::vector<Real<T>>& precondition,
+            bool use_gpu,
+            int gpu_max_iterations,
             const bool hermitian);
 }
 }

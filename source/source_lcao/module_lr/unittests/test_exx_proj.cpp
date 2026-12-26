@@ -1,7 +1,12 @@
 #include "../exx_proj.h"
 
 #include <gtest/gtest.h>
+#include <complex>
+#include <stdexcept>
 #include <vector>
+#ifdef __CUDA
+#include "source_base/module_external/blas_connector.h"
+#endif
 
 namespace
 {
@@ -323,4 +328,104 @@ TEST(ExxProjection, TransposedResponseMatchesSwappedCxcOProbe)
     EXPECT_GT(difference, 1e-6);
 }
 
+void check_exx_accumulation(const bool use_gpu, const double tolerance)
+{
+    LR::ExxProjectionWorkspace<double> workspace(use_gpu, naos, nocc, nvirt);
+    const std::vector<double> c_occ = coefficients(nocc, 0.3);
+    const std::vector<double> c_virt = coefficients(nvirt, -0.2);
+    std::vector<double> exx_ao(naos * naos);
+    std::vector<double> exx_vo(nocc * nvirt);
+    for (int geometry = 0; geometry < 2; ++geometry)
+    {
+        for (std::size_t i = 0; i < exx_ao.size(); ++i)
+        {
+            exx_ao[i] = 0.17 * i + geometry * 0.3;
+        }
+        workspace.prepare(exx_ao.data());
+        workspace.accumulate(c_occ.data(), c_virt.data(), 1.7);
+        workspace.accumulate(c_occ.data(), c_virt.data(), -0.4);
+        workspace.download(exx_vo.data());
+        const std::vector<double> expected_exx = reference(exx_ao, c_occ, c_virt, nvirt, 1.3);
+        for (std::size_t i = 0; i < exx_vo.size(); ++i)
+        {
+            EXPECT_NEAR(exx_vo[i], expected_exx[i], tolerance);
+        }
+    }
 }
+
+// Check the Bloch projection C_virt^H K(k) C_occ by direct contraction.
+void check_bloch_exx_projection(const bool use_gpu, const double tolerance)
+{
+    LR::ExxProjectionWorkspace<std::complex<double>> workspace(use_gpu, naos, nocc, nvirt);
+    std::vector<std::complex<double>> exx_ao_k(naos * naos);
+    std::vector<std::complex<double>> c_occ(naos * nocc);
+    std::vector<std::complex<double>> c_virt(naos * nvirt);
+    std::vector<std::complex<double>> exx_vo_k(nvirt * nocc);
+    for (std::size_t i = 0; i < exx_ao_k.size(); ++i)
+    {
+        exx_ao_k[i] = {0.1 * i, 0.2 - 0.03 * i};
+    }
+    for (std::size_t i = 0; i < c_occ.size(); ++i)
+    {
+        c_occ[i] = {0.3 - 0.01 * i, 0.07 * i};
+    }
+    for (std::size_t i = 0; i < c_virt.size(); ++i)
+    {
+        c_virt[i] = {0.02 * i, 0.4 - 0.01 * i};
+    }
+
+    const double factor = 1.2;
+    workspace.prepare(exx_ao_k.data());
+    workspace.accumulate(c_occ.data(), c_virt.data(), factor);
+    workspace.download(exx_vo_k.data());
+    for (int io = 0; io < nocc; ++io)
+    {
+        for (int iv = 0; iv < nvirt; ++iv)
+        {
+            std::complex<double> expected_exx(0.0, 0.0);
+            for (int mu = 0; mu < naos; ++mu)
+            {
+                for (int nu = 0; nu < naos; ++nu)
+                {
+                    expected_exx += factor * std::conj(c_virt[iv * naos + mu])
+                                    * exx_ao_k[nu * naos + mu] * c_occ[io * naos + nu];
+                }
+            }
+            const double error = std::abs(exx_vo_k[io * nvirt + iv] - expected_exx);
+            EXPECT_NEAR(error, 0.0, tolerance) << "io=" << io << " iv=" << iv;
+        }
+    }
+}
+
+}
+
+TEST(ExxProjection, WorkspaceAccumulationAndRefresh)
+{
+    check_exx_accumulation(false, 1e-12);
+}
+
+#ifndef __CUDA
+TEST(ExxProjection, WorkspaceRejectsUnavailableGpu)
+{
+    const bool use_gpu = true;
+    EXPECT_THROW((LR::ExxProjectionWorkspace<double>(use_gpu, naos, nocc, nvirt)), std::runtime_error);
+}
+#endif
+
+TEST(ExxProjection, ComplexWorkspacePreservesConjugation)
+{
+    check_bloch_exx_projection(false, 1e-12);
+}
+
+#ifdef __CUDA
+TEST(ExxProjection, GpuWorkspaceAccumulationAndRefresh)
+{
+    int devices = 0;
+    const cudaError_t status = cudaGetDeviceCount(&devices);
+    if (status != cudaSuccess || devices == 0) { GTEST_SKIP() << "CUDA device unavailable"; }
+    BlasUtils::createGpuBlasHandle();
+    check_exx_accumulation(true, 1e-11);
+    check_bloch_exx_projection(true, 1e-11);
+    BlasUtils::destoryBLAShandle();
+}
+#endif
