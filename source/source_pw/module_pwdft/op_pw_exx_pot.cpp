@@ -300,6 +300,64 @@ void OperatorEXXPW<T, Device>::stress_kernel(
     }
 }
 
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::velocity_kernel(
+    const int ik,
+    const Vector &q_c,
+    const Vector &q_d,
+    Real *kernel) const
+{
+    const ModulePW::PW_Basis &rho = *rhopw_dev_;
+    const Vector dk = wfcpw->kvec_c[ik] - q_c;
+    const Vector dd = wfcpw->kvec_d[ik] - q_d;
+    const int npw = rho.npw;
+    const int total = 3 * npw;
+    std::vector<Real> host;
+    Real *values = kernel;
+    if (device_ == ct::DeviceType::GpuDevice)
+    {
+        host.assign(total, Real(0));
+        values = host.data();
+    }
+    const double base_scale = -ModuleBase::FOUR_PI * ModuleBase::e2 * 2.0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int ig = 0; ig < npw; ++ig)
+    {
+        const Vector q = (dk + rho.gcar[ig]) * rho.tpiba;
+        const double qq = q.norm2();
+        if (qq < exx_q2_tol)
+        {
+            // The derivative dV/dK is odd in K and vanishes at K = 0.
+            values[ig] = Real(0);
+            values[npw + ig] = Real(0);
+            values[2 * npw + ig] = Real(0);
+            continue;
+        }
+        const double gamma_weight =
+            gamma_extrapolation ? exx_grid_weight(dd, rho.gdirect[ig], source_points_->nmp) : 1.0;
+        if (gamma_weight == 0.0)
+        {
+            values[ig] = Real(0);
+            values[npw + ig] = Real(0);
+            values[2 * npw + ig] = Real(0);
+            continue;
+        }
+        double deriv = 0.0;
+        radial_kernel(terms_, qq, 0.0, &deriv);
+        const double prefactor = base_scale * gamma_weight * deriv;
+        for (int dir = 0; dir < 3; ++dir)
+        {
+            values[dir * npw + ig] = static_cast<Real>(prefactor * q[dir]);
+        }
+    }
+    if (device_ == ct::DeviceType::GpuDevice)
+    {
+        base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>()(kernel, values, total);
+    }
+}
+
 template class OperatorEXXPW<std::complex<float>, base_device::DEVICE_CPU>;
 template class OperatorEXXPW<std::complex<double>, base_device::DEVICE_CPU>;
 #if defined(__CUDA) || defined(__ROCM)

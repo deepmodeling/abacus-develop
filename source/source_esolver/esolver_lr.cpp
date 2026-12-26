@@ -515,8 +515,8 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
     const double kspacing[3] = {this->inp_->kspacing[0], this->inp_->kspacing[1], this->inp_->kspacing[2]};
     const double koffset[3] = {this->inp_->koffset[0], this->inp_->koffset[1], this->inp_->koffset[2]};
     this->kv.set(
-        ucell, ucell.symm, this->inp_->kpoint_file, this->inp_->nspin, ucell.G, ucell.latvec, this->ofs_running_,
-        this->ofs_warning_, use_ibz, this->out_dir, gamma_only_local, kspacing, this->inp_->kmesh_type, koffset);
+        ucell, ucell.symm, inp.kpoint_file, inp.nspin, ucell.G, ucell.latvec, this->ofs_running_, this->ofs_warning_,
+        use_ibz, this->out_dir, gamma_only_local, kspacing, inp.kmesh_type, koffset, inp.kpar);
     ModuleBase::GlobalFunc::DONE(this->ofs_running_, "INIT K-POINTS");
     ModuleIO::print_parameters(ucell, this->kv, inp);
 

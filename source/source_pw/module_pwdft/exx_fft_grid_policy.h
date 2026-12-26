@@ -52,6 +52,25 @@ struct ExxSymmGridOp
     ModuleBase::Vector3<double> translation;
 };
 
+//! One full-BZ source q-point mapped from an irreducible representative when symmetry reduction is active.
+struct ExxQPoint
+{
+    int rep_global = 0;
+    int rep_local = 0;
+    int rep_pool = 0;
+    int symop = 0;
+    bool time_reversal = false;
+    bool identity = true;
+    bool conjugate_only = false;
+    double weight = 0.0;
+    double weight_scale = 1.0;
+    ModuleBase::Matrix3 gmatrix;
+    ModuleBase::Vector3<double> gtrans;
+    ModuleBase::Vector3<double> rep_kvec_d;
+    ModuleBase::Vector3<double> qvec_d;
+    ModuleBase::Vector3<double> qvec_c;
+};
+
 enum class ExxGridRule
 {
     invalid_dims,

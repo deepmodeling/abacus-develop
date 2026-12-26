@@ -161,14 +161,15 @@ void Input_Conv::Convert()
             const bool symm_supported = (inp.nspin == 1 || inp.nspin == 2)
                                         && !inp.gamma_only
                                         && inp.calculation != "nscf"
+                                        && !inp.cal_cond
                                         && max_poolnproc <= 1
                                         && !rocm_gpu;
             if (!symm_supported)
             {
                 ModuleBase::WARNING(
                     "Input_Conv",
-                    "Reduced-k PW EXX symmetry requires collinear SCF with poolnproc=1 (CPU or CUDA); "
-                    "resetting symmetry=-1");
+                    "Reduced-k PW EXX symmetry requires collinear SCF without cal_cond and poolnproc=1 "
+                    "(CPU or CUDA); resetting symmetry=-1");
                 ModuleSymmetry::Symmetry::symm_flag = -1;
             }
         }
