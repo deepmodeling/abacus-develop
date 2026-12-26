@@ -2,6 +2,7 @@
 // assembling its force constants, Born charges and phonon spectrum.
 #include "dfpt_pw_impl.h"
 #include "dfpt_symm.h"
+#include "dfpt_validation.h"
 
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -26,11 +27,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     }
     if (wired())
     {
-        const ResponseResult projector = build_occ_kq(q_idx);
-        if (!projector.ok)
-        {
-            return projector;
-        }
+        proj_gamma_occ(q_idx);
     }
     if (q_idx != 0 || !data_.get_compute_q0() || !wired())
     {
@@ -57,7 +54,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     return ResponseResult::success();
 }
 
-DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, int irrep, const QResponsePlan *kq_orbits)
 {
     // Each solve owns its iteration budget. A failed column stops
     // the pass before any contraction with other columns.
@@ -79,13 +76,15 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
     // projection INSIDE the SCF map. Wavefunctions keep their GS gauge;
     // their bilinear observables are star-completed before ASR below.
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
-    const bool orbit_mode =
-        q_frac.norm2() < 1.0e-20 && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1;
+    const bool gamma = kq_orbits == nullptr && is_gamma_q(q_frac);
+    const bool gamma_symm = gamma && ModuleSymmetry::Symmetry::symm_flag == 1;
+    const bool gamma_orbit = gamma_symm && ucell_->symm.nrotk > 1;
+    const bool orbit_mode = kq_orbits != nullptr || gamma_orbit;
     double worst = 0.0;
     if (orbit_mode)
     {
         const bool electric_field = false;
-        const ResponseResult orbit = solve_response_orbit(q_idx, electric_field);
+        const ResponseResult orbit = solve_response_orbit(q_idx, electric_field, kq_orbits);
         if (!orbit.ok)
         {
             return orbit;
@@ -168,7 +167,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
                     }
                 }
                 xc_->set_context(q_cart);
-                xc_->apply(a_r, dvxc_core[3 * iat + idir]);
+                const int mode = 3 * iat + idir;
+                xc_->compute_dvxc(*pw_rho_, a_r, dvxc_core[mode]);
             }
         }
         phon_.set_dvxc_core_table(&dvxc_core);
@@ -329,19 +329,30 @@ bool DFPT_PW::Impl::init_orbit_projection()
     return true;
 }
 
-void DFPT_PW::Impl::run_assemble(int q_idx)
+void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
 {
     phon_.assemble(q_idx, data_);
+    const bool symmetrize_q = kq_orbits != nullptr && !kq_orbits->ops.empty();
+    if (symmetrize_q)
+    {
+        ModuleBase::ComplexMatrix matrix = data_.get_dynmat(q_idx);
+        reconstruct_q_matrix(kq_orbits->ops, matrix);
+        data_.set_dynmat(q_idx, matrix);
+        data_.set_dynmat_raw(q_idx, matrix);
+    }
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
-    const bool spatial_completion = wired() && ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1;
-    if (wired() && q_frac.norm2() < 1.0e-20 && (spatial_completion || gs_time_reversal_reduced_))
+    const bool wired_gamma = wired() && is_gamma_q(q_frac);
+    const bool gamma_symm = wired_gamma && ModuleSymmetry::Symmetry::symm_flag == 1;
+    const bool complete_star = gamma_symm && ucell_->symm.nrotk > 1;
+    const bool complete_tr = wired_gamma && gs_time_reversal_reduced_;
+    if (complete_star || complete_tr)
     {
         // Complete the IBZ bilinears with the same mode action used by
         // the SCF projector, before ASR or LO-TO changes the physical
         // matrix. No arbitrary phases or degenerate-band rotations of
         // different k-point wavefunctions enter this contraction.
         std::vector<ModeOpImage> completion_ops = orbit_ops_;
-        if (!spatial_completion)
+        if (!complete_star)
         {
             // C1/TR-only sampling omits -k even though no spatial
             // projection is needed. The Gamma density and E-field
@@ -391,6 +402,31 @@ void DFPT_PW::Impl::run_assemble(int q_idx)
     phon_.audit_asr("loto", q_idx, data_);
 }
 
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponsePlan *kq_orbits)
+{
+    // Explicit lists enter with both states prepared but no symmetry orbits.
+    ResponseResult disp_status = ResponseResult::success();
+    const int nirr = data_.get_nirr(q_idx);
+    for (int irrep = 0; disp_status.ok && irrep < nirr; ++irrep)
+    {
+        data_.set_converged(q_idx, irrep, false);
+        data_.set_current_iter(q_idx, irrep, 0);
+        disp_status = run_displacement_irrep_pass(q_idx, irrep, kq_orbits);
+        data_.set_current_iter(q_idx, irrep, 1);
+    }
+    if (disp_status.ok && wired())
+    {
+        disp_status = require_q_converged(q_idx);
+    }
+    if (!disp_status.ok)
+    {
+        return disp_status;
+    }
+    run_q0_post(q_idx);
+    run_assemble(q_idx, kq_orbits);
+    return ResponseResult::success();
+}
+
 DFPT_PW::ResponseResult DFPT_PW::run_report()
 {
     ModuleBase::TITLE("DFPT_PW", "run_report");
@@ -398,26 +434,26 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
-        ResponseResult result = pimpl_->run_q0_pre(q_idx);
-        const int nirr = pimpl_->data_.get_nirr(q_idx);
-        for (int irrep = 0; result.ok && irrep < nirr; ++irrep)
+        const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
+        const bool use_finite_q = pimpl_->wired() && !is_gamma_q(q_frac);
+        ResponseResult q_status = ResponseResult::success();
+        if (use_finite_q)
         {
-            pimpl_->data_.set_converged(q_idx, irrep, false);
-            pimpl_->data_.set_current_iter(q_idx, irrep, 0);
-            result = pimpl_->run_displacement_irrep_pass(q_idx, irrep);
-            pimpl_->data_.set_current_iter(q_idx, irrep, 1);
+            q_status = pimpl_->run_non_gamma(q_idx);
         }
-        if (result.ok && pimpl_->wired())
+        else
         {
-            result = pimpl_->require_q_converged(q_idx);
+            q_status = pimpl_->run_q0_pre(q_idx);
+            if (q_status.ok)
+            {
+                q_status = pimpl_->run_prepared_q(q_idx, nullptr);
+            }
         }
-        if (!result.ok)
+        if (!q_status.ok)
         {
             pimpl_->data_.discard_responses();
-            return result;
+            return q_status;
         }
-        pimpl_->run_q0_post(q_idx);
-        pimpl_->run_assemble(q_idx);
     }
     return ResponseResult::success();
 }

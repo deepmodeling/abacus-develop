@@ -35,14 +35,10 @@ bool make_orthogonal_cell(const ModuleBase::Matrix3& lattice,
 ModuleBase::Vector3<double> relative_position(const ModuleBase::Vector3<double>& position,
                                              const OrthogonalCell& cell);
 
-/// Unwrap positions about the first position, take their positive-weight center,
-/// then wrap the center about cell.origin. Intended for localized systems whose
-/// extent about the first position is less than half a cell in each direction.
-/// Requires a cell constructed by make_orthogonal_cell, at least one position
-/// and positive weights.
-ModuleBase::Vector3<double> weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                                            const std::vector<double>& weights,
-                                            const OrthogonalCell& cell);
+/// Place each fold at the midpoint of the largest periodic gap in the ionic projections.
+/// Requires a validated cell and at least one ion. Exact ties use the first gap
+/// in order of increasing wrapped end coordinate, independently of atom order.
+void set_mol_center(const std::vector<ModuleBase::Vector3<double>>& positions, OrthogonalCell& cell);
 
 /// A periodic plane and its perpendicular open lattice vector, in Bohr.
 /// The two in-plane lattice vectors need not be orthogonal.
@@ -65,11 +61,8 @@ bool make_slab_cell(const ModuleBase::Matrix3& lattice,
 /// Normal displacement in [-L/2, L/2); requires a validated cell and position.
 double relative_coordinate(const ModuleBase::Vector3<double>& position, const SlabCell& cell);
 
-/// Mass/weight center along the normal, unwrapped about the first position.
-/// Requires a localized slab of extent less than half the normal period.
-double weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                       const std::vector<double>& weights,
-                       const SlabCell& cell);
+/// Apply the same gap-midpoint rule as set_mol_center along the slab normal.
+void set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions, SlabCell& cell);
 
 } // namespace unitcell
 

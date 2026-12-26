@@ -30,12 +30,27 @@ class Center2_Orb
     /// at most rmax.
     static int get_bessel_table_length(const double& rmax, const double& dr);
 
-    static void init_Table_Spherical_Bessel(const int Lmax_used,
-                                            const double dr,
-                                            const double dk,
-                                            const int kmesh,
-                                            const int Rmesh,
-                                            ModuleBase::Sph_Bessel_Recursive::D2*& psb);
+    /// A pooled Bessel table is keyed by dr * dk. Keep its actual distance
+    /// step with each user, since different step sizes can share that product.
+    struct RadialBesselTable
+    {
+        const ModuleBase::Sph_Bessel_Recursive::D2* table;
+        double dr;
+    };
+
+    /// Recover the step for manually supplied tables. Origin-only products
+    /// have no Bessel table and do not interpolate.
+    static double radial_step(const ModuleBase::Sph_Bessel_Recursive::D2* table, const Numerical_Orbital_Lm& orbital)
+    {
+        return table ? table->get_dx() / orbital.getDk() : 0.0;
+    }
+
+    /// Prepare all radial points up to the largest pair cutoff, in Bohr.
+    static RadialBesselTable init_Table_Spherical_Bessel(const int Lmax_used,
+                                                        const double dr,
+                                                        const double dk,
+                                                        const int kmesh,
+                                                        const double rmax);
 
     static void cal_ST_Phi12_R(const int& job,
                                const int& l,
@@ -45,6 +60,10 @@ class Center2_Orb
                                std::vector<double> &rs,
                                std::vector<double> &drs,
                                const ModuleBase::Sph_Bessel_Recursive::D2* psb);
+
+    /// Evaluate the radial monopole directly at R = 0 for equal angular momenta.
+    /// Both orbitals must have compatible reciprocal-space data on the same odd-sized k mesh.
+    static double overlap_at_origin(const Numerical_Orbital_Lm& left, const Numerical_Orbital_Lm& right);
 
     // Peize Lin add 2017-10-13
     static void cal_ST_Phi12_R(const int& job,

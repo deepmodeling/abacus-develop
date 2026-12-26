@@ -5,6 +5,7 @@
 
 #ifdef __LIBXC
 
+#include "source_hamilt/module_xc/libxc_host.h"
 #include <stdexcept>
 #include <xc.h>
 
@@ -30,9 +31,9 @@ class Tb09SphereFunctional
     Tb09SphereFunctional(const Tb09SphereFunctional &) = delete;
     Tb09SphereFunctional &operator=(const Tb09SphereFunctional &) = delete;
 
-    void initialize(int functional, const char *message, int polarization = XC_UNPOLARIZED)
+    void initialize(int functional, const char *message, int polarization)
     {
-        if (xc_func_init(&function_, functional, polarization) != 0)
+        if (XC_Functional_Libxc::init_func_host(&function_, functional, polarization) != 0)
         {
             throw std::runtime_error(message);
         }

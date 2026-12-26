@@ -20,6 +20,13 @@
 
 run_basic_props() {
 
+  # Opt-in band-window diagnostic counts for dedicated bandwindow.ref cases.
+  if [ -f bandwindow.ref ]; then
+    warning_count=$(grep -c '^\[BAND-WINDOW WARNING\]' "$running_path" || true)
+    printf 'warning %s\n' "$warning_count" > bandwindow.out
+    record_compare_result "$props_result_file" "BandWindow_pass" bandwindow.ref bandwindow.out 0
+  fi
+
   #----------------------------
   # total energy information
   #----------------------------
@@ -55,6 +62,22 @@ run_basic_props() {
     etotperatom=$(awk 'BEGIN {x='$etot';y='$natom';printf "%.10f\n",x/y}')
     echo "etotref $etot" >> $props_result_file
     echo "etotperatomref $etotperatom" >> $props_result_file
+  fi
+
+  # Opt-in collinear DFT+U check. Use spin sums so a global spin flip
+  # does not change the reference. Each row is atom index, l, trace.
+  if [ -f onsite_occupations.ref ]; then
+    awk '
+        $2 == "Atom" && $4 == "L" {atom = $3; l = $5; up = ""}
+        $1 == "spin" && $2 == 1 && $3 == "nelec" {up = $4}
+        $1 == "spin" && $2 == 2 && $3 == "nelec" {
+            if (up == "" || atom == "") exit 1
+            printf "%d %d %.8f\n", atom, l, up + $4
+            atom = ""
+        }
+        END {if (atom != "") exit 1}
+    ' OUT.autotest/occ_mat.txt > OUT.autotest/onsite_occupations.out
+    record_compare_result "$props_result_file" "CompareOnsiteOccupations_pass" onsite_occupations.ref OUT.autotest/onsite_occupations.out 5
   fi
 
   # Opt-in collinear magnetic-state check. Comparing both moments distinguishes

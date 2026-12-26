@@ -50,6 +50,34 @@ __global__ void sum_pair_energy(
     }
 }
 
+// Each thread owns one G vector across all target bands in the batch.
+template <typename Real>
+__global__ void accum_rho2(
+    const int count,
+    const int npw,
+    const int stride,
+    const int *map,
+    const thrust::complex<Real> *rho,
+    const double *weights,
+    const double source_weight,
+    double *rho2)
+{
+    const int ig = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ig < npw)
+    {
+        const int index = map == nullptr ? ig : map[ig];
+        double sum = 0.0;
+        for (int ib = 0; ib < count; ++ib)
+        {
+            const std::size_t offset = static_cast<std::size_t>(ib) * stride + index;
+            const double re = rho[offset].real();
+            const double im = rho[offset].imag();
+            sum += weights[ib] * (re * re + im * im);
+        }
+        rho2[ig] += source_weight * sum;
+    }
+}
+
 // One block owns a complete column of the pool-summed overlap matrix.
 template <typename Real>
 __global__ void ace_column_norms(const int rank, const thrust::complex<Real> *c, double *norms)
@@ -89,6 +117,23 @@ void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::operator()(
     sum_pair_energy<<<grid, block_size>>>(
         npw, stride, map, reinterpret_cast<const thrust::complex<Real> *>(density), pot, weight, energy);
     CHECK_LAST_CUDA_ERROR("sum_pair_energy");
+}
+
+template <typename Real>
+void exx_cal_energy_op<Real, base_device::DEVICE_GPU>::add_batch_rho2(
+    const int count,
+    const int npw,
+    const int stride,
+    const int *map,
+    const std::complex<Real> *rho,
+    const double *weights,
+    const double source_weight,
+    double *rho2) const
+{
+    const int blocks = 1 + (npw - 1) / block_size;
+    accum_rho2<<<blocks, block_size>>>(
+        count, npw, stride, map, reinterpret_cast<const thrust::complex<Real> *>(rho), weights, source_weight, rho2);
+    CHECK_LAST_CUDA_ERROR("accum_rho2");
 }
 
 template <typename Real>

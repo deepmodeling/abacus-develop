@@ -1,6 +1,7 @@
 #include "sto_dos.h"
 
 #include "source_base/fs_compat.h"
+#include "source_base/module_out/filename.h"
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -250,12 +251,24 @@ void Sto_DOS<FPTYPE, Device>::caldos(const double sigmain, const double de, cons
         }
         // Modes 0 and 1 reuse the fixed name (this final-only output writes once),
         // while mode 2 embeds the ionic step like the other DOS files.
-        std::string dosfile = out_dir + "dos_sdft";
-        if (out_app_flag == 2)
-        {
-            dosfile += "g" + std::to_string(istep + 1);
-        }
-        dosfile += ".txt";
+        const std::vector<int> no_k;
+        // The stochastic DOS is a single spin-degenerate, k-point-free text
+        // file, so every optional filename field is passed explicitly.
+        const int dos_ik_local = -1;
+        const int dos_nspin = 1;
+        const int dos_nkstot = 1;
+        const int dos_out_type = 1;
+        const bool dos_gamma_only = false;
+        const int dos_iter = -1;
+        const int dos_band = 0;
+        const std::string dos_component = "";
+        const int dos_band_group = 0;
+        const std::string dos_variant = "sdft";
+        const int dos_spin = 0;
+        const std::string dosfile = ModuleIO::filename_output(
+            out_dir, "dos", "", dos_ik_local, no_k, dos_nspin, dos_nkstot,
+            dos_out_type, out_app_flag, dos_gamma_only, istep, dos_iter,
+            dos_band, dos_component, dos_band_group, dos_variant, dos_spin);
         ofsdos.open(dosfile.c_str());
         if (!ofsdos.is_open())
         {

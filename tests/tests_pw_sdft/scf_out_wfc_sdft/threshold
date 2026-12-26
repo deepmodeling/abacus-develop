@@ -1,0 +1,2 @@
+# Match the shared PW text-output tests (six-digit coefficient serialization).
+wfc_threshold 0.000005

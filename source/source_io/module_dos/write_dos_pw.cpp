@@ -83,6 +83,7 @@ void ModuleIO::write_dos_pw(
                 out_app_flag,
                 precision,
                 bndpar,
+                kv.para_k.kpar,
                 nullptr);
     }
 

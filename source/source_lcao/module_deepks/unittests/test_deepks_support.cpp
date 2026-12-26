@@ -6,7 +6,6 @@
 #include "source_lcao/module_deepks/deepks_fpre.h"
 #include "source_lcao/module_deepks/deepks_pdm.h"
 #include "source_lcao/module_deepks/deepks_phialpha.h"
-#include "source_lcao/module_deepks/deepks_spre.h"
 #include "source_lcao/module_operator_lcao/deepks_lcao.h"
 
 #include <cerrno>
@@ -232,19 +231,14 @@ void test_deepks<T>::prepare_descriptor(std::vector<torch::Tensor> &descriptor)
 }
 
 template <typename T>
-void test_deepks<T>::prepare_gdmx(torch::Tensor &gdmx)
+void test_deepks<T>::prepare_pdm_gradients(
+    bool force,
+    bool stress,
+    torch::Tensor &gdmx,
+    torch::Tensor &gdmepsl)
 {
-    DeePKS_domain::cal_gdmx<T>(
-        kv.get_nkstot(), this->ld.deepks_param, kv.kvec_d, this->ld.phialpha, this->ld.dm_r, ucell, ORB, ParaO,
-        Test_Deepks::GridD, gdmx);
-}
-
-template <typename T>
-void test_deepks<T>::prepare_gdmepsl(torch::Tensor &gdmepsl)
-{
-    DeePKS_domain::cal_gdmepsl<T>(
-        kv.get_nkstot(), this->ld.deepks_param, kv.kvec_d, this->ld.phialpha, this->ld.dm_r, ucell, ORB, ParaO,
-        Test_Deepks::GridD, gdmepsl);
+    DeePKS_domain::cal_pdm_gradients<T>(
+        ucell, ORB, ParaO, Test_Deepks::GridD, ld.deepks_param, ld.phialpha, *ld.dm_r, force, stress, gdmx, gdmepsl);
 }
 
 template <typename T>

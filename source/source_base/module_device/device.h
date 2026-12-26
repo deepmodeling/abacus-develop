@@ -42,6 +42,10 @@ void output_device_info(std::ostream& output, const std::string& device);
  */
 bool probe_gpu_availability();
 
+/// Whether the device backend was compiled with CUDA or ROCm support.
+/// Independent of driver initialization and locally visible hardware.
+bool gpu_support_compiled();
+
 /**
  * @brief Get the device flag object
  * for source_io PARAM.inp.device

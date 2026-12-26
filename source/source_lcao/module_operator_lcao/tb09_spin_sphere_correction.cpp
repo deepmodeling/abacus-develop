@@ -11,7 +11,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <stdexcept>
 #include <xc.h>
 #include <xc_funcs.h>
 
@@ -34,16 +33,12 @@ void add_spin_sphere(
 {
     using Vec = ModuleBase::Vector3<double>;
     using namespace XC_Functional_Libxc;
-    if ((nspin != 2 && nspin != 4) || occupation.size() != std::size_t(nspin * nproj * nproj) ||
-        matrix.size() != occupation.size() || !std::isfinite(c))
-    {
-        throw std::invalid_argument("Inconsistent spin-resolved sphere dimensions");
-    }
+    // add_sphere_correction validates both spheres and all spin blocks before dispatch.
     Tb09SphereFunctional pbe_exchange;
     Tb09SphereFunctional pbe_correlation;
     pbe_exchange.initialize(XC_GGA_X_PBE, "Could not initialize spin PBE exchange", XC_POLARIZED);
     pbe_correlation.initialize(XC_GGA_C_PBE, "Could not initialize spin PBE correlation", XC_POLARIZED);
-    std::vector<double> integral(nspin * nproj * nproj, 0.0);
+    std::vector<double> integral(occupation.size(), 0.0);
     for (std::size_t first = 0; first < sphere.core.size(); first += 128)
     {
         const int points = std::min<std::size_t>(128, sphere.core.size() - first);

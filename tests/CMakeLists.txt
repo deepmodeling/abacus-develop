@@ -6,7 +6,12 @@ add_subdirectory(tests_basic_nao_multik)
 add_subdirectory(04_FF)
 add_subdirectory(05_rtTDDFT)
 add_subdirectory(tests_pw_sdft)
-add_subdirectory(tests_pw_ofdft)
+# The OFDFT cases belong to the PW-only build with LibXC (CI: abacus_pw_para).
+# Registering them in every BUILD_TESTING build would make unrelated
+# executables re-run the same suite with a binary it was not written for.
+if(NOT ENABLE_LCAO AND ENABLE_LIBXC)
+  add_subdirectory(tests_pw_ofdft)
+endif()
 add_subdirectory(08_RI)
 add_subdirectory(10_others)
 

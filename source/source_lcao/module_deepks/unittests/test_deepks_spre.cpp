@@ -8,35 +8,6 @@
 #include <cstdio>
 
 template <typename T>
-void test_deepks<T>::check_gdmepsl(torch::Tensor &gdmepsl)
-{
-    this->prepare_gdmepsl(gdmepsl);
-    const std::string file_gdmepsl = "gdmepsl.txt";
-    DeePKS_domain::check_tensor<double>(gdmepsl, file_gdmepsl, 0);
-    const std::string ref_gdmepsl = "gdmepsl_ref.txt";
-    this->assert_file_matches_reference(file_gdmepsl, ref_gdmepsl);
-    std::remove(file_gdmepsl.c_str());
-}
-
-template void test_deepks<double>::check_gdmepsl(torch::Tensor &gdmepsl);
-template void test_deepks<std::complex<double>>::check_gdmepsl(torch::Tensor &gdmepsl);
-
-template <typename T>
-void run_deepks_unit_gdmepsl(test_deepks<T> &test)
-{
-    DeepksTestRunner::build_pdm(test);
-    if (testing::Test::HasFatalFailure())
-    {
-        return;
-    }
-    torch::Tensor gdmepsl;
-    test.check_gdmepsl(gdmepsl);
-}
-
-template void run_deepks_unit_gdmepsl<double>(test_deepks<double> &test);
-template void run_deepks_unit_gdmepsl<std::complex<double>>(test_deepks<std::complex<double>> &test);
-
-template <typename T>
 void test_deepks<T>::check_gvepsl(torch::Tensor &gdmepsl)
 {
     const std::string file_gvepsl = "gvepsl.txt";
@@ -61,24 +32,18 @@ template void test_deepks<std::complex<double>>::check_gvepsl(torch::Tensor &gdm
 template <typename T>
 void run_deepks_unit_gvepsl(test_deepks<T> &test)
 {
-    DeepksTestRunner::build_pdm(test);
-    if (testing::Test::HasFatalFailure())
-    {
-        return;
-    }
+    ASSERT_NO_FATAL_FAILURE(DeepksTestRunner::build_pdm(test));
+    torch::Tensor gdmx;
     torch::Tensor gdmepsl;
-    test.prepare_gdmepsl(gdmepsl);
-    if (testing::Test::HasFatalFailure())
-    {
-        return;
-    }
+    test.prepare_pdm_gradients(false, true, gdmx, gdmepsl);
+    EXPECT_EQ(gdmx.numel(), 0);
     test.check_gvepsl(gdmepsl);
 }
 
 template void run_deepks_unit_gvepsl<double>(test_deepks<double> &test);
 template void run_deepks_unit_gvepsl<std::complex<double>>(test_deepks<std::complex<double>> &test);
 
-TEST(VirialMetric, FlattensAllDescriptorColumns)
+TEST(StressMetric, FlattensAllDescriptorColumns)
 {
     const torch::Tensor values = torch::arange(24, torch::kFloat64).reshape({6, 4}) - 7.;
     const torch::Tensor expected = torch::tensor(

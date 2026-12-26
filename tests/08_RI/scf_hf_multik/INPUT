@@ -1,7 +1,6 @@
 INPUT_PARAMETERS 
 #Parameters (General)
 suffix            autotest
-ntype             1
 symmetry          0
 gamma_only        0
 nspin             1

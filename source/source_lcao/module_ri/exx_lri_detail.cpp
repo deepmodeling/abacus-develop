@@ -6,6 +6,9 @@
 
 #include "exx_lri_detail.h"
 #include "smooth_cut_coulomb.h"
+#ifdef __MPI
+#include <RI/global/MPI_Wrapper.h>
+#endif
 #include <iostream>
 #include <sstream>
 
@@ -16,6 +19,40 @@
 
 namespace ExxLriDetail
 {
+
+bool IonCache::reusable(const std::vector<double>& candidate, bool write_cv, MPI_Comm comm) const
+{
+    // Writing CVs needs the original maps released after distribution.
+    int reuse = !exposed_ && !write_cv && candidate == signature_;
+#ifdef __MPI
+    // Redistribution is collective even if only one rank invalidated its packs.
+    RI::MPI_Wrapper::mpi_allreduce(reuse, MPI_MIN, comm);
+#endif
+    return reuse != 0;
+}
+
+std::vector<double> IonCache::signature(const UnitCell& ucell, const K_Vectors& kv, int nspin,
+                                  bool calculate_force, bool calculate_stress, bool unfolded_td)
+{
+    const ModuleBase::Matrix3& lat = ucell.latvec;
+    std::vector<double> values{ucell.lat0, ucell.omega, lat.e11, lat.e12, lat.e13,
+                               lat.e21, lat.e22, lat.e23, lat.e31, lat.e32, lat.e33,
+                               double(nspin), double(calculate_force), double(calculate_stress), double(unfolded_td),
+                               double(kv.nmp[0]), double(kv.nmp[1]), double(kv.nmp[2]), double(ucell.nat)};
+    const std::size_t size = values.size() + 4 * ucell.nat + 3 * kv.kvec_c_full.size();
+    values.reserve(size);
+    for (int iat = 0; iat < ucell.nat; ++iat)
+    {
+        const int type = ucell.iat2it[iat];
+        const ModuleBase::Vector3<double>& tau = ucell.atoms[type].tau[ucell.iat2ia[iat]];
+        values.insert(values.end(), {double(type), tau.x, tau.y, tau.z});
+    }
+    for (const ModuleBase::Vector3<double>& k : kv.kvec_c_full)
+    {
+        values.insert(values.end(), {k.x, k.y, k.z});
+    }
+    return values;
+}
 
 double default_spencer_rcut(const UnitCell& ucell, const K_Vectors& kv)
 {

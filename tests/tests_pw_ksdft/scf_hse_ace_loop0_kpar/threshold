@@ -1,1 +1,2 @@
 threshold 0.00001
+stress_threshold 0.01

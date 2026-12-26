@@ -319,6 +319,22 @@ void TB09Augmentation::Impl::reduce_packed()
     ModuleBase::timer::end("TB09Aug", "reduce_packed");
 }
 
+void TB09Augmentation::Impl::symmetrize()
+{
+    tb09::symmetrize_site_fields(magnetic_group, sites, elements, offsets, charge->nspin, packed_site_fields);
+    // Axial rotations can rotate z into x or y. Restrict both occupations and H to
+    // the collinear-density subspace after the magnetic group average.
+    if (charge->nspin == 4 && !transverse)
+    {
+        for (size_t a = 0; a < sites.size(); ++a)
+        {
+            const size_t plane = (offsets[a + 1] - offsets[a]) / 4;
+            double *field = packed_site_fields.data() + offsets[a];
+            std::fill(field + plane, field + 3 * plane, 0.0);
+        }
+    }
+}
+
 void TB09Augmentation::Impl::integrate_owned()
 {
     ModuleBase::timer::start("TB09Aug", "integrate_owned");
@@ -418,7 +434,7 @@ void TB09Augmentation::Impl::contribute(HContainer<T> &h, int spin)
         {
             throw std::runtime_error("Nonfinite TB09 sphere correction");
         }
-        tb09::symmetrize_site_fields(magnetic_group, sites, elements, offsets, charge->nspin, packed_site_fields);
+        symmetrize();
         integrated_c = charge->tb09_applied_c;
     }
     scatter_all(h, spin);

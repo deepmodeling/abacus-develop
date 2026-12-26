@@ -41,9 +41,12 @@ void LCAO_domain::set_psi_occ_dm_chg(
     //! 2) read psi from file
     if (inp.init_wfc == "file" && inp.esolver_type != "tddft")
     {
+        const int nkstot = kv.get_nkstot();
+        const bool binary = inp.init_wfc_file_format == "binary";
+        const bool strict_kvec = inp.calculation == "get_wf" || inp.calculation == "get_pchg";
         if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
              pv, *psi, pelec->ekb, pelec->wg, kv.ik2iktot,
-             kv.get_nkstot(), inp.nspin, inp.init_wfc_file_format == "binary"))
+             nkstot, inp.nspin, binary, kv.kvec_c, strict_kvec))
         {
             ModuleBase::WARNING_QUIT("set_psi_occ_dm_chg", "read electronic wave functions failed");
         }

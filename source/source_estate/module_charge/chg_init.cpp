@@ -419,7 +419,7 @@ void init_rho(Charge& chr,
 
         ModuleIO::read_wf2rho_pw(pw_wfc, symm, chr,
                                  readin_dir,
-                                 GlobalV::KPAR, GlobalV::MY_POOL, GlobalV::MY_RANK,
+                                 kv->para_k.kpar, GlobalV::MY_POOL, GlobalV::MY_RANK,
                                  GlobalV::NPROC_IN_POOL, GlobalV::RANK_IN_POOL,
                                  cfg.nbands, nspin, cfg.npol,
                                  kv->get_nkstot(), kv->ik2iktot, kv->isk, GlobalV::ofs_running);

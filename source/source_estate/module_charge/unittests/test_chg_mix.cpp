@@ -117,7 +117,7 @@ class ChargeMixingTest : public ::testing::Test
     /// this snapshot explicitly rather than reading any global, so the fixture
     /// owns it outright instead of staging values in the parameter singleton;
     /// each case amends the fields it cares about and hands it to set_mixing().
-    MixingConfig cfg;
+    MixingConfig cfg{};
 
     /// Backing storage for the Charge views under test. charge.cpp is not one
     /// of this target's sources, so Charge::allocate() is unavailable here and

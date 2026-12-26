@@ -1,10 +1,12 @@
 #include "esolver_fp.h"
 #include "source_io/module_parameter/tb09_augmentation_mode.h"
 
+#include "source_base/formatter.h"
 #include "source_base/tool_quit.h"
 #include "source_basis/module_pw/pw_basis_big.h" // use PW_Basis_Big
 #include "source_cell/cal_ux.h"
 #include "source_cell/read_pp_ucell.h"
+#include "source_estate/band_window.h"
 #include "source_estate/module_charge/chg_atomic.h"
 #include "source_estate/module_charge/chg_rhog_io.h"
 #include "source_estate/module_charge/chg_symm.h"
@@ -76,7 +78,18 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
 
     elecstate::ParamUpdater::update_from_atoms_info(atoms_info);
 
-    XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
+    // The UPF is read after INPUT validation. Require the checked TB09 input path on every rank.
+    const std::string &resolved_xc = ucell.atoms[0].ncpp.xc_func;
+    if (inp.dft_functional == "default")
+    {
+        const std::string upf_xc = FmtCore::upper(resolved_xc);
+        if (upf_xc == "TB09" || upf_xc == "MBJ" || upf_xc.find("MGGA_X_TB09") != std::string::npos)
+        {
+            ModuleBase::WARNING_QUIT(
+                "ESolver_FP", "Set dft_functional TB09 explicitly in INPUT to enable TB09 input checks.");
+        }
+    }
+    XC_Functional::set_xc_type(resolved_xc);
     pw::validate_uspp_support(
         atoms_info.use_uspp, inp.basis_type, inp.esolver_type, inp.nspin, XC_Functional::get_func_type(),
         inp.berry_phase, inp.towannier90, inp.cal_cond);
@@ -114,7 +127,8 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
     const double koffset[3] = {this->inp_->koffset[0], this->inp_->koffset[1], this->inp_->koffset[2]};
     this->kv.set(
         ucell, ucell.symm, inp.kpoint_file, inp.nspin, ucell.G, ucell.latvec, GlobalV::ofs_running,
-        GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, this->inp_->kmesh_type, koffset);
+        GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, this->inp_->kmesh_type, koffset,
+        inp.kpar);
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT K-POINTS");
 
     //! 8) print information
@@ -144,7 +158,10 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 {
     ModuleBase::TITLE("ESolver_FP", "after_scf");
 
-    std::ofstream &running_log = GlobalV::ofs_running;
+    std::ofstream& running_log = GlobalV::ofs_running;
+    std::ofstream& warning_log = GlobalV::ofs_warning;
+    elecstate::report_band_window(this->pelec, *this->inp_, running_log, warning_log, std::cout);
+
     if (XC_Functional::is_tb09())
     {
         if (this->inp_->calculation == "scf")
@@ -164,7 +181,7 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 
     //! Update delta_rho for charge extrapolation
     const module_charge::AtomicRhoCfg atomic_rho_cfg_after{
-        PARAM.inp.nelec, PARAM.inp.test_charge, PARAM.globalv.domag, PARAM.globalv.domag_z, GlobalV::ofs_warning};
+        PARAM.inp.nelec, PARAM.inp.test_charge, PARAM.globalv.domag, PARAM.globalv.domag_z, warning_log};
     CE.update_delta_rho(ucell, &(this->chr), *this->pw_rhod, &(this->sf), atomic_rho_cfg_after);
 
     //! print out charge density, potential, elf, etc.

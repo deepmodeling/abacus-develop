@@ -1,5 +1,6 @@
 #include "deepks_test_runner.h"
 
+#include "source_base/omp_thread_guard.h"
 #include "source_lcao/module_deepks/deepks_basic.h"
 #include "source_lcao/module_deepks/deepks_descriptor.h"
 #include "source_lcao/module_deepks/deepks_force.h"
@@ -50,12 +51,19 @@ void test_deepks<T>::check_f_delta_and_stress_delta()
     torch::Tensor model_gradient;
     const double energy = DeePKS_domain::cal_model_gradient(ld.model_deepks, sample.descriptor, model_gradient);
     EXPECT_NEAR(energy, 0.5 * ld.E_delta, 1e-12);
+#ifdef _OPENMP
+    const ModuleBase::OmpThreadGuard original;
+    omp_set_num_threads(2);
+#endif
     const DeePKS_domain::ForceStressLabelOperators operators = DeePKS_domain::build_force_stress_operators<T>(
-        ucell, ORB, ParaO, Test_Deepks::GridD, kv.kvec_d, ld, sample.gevdm, true, true, 0);
+        ucell, ORB, ParaO, Test_Deepks::GridD, ld, sample.gevdm, true, true, 0);
+#ifdef _OPENMP
+    omp_set_num_threads(1);
+#endif
     const DeePKS_domain::ForceStressLabelOperators force_only = DeePKS_domain::build_force_stress_operators<T>(
-        ucell, ORB, ParaO, Test_Deepks::GridD, kv.kvec_d, ld, sample.gevdm, true, false, 0);
+        ucell, ORB, ParaO, Test_Deepks::GridD, ld, sample.gevdm, true, false, 0);
     const DeePKS_domain::ForceStressLabelOperators stress_label_only = DeePKS_domain::build_force_stress_operators<T>(
-        ucell, ORB, ParaO, Test_Deepks::GridD, kv.kvec_d, ld, sample.gevdm, false, true, 0);
+        ucell, ORB, ParaO, Test_Deepks::GridD, ld, sample.gevdm, false, true, 0);
     EXPECT_FALSE(force_only.stress.defined());
     EXPECT_FALSE(stress_label_only.force.defined());
     EXPECT_TRUE(torch::equal(force_only.force, operators.force));

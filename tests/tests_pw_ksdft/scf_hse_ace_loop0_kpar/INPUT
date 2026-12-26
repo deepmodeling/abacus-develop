@@ -13,6 +13,7 @@ smearing_method    fixed
 scf_thr            1e-7
 mixing_beta        0.4
 cal_force          1
+cal_stress         1
 
 dft_functional     HSE
 exxace             true

@@ -1,194 +1,189 @@
-// KB-projector construction of DFPT_Pert, split out of dfpt_pert.cpp:
-// the radial vq integral, the real spherical harmonics (l <= 2) with
-// their gradients, and the vkb / dvkb builders on the (k+q) basis. All
-// formulas are moved verbatim from the original body; the per-l
-// spherical-harmonic channels are factored into file-local helpers.
-
+// NC s/p/d/f projectors and derivatives in one radial/angular convention.
 #include "dfpt_pert.h"
-
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
-#include "source_base/math_sphbes.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_sphbes.h"
+#include "source_base/timer.h"
 #include "source_base/tool_quit.h"
+#include "source_base/tool_title.h"
+#include "source_base/ylm.h"
 #include "source_cell/atom_pseudo.h"
-
-#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <vector>
 
-#include "source_base/timer.h"
-#include "source_base/tool_title.h"
-
 namespace ModuleDFPT
 {
-
 namespace
 {
+constexpr int max_l = 3;
+constexpr int n_ylm = (max_l + 1) * (max_l + 1);
+constexpr int n_cart = 3;
 
-/// Y_{1,m} channel of the orthonormal real spherical harmonics (m in [-1, 1])
-double ylm_l1(
-    int m,
-    double nx,
-    double ny,
-    double nz)
+struct RadialProjector
 {
-    switch (m)
-    {
-    case -1:
-        return -0.5 * std::sqrt(3.0 / ModuleBase::PI) * ny;
-    case 0:
-        return 0.5 * std::sqrt(3.0 / ModuleBase::PI) * nz;
-    case 1:
-        return -0.5 * std::sqrt(3.0 / ModuleBase::PI) * nx;
-    }
-    return 0.0;
-}
+    double vl = 0.0;
+    double dvl_dp = 0.0;
+    double scaled_vl = 0.0;    // v_l(p)/p^l, including the Fourier prefactor
+    double scaled_slope = 0.0; // (d/dp [v_l(p)/p^l])/p
+    bool near_zero = false;
+};
 
-/// Y_{2,m} channel of the orthonormal real spherical harmonics (m in [-2, 2])
-double ylm_l2(
-    int m,
-    double nx,
-    double ny,
-    double nz)
+void check_l(int l)
 {
-    switch (m)
+    const bool supported_l = l >= 0 && l <= max_l;
+    if (!supported_l)
     {
-    case -2:
-        return 0.5 * std::sqrt(15.0 / ModuleBase::PI) * nx * ny;
-    case -1:
-        return -0.5 * std::sqrt(15.0 / ModuleBase::PI) * nz * ny;
-    case 0:
-        return 0.25 * std::sqrt(5.0 / ModuleBase::PI) * (3.0 * nz * nz - 1.0);
-    case 1:
-        return -0.5 * std::sqrt(15.0 / ModuleBase::PI) * nz * nx;
-    case 2:
-        return 0.25 * std::sqrt(15.0 / ModuleBase::PI) * (nx * nx - ny * ny);
-    }
-    return 0.0;
-}
-
-/// gradient of the Y_{1,m} channel (m in [-1, 1])
-void grad_l1(int m, double c1, double *grad)
-{
-    switch (m)
-    {
-    case -1:
-        grad[1] = -c1;
-        return;
-    case 0:
-        grad[2] = c1;
-        return;
-    case 1:
-        grad[0] = -c1;
-        return;
+        ModuleBase::WARNING_QUIT("DFPT_Pert", "DFPT NC projectors support s/p/d/f (l<=3) only.");
     }
 }
 
-/// gradient of the Y_{2,m} channel (m in [-2, 2])
-void grad_l2(
-    int m,
-    double c2,
-    double c20,
-    double x,
-    double y,
-    double z,
-    double *grad)
+double radial_integral(const pseudo &pp, const std::vector<double> &integrand, double sqrt_volume)
 {
-    switch (m)
-    {
-    case -2:
-        grad[0] = c2 * y;
-        grad[1] = c2 * x;
-        return;
-    case -1:
-        grad[1] = -c2 * z;
-        grad[2] = -c2 * y;
-        return;
-    case 0:
-        grad[2] = 6.0 * c20 * z;
-        return;
-    case 1:
-        grad[0] = -c2 * z;
-        grad[2] = -c2 * x;
-        return;
-    case 2:
-        grad[0] = c2 * x;
-        grad[1] = -c2 * y;
-        return;
-    }
+    const int mesh = static_cast<int>(integrand.size());
+    const double *beta_kernel = integrand.data();
+    const double *rab = pp.rab.data();
+    double integral = 0.0;
+    ModuleBase::Integral::Simpson_Integral(mesh, beta_kernel, rab, integral);
+    return integral * ModuleBase::FOUR_PI / sqrt_volume;
 }
 
+// p is the physical wave number |k+G| in bohr^-1.
+RadialProjector radial_vkb(
+    const pseudo &pp,
+    int ib,
+    double p,
+    double sqrt_volume,
+    bool need_dvkb)
+{
+    const int l = pp.lll[ib];
+    check_l(l);
+    int mesh = pp.kkbeta;
+    const bool valid_p = std::isfinite(p) && p >= 0.0;
+    if (mesh < 1 || !valid_p)
+    {
+        ModuleBase::WARNING_QUIT("DFPT_Pert", "invalid NC projector radial mesh or momentum");
+    }
+    if (mesh % 2 == 0)
+    {
+        --mesh;
+    }
+    RadialProjector radial;
+    std::vector<double> beta_jl(mesh);
+    std::vector<double> beta_djl(mesh);
+    // Retain the regular j_l(x)/x^l series through x^6. Even for l=0,
+    // the first omitted term at x=0.05 is below 1.1e-16.
+    constexpr double series_max_pr = 0.05;
+    radial.near_zero = p * pp.r[mesh - 1] < series_max_pr;
+    if (radial.near_zero)
+    {
+        double odd_factorial = 1.0;
+        for (int n = 1; n <= 2 * l + 1; n += 2)
+        {
+            odd_factorial *= n;
+        }
+        const int l_plus_one = l + 1;
+        const double two_l_plus_3 = 2 * l + 3;
+        const double two_l_plus_5 = 2 * l + 5;
+        const double two_l_plus_7 = 2 * l + 7;
+        for (int ir = 0; ir < mesh; ++ir)
+        {
+            const double r = pp.r[ir];
+            const double x2 = p * p * r * r;
+            const double x4 = x2 * x2;
+            const double x6 = x4 * x2;
+            const double weight = pp.betar(ib, ir) * std::pow(r, l_plus_one) / odd_factorial;
+            beta_jl[ir] = weight * (1.0 - x2 / (2 * two_l_plus_3) + x4 / (8 * two_l_plus_3 * two_l_plus_5) -
+                                       x6 / (48 * two_l_plus_3 * two_l_plus_5 * two_l_plus_7));
+            beta_djl[ir] = weight * r * r *
+                           (-1.0 / two_l_plus_3 + x2 / (2 * two_l_plus_3 * two_l_plus_5) -
+                               x4 / (8 * two_l_plus_3 * two_l_plus_5 * two_l_plus_7));
+        }
+        radial.scaled_vl = radial_integral(pp, beta_jl, sqrt_volume);
+        radial.scaled_slope = radial_integral(pp, beta_djl, sqrt_volume);
+        radial.vl = radial.scaled_vl * std::pow(p, l);
+        radial.dvl_dp = radial.scaled_slope * std::pow(p, l_plus_one);
+        if (l > 0)
+        {
+            const int l_minus_one = l - 1;
+            radial.dvl_dp += l * radial.scaled_vl * std::pow(p, l_minus_one);
+        }
+        return radial;
+    }
+    std::vector<double> jl(mesh);
+    const double *r_grid = pp.r.data();
+    double *jl_grid = jl.data();
+    ModuleBase::Sphbes::sphbesj(mesh, r_grid, p, l, jl_grid);
+    for (int ir = 0; ir < mesh; ++ir)
+    {
+        const double r = pp.r[ir];
+        beta_jl[ir] = pp.betar(ib, ir) * jl[ir] * r;
+        if (need_dvkb)
+        {
+            const double pr = p * r;
+            beta_djl[ir] = pp.betar(ib, ir) * r * r * ModuleBase::Sphbes::dsphbesj(l, pr);
+        }
+    }
+    radial.vl = radial_integral(pp, beta_jl, sqrt_volume);
+    if (need_dvkb)
+    {
+        radial.dvl_dp = radial_integral(pp, beta_djl, sqrt_volume);
+    }
+    return radial;
+}
+
+std::complex<double> atom_phase(const ModuleBase::Vector3<double> &g, const ModuleBase::Vector3<double> &tau)
+{
+    const double angle = -ModuleBase::TWO_PI * (g * tau);
+    const double phase_re = std::cos(angle);
+    const double phase_im = std::sin(angle);
+    return {phase_re, phase_im};
+}
+
+// Evaluate solid harmonics on the physical momentum near zero, otherwise on its unit vector.
+void projector_ylm(
+    int l,
+    const ModuleBase::Vector3<double> &g,
+    bool solid,
+    double *ylm,
+    double *grad_ylm)
+{
+    ModuleBase::Ylm::grad_rl_sph_harm(l, g.x, g.y, g.z, ylm, grad_ylm);
+    // The low-order closed forms use the same channel ordering as the
+    // solid-harmonic gradients and the f-channel values.
+    ylm[0] = ModuleBase::SQRT_INVERSE_FOUR_PI;
+    if (l == 1)
+    {
+        const double three_over_pi = 3.0 / ModuleBase::PI;
+        const double p_norm = .5 * std::sqrt(three_over_pi);
+        ylm[1] = p_norm * g.z;
+        ylm[2] = -p_norm * g.x;
+        ylm[3] = -p_norm * g.y;
+    }
+    else if (l == 2)
+    {
+        const double five_over_pi = 5.0 / ModuleBase::PI;
+        const double fifteen_over_pi = 15.0 / ModuleBase::PI;
+        const double d_norm = .5 * std::sqrt(fifteen_over_pi);
+        const double g2 = solid ? g * g : 1.0;
+        ylm[4] = .25 * std::sqrt(five_over_pi) * (3.0 * g.z * g.z - g2);
+        ylm[5] = -d_norm * g.z * g.x;
+        ylm[6] = -d_norm * g.z * g.y;
+        ylm[7] = .5 * d_norm * (g.x * g.x - g.y * g.y);
+        ylm[8] = d_norm * g.x * g.y;
+    }
+}
 } // namespace
 
 double DFPT_Pert::radial_vq(int it, int ib, double g) const
 {
     ModuleBase::TITLE("DFPT_Pert", "radial_vq");
     ModuleBase::timer::start("DFPT_Pert", "radial_vq");
-    const pseudo &ncpp = ucell_->atoms[it].ncpp;
-    const int l = ncpp.lll[ib];
-    int kkbeta = ncpp.kkbeta;
-    if (kkbeta > 0 && (kkbeta % 2 == 0))
-    {
-        --kkbeta;
-    }
-    std::vector<double> jl(kkbeta);
-    std::vector<double> aux(kkbeta);
-    ModuleBase::Sphbes::sphbesj(kkbeta, ncpp.r.data(), g, l, jl.data());
-    for (int ir = 0; ir < kkbeta; ++ir)
-    {
-        aux[ir] = ncpp.betar(ib, ir) * jl[ir] * ncpp.r[ir];
-    }
-    double v = 0.0;
-    ModuleBase::Integral::Simpson_Integral(kkbeta, aux.data(), ncpp.rab.data(), v);
-    // tab convention from vnl_pw.cpp: (4pi/sqrt(Omega)) * integral
+    const double sqrt_volume = std::sqrt(ucell_->omega);
+    constexpr bool need_dvkb = false;
+    const RadialProjector radial = radial_vkb(ucell_->atoms[it].ncpp, ib, g, sqrt_volume, need_dvkb);
     ModuleBase::timer::end("DFPT_Pert", "radial_vq");
-    return v * ModuleBase::FOUR_PI / std::sqrt(ucell_->omega);
-}
-
-double DFPT_Pert::real_ylm(int l, int m, const ModuleBase::Vector3<double> &ghat) const
-{
-    ModuleBase::TITLE("DFPT_Pert", "real_ylm");
-    ModuleBase::timer::start("DFPT_Pert", "real_ylm");
-    // orthonormal real spherical harmonics Y_{l,m} for l <= 2 with the
-    // standard convention, m in [-l, l]:
-    //   Y_{l,0}      = sqrt((2l+1)/4pi) P_l^0(cos0)
-    //   Y_{l,m>0}    = sqrt(2 (2l+1)/4pi (l-m)!/(l+m)!) P_l^m(cos0) cos(m phi)
-    //   Y_{l,m<0}    = sqrt(2 (2l+1)/4pi (l-|m|)!/(l+|m|)!) P_l^{|m|}(cos0) sin(|m| phi)
-    // with the associated Legendre convention P_1^1 = -sin0, P_2^1 = -3 sin0 cos0,
-    // P_2^2 = 3 sin^2 0. The ABACUS GS vkb applies an additional (-1)^|m| phase
-    // for the m>0 channels; exact GS parity is reconciled in the diamond
-    // end-to-end test (C7), while the C1 identity test is convention-independent.
-    const double ghat_zero_tol = 1.0e-12; ///< empirical parameter: |ghat| floor for the zero-direction limit
-    const double x = ghat.x;
-    const double y = ghat.y;
-    const double z = ghat.z;
-    const double r = std::sqrt(x * x + y * y + z * z);
-    if (r < ghat_zero_tol)
-    {
-        ModuleBase::timer::end("DFPT_Pert", "real_ylm");
-        return (l == 0) ? 0.5 * std::sqrt(1.0 / ModuleBase::PI) : 0.0;
-    }
-    const double nx = x / r;
-    const double ny = y / r;
-    const double nz = z / r;
-    double ylm = 0.0;
-    switch (l)
-    {
-    case 0:
-        ylm = 0.5 * std::sqrt(1.0 / ModuleBase::PI);
-        break;
-    case 1:
-        ylm = ylm_l1(m, nx, ny, nz);
-        break;
-    case 2:
-        ylm = ylm_l2(m, nx, ny, nz);
-        break;
-    default:
-        ModuleBase::WARNING_QUIT("DFPT_Pert::real_ylm", "real_ylm implemented for l<=2 only (DFPT NC path).");
-    }
-    ModuleBase::timer::end("DFPT_Pert", "real_ylm");
-    return ylm;
+    return radial.vl;
 }
 
 void DFPT_Pert::build_vkb(
@@ -199,87 +194,39 @@ void DFPT_Pert::build_vkb(
 {
     ModuleBase::TITLE("DFPT_Pert", "build_vkb");
     ModuleBase::timer::start("DFPT_Pert", "build_vkb");
-    // per-type projector bookkeeping mirrors the ground-state vnl_pw.cpp layout:
-    // every radial beta (nbeta) with angular momentum l spins out (2l+1)
-    // projectors with combined index lm = l^2 + m, m in 0..2l (i.e. the real
-    // harmonic m channels -l..l walked as m' = (-1)^(m+1) ceil... ABACUS ylm
-    // block: m=0, +1, -1, +2, -2, ...). We use the signed m' directly.
-    const pseudo &ncpp = ucell_->atoms[it].ncpp;
-    const int nh = ncpp.nh;
-    const int ngk = static_cast<int>(gk.size());
+    const pseudo &pp = ucell_->atoms[it].ncpp;
     const ModuleBase::Vector3<double> &tau = ucell_->atoms[it].tau[ia];
-    vkb.assign(nh, std::vector<std::complex<double>>(ngk, std::complex<double>(0.0, 0.0)));
-    if (nh == 0)
+    const size_t npw = gk.size();
+    const std::vector<std::complex<double>> zero_channel(npw);
+    vkb.assign(pp.nh, zero_channel);
+    const double sqrt_volume = std::sqrt(ucell_->omega);
+    constexpr bool need_dvkb = false;
+    int offset = 0;
+    for (int ib = 0; ib < pp.nbeta; ++ib)
     {
-        ModuleBase::timer::end("DFPT_Pert", "build_vkb");
-        return;
-    }
-    int mu = 0;
-    for (int ib = 0; ib < ncpp.nbeta; ++ib)
-    {
-        const int l = ncpp.lll[ib];
-        if (l > 2)
+        const int l = pp.lll[ib];
+        check_l(l);
+        const std::complex<double> phase_l = std::pow(ModuleBase::NEG_IMAG_UNIT, l);
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            ModuleBase::WARNING_QUIT("DFPT_Pert::build_vkb", "DFPT NC projector path implemented for l<=2 only.");
-        }
-        const std::complex<double> pref = std::pow(std::complex<double>(0.0, -1.0), l); // (-i)^l
-        for (int m = 0; m < 2 * l + 1; ++m)
-        {
-            // ABACUS real-harmonic walk over the m channels of this radial beta:
-            // m=0 -> m'=0; m=1 -> m'=+1; m=2 -> m'=-1; m=3 -> m'=+2; m=4 -> m'=-2
-            const int mr = (m == 0) ? 0 : ((m % 2 == 1) ? (m + 1) / 2 : -(m / 2));
-            for (int ig = 0; ig < ngk; ++ig)
+            const ModuleBase::Vector3<double> &g = gk[ig];
+            const double gnorm = g.norm();
+            const double p = gnorm * ucell_->tpiba;
+            const RadialProjector radial = radial_vkb(pp, ib, p, sqrt_volume, need_dvkb);
+            const ModuleBase::Vector3<double> ylm_arg = radial.near_zero ? g * ucell_->tpiba : g / gnorm;
+            double ylm[n_ylm];
+            double grad_ylm[n_cart * n_ylm];
+            projector_ylm(l, ylm_arg, radial.near_zero, ylm, grad_ylm);
+            const std::complex<double> phase = atom_phase(g, tau);
+            const double radial_part = radial.near_zero ? radial.scaled_vl : radial.vl;
+            for (int m = 0; m < 2 * l + 1; ++m)
             {
-                const ModuleBase::Vector3<double> &G = gk[ig];         // k(+q)+G, 2*pi/lat0
-                const double gnorm = std::sqrt(G * G) * ucell_->tpiba; // bohr^-1
-                // real_ylm handles the |G|=0 point itself (Y_00 is
-                // direction-independent; l>0 channels vanish there together
-                // with vq), so the raw vector is passed directly.
-                const double ylm = real_ylm(l, mr, G);
-                const double vq = radial_vq(it, ib, gnorm);
-                // GS structure-factor convention (stru_fac.cpp get_sk /
-                // eigts, ci_tpi = -2pi i): exp(-i 2pi (gk.tau))
-                const double arg = -ModuleBase::TWO_PI * (G * tau);
-                const std::complex<double> phase(std::cos(arg), std::sin(arg));
-                vkb[mu][ig] = pref * ylm * vq * phase;
+                vkb[offset + m][ig] = phase_l * ylm[l * l + m] * radial_part * phase;
             }
-            ++mu;
         }
+        offset += 2 * l + 1;
     }
     ModuleBase::timer::end("DFPT_Pert", "build_vkb");
-}
-
-void DFPT_Pert::grad_real_ylm(
-    int l,
-    int m,
-    const ModuleBase::Vector3<double> &ghat,
-    double grad[3]) const
-{
-    ModuleBase::TITLE("DFPT_Pert", "grad_real_ylm");
-    ModuleBase::timer::start("DFPT_Pert", "grad_real_ylm");
-    // analytic gradients of the real_ylm polynomials (l <= 2), consistent
-    // with the conventions documented above real_ylm
-    const double x = ghat.x;
-    const double y = ghat.y;
-    const double z = ghat.z;
-    const double c1 = 0.5 * std::sqrt(3.0 / ModuleBase::PI);
-    const double c2 = 0.5 * std::sqrt(15.0 / ModuleBase::PI);
-    const double c20 = 0.25 * std::sqrt(5.0 / ModuleBase::PI);
-    grad[0] = grad[1] = grad[2] = 0.0;
-    switch (l)
-    {
-    case 0:
-        break;
-    case 1:
-        grad_l1(m, c1, grad);
-        break;
-    case 2:
-        grad_l2(m, c2, c20, x, y, z, grad);
-        break;
-    default:
-        ModuleBase::WARNING_QUIT("DFPT_Pert::grad_real_ylm", "grad_real_ylm implemented for l<=2 only (DFPT NC path).");
-    }
-    ModuleBase::timer::end("DFPT_Pert", "grad_real_ylm");
 }
 
 void DFPT_Pert::build_vkb_dk(
@@ -292,72 +239,59 @@ void DFPT_Pert::build_vkb_dk(
 {
     ModuleBase::TITLE("DFPT_Pert", "build_vkb_dk");
     ModuleBase::timer::start("DFPT_Pert", "build_vkb_dk");
-    const pseudo &ncpp = ucell_->atoms[it].ncpp;
-    const int nh = ncpp.nh;
-    const int ngk = static_cast<int>(gk.size());
-    const ModuleBase::Vector3<double> &tau = ucell_->atoms[it].tau[ia];
-    if (static_cast<int>(vkb.size()) != nh || static_cast<int>(vkb[0].size()) != ngk)
+    const pseudo &pp = ucell_->atoms[it].ncpp;
+    const bool valid_dir = dir >= 0 && dir < n_cart;
+    const int nproj = static_cast<int>(vkb.size());
+    if (!valid_dir || nproj != pp.nh)
     {
-        ModuleBase::WARNING_QUIT("DFPT_Pert::build_vkb_dk", "vkb must be built on the same gk list first.");
+        ModuleBase::WARNING_QUIT("DFPT_Pert::build_vkb_dk", "invalid direction or projector dimensions");
     }
-    dvkb.assign(nh, std::vector<std::complex<double>>(ngk, std::complex<double>(0.0, 0.0)));
-    if (nh == 0)
+    const size_t npw = gk.size();
+    for (const std::vector<std::complex<double>> &channel : vkb)
     {
-        ModuleBase::timer::end("DFPT_Pert", "build_vkb_dk");
-        return;
-    }
-    const double dg = 1.0e-4;             // bohr^-1, radial central-difference step
-    const double gmag_zero_tol = 1.0e-10; ///< empirical parameter: |G| floor (2*pi/lat0) for the angular terms
-    int mu = 0;
-    for (int ib = 0; ib < ncpp.nbeta; ++ib)
-    {
-        const int l = ncpp.lll[ib];
-        const std::complex<double> pref = std::pow(std::complex<double>(0.0, -1.0), l); // (-i)^l
-        for (int m = 0; m < 2 * l + 1; ++m)
+        if (channel.size() != npw)
         {
-            const int mr = (m == 0) ? 0 : ((m % 2 == 1) ? (m + 1) / 2 : -(m / 2));
-            for (int ig = 0; ig < ngk; ++ig)
-            {
-                const ModuleBase::Vector3<double> &G = gk[ig];
-                const double gmag = std::sqrt(G * G);      // 2*pi/lat0 units
-                const double gnorm = gmag * ucell_->tpiba; // bohr^-1
-                const double vq0 = radial_vq(it, ib, gnorm);
-                const double dvq = (radial_vq(it, ib, gnorm + dg) - radial_vq(it, ib, std::max(0.0, gnorm - dg))) /
-                                   (dg * (gnorm > dg ? 2.0 : 1.0));
-                const double arg = -ModuleBase::TWO_PI * (G * tau);
-                const std::complex<double> phase(std::cos(arg), std::sin(arg));
-                const std::complex<double> dphase = std::complex<double>(0.0, -ModuleBase::TWO_PI * tau[dir]) * phase;
-                double dy[3] = {0.0, 0.0, 0.0};
-                double ylm = 0.0;
-                if (gmag > gmag_zero_tol)
-                {
-                    const ModuleBase::Vector3<double> ghat = G * (1.0 / gmag);
-                    ylm = real_ylm(l, mr, ghat);
-                    grad_real_ylm(l, mr, ghat, dy);
-                    const double gdir[3] = {ghat.x, ghat.y, ghat.z};
-                    // chain rule dghat/dk_dir = (e_dir - ghat*ghat_dir)/|G|
-                    double dylm_dir = 0.0;
-                    for (int c = 0; c < 3; ++c)
-                    {
-                        dylm_dir += dy[c] * ((c == dir ? 1.0 : 0.0) - gdir[c] * gdir[dir]);
-                    }
-                    dylm_dir /= gmag;
-                    // radial chain: dg/dk_dir = tpiba * ghat_dir
-                    const double dradial = dvq * ucell_->tpiba * gdir[dir];
-                    dvkb[mu][ig] = pref * phase * (dylm_dir * vq0 + ylm * dradial) + pref * ylm * vq0 * dphase;
-                }
-                else
-                {
-                    // degenerate |G| = 0: only the l = 0 channel survives
-                    // (real_ylm convention); keep only the phase term
-                    ylm = (l == 0) ? 0.5 * std::sqrt(1.0 / ModuleBase::PI) : 0.0;
-                    dvkb[mu][ig] = pref * ylm * vq0 * dphase;
-                }
-            }
-            ++mu;
+            ModuleBase::WARNING_QUIT("DFPT_Pert::build_vkb_dk", "vkb must be built on the same gk list first");
         }
+    }
+    const std::vector<std::complex<double>> zero_channel(npw);
+    dvkb.assign(pp.nh, zero_channel);
+    const ModuleBase::Vector3<double> &tau = ucell_->atoms[it].tau[ia];
+    const double phase_slope = ModuleBase::TWO_PI * tau[dir];
+    const std::complex<double> i_phase_slope(0.0, phase_slope);
+    const double sqrt_volume = std::sqrt(ucell_->omega);
+    constexpr bool need_dvkb = true;
+    int offset = 0;
+    for (int ib = 0; ib < pp.nbeta; ++ib)
+    {
+        const int l = pp.lll[ib];
+        check_l(l);
+        const std::complex<double> phase_l = std::pow(ModuleBase::NEG_IMAG_UNIT, l);
+        for (size_t ig = 0; ig < npw; ++ig)
+        {
+            const ModuleBase::Vector3<double> &g = gk[ig];
+            const double gnorm = g.norm();
+            const double p = gnorm * ucell_->tpiba;
+            const RadialProjector radial = radial_vkb(pp, ib, p, sqrt_volume, need_dvkb);
+            const ModuleBase::Vector3<double> ylm_arg = radial.near_zero ? g * ucell_->tpiba : g / gnorm;
+            double ylm[n_ylm];
+            double grad_ylm[n_cart * n_ylm];
+            projector_ylm(l, ylm_arg, radial.near_zero, ylm, grad_ylm);
+            const std::complex<double> phase = phase_l * atom_phase(g, tau);
+            for (int m = 0; m < 2 * l + 1; ++m)
+            {
+                const int lm = l * l + m;
+                const double dylm = grad_ylm[n_cart * lm + dir];
+                const double radial_ang_dk =
+                    radial.near_zero
+                        ? ucell_->tpiba * (radial.scaled_vl * dylm + radial.scaled_slope * ylm_arg[dir] * ylm[lm])
+                        : radial.vl * (dylm - l * ylm[lm] * ylm_arg[dir]) / gnorm +
+                              radial.dvl_dp * ucell_->tpiba * ylm_arg[dir] * ylm[lm];
+                dvkb[offset + m][ig] = phase * radial_ang_dk - i_phase_slope * vkb[offset + m][ig];
+            }
+        }
+        offset += 2 * l + 1;
     }
     ModuleBase::timer::end("DFPT_Pert", "build_vkb_dk");
 }
-
 } // namespace ModuleDFPT

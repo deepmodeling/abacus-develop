@@ -2,6 +2,7 @@
 
 #ifdef __LIBXC
 
+#include "libxc_host.h"
 #include "source_base/constants.h"
 #include "xc_ncgga_radial.h"
 
@@ -105,6 +106,11 @@ XC_Functional_Libxc::Tb09SpinChannels XC_Functional_Libxc::make_tb09_spin_channe
     for (std::size_t ir = 0; ir < ngrid; ++ir)
     {
         const std::size_t offset = npauli * ir;
+        // FFT ringing below vacuum must not enter the absolute-density spin map.
+        if (rho[offset] <= 0.0)
+        {
+            continue;
+        }
         const std::array<double, 3> magnetization = {{rho[offset + 1], rho[offset + 2], rho[offset + 3]}};
         const ModuleXC::NcggaRadialPoint radial = ModuleXC::make_ncgga_radial_point(magnetization, magnetization_eta);
         const ModuleXC::NcggaSpinMapPoint spin_map = ModuleXC::make_ncgga_spin_map_point(rho[offset], radial);
@@ -214,7 +220,7 @@ std::vector<double> XC_Functional_Libxc::v_xc_tb09(
 
     const int polarization = nspin == 1 ? XC_UNPOLARIZED : XC_POLARIZED;
     xc_func_type exchange;
-    if (xc_func_init(&exchange, XC_MGGA_X_TB09, polarization) != 0)
+    if (XC_Functional_Libxc::init_func_host(&exchange, XC_MGGA_X_TB09, polarization) != 0)
     {
         throw std::runtime_error("Libxc failed to initialize TB09 exchange");
     }
@@ -250,7 +256,7 @@ std::vector<double> XC_Functional_Libxc::v_xc_tb09(
     xc_func_end(&exchange);
 
     xc_func_type correlation;
-    if (xc_func_init(&correlation, XC_LDA_C_PW, polarization) != 0)
+    if (XC_Functional_Libxc::init_func_host(&correlation, XC_LDA_C_PW, polarization) != 0)
     {
         throw std::runtime_error("Libxc failed to initialize PW92 LDA correlation");
     }

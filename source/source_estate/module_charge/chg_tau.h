@@ -7,6 +7,7 @@
 // without pulling in the broader chg_rho_detail.h helpers.
 
 #include "charge.h"
+#include "chg_mix_cfg.h"
 #include "source_base/module_mixing/mixing.h"
 #include "source_base/module_mixing/plain_mixing.h"
 
@@ -46,8 +47,7 @@ std::function<void(T*,const T*,const T*)> tau_spin_step(int nspin, int plane, do
  *        high-frequency parts, DIIS mixing of the smooth part, and
  *        plain mixing of the high-frequency part.
  * @param chr pointer to Charge object (must have kin_r/kin_r_save)
- * @param nspin number of spins
- * @param double_grid whether double grid is used
+ * @param cfg spin, grid and mixing parameters shared across all MPI ranks
  * @param rhopw smooth grid
  * @param rhodpw dense grid (same as rhopw when double_grid is off)
  * @param mixing DIIS mixing object
@@ -55,14 +55,12 @@ std::function<void(T*,const T*,const T*)> tau_spin_step(int nspin, int plane, do
  * @param mixing_highf plain mixing for high-frequency part (may be null when double_grid is off)
  */
 void mix_tau_recip(Charge* chr,
-                   const int nspin,
-                   const bool double_grid,
+                   const MixingConfig& cfg,
                    ModulePW::PW_Basis* rhopw,
                    ModulePW::PW_Basis* rhodpw,
                    Base_Mixing::Mixing* mixing,
                    Base_Mixing::Mixing_Data& tau_mdata,
-                   Base_Mixing::Plain_Mixing* mixing_highf,
-                   double beta, double beta_mag);
+                   Base_Mixing::Plain_Mixing* mixing_highf);
 
 } // namespace detail
 } // namespace module_charge

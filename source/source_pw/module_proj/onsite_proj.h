@@ -59,6 +59,7 @@ class OnsiteProjector
     static OnsiteProjector<T, Device> *get_instance();
     void init(
         const std::string &orbital_dir,
+        const std::vector<int> &correlated_l, // per species, empty for a moment-only observer
         const UnitCell *ucell_in,
         const psi::Psi<std::complex<T>, Device> &psi,
         const K_Vectors &kv,

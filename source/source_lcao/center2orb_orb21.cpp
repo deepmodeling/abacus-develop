@@ -9,14 +9,17 @@
 #include "source_base/ylm.h"
 
 #include <cmath>
+#include <stdexcept>
 
 Center2_Orb::Orb21::Orb21(const Numerical_Orbital_Lm& nA1_in,
                           const Numerical_Orbital_Lm& nA2_in,
                           const Numerical_Orbital_Lm& nB_in,
                           const ModuleBase::Sph_Bessel_Recursive::D2* psb,
                           const ORB_gaunt_table& MGT_in)
-    : nA1(nA1_in), nA2(nA2_in), nB(nB_in), psb_(psb), MGT(MGT_in)
+    : nA1(nA1_in), nA2(nA2_in), nB(nB_in), MGT(MGT_in)
 {
+    bessel_table_.table = psb;
+    bessel_table_.dr = radial_step(psb, nA1);
 }
 
 void Center2_Orb::Orb21::prepare_radial_table()
@@ -69,9 +72,50 @@ void Center2_Orb::Orb21::bind_product_orbitals()
             product.first, Orb11(
                                product.second,
                                this->nB,
-                               this->psb_,
+                               this->bessel_table_,
                                this->MGT));
     }
+}
+
+void Center2_Orb::Orb21::prepare_origin(const std::vector<Orb21*>& orbitals)
+{
+    prepare_radial_tables(orbitals);
+}
+
+std::vector<double> Center2_Orb::Orb21::overlap_at_origin() const
+{
+    if (!nA)
+    {
+        throw std::logic_error("Orb21::overlap_at_origin() requires prepared products. Call prepare_origin() first.");
+    }
+    const int l1 = nA1.getL();
+    const int l2 = nA2.getL();
+    const int l = nB.getL();
+    const int width = 2 * l + 1;
+    std::vector<double> result((2 * l1 + 1) * (2 * l2 + 1) * width);
+    if (nA->count(l) == 0)
+    {
+        return result;
+    }
+    std::vector<double> y;
+    ModuleBase::Ylm::rl_sph_harm(0, 0.0, 0.0, 0.0, y);
+    const double monopole = Center2_Orb::overlap_at_origin(nA->at(l), nB) * y[0];
+    // The monopole couples identical real spherical harmonics only.
+    for (int m = 0; m < width; ++m)
+    {
+        const int idx = MGT.get_lm_index(l, m);
+        const double value = MGT.Gaunt_Coefficients(idx, idx, 0) * monopole;
+        for (int a = 0; a <= 2 * l1; ++a)
+        {
+            const int i = MGT.get_lm_index(l1, a);
+            for (int b = 0; b <= 2 * l2; ++b)
+            {
+                const int j = MGT.get_lm_index(l2, b);
+                result[(a * (2 * l2 + 1) + b) * width + m] = MGT.Gaunt_Coefficients(i, j, idx) * value;
+            }
+        }
+    }
+    return result;
 }
 
 void Center2_Orb::Orb21::init_radial_table()

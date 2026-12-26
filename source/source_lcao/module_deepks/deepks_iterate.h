@@ -15,6 +15,7 @@
 #include "source_cell/unitcell.h"
 
 #include <functional>
+#include <vector>
 
 namespace DeePKS_domain
 {
@@ -22,7 +23,14 @@ namespace DeePKS_domain
 // deepks_iterate.cpp
 //------------------------
 
-// This file contains
+// Return the image indices strictly inside the cutoff. atoms[ad] gives the atom index of each selected image.
+std::vector<int> get_adjacent_atoms(
+    const UnitCell &ucell,
+    const Grid_Driver &GridD,
+    const LCAO_Orbitals &orb,
+    const int iat,
+    AdjacentAtomInfo &adjs,
+    std::vector<int> &atoms);
 
 void iterate_ad1(const UnitCell& ucell,
                  const Grid_Driver& GridD,

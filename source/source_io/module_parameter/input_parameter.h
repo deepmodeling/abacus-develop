@@ -192,7 +192,7 @@ struct Input_para : XC_Input_para
     // ==============   #Parameters (5.Molecular dynamics) ===========================
     MD_para mdp;
     // FIXME(liuyu): ref_cell_factor is currently DISABLED. Setting any
-    // non-1.0 value triggers WARNING_QUIT in read_input_item_md.cpp.
+    // non-1.0 value triggers WARNING_QUIT in read_input_md.cpp.
     // The reference-cell mechanism has design problems: when
     // ref_cell_factor > 1, PW_Basis::lat0/tpiba/G/GGT/omega hold
     // reference-cell values, but external code (sum_rho, get_local_pp_energy,

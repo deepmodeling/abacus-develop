@@ -71,9 +71,16 @@ void ModuleIO::write_hsk(
                           const bool spin_suffix) -> std::string {
         if (binary)
         {
-            return ModuleIO::filename_output(global_out_dir, property, "nao",
-                    ik_global, ik2iktot, nspin, nkstot, out_type, out_app_flag,
-                    gamma_only, istep);
+            // H(k)/S(k) files hold no band, component, band-group, variant or
+            // spin block, so the optional fields are switched off explicitly.
+            const int band = 0;
+            const std::string component = "";
+            const int band_group = 0;
+            const std::string variant = "";
+            const int spin = 0;
+            return ModuleIO::filename_output(global_out_dir, property, "nao", ik_global,
+                    ik2iktot, nspin, nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+                    band, component, band_group, variant, spin);
         }
 
         // Text path mirrors dmk_gen_fname so that hk1s1_nao.txt and

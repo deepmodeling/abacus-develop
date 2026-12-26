@@ -181,8 +181,9 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     // 3) run HSolver
     if (!skip_solve)
     {
+        const System_para &system = PARAM.globalv;
         hsolver::HSolverLCAO<TK> hsolver_lcao_obj(
-            &(this->pv), this->inp_->ks_solver, PARAM.globalv.kpar_lcao, PARAM.globalv.nlocal, this->inp_->nbands,
+            &(this->pv), this->inp_->ks_solver, system.kpar_lcao, system.nlocal, this->inp_->nbands,
             this->inp_->nelec, this->inp_->device == "gpu", GlobalV::NPROC, GlobalV::MY_RANK, this->inp_->lcao_sk_cut);
         // the eigensolvers only ever ask the Hamiltonian for H(k) and S(k)
         hamilt::HamiltHSMatrix<TK> hs(static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
@@ -267,13 +268,11 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     const int iter_limit = this->scf_iter_limit(istep);
     const DFTU_BASE::OccmatOutputCfg occmat_cfg{this->inp_->out_freq_ion, this->inp_->out_freq_elec, iter_limit,
         this->inp_->out_occ_mat, this->inp_->dft_plus_u, this->inp_->out_app_flag};
-    // Read globalv values once into locals so the repeated DFT+U call sites
-    // below do not each re-enter the global dependency surface.
-    const std::string &global_out_dir = PARAM.globalv.global_out_dir;
-    const bool gamma_only_local = PARAM.globalv.gamma_only_local;
+    const System_para &system = PARAM.globalv;
+    const std::string &global_out_dir = system.global_out_dir;
     finish_dftu_lcao<TK>(
         conv_esolver, this->inp_->dft_plus_u, this->dftu_.get(), ucell, dm_vec, this->kv,
-        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, gamma_only_local);
+        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, system.gamma_only_local);
 
     // mohan add 2025-11: push DFT+U energy from Plus_U_Base to ElecState.
     // Covers both dft_plus_u==1 (new method, energy accumulated by DFTU_onsite::contributeHR
@@ -298,7 +297,6 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     if (XC_Functional::is_tb09())
     {
         const Input_para &inp = *this->inp_;
-        const System_para &system = PARAM.globalv;
         const bool one_center = TB09::has_one_center(inp.tb09_augmentation);
         Charge_Mixing &charge_mixing = *this->p_chgmix;
         hamilt::TB09Augmentation *augmentation_with_shared_history = nullptr;
@@ -360,7 +358,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
             const bool log_write = (conv_esolver || iter == iter_limit) && GlobalV::MY_RANK == 0;
             const Parallel::ParaWorld pw_world = Parallel::make_pw_world();
             module_charge::write_density_restart(
-                &this->chr, this->pw_rhod, ucell.GT, system.global_out_dir, inp.suffix, inp.nspin, system.gamma_only_pw,
+                &this->chr, this->pw_rhod, ucell.GT, global_out_dir, inp.suffix, inp.nspin, system.gamma_only_pw,
                 write_tau, writer_pool, pw_world, log_write, &GlobalV::ofs_warning, &GlobalV::ofs_running);
         }
 

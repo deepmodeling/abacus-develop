@@ -33,7 +33,8 @@ elseif(INPUT_CASE STREQUAL "invalid_dependency")
   set(expected_manual "input-main.html#nspin")
 elseif(INPUT_CASE STREQUAL "md_force_conflict")
   string(APPEND contents "calculation md\ncal_force false\n")
-  set(expected "calculation=md'. Requires cal_force==true")
+  set(expected
+      "Requires cal_force==true when calculation in [md, relax, cell-relax]")
   set(expected_manual "input-main.html#calculation")
 elseif(INPUT_CASE STREQUAL "bse_requirement_conflict")
   string(APPEND contents "bse_mem_save true\nbse_continue 2\n")
@@ -48,6 +49,31 @@ elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   set(expected
       "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
   set(expected_manual "input-main.html#device-xc")
+elseif(INPUT_CASE STREQUAL "stage_defaults" OR INPUT_CASE STREQUAL
+                                               "stage_explicit")
+  string(APPEND contents
+         "suffix stage_bcast\ncalculation nscf\nmd_pfirst -2.5\n")
+  if(INPUT_CASE STREQUAL "stage_explicit")
+    string(APPEND contents
+           "md_plast -2.5\nscf_nmax 1\ndiago_proc 0\ndevice cpu\n")
+  endif()
+  set(expected_exit 0)
+elseif(INPUT_CASE STREQUAL "stage_pressure_conflict")
+  string(APPEND contents "md_pcouple none\nmd_pmode iso\n")
+  set(expected "Requires md_pcouple==xyz when md_pmode==iso")
+  set(expected_manual "input-main.html#md-pcouple")
+elseif(INPUT_CASE STREQUAL "stage_process_conflict")
+  string(APPEND contents "diago_proc 5\n")
+  set(expected "diago_proc cannot exceed the number of MPI processes")
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "stage_no_gpu" OR INPUT_CASE STREQUAL
+                                             "stage_no_gpu_conflict")
+  string(APPEND contents "device gpu\n")
+  if(INPUT_CASE STREQUAL "stage_no_gpu_conflict")
+    string(APPEND contents "calculation md\ncal_force false\nmd_pcouple none\n")
+  endif()
+  set(expected "GPU support was not compiled")
+  set(expected_manual "input-main.html#device")
 elseif(INPUT_CASE STREQUAL "out_dmk_zero_precision")
   string(APPEND contents "out_dmk 1 0\n")
   set(expected
@@ -68,7 +94,9 @@ elseif(INPUT_CASE STREQUAL "out_mat_tk_zero_precision")
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_stru_negative_frequency")
   string(APPEND contents "out_stru 1 -1\n")
-  set(expected "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0.")
+  set(expected
+      "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_mat_p_invalid_boolean")
   string(APPEND contents "out_mat_p maybe\n")
@@ -101,6 +129,32 @@ elseif(INPUT_CASE STREQUAL "tb09_one_center_eband_alias")
   )
   set(expected
       "One-center TB09 cannot export a complete XC matrix or band decomposition"
+  )
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_out_mat_dh")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\nout_mat_dh 1\n"
+  )
+  set(expected "TB09 does not support out_mat_dh or out_mat_dh_vxc.")
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_out_mat_dh_vxc")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\nout_mat_dh_vxc 1\n"
+  )
+  set(expected "TB09 does not support out_mat_dh or out_mat_dh_vxc.")
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_one_center_dh_vnl")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\ntb09_augmentation atom\nout_mat_dh_vnl 1\n"
+  )
+  set(expected "One-center TB09 does not support out_mat_dh_vnl.")
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_split_diago")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\ntb09_augmentation fit\ndiago_proc 2\n"
+  )
+  set(expected
+      "One-center TB09 requires diago_proc 0 or the total number of MPI processes."
   )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "tb09_collinear_gamma_pexsi")
@@ -170,6 +224,25 @@ execute_process(
   ERROR_VARIABLE error
   TIMEOUT 30)
 string(APPEND output "${error}")
+
+if(INPUT_CASE STREQUAL "stage_no_gpu_conflict")
+  string(FIND "${output}" "Requires " later_conflict)
+  if(NOT later_conflict EQUAL -1)
+    message(
+      FATAL_ERROR
+        "A later-stage requirement ran before the environment gate:\n${output}")
+  endif()
+endif()
+
+if(INPUT_CASE STREQUAL "stage_defaults" OR INPUT_CASE STREQUAL "stage_explicit")
+  string(REGEX MATCHALL "Staged values received: cpu 4 -2.5 1 1" received
+               "${output}")
+  list(LENGTH received received_count)
+  if(NOT received_count EQUAL 4)
+    message(
+      FATAL_ERROR "Staged defaults did not reach all four ranks:\n${output}")
+  endif()
+endif()
 
 if(NOT "${result}" STREQUAL "${expected_exit}")
   message(

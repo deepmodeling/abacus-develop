@@ -201,10 +201,15 @@ void write_Vxc_LIP(int nspin,
         // add-up and write
         const int out_label = 1; // 1 means .txt while 2 means .dat
         const int out_app_flag = 0;
-        std::string vxc_file = ModuleIO::filename_output(
-            global_out_dir,
-            "vxc", "nao", ik, kv.ik2iktot, nspin, kv.get_nkstot(),
-            out_label, out_app_flag, gamma_only, istep);
+        // vxc files hold no band, component, band-group, variant or spin block.
+        const int band = 0;
+        const std::string component = "";
+        const int band_group = 0;
+        const std::string variant = "";
+        const int spin = 0;
+        std::string vxc_file = ModuleIO::filename_output(global_out_dir, "vxc", "nao", ik,
+                kv.ik2iktot, nspin, kv.get_nkstot(), out_label, out_app_flag, gamma_only,
+                istep, -1, band, component, band_group, variant, spin);
 
         ModuleIO::save_mat(istep, vxc_tot_k_mo.data(), nbands,
             false, out_ndigits, true,

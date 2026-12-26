@@ -125,6 +125,13 @@ jobs:
         run: |
           ctest --test-dir build -V --timeout 1700 -R '^MODULE_HSOLVER_(.*_gpu|direct_dm(_failures)?)$'
 
+      - name: Stochastic wavefunction CUDA and MPI unit tests
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          ctest --test-dir build -V --timeout 60 -R '^MODULE_PW_sto_wfc_output(_mpi)?$'
+
       - name: Test tests_basic_nao_gamma on GPU
         run: |
           cd tests/tests_basic_nao_gamma

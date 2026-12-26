@@ -38,6 +38,15 @@ int get_node_rank_with_mpi_shared(const MPI_Comm mpi_comm) {
 }
 #endif
 
+bool gpu_support_compiled()
+{
+#if defined(__CUDA) || defined(__ROCM)
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool probe_gpu_availability() {
 #if defined(__CUDA)
     int device_count = 0;

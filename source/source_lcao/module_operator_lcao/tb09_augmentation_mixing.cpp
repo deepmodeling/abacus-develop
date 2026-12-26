@@ -3,7 +3,7 @@
 #include "tb09_spin_symmetry.h"
 
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/parallel_common.h"
 #include "source_base/tool_quit.h"
@@ -77,8 +77,7 @@ void TB09Augmentation::update_density(
     impl_->project_all(density, down);
     impl_->reduce_packed();
     const int nspin = impl_->charge->nspin;
-    tb09::symmetrize_site_fields(
-        impl_->magnetic_group, impl_->sites, impl_->elements, impl_->offsets, nspin, impl_->packed_site_fields);
+    impl_->symmetrize();
     std::vector<double> &previous = impl_->previous_projector_residual;
     if (previous.empty())
     {
@@ -142,115 +141,125 @@ void TB09Augmentation::update_density(
     }
     double beta = mixing;
     double beta_m = magnetic_mixing;
-    if (use_history)
+    if (use_history && impl_->rank == 0)
     {
         beta = impl_->relaxation[0].step(mixing, norm[0], dot[0], delta2[0], old2[0]);
         beta_m = impl_->relaxation[1].step(magnetic_mixing, norm[1], dot[1], delta2[1], old2[1]);
     }
-    for (size_t a = 0; a < impl_->sites.size(); ++a)
+#ifdef __MPI
+    Parallel_Common::bcast_double(residual);
+    if (use_history)
     {
-        std::vector<double> &occ = impl_->sites[a].occupation;
-        const size_t plane = occ.size() / nspin;
-        const double *r = previous.data() + impl_->offsets[a];
-        for (size_t k = 0; k < plane; ++k)
-        {
-            if (nspin == 2)
-            {
-                occ[k] += beta * r[k] + beta_m * r[plane + k];
-                occ[plane + k] += beta * r[k] - beta_m * r[plane + k];
-            }
-            else
-            {
-                occ[k] += beta * r[k];
-                for (int s = 1; s < nspin; ++s)
-                {
-                    occ[s * plane + k] += beta_m * r[s * plane + k];
-                }
-            }
-        }
+        Parallel_Common::bcast_double(beta);
+        Parallel_Common::bcast_double(beta_m);
     }
+#endif
     if (impl_->rank == 0 && nspin > 1)
     {
         std::cout << " TB09 projected residual charge " << norm[0] << " spin " << norm[1] << " mixing " << beta << ' '
                   << beta_m << '\n';
     }
     impl_->charge->tb09_projector_residual = residual;
-    if (beta != 0.0 || beta_m != 0.0)
+    if (beta == 0.0 && beta_m == 0.0)
     {
-        impl_->charge->tb09_one_center_gradient = impl_->one_center_gradient();
+        return; // The shared charge history will be applied after grid mixing.
     }
+    if (nspin == 2)
+    {
+        impl_->mix_collinear_step(nullptr, 0, beta, beta_m);
+        return;
+    }
+    for (size_t a = 0; a < impl_->sites.size(); ++a)
+    {
+        std::vector<double> &occ = impl_->sites[a].occupation;
+        const size_t plane = occ.size() / nspin;
+        const double *r = previous.data() + impl_->offsets[a];
+        for (size_t k = 0; k < occ.size(); ++k)
+        {
+            const double step = k < plane ? beta : beta_m;
+            occ[k] += step * r[k];
+        }
+    }
+    impl_->charge->tb09_one_center_gradient = impl_->one_center_gradient();
 }
 
 void TB09Augmentation::mix_collinear_density(Charge_Mixing &charge_mixer, int history_before)
 {
-    // packed_site_fields still contains the unmixed output of project_all. Use the actual
-    // charge mixer's affine weights before the new local potential is built.
-    Impl &state = *impl_;
+    const MixingConfig &config = charge_mixer.get_mixing_config();
+    impl_->mix_collinear_step(&charge_mixer, history_before, config.mixing_beta, config.mixing_beta_mag);
+}
+
+// Plain and history mixing share the same positivity check and rank-zero decision.
+void TB09Augmentation::Impl::mix_collinear_step(
+    Charge_Mixing *charge_mixer, int history_before, double charge_beta, double spin_beta)
+{
     std::string mixing_error;
-    if (state.rank == 0)
+    if (rank == 0)
     {
         try
         {
-            const int step = charge_mixer.charge_history_length();
-            if (step != history_before)
+            const int step = charge_mixer ? charge_mixer->charge_history_length() : 0;
+            if (!charge_mixer || step != history_before)
             {
-                Base_Mixing::Mixing_Data &history = state.collinear_history;
-                const MixingConfig &config = charge_mixer.get_mixing_config();
-                Base_Mixing::Mixing &mixer = *charge_mixer.get_mixing();
-                const int size = static_cast<int>(state.packed_site_fields.size());
-                if (!history.data)
-                {
-                    mixer.init_mixing_data(history, size, sizeof(double));
-                }
-                if (step == 1)
-                {
-                    history.reset();
-                }
-                if (history.ndim_history + 1 != step)
-                {
-                    throw std::runtime_error("Charge and projector histories are out of sync.");
-                }
+                const int size = static_cast<int>(packed_site_fields.size());
                 // Save a convex spin-density step in case extrapolation leaves
                 // the cone of physical density matrices.
                 std::vector<double> feasible(size);
-                const double beta = std::max(0.0, std::min({1.0, config.mixing_beta, config.mixing_beta_mag}));
-                for (size_t a = 0; a < state.sites.size(); ++a)
+                const double beta = std::max(0.0, std::min({1.0, charge_beta, spin_beta}));
+                for (size_t a = 0; a < sites.size(); ++a)
                 {
-                    const std::vector<double> &input = state.sites[a].occupation;
+                    const std::vector<double> &input = sites[a].occupation;
                     const size_t plane = input.size() / 2;
-                    const size_t offset = state.offsets[a];
+                    const size_t offset = offsets[a];
                     for (size_t k = 0; k < plane; ++k)
                     {
-                        const double q = state.previous_projector_residual[offset + k];
-                        const double m = state.previous_projector_residual[offset + plane + k];
-                        const double charge_step = config.mixing_beta * q;
-                        const double spin_step = config.mixing_beta_mag * m;
-                        state.packed_site_fields[offset + k] = input[k] + charge_step + spin_step;
-                        state.packed_site_fields[offset + plane + k] = input[plane + k] + charge_step - spin_step;
+                        const double q = previous_projector_residual[offset + k];
+                        const double m = previous_projector_residual[offset + plane + k];
+                        const double charge_step = charge_beta * q;
+                        const double spin_step = spin_beta * m;
+                        packed_site_fields[offset + k] = input[k] + charge_step + spin_step;
+                        packed_site_fields[offset + plane + k] = input[plane + k] + charge_step - spin_step;
                         feasible[offset + k] = input[k] + beta * (q + m);
                         feasible[offset + plane + k] = input[plane + k] + beta * (q - m);
                     }
                 }
-                history.push(state.packed_site_fields.data());
-                mixer.mix_data(history, state.packed_site_fields.data());
-                if (!state.positive_spin_occupations(state.packed_site_fields))
+                if (charge_mixer)
                 {
-                    if (!state.positive_spin_occupations(feasible))
+                    Base_Mixing::Mixing_Data &history = collinear_history;
+                    Base_Mixing::Mixing &mixer = *charge_mixer->get_mixing();
+                    if (!history.data)
+                    {
+                        mixer.init_mixing_data(history, size, sizeof(double));
+                    }
+                    if (step == 1)
+                    {
+                        history.reset();
+                    }
+                    if (history.ndim_history + 1 != step)
+                    {
+                        throw std::runtime_error("Charge and projector histories are out of sync.");
+                    }
+                    history.push(packed_site_fields.data());
+                    mixer.mix_data(history, packed_site_fields.data());
+                }
+                if (!positive_spin_occupations(packed_site_fields))
+                {
+                    if (!positive_spin_occupations(feasible))
                     {
                         throw std::runtime_error("Projected input and output have no physical linear mixing step.");
                     }
                     double fraction = 1.0;
-                    while (!state.positive_spin_occupations(state.packed_site_fields) && fraction > 1e-12)
+                    while (!positive_spin_occupations(packed_site_fields) && fraction > 1e-12)
                     {
                         fraction *= 0.5;
                         for (int k = 0; k < size; ++k)
                         {
-                            state.packed_site_fields[k] = 0.5 * (state.packed_site_fields[k] + feasible[k]);
+                            packed_site_fields[k] = 0.5 * (packed_site_fields[k] + feasible[k]);
                         }
                     }
-                    if (!state.positive_spin_occupations(state.packed_site_fields))
+                    if (!positive_spin_occupations(packed_site_fields))
                     {
-                        state.packed_site_fields = feasible;
+                        packed_site_fields = feasible;
                     }
                     std::cout << " TB09 onsite density positivity line search, fraction " << fraction << '\n';
                 }
@@ -275,16 +284,16 @@ void TB09Augmentation::mix_collinear_density(Charge_Mixing &charge_mixer, int hi
         return;
     }
 #ifdef __MPI
-    const int packed_size = static_cast<int>(state.packed_site_fields.size());
-    Parallel_Common::bcast_double(state.packed_site_fields.data(), packed_size);
+    const int packed_size = static_cast<int>(packed_site_fields.size());
+    Parallel_Common::bcast_double(packed_site_fields.data(), packed_size);
 #endif
-    for (size_t a = 0; a < state.sites.size(); ++a)
+    for (size_t a = 0; a < sites.size(); ++a)
     {
         std::copy(
-            state.packed_site_fields.begin() + state.offsets[a],
-            state.packed_site_fields.begin() + state.offsets[a + 1], state.sites[a].occupation.begin());
+            packed_site_fields.begin() + offsets[a],
+            packed_site_fields.begin() + offsets[a + 1], sites[a].occupation.begin());
     }
-    state.charge->tb09_one_center_gradient = state.one_center_gradient();
+    charge->tb09_one_center_gradient = one_center_gradient();
 }
 
 namespace tb09
@@ -299,7 +308,10 @@ std::vector<double> projector_rotation(const ElementData &element, const ModuleB
     const int lmax = *std::max_element(element.l.begin(), element.l.end());
     const int ntheta = std::max(4, lmax + 2);
     const int nphi = 4 * ntheta;
-    std::vector<double> z(ntheta), w(ntheta), harmonics, rotated_harmonics;
+    std::vector<double> z(ntheta);
+    std::vector<double> w(ntheta);
+    std::vector<double> harmonics;
+    std::vector<double> rotated_harmonics;
     ModuleBase::Integral::Gauss_Legendre_grid_and_weight(ntheta, z.data(), w.data());
     const int projector_count = element.nproj;
     std::vector<double> transform(projector_count * projector_count, 0.0);
@@ -431,7 +443,9 @@ void symmetrize_site_fields(
     {
         return;
     }
-    std::vector<double> symmetrized_field(field.size(), 0.), left_product, rotated;
+    std::vector<double> symmetrized_field(field.size(), 0.);
+    std::vector<double> left_product;
+    std::vector<double> rotated;
     for (const Tb09SiteOperation &operation : group)
     {
         for (size_t atom = 0; atom < sites.size(); ++atom)

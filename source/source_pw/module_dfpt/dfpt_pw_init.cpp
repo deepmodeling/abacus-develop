@@ -1,13 +1,7 @@
-// ============================================================
-// DFPT_PW::init + DFPT_PW::Impl::build_occ_kq implementation
-// with helper extraction, moved from dfpt_pw.cpp so the driver
-// translation unit stays below the coding-rule 500-line budget.
-// ============================================================
-
+// Ground-state wiring and occupied Gamma projectors.
 #include "dfpt_pw_impl.h"
 
 #include "dfpt_kq_basis.h"
-#include "dfpt_nscf.h"
 #include "dfpt_pert.h"
 #include "dfpt_phon.h"
 #include "dfpt_pw_data.h"
@@ -17,11 +11,12 @@
 #include "source_base/constants.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <map>
 #include <memory>
-#include <sstream>
+#include <utility>
 #include <vector>
 
 namespace ModuleDFPT
@@ -56,7 +51,10 @@ void DFPT_PW::Impl::setup_q_list(UnitCell &ucell)
         for (int iq = 0; iq < qlist_.get_nq(); ++iq)
         {
             const ModuleBase::Vector3<double> q_fractional = qlist_.get_q(iq);
-            validate_response_symmetry(q_fractional, ibz_requested);
+            if (full_kmesh_fractional_.empty())
+            {
+                validate_response_symmetry(q_fractional, ibz_requested);
+            }
         }
     }
 }
@@ -147,6 +145,15 @@ void DFPT_PW::init(const DFPT_PW_InitContext &ctx)
     pimpl_->ecutwfc_ = ctx.ecutwfc;
     pimpl_->dftu_ = ctx.dftu;
     pimpl_->myrank_ = ctx.myrank;
+    pimpl_->full_kmesh_fractional_.clear();
+    if (ctx.full_kmesh_cartesian != nullptr)
+    {
+        const ModuleBase::Matrix3 inverse_reciprocal = ucell->G.Inverse();
+        for (const ModuleBase::Vector3<double> &point : *ctx.full_kmesh_cartesian)
+        {
+            pimpl_->full_kmesh_fractional_.push_back(point * inverse_reciprocal);
+        }
+    }
 
     validate_insulating_occupations(*ctx.wg, *ctx.eig);
 
@@ -205,111 +212,66 @@ int DFPT_PW::Impl::occupied_band_count(int ik) const
     return nocc;
 }
 
-DFPT_PW::ResponseResult DFPT_PW::Impl::build_occ_kq(int q_idx)
+namespace
 {
-    ModuleBase::TITLE("DFPT_PW", "build_occ_kq");
-    ModuleBase::timer::Scope timer("DFPT_PW", "build_occ_kq");
+typedef std::array<int, 3> MillerIndex;
+
+MillerIndex miller_index(const ModuleBase::Vector3<double> &g_cart, const ModuleBase::Matrix3 &ginv)
+{
+    const ModuleBase::Vector3<double> g_frac = g_cart * ginv;
+    return {{static_cast<int>(std::lround(g_frac.x)), static_cast<int>(std::lround(g_frac.y)),
+        static_cast<int>(std::lround(g_frac.z))}};
+}
+} // namespace
+
+void DFPT_PW::Impl::proj_gamma_occ(int q_idx)
+{
+    ModuleBase::TITLE("DFPT_PW", "proj_gamma_occ");
+    ModuleBase::timer::Scope timer("DFPT_PW", "proj_gamma_occ");
     const int nk = pw_wfc_->nks;
     occ_kq_.assign(nk, std::vector<std::vector<std::complex<double>>>());
     eig_kq_.assign(nk, std::vector<double>());
     const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
     const ModuleBase::Vector3<double> q_cart = q_frac * ucell_->G;
-    const int nocc = occupied_band_count(0);
-
-    // QE alignment: the k+q occupied states come from an nscf
-    // diagonalization of the full H(k+q) on the k+q ball (run_nscf ->
-    // non_scf_ph), not from any copy of the ground-state list. The
-    // block-Davidson runs on DFPT_HamiltShift with the shift zeroed; the
-    // per-band Sternheimer shift keeps using the ground-state eigenvalue
-    // eig_(ik, ib) of the coupled k band, so eig_ stays the source there.
-    const int lin_max = 200;          ///< empirical parameter: Davidson outer iterations per k+q ball
-    const double eig_tol = 1.0e-5;    ///< empirical parameter: residual norm target (Ry); occ_kq_ feeds the
-                                      ///< P_c projector only, whose leakage at this level stays far below
-                                      ///< the response convergence threshold
-    const double precond_floor = 0.1; ///< empirical parameter: kinetic-preconditioner floor (1/lat0^2); small
-                                      ///< enough that the near-Gamma plane waves (which dominate the
-                                      ///< valence top) are not suppressed in the expansion directions
-    const double tpiba2 = ucell_->tpiba2;
-    // Gamma q: H(k+q) = H_GS(k) identically, so the k+q occupied states
-    // ARE the ground-state states -- the diagonalization would only add
-    // its own eigensolver noise (and a cross-toolchain variance at that).
-    // QE treats the Gamma q the same way (run_nscf's lgamma_iq branch
-    // skips the nscf re-diagonalization). Take the occupied states from
-    // the ground-state wavefunctions directly; q != 0 keeps the nscf path.
-    const bool q_is_gamma = (q_cart.norm2() < 1.0e-12);
     const ModuleBase::Matrix3 ginv = pw_wfc_->G.Inverse();
     for (int ik = 0; ik < nk; ++ik)
     {
-        if (q_is_gamma)
-        {
-            hamilt_->set_context(q_cart, ik);
-            hamilt_->set_shift(0.0);
-            const DFPT_KQ_Basis &kq = hamilt_->basis();
-            const int npwk = kq.get_npwk();
-            // ground-state per-k index by the reciprocal-basis integer
-            // triple (pw_wfc_ stores a per-k ball layout: read it through
-            // getgcar)
-            std::map<std::vector<int>, int> jgl_of_n;
-            for (int jgl = 0; jgl < pw_wfc_->npwk[ik]; ++jgl)
-            {
-                const ModuleBase::Vector3<double> gf = pw_wfc_->getgcar(ik, jgl) * ginv;
-                const std::vector<int> key = {static_cast<int>(std::round(gf.x)), static_cast<int>(std::round(gf.y)),
-                    static_cast<int>(std::round(gf.z))};
-                jgl_of_n[key] = jgl;
-            }
-            occ_kq_[ik].clear();
-            eig_kq_[ik].clear();
-            for (int m = 0; m < gs_psi_.get_nbands(); ++m)
-            {
-                if (!dfpt_band_occupied(wg_, ik, m))
-                {
-                    continue;
-                }
-                std::vector<std::complex<double>> state(npwk, std::complex<double>(0.0, 0.0));
-                for (int igl = 0; igl < npwk; ++igl)
-                {
-                    const ModuleBase::Vector3<double> gf = kq.get_gcar(igl) * ginv;
-                    const std::vector<int> key = {static_cast<int>(std::round(gf.x)),
-                        static_cast<int>(std::round(gf.y)), static_cast<int>(std::round(gf.z))};
-                    const std::map<std::vector<int>, int>::const_iterator it = jgl_of_n.find(key);
-                    if (it != jgl_of_n.end())
-                    {
-                        state[igl] = gs_psi_(ik, m, it->second);
-                    }
-                }
-                occ_kq_[ik].push_back(std::move(state));
-                eig_kq_[ik].push_back(eig_(ik, m));
-            }
-            continue;
-        }
         hamilt_->set_context(q_cart, ik);
-        hamilt_->set_shift(0.0);
+        const double zero_shift_ry = 0.0;
+        hamilt_->set_shift(zero_shift_ry);
         const DFPT_KQ_Basis &kq = hamilt_->basis();
         const int npwk = kq.get_npwk();
-        std::vector<double> precond(npwk);
-        for (int igl = 0; igl < npwk; ++igl)
+        std::map<MillerIndex, int> ig_by_hkl;
+        for (int jgl = 0; jgl < pw_wfc_->npwk[ik]; ++jgl)
         {
-            precond[igl] = kq.get_gk2(igl) * tpiba2 + precond_floor;
+            const ModuleBase::Vector3<double> g_cart = pw_wfc_->getgcar(ik, jgl);
+            const MillerIndex g_hkl = miller_index(g_cart, ginv);
+            ig_by_hkl[g_hkl] = jgl;
         }
-        std::vector<std::vector<std::complex<double>>> occ_ik;
-        std::vector<double> eig_ik;
-        const int it = DFPT_NSCF::lowest_eigpairs(*hamilt_, precond, nocc, lin_max, eig_tol, occ_ik, eig_ik);
-        if (it != 0)
+        for (int m = 0; m < gs_psi_.get_nbands(); ++m)
         {
-            std::ostringstream oss;
-            oss << "stage=projector q_index=" << q_idx << " the nscf diagonalization at k index " << ik
-                << " did not reach the eigenvalue "
-                << "residual target within " << lin_max << " outer iterations (last pass " << it
-                << "); raise dfpt_conv_thr precision handling or inspect the spectrum";
-            const std::string reason = oss.str();
-            return ResponseResult::failure(reason);
+            if (!dfpt_band_occupied(wg_, ik, m))
+            {
+                continue;
+            }
+            std::vector<std::complex<double>> psi_occ_g(npwk);
+            for (int igl = 0; igl < npwk; ++igl)
+            {
+                const ModuleBase::Vector3<double> g_cart = kq.get_gcar(igl);
+                const MillerIndex g_hkl = miller_index(g_cart, ginv);
+                const std::map<MillerIndex, int>::const_iterator gs_pw = ig_by_hkl.find(g_hkl);
+                if (gs_pw != ig_by_hkl.end())
+                {
+                    psi_occ_g[igl] = gs_psi_(ik, m, gs_pw->second);
+                }
+            }
+            occ_kq_[ik].push_back(std::move(psi_occ_g));
+            const double eig_band_ry = eig_(ik, m);
+            eig_kq_[ik].push_back(eig_band_ry);
         }
-        occ_kq_[ik] = std::move(occ_ik);
-        eig_kq_[ik] = std::move(eig_ik);
     }
     last_q_ = q_idx;
     last_ik_ = -1;
-    return ResponseResult::success();
 }
 
 } // namespace ModuleDFPT

@@ -9,6 +9,7 @@
 #include "conv_coulomb_pot_k.h"
 #include "source_base/constants.h"
 
+#include <mpi.h>
 #include <cmath>
 #include <vector>
 #include <map>
@@ -108,6 +109,23 @@ inline void trim_malloc_cache()
 }
 
 extern double default_spencer_rcut(const UnitCell& ucell, const K_Vectors& kv);
+
+class IonCache
+{
+  public:
+    static std::vector<double> signature(const UnitCell& ucell, const K_Vectors& kv, int nspin,
+                                         bool calculate_force, bool calculate_stress, bool unfolded_td);
+    bool reusable(const std::vector<double>& candidate, bool write_cv, MPI_Comm comm) const;
+    void clear() { signature_.clear(); }
+    void commit(std::vector<double>& candidate) { signature_.swap(candidate); }
+
+    // A caller may retain the writable reference across subsequent rebuilds.
+    void expose() { exposed_ = true; }
+
+  private:
+    std::vector<double> signature_;
+    bool exposed_ = false;
+};
 
 extern CoulombParam build_center2_cut_coulomb_param(const CoulombParam& coulomb_param,
                                              const UnitCell& ucell,

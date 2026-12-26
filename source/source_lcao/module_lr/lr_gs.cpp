@@ -142,16 +142,20 @@ template <typename T>
 bool read_wfc_win(const std::string& in_dir, const Parallel_Orbitals& pmat, psi::Psi<T>& psi, ModuleBase::matrix& eig,
                   ModuleBase::matrix& wg, const K_Vectors& kv, int nspin, bool binary, int skip_bands)
 {
-    return ModuleIO::read_wfc_nao<T>(in_dir, pmat, psi, eig, wg, kv.ik2iktot, kv.get_nkstot(), nspin, binary,
-                                     skip_bands);
+    const int nkstot = kv.get_nkstot();
+    const bool strict_kvec = false;
+    return ModuleIO::read_wfc_nao<T>(
+        in_dir, pmat, psi, eig, wg, kv.ik2iktot, nkstot, nspin, binary, kv.kvec_c, strict_kvec, skip_bands);
 }
 
 template <typename T>
 bool read_wfc_all(const std::string& in_dir, const Parallel_Orbitals& pmat, psi::Psi<T>& psi, ModuleBase::matrix& eig,
                   ModuleBase::matrix& wg, const K_Vectors& kv, int nspin, bool binary)
 {
-    return ModuleIO::read_wfc_nao<T>(in_dir, pmat, psi, eig, wg, kv.ik2iktot, kv.get_nkstot(), nspin, binary,
-                                     /*skip_bands=*/0);
+    const int nkstot = kv.get_nkstot();
+    const bool strict_kvec = false;
+    return ModuleIO::read_wfc_nao<T>(
+        in_dir, pmat, psi, eig, wg, kv.ik2iktot, nkstot, nspin, binary, kv.kvec_c, strict_kvec, /*skip_bands=*/0);
 }
 
 template <typename T>

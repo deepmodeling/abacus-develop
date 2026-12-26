@@ -27,13 +27,11 @@ void pcc_2d_geometry(const UnitCell& cell,
     }
     parameters = make_pcc_2d_parameters(geometry);
     std::vector<ModuleBase::Vector3<double>> positions;
-    std::vector<double> masses;
     for (const unitcell::AtomData& atom : atoms)
     {
         positions.push_back(atom.position);
-        masses.push_back(atom.mass);
     }
-    geometry.origin = unitcell::weighted_center(positions, masses, geometry);
+    unitcell::set_slab_center(positions, geometry);
 }
 
 void pcc_2d_project(const unitcell::SlabCell& geometry,

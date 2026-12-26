@@ -200,7 +200,6 @@ void DeePKS_domain::check_phialpha(const bool& cal_deri,
         return;
     }
 
-    const double Rcut_Alpha = orb.Alpha[0].getRcut();
     // same for all types of atoms
     int nw_alpha = 0;
     for (int l = 0; l <= orb.Alpha[0].getLmax(); l++)
@@ -218,6 +217,10 @@ void DeePKS_domain::check_phialpha(const bool& cal_deri,
     ofs_y << std::setprecision(10);
     ofs_z << std::setprecision(10);
 
+    const int *start = ucell.get_iat2iwt();
+    const int npol = ucell.get_npol();
+    AdjacentAtomInfo adjs;
+    std::vector<int> atoms;
     for (int T0 = 0; T0 < ucell.ntype; T0++)
     {
         Atom* atom0 = &ucell.atoms[T0];
@@ -231,32 +234,20 @@ void DeePKS_domain::check_phialpha(const bool& cal_deri,
             //=======================================================
 
             const ModuleBase::Vector3<double> tau0 = atom0->tau[I0];
-            GridD.Find_atom(ucell, atom0->tau[I0], T0, I0);
+            const std::vector<int> adjacent = get_adjacent_atoms(ucell, GridD, orb, iat, adjs, atoms);
 
             ofs << "iat : " << iat << std::endl;
             ofs_x << "iat : " << iat << std::endl;
             ofs_y << "iat : " << iat << std::endl;
             ofs_z << "iat : " << iat << std::endl;
 
-            for (int ad = 0; ad < GridD.getAdjacentNum() + 1; ++ad)
+            for (const int ad : adjacent)
             {
-                const int T1 = GridD.getType(ad);
-                const int I1 = GridD.getNatom(ad);
-                const int start1 = ucell.itiaiw2iwt(T1, I1, 0);
-                const double Rcut_AO1 = orb.Phi[T1].getRcut();
-
-                const ModuleBase::Vector3<double> tau1 = GridD.getAdjacentTau(ad);
-                const Atom* atom1 = &ucell.atoms[T1];
-                const int nw1_tot = atom1->nw * PARAM.globalv.npol;
-
+                const int ibt = atoms[ad];
+                const int start1 = start[ibt];
+                const int nw1_tot = ucell.atoms[adjs.ntype[ad]].nw * npol;
+                const ModuleBase::Vector3<double> &tau1 = adjs.adjacent_tau[ad];
                 const double dist1 = (tau1 - tau0).norm() * ucell.lat0;
-
-                if (dist1 > Rcut_Alpha + Rcut_AO1)
-                {
-                    continue;
-                }
-
-                int ibt = ucell.itia2iat(T1, I1);
                 int R[3];
 
                 ofs << "ad : " << ad << " " << dist1 << std::endl;
@@ -264,9 +255,9 @@ void DeePKS_domain::check_phialpha(const bool& cal_deri,
                 ofs_y << "ad : " << ad << " " << dist1 << std::endl;
                 ofs_z << "ad : " << ad << " " << dist1 << std::endl;
 
-                R[0] = GridD.getBox(ad).x;
-                R[1] = GridD.getBox(ad).y;
-                R[2] = GridD.getBox(ad).z;
+                R[0] = adjs.box[ad].x;
+                R[1] = adjs.box[ad].y;
+                R[2] = adjs.box[ad].z;
 
                 if (!PARAM.globalv.gamma_only_local)
                 {

@@ -342,6 +342,10 @@ void sum_to_root(void* object, const int n, const MPI_Datatype type, const MPI_C
     }
 }
 } // namespace
+void reduce_data_to_root(double* object, const int n, const MPI_Comm& comm, const int root)
+{
+    sum_to_root(object, n, MPI_DOUBLE, comm, root);
+}
 void reduce_data_to_root(std::complex<double>* object, const int n, const MPI_Comm& comm, const int root)
 {
     sum_to_root(object, n, MPI_DOUBLE_COMPLEX, comm, root);

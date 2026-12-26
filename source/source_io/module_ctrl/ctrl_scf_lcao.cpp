@@ -648,17 +648,13 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
             // the k-point index for multi-k runs and omits it for gamma_only.
             const std::string t_property = "t";
             const int t_out_type = binary ? 2 : 1;
-            std::string t_fn = ModuleIO::filename_output(global_mat_dir,
-                                                         t_property,
-                                                         "nao",
-                                                         ik,
-                                                         kv.ik2iktot,
-                                                         nspin_kinetic_name,
-                                                         kv.get_nkstot(),
-                                                         t_out_type,
-                                                         out_app_flag,
-                                                         gamma_only,
-                                                         istep);
+            std::string t_fn = ModuleIO::filename_output(global_mat_dir, t_property, "nao", ik,
+                                                         kv.ik2iktot, nspin_kinetic_name,
+                                                         kv.get_nkstot(), t_out_type,
+                                                         out_app_flag, gamma_only, istep, -1,
+                                                         /*band=*/0, /*component=*/"",
+                                                         /*band_group=*/0, /*variant=*/"",
+                                                         /*spin=*/0);
 
             // Gather the distributed T(k) matrix to rank 0 so we can write
             // the full-matrix body without MPI-aware row-by-row logic.

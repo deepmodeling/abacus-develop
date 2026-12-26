@@ -1,10 +1,12 @@
 #include "../tb09_sphere.h"
+#include "source_hamilt/module_xc/libxc_host.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <iomanip>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -76,7 +78,7 @@ class Functional
   public:
     Functional(int id, int polarization)
     {
-        if (xc_func_init(&value, id, polarization) != 0)
+        if (XC_Functional_Libxc::init_func_host(&value, id, polarization) != 0)
         {
             throw std::runtime_error("Libxc could not initialize the sphere test reference");
         }
@@ -206,6 +208,23 @@ std::vector<double> reference_matrix(const Sphere &sphere, int channels)
 class TB09Sphere : public testing::TestWithParam<int>
 {
 };
+
+TEST_P(TB09Sphere, RejectsInvalidProjectorTablesBeforeUpdatingTheMatrix)
+{
+    const int nspin = GetParam();
+    const Sphere ae = sampled_sphere(1.0, 0.36);
+    Sphere ps = sampled_sphere(0.9, 0.3);
+    const std::vector<double> dm = occupation(nspin);
+    const std::vector<double> initial(dm.size(), 0.25);
+    std::vector<double> matrix = initial;
+    using hamilt::tb09::add_sphere_correction;
+    EXPECT_THROW(add_sphere_correction(ae, ps, dm, 0, nspin, fixed_c, matrix), std::invalid_argument);
+    const int excessive = std::numeric_limits<int>::max();
+    EXPECT_THROW(add_sphere_correction(ae, ps, dm, excessive, nspin, fixed_c, matrix), std::invalid_argument);
+    ps.grad.pop_back();
+    EXPECT_THROW(add_sphere_correction(ae, ps, dm, nproj, nspin, fixed_c, matrix), std::invalid_argument);
+    EXPECT_EQ(matrix, initial);
+}
 
 TEST_P(TB09Sphere, IdenticalAEAndPSCancel)
 {

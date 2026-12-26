@@ -1,0 +1,392 @@
+#include "source_base/formatter.h"
+#include "source_base/global_function.h"
+#include "source_base/tool_quit.h"
+#include "read_input.h"
+#include "read_input_tool.h"
+namespace ModuleIO
+{
+void ReadInput::item_output_misc()
+{
+    {
+        Input_Item item("out_hsr_npz");
+        item.annotation = "legacy alias for H(R) and S(R) NPZ output";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, out_hsr takes precedence."
+                          "\n\nFor gamma-only calculations, the internal real-space contributions are folded into a single R = (0, 0, 0) block. This folded result cannot recover the original R-resolved contributions or interpolate arbitrary k points.";
+        item.default_value = "False";
+        item.unit = "Ry";
+        item.set_availability("basis_type==lcao");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_hsr_npz needs at least 1 value");
+            para.input.out_hsr_npz = assume_as_boolean(item.str_values[0]);
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_hsr_npz)
+            {
+#ifndef __CNPY
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "to write in npz format, please "
+                                         "recompile with -DENABLE_CNPY=1");
+#endif
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_dm_npz");
+        item.annotation = "deprecated alias for out_dmr 2 (DM(R) in npz format)";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = "Deprecated alias for writing DM(R) in npz format. Use out_dmr 2 instead. When out_dmr is not set explicitly, this flag is mapped to out_dmr with format 2; if both are present, out_dmr takes precedence. This feature does not work for gamma-only calculations.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and gamma_only==0");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dm_npz needs at least 1 value");
+            para.input.out_dm_npz_compat = assume_as_boolean(item.str_values[0]);
+        };
+        add_bool_bcast(input.out_dm_npz_compat);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_xc_r");
+        item.annotation = "if >=0, output the derivatives of exchange correlation in realspace, second parameter controls the precision";
+        item.category = "Output information";
+        item.type = R"(Integer \[Integer\](optional))";
+        item.description = R"(The first integer controls whether to output the exchange-correlation (in Bohr^-3) on real space grids using Libxc:
+* 0: rho, amag, sigma, exc
+* 1: vrho, vsigma
+* 2: v2rho2, v2rhosigma, v2sigma2
+* 3: v3rho3, v3rho2sigma, v3rhosigma2, v3sigma3
+* 4: v4rho4, v4rho3sigma, v4rho2sigma2, v4rhosigma3, v4sigma4 The meaning of the files is presented in Libxc
+
+The files are written to OUT.${suffix}/CHG/ when out_app_flag = 2 and to OUT.${suffix}/ otherwise, as xc_<quantity>[<channel>][g{step}].cube, where <channel> depends on the quantity:
+* scalar quantities (exc, amag) carry no channel suffix, for example xc_exc.cube;
+* spin-resolved rho and vrho carry _s{spin} with the one-based spin index, for example xc_rho_s1.cube;
+* density-gradient channels carry their Libxc component tuple joined by "_": _00/_01/_11 for sigma, vsigma and v2rho2, _0_00 for v2rhosigma, _00_00 for v2sigma2, and the analogous multi-segment tuples for the mixed v3* and v4* quantities, for example xc_v2rhosigma_0_00.cube and xc_v3rhosigma2_0_00_01.cube.
+Each file is a standard Gaussian cube file whose header carries the one-based ionic step as "Ionic_Step N"; with out_app_flag = 2 the g{step} suffix selects one file per written step, and with out_app_flag = 1 every written step appends one complete cube frame while the first written step truncates the file.
+
+The second integer controls the precision of the charge density output, if not given, will use 3 as default.
+
+The circle order of the charge density on real space grids is: x is the outer loop, then y and finally z (z is moving fastest).)";
+        item.default_value = "-1 3";
+        item.unit = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count >= 1)
+            {
+                para.input.out_xc_r[0] = std::stoi(item.str_values[0]);
+            }
+            if (count >= 2)
+            {
+                para.input.out_xc_r[1] = std::stoi(item.str_values[1]);
+            }
+        };
+        // check value
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_xc_r[0] >= 0)
+            {
+#ifndef __LIBXC
+                ModuleBase::WARNING_QUIT("ReadInput", "INPUT out_xc_r is only aviailable with Libxc");
+#endif
+            }
+        };
+        sync_intvec(input.out_xc_r, 2, -1);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_eband");
+        item.annotation = "output the band energy terms separately";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = "Whether to print the band-decomposed energy of each Hamiltonian term in the files eband_kin.txt, eband_vl.txt, eband_vnl.txt, eband_hart.txt and eband_vxc.txt under the output directory. With out_app_flag = 2 each written step gets its own file with a g{step} suffix (for example eband_king2.txt), while modes 0/1 reuse the fixed names (mode 0 truncates, mode 1 appends one frame per written step). Each file starts with comment lines giving the ABACUS version, the timestamp, the ionic step and total energy, the expectation-value formula, and the units. The terms include the kinetic, pseudopotential (local + nonlocal), Hartree and exchange-correlation (including exact exchange if calculated).";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        item.description += " With TB09 the header reports Energy: N/A. Band decomposition is unavailable "
+                            "with tb09_augmentation atom, fit or full.";
+        read_sync_bool(input.out_eband);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_eband_terms");
+        item.annotation = "legacy alias for out_eband";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = "Legacy alias for out_eband, which outputs the band-decomposed energy of each Hamiltonian term. If both out_eband and out_eband_terms are present, out_eband takes precedence.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.out_eband_terms_compat = assume_as_boolean(item.str_values[0]);
+        };
+        add_bool_bcast(input.out_eband_terms_compat);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_mul");
+        item.annotation = "mulliken charge or not";
+        item.category = "Output information";
+        item.type = "Boolean";
+        item.description = "Whether to print the Mulliken population analysis result into OUT.${suffix}/mulliken.txt. In molecular dynamics calculations, the output frequency is controlled by out_freq_ion.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        read_sync_bool(input.out_mul);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.basis_type == "pw" && para.input.out_mul)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_mul is only for lcao");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_app_flag");
+        item.annotation = "output directory layout and append behavior "
+                          "during multi-step calculations (0/1/2)";
+        item.category = "Output information";
+        item.type = "Integer";
+        item.description = R"(Controls output file organization during multi-step calculations (MD, relax, RT-TDDFT). The directory routing applies to both LCAO and PW basis calculations.
+* 0: Write directly to the OUT directory under a fixed filename. Every write truncates the previous content, so only the most recently written step is kept on disk. out_freq_ion only controls how often a write happens; it does not change the number of fixed-name files (default, disk-friendly). MD periodic structure frames overwrite STRU in this mode.
+* 1: Reuse fixed filenames across steps: text outputs append new records, cube outputs accumulate one frame per written step
+  In mode 1 the first output step of a fresh (non-restart) run truncates the fixed-name file so a rerun does not keep stale records from a previous run; later steps and restarted runs keep appending.
+* 2: Write to subdirectory (STRUC/ for structure files, PSI/, CHG/, POT/, ELF/, DOS/, DIP/, OCC/, MAT/, BANDS/), output data files carry a g{step} suffix (structures use STRU{istep})
+RT-TDDFT time-series outputs (`current_tot.txt`, `current_s[spin]k[kpoint].txt`, `efield_total.txt`, `efield_[index].txt`, `vector_pot.txt`, and the spin-current/magnetization files) are exempt from these modes: they keep a fixed filename in OUT.{suffix}/ and append one record per completed electronic step, independently of out_freq_ion.
+For MD periodic ABACUS STRU frames, modes 0 and 1 both use STRU (overwritten or appended respectively), while mode 2 writes numbered files under STRUC/. With out_stru=2, MD writes CIF geometry instead: modes 0 and 1 overwrite STRU.cif and mode 2 writes numbered STRU{istep}.cif files. MD also writes STRU_FINAL or STRU_FINAL.cif when out_stru is positive, and a separate STRU_restart checkpoint according to md_restartfreq; see out_stru.
+The legacy Boolean spellings (true/false, yes/no, on/off, t/f, y/n, and the dotted forms) are still accepted: true maps to mode 1 and preserves the old append behavior; false maps to mode 0, which now overwrites a fixed file instead of the old g{step} per-step files, so use mode 2 to reproduce that old behavior.
+For more information, refer to the documentation of out_mat_r, out_hsr, out_mat_t, out_mat_dh, out_hsk, out_wfc_lcao, out_chg, out_pot, out_elf, out_dos, out_dipole, out_stru.)";
+        item.default_value = "0";
+        item.unit = "";
+        // out_app_flag applies to both LCAO and PW bases, and gamma-only runs
+        // follow the same directory routing rules as multi-k runs. An empty
+        // availability expression means "always available".
+        item.set_availability("");
+        // Keep the previously accepted Boolean spellings working: the legacy
+        // parser treated out_app_flag as a Boolean, so INPUT files containing
+        // "true"/"false"/"yes"/"no"/"on"/"off" (case-insensitive) must keep
+        // parsing instead of reaching std::stoi and throwing.
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            try
+            {
+                para.input.out_app_flag = std::stoi(item.str_values[0]);
+            }
+            catch (const std::invalid_argument&)
+            {
+                para.input.out_app_flag = assume_as_boolean(item.str_values[0]) ? 1 : 0;
+            }
+            catch (const std::out_of_range&)
+            {
+                para.input.out_app_flag = assume_as_boolean(item.str_values[0]) ? 1 : 0;
+            }
+        };
+        sync_int(input.out_app_flag);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_app_flag < 0 || para.input.out_app_flag > 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_app_flag should be 0, 1, or 2");
+            }
+        };
+        this->add_item(item);
+    }
+    this->item_output_bands_wfc();
+    {
+        Input_Item item("out_elf");
+        item.annotation = "> 0 output electron localization function (ELF) for selected electron steps"
+                          ", second parameter controls the precision, default is 3.";
+        item.category = "Output information";
+        item.type = R"(Integer \[Integer\](optional))";
+        item.description = R"(Whether to output the electron localization function (ELF) in the folder `OUT.${suffix}`. The files are named as
+* nspin = 1:
+    * elftot.cube: ${\rm{ELF}} = \frac{1}{1+\chi^2}$, $\chi = \frac{\frac{1}{2}\sum_{i}{f_i |\nabla\psi_{i}|^2} - \frac{|\nabla\rho|^2}{8\rho}}{\frac{3}{10}(3\pi^2)^{2/3}\rho^{5/3}}$;
+* nspin = 2:
+    * elfs1.cube, elfs2.cube: ${\rm{ELF}}_\sigma = \frac{1}{1+\chi_\sigma^2}$, $\chi_\sigma = \frac{\frac{1}{2}\sum_{i}{f_i |\nabla\psi_{i,\sigma}|^2} - \frac{|\nabla\rho_\sigma|^2}{8\rho_\sigma}}{\frac{3}{10}(6\pi^2)^{2/3}\rho_\sigma^{5/3}}$;
+    * elftot.cube: ${\rm{ELF}} = \frac{1}{1+\chi^2}$, $\chi = \frac{\frac{1}{2}\sum_{i,\sigma}{f_i |\nabla\psi_{i,\sigma}|^2} - \sum_{\sigma}{\frac{|\nabla\rho_\sigma|^2}{8\rho_\sigma}}}{\sum_{\sigma}{\frac{3}{10}(6\pi^2)^{2/3}\rho_\sigma^{5/3}}}$;
+* nspin = 4 (noncollinear):
+    * elftot.cube: ELF for total charge density, ${\rm{ELF}} = \frac{1}{1+\chi^2}$, $\chi = \frac{\frac{1}{2}\sum_{i}{f_i |\nabla\psi_{i}|^2} - \frac{|\nabla\rho|^2}{8\rho}}{\frac{3}{10}(3\pi^2)^{2/3}\rho^{5/3}}$
+
+With `out_app_flag=0` the fixed-name files (`elftot.cube`, `elfs1.cube`) are truncated and overwritten at every write.
+With `out_app_flag=1` the geometry step suffix is omitted and the same ELF files accumulate one complete cube frame per written ionic step (`Ionic_Step {#}` as the first comment line, one-based); the first written step truncates them.
+With `out_app_flag=2`, every written step gets its own suffixed file (e.g., `elftotg1.cube`, `elfs1g1.cube`) routed to the `ELF/` subdirectory.
+
+The second integer controls the precision of the kinetic energy density output, if not given, will use 3 as default. For purpose restarting from this file and other high-precision involved calculation, recommend to use 10.
+
+In molecular dynamics calculations, the output frequency is controlled by out_freq_ion.)";
+        item.default_value = "0 3";
+        item.unit = "";
+        item.set_availability("esolver_type in [ksdft, ofdft]");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count >= 1)
+            {
+                para.input.out_elf[0] = std::stoi(item.str_values[0]);
+            }
+            if (count >= 2)
+            {
+                para.input.out_elf[1] = std::stoi(item.str_values[1]);
+            }
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_elf[0] > 0 && para.input.esolver_type != "ksdft" && para.input.esolver_type != "ofdft" && para.input.esolver_type != "tddft")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "ELF is only available for ksdft, ofdft and tddft");
+            }
+        };
+        sync_intvec(input.out_elf, 2, 0);
+        this->add_item(item);
+    }
+    {
+        // refactored from the removal of wannier input file, ISSUE 6469
+        Input_Item item("out_spillage");
+        item.annotation = "output spillage of wavefunctions. This parameter only accepts 0 or 2.";
+        item.category = "Output information";
+        item.type = "Integer";
+        item.description = "This output is only intentively needed by the ABACUS numerical atomic orbital generation workflow. This parameter is used to control whether to output the overlap integrals between truncated spherical Bessel functions (TSBFs) and plane-wave basis expanded wavefunctions (named as OVERLAP_Q), and between TSBFs (named as OVERLAP_Sq), also their first order derivatives. The output files are named starting with orb_matrix. A value of 2 would enable the output.";
+        item.default_value = "0";
+        item.unit = "";
+        item.set_availability("esolver_type==ksdft and basis_type==pw");
+        read_sync_int(input.out_spillage);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_dipole");
+        item.annotation = "output dipole or not";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Boolean";
+        item.description = R"(Output the electronic dipole moment to `OUT.{suffix}/dipole_s[spin].txt`. In Hartree atomic units,
+
+$$\boldsymbol{P}(t)=-\int_{\Omega}\boldsymbol{r}\,\rho(\boldsymbol{r},t)\,\mathrm{d}^3r,$$
+
+where the integral is over the simulation cell and $\rho$ is the electron number density. For `nspin=2`, the two spin channels are written separately; for `nspin=1` or `4`, a single file contains the dipole of the total electron density.
+
+Each row contains the step index followed by $P_x$, $P_y$, and $P_z$. The running log additionally reports the ionic and combined dipoles.
+
+In RT-TDDFT, this is a time series: one record is appended per completed electronic step to a fixed filename (`OUT.{suffix}/dipole_s[spin].txt`, or `OUT.{suffix}/DIP/` when `out_app_flag=2`), independently of `out_freq_ion` and without a `g[step]` suffix. In other calculations the dipole follows `out_freq_ion` and `out_app_flag`: `0` overwrites the fixed filename, `1` appends one record per written step, and `2` writes `dipole_s[spin]g[step].txt`.
+
+* `True`: Enable dipole output.
+* `False`: Disable dipole output.)";
+        item.default_value = "False";
+        item.unit = "";
+        read_sync_bool(input.out_dipole);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_current");
+        item.domain.set_choices({"0", "1", "2"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "out_current in [0, 1]");
+        item.annotation = "output current or not";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Integer";
+        item.description = R"(Output the RT-TDDFT charge current density. In Hartree atomic units,
+
+$$\boldsymbol{J}(t)=-\frac{1}{\Omega}\sum_{n\boldsymbol{k}}f_{n\boldsymbol{k}}\operatorname{Re}\Braket{\psi_{n\boldsymbol{k}}(t)|\hat{\boldsymbol{v}}(t)|\psi_{n\boldsymbol{k}}(t)},$$
+
+where $\Omega$ is the cell volume, $f_{n\boldsymbol{k}}$ includes occupations and k-point weights, and $\hat{\boldsymbol{v}}$ is the velocity operator.
+
+* `0`: Disable current output.
+* `1`: Available for PW and LCAO. Evaluate the transport velocity from momentum and the nonlocal pseudopotential position commutator, including coupling to the vector potential in the velocity gauge. Other nonlocal terms, such as exact exchange, are not included. Write the total current to `OUT.{suffix}/current_tot.txt`.
+* `2`: Available only for LCAO. Construct the velocity matrix from the full Hamiltonian in the nonorthogonal atomic-orbital basis: $\widetilde{v}_{\alpha}=\partial_{k_{\alpha}}H+\mathrm{i}HS^{-1}\mathcal{R}_{\alpha}-\mathrm{i}\mathcal{R}_{\alpha}S^{-1}H-HS^{-1}\partial_{k_{\alpha}}S$, where $H$, $S$, and $\mathcal{R}_{\alpha}$ are the Hamiltonian, overlap, and position matrices in k space. This automatically includes nonlocal contributions present in the Hamiltonian, including exact exchange. Write the total current to `OUT.{suffix}/current_tot_comm.txt`.
+
+Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These files are RT-TDDFT time series: one record is appended per completed electronic step to a fixed filename in `OUT.{suffix}/`.)";
+        item.default_value = "0";
+        item.unit = "";
+        item.set_availability("esolver_type==tddft");
+        read_sync_int(input.out_current);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_current_k");
+        item.annotation = "output current for each k";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Boolean";
+        item.description = R"(Controls whether RT-TDDFT current density is also resolved by spin and k-point. PW supports `out_current=1`; LCAO supports `out_current=1` or `2`. The total-current file is always written when current output is enabled.
+* `True`: In addition to the total, `out_current=1` writes `OUT.{suffix}/current_s[spin]k[kpoint].txt`; `out_current=2` writes `OUT.{suffix}/current_s[spin]k[kpoint]_comm.txt`. These weighted contributions sum to the total current.
+* `False`: Output only `current_tot.txt` for `out_current=1` or `current_tot_comm.txt` for `out_current=2`.
+
+These per-spin/k-point files are part of the same RT-TDDFT time series: fixed names, one record appended per completed electronic step.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("esolver_type==tddft and out_current>0");
+        read_sync_bool(input.out_current_k);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_efield");
+        item.annotation = "output electric fields";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Boolean";
+        item.description = R"(Controls time-dependent electric-field output in `OUT.{suffix}/`. `efield_total.txt` contains time in fs followed by the total-field components $E_x$, $E_y$, and $E_z$ in V/Angstrom. Each uniform analytic field is additionally written to `efield_[index].txt`, containing time in fs and the field value in V/Angstrom. The index follows the occurrence order in `td_ttype` and `td_vext_dire`; fields assigned to the same direction remain in separate files. For `td_stype=3`, the signed external source moments are written to `dfield_[index].txt` in e*Bohr and contribute zero to the macroscopic field. Samples include zeros outside the analytic time window. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. These files are time series with fixed names; one record is appended per completed electronic step.
+* `True`: Output electric-field values.
+* `False`: Do not output electric-field values.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("esolver_type==tddft");
+        read_sync_bool(input.out_efield);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_vecpot");
+        item.domain.add_requirement("out_vecpot==true",
+                                    "esolver_type==tddft and td_stype in [1, 2]");
+        item.annotation = "output endpoint vector potentials";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Boolean";
+        item.description = R"(Controls vector-potential output to `OUT.{suffix}/vector_pot.txt`. Each row contains the step index followed by $A_x$, $A_y$, and $A_z$ in Hartree atomic units. The file can be used as input for `init_vecpot` with the same `td_dt`. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. This file is a time series with a fixed name; one record is appended per completed electronic step.
+* `True`: Output the vector potential.
+* `False`: Do not output the vector potential.)";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("esolver_type==tddft and td_stype in [1, 2]");
+        read_sync_bool(input.out_vecpot);
+        this->add_item(item);
+    }
+    {
+        // recover the functionality of test_symmetry by introducing a new keyword "out_symm_mat"
+        // the "out_symm_mat" keyword will be a
+        Input_Item item("cal_symm_repr");
+        item.annotation = "output matrix representation of symmetry operation into running log file"
+                          " > 0 output the matrix representation of symmetry operation "
+                          ", the second parameter controls the precision, default is 3.";
+        item.category = "System variables";
+        item.type = R"(Integer \[Integer\](optional))";
+        item.description = "Whether to print the matrix representation of symmetry operation to running log file. If the first value is given as 1, then all matrix representations will be printed. The second optional parameter controls the precision (number of digits) to print, default is 3, which is enough for a quick check.";
+        item.default_value = "1 3";
+        item.unit = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count >= 1)
+            {
+                para.input.cal_symm_repr[0] = std::stoi(item.str_values[0]);
+            }
+            if (count >= 2)
+            {
+                para.input.cal_symm_repr[1] = std::stoi(item.str_values[1]);
+            }
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.cal_symm_repr[0] < 0 || para.input.cal_symm_repr[0] > 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "cal_symm_repr should be 0 or 1");
+            }
+        };
+        sync_intvec(input.cal_symm_repr, 2, 0);
+        this->add_item(item);
+    }
+    {
+        // refactored from the removal of wannier input file, ISSUE 6469
+        Input_Item item("spillage_outdir");
+        item.annotation = "output directory for spillage of wavefunctions.";
+        item.category = "Input files";
+        item.type = "String";
+        item.description = "The directory to save the spillage files.";
+        item.default_value = "\"./\"";
+        item.unit = "";
+        item.set_availability("basis_type==pw");
+        read_sync_string(input.spillage_outdir);
+        this->add_item(item);
+    }
+}
+} // namespace ModuleIO

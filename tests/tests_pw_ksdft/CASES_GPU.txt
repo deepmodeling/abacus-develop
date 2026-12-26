@@ -61,6 +61,7 @@ relax_cell_vdw3
 #md_nvt  # DISABLED: molecular dynamics not yet validated on GPU
 scf_pbe0_spin1
 scf_pbe0_spin2
+scf_pbe0_spin2_kpar
 scf_hse_ace_loop0_kpar
 scf_hse_spin4_nc_kpar
 md_hse_ace

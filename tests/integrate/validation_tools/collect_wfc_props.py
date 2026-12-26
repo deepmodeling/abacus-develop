@@ -81,7 +81,7 @@ def pw_fingerprint(stream):
         raise ValueError(f"expected {ng} distinct G vectors")
     # MPI ranks append their G vectors and coefficients in the same order.
     order = sorted(range(ng), key=lambda i: g_vectors[i])
-    metrics = [("pw_ngtot", ng), ("pw_nband", nbands)]
+    metrics = [("ngtot", ng), ("nband", nbands)]
     for band in range(1, nbands + 1):
         rows = read_block(lines, f"< Band {band} >")
         fields = [float(value) for row in rows for value in row.split()]
@@ -89,7 +89,7 @@ def pw_fingerprint(stream):
             raise ValueError(f"band {band}: expected {ng} real/imaginary pairs")
         coeffs = [complex(fields[2 * i], fields[2 * i + 1]) for i in order]
         norm2, products = wfc_projections([coeffs])
-        prefix = f"pw_band{band}_wfc_fp_"
+        prefix = f"band{band}_wfc_fp_"
         metrics.append((prefix + "norm2", norm2))
         metrics.extend((prefix + key, value) for key, value in products)
 

@@ -22,6 +22,7 @@ VPATH=./src_global:\
 ./source_cell/kernels:\
 ./source_base:\
 ./source_base/kernels:\
+./source_base/module_math:\
 ./source_base/module_external:\
 ./source_base/module_parallel:\
 ./source_base/module_container/base/core:\
@@ -173,6 +174,7 @@ OBJS_BASE=assoc_laguerre.o\
     math_lebedev_laikov.o\
     math_polyint.o\
     math_sphbes.o\
+    math_sort.o\
     math_erf_complex.o\
     math_ylmreal.o\
     math_bspline.o\
@@ -185,7 +187,6 @@ OBJS_BASE=assoc_laguerre.o\
     matrix3.o\
     memory_budget.o\
     memory_recorder.o\
-    mymath.o\
     para_gemm.o\
     realarray.o\
     sph_bessel_rec_d1.o\
@@ -297,6 +298,7 @@ OBJS_ELECSTAT=elecstate.o\
     elecstate_exx.o\
     elecstate_print.o\
     elecstate_tools.o\
+    band_window.o\
     makov_payne.o\
     charge_moments.o\
     pcc_0d.o\
@@ -432,6 +434,7 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_exx_ace.o\
     op_pw_exx_fft.o\
     op_pw_exx_pot.o\
+    op_pw_exx_vel.o\
     exx_slab.o\
     hpsi_norm_op.o\
     op_pw_veff.o\
@@ -468,6 +471,10 @@ OBJS_HAMILT_OF=kedf_tf.o\
     evolve_ofdft.o\
 
 OBJS_DFPT=dfpt_symm.o\
+    dfpt_symm_modes.o\
+    dfpt_symm_rotate.o\
+    dfpt_symm_q.o\
+    dfpt_response_mesh.o\
     dfpt_hamilt_shift.o\
     dfpt_kq_basis.o\
     dfpt_metal.o\
@@ -487,6 +494,7 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_pw_q0.o\
     dfpt_pw_run.o\
     dfpt_pw_orbit.o\
+    dfpt_pw_mesh.o\
     dfpt_pw_solve.o\
     dfpt_q0.o\
     dfpt_q0_pos.o\
@@ -868,28 +876,66 @@ OBJS_IO=module_parameter/input_conv.o\
     parse_command_line.o\
     module_parameter/availability.o\
     module_parameter/availability_validator.o\
+    module_parameter/input_default.o\
+    module_parameter/input_default_expr.o\
     module_parameter/input_domain.o\
     module_parameter/read_input.o\
-    module_parameter/read_inp_sys.o\
-    module_parameter/read_inp_estruc.o\
-    module_parameter/read_inp_xc.o\
-    module_parameter/read_inp_band_energy.o\
-    module_parameter/read_inp_relax.o\
-    module_parameter/read_input_item_md.o\
-    module_parameter/read_inp_ofdft.o\
-    module_parameter/read_input_item_sdft.o\
-    module_parameter/read_inp_tddft.o\
-    module_parameter/read_inp_bse.o\
-    module_parameter/read_inp_deepks.o\
-    module_parameter/read_inp_model.o\
-    module_parameter/read_inp_sccs.o\
-    module_parameter/sccs_inp_check.o\
-    module_parameter/read_inp_postproc.o\
-    module_parameter/read_inp_exx_dftu.o\
+    module_parameter/read_input_tool.o\
+    module_parameter/read_input_normalize.o\
+    module_parameter/read_input_io.o\
+    module_parameter/read_input_validate.o\
+    module_parameter/read_input_sys.o\
+    module_parameter/read_input_symmetry.o\
+    module_parameter/read_input_sys_grid.o\
+    module_parameter/read_input_sys_init.o\
+    module_parameter/read_input_sys_cell.o\
+    module_parameter/read_input_sys_dev.o\
+    module_parameter/read_input_estruc_basis.o\
+    module_parameter/read_input_estruc_occ.o\
+    module_parameter/read_input_estruc_mix.o\
+    module_parameter/read_input_estruc_iter.o\
+    module_parameter/read_input_estruc_lcao.o\
+    module_parameter/read_input_relax.o\
+    module_parameter/read_input_md_core.o\
+    module_parameter/read_input_md_cell.o\
+    module_parameter/read_input_md_ext.o\
+    module_parameter/read_input_ofdft.o\
+    module_parameter/read_input_ofdft_ml.o\
+    module_parameter/read_input_sdft.o\
+    module_parameter/read_input_tddft.o\
+    module_parameter/read_input_tddft_efield.o\
+    module_parameter/read_input_tddft_waveform.o\
+    module_parameter/read_input_lr_tddft.o\
+    module_parameter/read_input_bse.o\
+    module_parameter/read_input_dfpt.o\
+    module_parameter/read_input_deepks.o\
+    module_parameter/read_input_deepks_pair.o\
+    module_parameter/read_input_deepks_bessel.o\
+    module_parameter/read_input_model.o\
+    module_parameter/read_input_vdw.o\
+    module_parameter/read_input_sccs.o\
+    module_parameter/read_input_sccs_check.o\
+    module_parameter/read_input_postproc.o\
+    module_parameter/read_input_dos_stm.o\
+    module_parameter/read_input_cond.o\
+    module_parameter/read_input_wannier.o\
+    module_parameter/read_input_exx.o\
+    module_parameter/read_input_exx_advanced.o\
+    module_parameter/read_input_rpa.o\
+    module_parameter/read_input_dftu.o\
     dftu_dc_check.o\
-    module_parameter/read_inp_dfpt.o\
-    module_parameter/read_inp_other.o\
-    module_parameter/read_inp_out.o\
+    module_parameter/read_input_other.o\
+    module_parameter/read_input_deltaspin.o\
+    module_parameter/read_input_qo.o\
+    module_parameter/read_input_pexsi.o\
+    module_parameter/read_input_out_basic.o\
+    module_parameter/read_input_out_wfc.o\
+    module_parameter/read_input_out_band.o\
+    module_parameter/read_input_out_mat_hs.o\
+    module_parameter/read_input_out_mat_core.o\
+    module_parameter/read_input_out_misc.o\
+    module_parameter/read_input_out_bands_wfc.o\
+    module_parameter/read_input_out_rpa.o\
     module_parameter/read_set_globalv.o\
     module_op/angmom_op_mat.o\
 
@@ -908,7 +954,9 @@ OBJS_IO_LCAO=module_op/pos_op_mat.o\
       module_wf/get_wf_lcao.o\
       module_dm/write_dmk.o\
       module_unk/unk_overlap_lcao.o\
+      module_unk/unk_overlap_orb.o\
       module_wf/read_wfc_nao.o\
+      module_wf/read_wfc_nao_kvec.o\
       module_wf/write_wfc_nao.o\
       module_hs/hs_dense_io.o\
       module_hs/hs_sparse_io.o\
@@ -1000,9 +1048,12 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       hybrid_gauge_phase.o\
       hybrid_image_domain.o\
       exx_lri_interface.o\
+      exx_lri_ions.o\
+      exx_distribution.o\
       symm_rotation.o\
       symm_rot_out.o\
       gaussian_abfs.o\
+      gaussian_abfs_strain.o\
       exx_lri_detail.o\
       exx_workspace.o\
       ri_util.o\
@@ -1135,6 +1186,9 @@ OBJS_SRCPW=h_ewald_pw.o\
     soc.o\
     sto_hsolver_pw.o\
     sto_iter.o\
+    sto_iter_check.o\
+    sto_sumband.o\
+    sto_calrho.o\
     sto_che.o\
     sto_wf.o\
     sto_func.o\
@@ -1161,6 +1215,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     sto_tool.o\
     sto_elecond.o\
     sto_dos.o\
+    sto_wfc_output.o\
     onsite_proj.o\
     onsite_proj_init.o\
     onsite_proj_overlap.o\

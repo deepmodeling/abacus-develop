@@ -112,6 +112,7 @@ bool ModuleIO::cal_dos(const int& is,  // index for spin
         const int out_app_flag,
         const int precision,
         const int bndpar,
+        const int kpar,
         DosSpectrum* spectrum)
 {
     ModuleBase::TITLE("ModuleIO", "cal_dos");
@@ -215,7 +216,7 @@ bool ModuleIO::cal_dos(const int& is,  // index for spin
     }
 
 #ifdef __MPI
-    const int npool = GlobalV::KPAR * bndpar;
+    const int npool = kpar * bndpar;
     Parallel_Reduce::reduce_double_allpool(npool, GlobalV::NPROC_IN_POOL, dos.data(), npoints);
     Parallel_Reduce::reduce_double_allpool(npool, GlobalV::NPROC_IN_POOL, dos_smear.data(), npoints);
 #endif

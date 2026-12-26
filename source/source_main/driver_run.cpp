@@ -59,7 +59,7 @@ void Driver::driver_run()
         this->solver_contexts_.reset(new hsolver::CusolvermpContextScope());
     }
 #endif
-    ModuleESolver::ESolver *p_esolver = ModuleESolver::init_esolver(PARAM.inp);
+    ModuleESolver::ESolver *p_esolver = ModuleESolver::init_esolver(input);
 
     const bool direct_mdcell = input.esolver_type == "lj" || input.esolver_type == "dp" ||
                                input.esolver_type == "nep" || input.esolver_type == "snap";
@@ -98,7 +98,7 @@ void Driver::driver_run()
             MDCellAdapter::initialize_from_stru(
                 mdcell, decomp, PARAM.globalv.global_in_stru, input.cell_replica, input.mdp.md_restart,
                 input.mdp.md_neighbor_skin, input.fixed_atoms, input.latname, GlobalV::ofs_running);
-            p_esolver->before_all_runners(mdcell, PARAM.inp);
+            p_esolver->before_all_runners(mdcell, input);
             Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(mdcell);
         }
@@ -106,7 +106,7 @@ void Driver::driver_run()
         {
             initialize_ucell();
             MDCellAdapter::initialize_backed_from_unitcell(mdcell, decomp, ucell);
-            p_esolver->before_all_runners(ucell, PARAM.inp);
+            p_esolver->before_all_runners(ucell, input);
             Run_MD::md_line(mdcell, p_esolver, ion_end, PARAM, decomp);
             p_esolver->after_all_runners(ucell);
         }
@@ -114,11 +114,11 @@ void Driver::driver_run()
     else
     {
         initialize_ucell();
-        p_esolver->before_all_runners(ucell, PARAM.inp);
+        p_esolver->before_all_runners(ucell, input);
         if (cal == "scf" || cal == "relax" || cal == "cell-relax" || cal == "nscf")
         {
             Relax_Driver rl_driver;
-            rl_driver.relax_driver(p_esolver, ucell, PARAM.inp, GlobalV::ofs_running);
+            rl_driver.relax_driver(p_esolver, ucell, input, GlobalV::ofs_running);
         }
         else if (cal == "get_s")
         {

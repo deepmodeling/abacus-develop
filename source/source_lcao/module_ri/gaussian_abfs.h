@@ -82,10 +82,22 @@ Calculate the lattice sum over a Gaussian:
         const int& lmax,           // Maximum angular momentum the sum is needed for.
         const ModuleBase::Vector3<double>& tau);
 
+    using Strain = std::array<std::array<double, 3>, 3>;
+    /// Derivatives with respect to strain(a,b) at fixed fractional positions and k.
+    std::array<RI::Tensor<std::complex<double>>, 3> strain_Vq(
+        int lp, int lq, size_t ik, double chi, const Strain& dchi, size_t b,
+        const ModuleBase::Vector3<double>& tau, const ModuleBase::realArray& gaunt);
+
+    /// Derivative of the nonzero reciprocal sum used for the Massidda subtraction.
+    Strain massidda_strain(int qdiv, double exponent) const;
+
     // construct gaussian basis based on original NAO
     Numerical_Orbital_Lm Gauss(const Numerical_Orbital_Lm& orb, const double& lambda);
 
   private:
+    using ComplexGradient = std::array<std::complex<double>, 3>;
+    std::vector<ComplexGradient> strain_sum(size_t ik, size_t b, double power, double exponent,
+                                            bool exclude_gamma, int lmax, const ModuleBase::Vector3<double>& tau) const;
     double lambda;
     double tpiba;
     double lat0;

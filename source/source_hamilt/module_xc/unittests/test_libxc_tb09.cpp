@@ -1,4 +1,5 @@
 #include "source_hamilt/module_xc/libxc_tb09.h"
+#include "source_hamilt/module_xc/libxc_host.h"
 
 #include <array>
 #include <cmath>
@@ -18,7 +19,7 @@ TEST(LibxcTb09, MatchesDirectLibxcForTwoValuesOfC)
     const std::size_t ngrid = rho.size();
     std::vector<double> v_c(ngrid);
     xc_func_type correlation;
-    ASSERT_EQ(xc_func_init(&correlation, XC_LDA_C_PW, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&correlation, XC_LDA_C_PW, XC_UNPOLARIZED), 0);
     xc_lda_vxc(&correlation, ngrid, rho.data(), v_c.data());
     xc_func_end(&correlation);
 
@@ -26,7 +27,7 @@ TEST(LibxcTb09, MatchesDirectLibxcForTwoValuesOfC)
     for (const double c : {1.0, 1.2})
     {
         xc_func_type exchange;
-        ASSERT_EQ(xc_func_init(&exchange, XC_MGGA_X_TB09, XC_UNPOLARIZED), 0);
+        ASSERT_EQ(XC_Functional_Libxc::init_func_host(&exchange, XC_MGGA_X_TB09, XC_UNPOLARIZED), 0);
         xc_func_set_ext_params_name(&exchange, "c", c);
         std::vector<double> v_x(ngrid);
         std::vector<double> vsigma(ngrid);
@@ -255,4 +256,20 @@ TEST(LibxcTb09, RetainsDensityGradientsWhenCoreTablesViolateTheKineticBound)
     const double unpolarized = XC_Functional_Libxc::tb09_kinetic_density(0.2, 0.48, 0.04);
     const double one_spin = XC_Functional_Libxc::tb09_kinetic_density(0.1, 0.12, 0.02);
     EXPECT_NEAR(unpolarized, 2.0 * one_spin, 1.e-15);
+}
+
+TEST(LibxcTb09, NegativeSpinorDensityDoesNotEnterTheCellAverage)
+{
+    const std::vector<double> rho{-1.e-7, 0.0, 0.0, 1.e-8};
+    const std::vector<double> lapl{1.0, 0.0, 0.0, 0.0};
+    const std::vector<double> tau{1.0, 0.0, 0.0, 0.0};
+    const std::vector<std::vector<ModuleBase::Vector3<double>>> gradient{
+        {{0.2, 0.0, 0.0}}, {{0.0, 0.0, 0.0}}, {{0.0, 0.0, 0.0}}, {{0.0, 0.0, 0.0}}};
+    const XC_Functional_Libxc::Tb09SpinChannels channels =
+        XC_Functional_Libxc::make_tb09_spin_channels(rho, gradient, lapl, tau);
+    EXPECT_EQ(channels.rho, std::vector<double>(2, 0.0));
+    EXPECT_EQ(channels.sigma, std::vector<double>(3, 0.0));
+    EXPECT_EQ(channels.lapl, std::vector<double>(2, 0.0));
+    EXPECT_EQ(channels.tau, std::vector<double>(2, 0.0));
+    EXPECT_DOUBLE_EQ(XC_Functional_Libxc::tb09_gradient_sum(2, channels.rho, channels.sigma), 0.0);
 }

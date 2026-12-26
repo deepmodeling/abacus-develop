@@ -65,9 +65,7 @@ void ESolver_KS::before_all_runners(BaseCell &basecell, const Input_para &inp)
 
     //! 3) setup charge mixing
     p_chgmix = new Charge_Mixing();
-    // Aggregate-initialize MixingConfig so that adding a field without
-    // updating this list is a compile error (-Wmissing-field-initializers
-    // promoted to error via pragma). Fields are in declaration order.
+    // Require an initializer for each MixingConfig field, in declaration order.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic error "-Wmissing-field-initializers"
     MixingConfig mix_cfg{
@@ -87,7 +85,8 @@ void ESolver_KS::before_all_runners(BaseCell &basecell, const Input_para &inp)
         PARAM.globalv.gamma_only_pw,                     // gamma_only_pw
         PARAM.globalv.domag,                             // domag
         PARAM.globalv.domag_z,                           // domag_z
-        inp.scf_nmax                                     // scf_nmax
+        inp.scf_nmax,                                    // scf_nmax
+        XC_Functional::is_tb09()                         // mix_spin_tau
     };
 #pragma GCC diagnostic pop
     p_chgmix->set_mixing(mix_cfg, this->pw_rho, this->pw_rhod, ucell.omega, ucell.tpiba);

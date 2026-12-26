@@ -10,7 +10,7 @@
 
 #include "source_base/global_variable.h"
 #include "source_base/macros.h"
-#include "source_base/math_polyint.h"
+#include "source_base/module_math/math_polyint.h"
 #include "source_base/parallel_cell.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/module_charge/charge.h"
@@ -75,8 +75,10 @@ class XC_First_Order_FDM : public ModuleDFPT::XC_First_Order
         delete chg1_;
     }
 
-    void apply(
-        const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const override
+    // The finite-difference adapter acts on real-space amplitudes only.
+    void compute_dvxc(
+        const ModulePW::PW_Basis &, const std::vector<std::complex<double>> &drho_r,
+        std::vector<std::complex<double>> &dvxc_r) const override
     {
         const int nrxx = veff_1_.nc;
         if (static_cast<int>(drho_r.size()) != nrxx)
@@ -298,6 +300,12 @@ void ESolver_DFPT_PW::after_all_runners(BaseCell &basecell)
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::after_all_runners(ucell);
 }
 
+std::string ESolver_DFPT_PW::diag_policy(const int) const
+{
+    // Only the ground state uses the KS SCF loop.
+    return "ksdft";
+}
+
 void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
 {
     ModuleBase::TITLE("ESolver_DFPT_PW", "run_gs");
@@ -355,6 +363,12 @@ void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
     const std::vector<double> vxc_r =
         ModuleDFPT::build_nlcc_vxc(ucell, *this->pelec->charge, *this->pw_rho, this->inp_->gga_grad);
 
+    const std::vector<ModuleBase::Vector3<double>> *full_kmesh = nullptr;
+    if (this->kv.is_uniform_mp())
+    {
+        full_kmesh = &this->kv.kvec_c_full;
+    }
+
     this->stp.sync_cpu();
     const int gs_full_mesh_count = static_cast<int>(this->kv.kvec_c_full.size());
     const int gs_representative_count = this->stp.psi_cpu->get_nk();
@@ -366,7 +380,7 @@ void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
     using InitContext = ModuleDFPT::DFPT_PW_InitContext;
     const InitContext ctx{gs_tr_reduced, &ucell, this->stp.psi_cpu, this->pw_rho, this->pw_wfc, &this->sf, &veff_r,
         &this->pelec->wg, &this->pelec->ekb, xc_adapter_, nelec_, ecutwfc_, dft_plus_u_ ? this->dftu_.get() : nullptr,
-        myrank, &vxc_r};
+        myrank, &vxc_r, full_kmesh};
     dfpt_->init(ctx);
 }
 

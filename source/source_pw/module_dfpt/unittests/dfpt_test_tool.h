@@ -1,36 +1,79 @@
 #ifndef DFPT_TEST_TOOL_H
 #define DFPT_TEST_TOOL_H
 
-// Shared free-function utilities for the DFPT serial unit tests
-// (module_pw test/test_tool.{h,cpp} pattern): every test file derives
-// its own gtest fixture from ::testing::Test, owns the objects it needs
-// and calls these functions -- there is no shared fixture base class.
+#include "source_base/matrix3.h"
+#include "source_base/vector3.h"
+#include "source_basis/module_pw/pw_basis.h"
+#include "source_basis/module_pw/pw_basis_k.h"
+#include "source_cell/stru_fac.h"
+#include "source_pw/module_dfpt/dfpt_pw.h"
+#include "source_pw/module_dfpt/dfpt_symm.h"
+
+#include "gtest/gtest.h"
 
 #include <complex>
+#include <string>
+#include <vector>
 
-class UnitCell;
-namespace ModuleBase
-{
-class Matrix3;
-template <class T>
-class Vector3;
-} // namespace ModuleBase
-namespace ModulePW
-{
-class PW_Basis;
-class PW_Basis_K;
-} // namespace ModulePW
 namespace ModuleCell
 {
 class QList;
 }
+
 namespace ModuleDFPT
 {
-class DFPT_PW_Data;
-}
+// A finite plane-wave well with a nonconstant occupied eigenstate. All
+// response operators and iterations are production implementations; only
+// the input potential and ionic charge are prescribed rather than SCF-built.
+class DFPTResponseTest : public ::testing::Test
+{
+  protected:
+    UnitCell cell_;
+    ModulePW::PW_Basis rho_;
+    ModulePW::PW_Basis_K wfc_;
+    Structure_Factor structure_;
+    DFPT_PW driver_;
+    std::string scratch_;
+    std::string qfile_;
+    psi::Psi<std::complex<double>> states_;
+    ModuleBase::matrix weights_;
+    ModuleBase::matrix energies_;
+    int previous_symmetry_ = 0;
+
+    void SetUp() override;
+    void TearDown() override;
+    DFPT_PW::Impl &impl();
+    DFPT_PW_Data &data();
+    void prepare_joint_response();
+    DFPT_PW::ResponseResult run_finite_q();
+    DFPT_PW::ResponseResult run_gamma_disp();
+    DFPT_PW::ResponseResult run_gamma_field();
+    void expect_failure(const DFPT_PW::ResponseResult &result, const std::string &reason);
+    void set_q_complete(int iq);
+    void seed_q_results();
+};
+} // namespace ModuleDFPT
 
 namespace dfpt_test
 {
+// Direct fractional operations of the primitive FCC lattice, without a basis.
+std::vector<ModuleBase::Matrix3> fcc_gmatrices();
+
+// Sixfold rotation about c in fractional row coordinates, gamma = 120 degrees.
+ModuleBase::Matrix3 hex_c6();
+ModuleBase::Matrix3 hex_lattice(double c_over_a);
+
+// Fractional coordinates in lexicographic order, with kz varying fastest.
+std::vector<ModuleBase::Vector3<double>> gamma_mesh(int nx, int ny, int nz);
+
+// Primitive diamond cell with unit cubic lattice constant.
+struct Diamond
+{
+    const ModuleBase::Matrix3 lattice{0, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 0};
+    const std::vector<ModuleBase::Vector3<double>> positions = {{0, 0, 0}, {0.25, 0.25, 0.25}};
+
+    std::vector<ModuleDFPT::ModeOpImage> mode_images() const;
+};
 
 // shared test-world conventions (the fixture values every test agrees on)
 constexpr double lat0 = 1.8897261254578281; // bohr
@@ -51,6 +94,9 @@ void make_coulomb_atom(UnitCell &ucell);
 // Reconfigure the cell's single atom as a norm-conserving pseudo atom
 // (analytic Bessel projectors, no nlcc).
 void make_nc_atom(UnitCell &ucell);
+
+// Add d and two coupled f channels for value, gradient and displacement checks.
+void make_spdf_atom(UnitCell &ucell);
 
 // Reconfigure the cell as a two-atom Z=4/Z=2 crystal breaking all
 // symmetry (masses 12/4), the second atom at the anti-blind-spot tau

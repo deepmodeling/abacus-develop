@@ -73,7 +73,7 @@ void pw::setup_pwrho(
 
     //! initialize the FFT grid
     // NOTE(liuyu): ref_cell_factor is currently forced to 1.0 in
-    // read_input_item_md.cpp because the reference-cell mechanism is
+    // read_input_md.cpp because the reference-cell mechanism is
     // disabled. When ref_cell_factor != 1, the PW_Basis lattice members
     // (lat0/tpiba/G/GGT/omega) become stale relative to ucell in NPT,
     // breaking sum_rho/get_local_pp_energy/cal_delta_escf/makov_payne.

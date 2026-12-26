@@ -130,10 +130,15 @@ void write_Vxc(const int nspin,
             // mode 0 truncates to the latest snapshot and mode 2 writes a
             // separate g{istep+1} file for each step.
             const bool append_vxc = frame_appends(out_app_flag, istep);
-            std::string vxc_file = ModuleIO::filename_output(
-                    mat_dir,
-                    "vxcmo", "nao", ik, kv.ik2iktot, nspin, kv.get_nkstot(),
-                    out_label, out_app_flag, gamma_only, istep);
+            // vxc files hold no band, component, band-group, variant or spin block.
+            const int band = 0;
+            const std::string component = "";
+            const int band_group = 0;
+            const std::string variant = "";
+            const int spin = 0;
+            std::string vxc_file = ModuleIO::filename_output(mat_dir, "vxcmo", "nao", ik,
+                    kv.ik2iktot, nspin, kv.get_nkstot(), out_label, out_app_flag, gamma_only,
+                    istep, -1, band, component, band_group, variant, spin);
 
             ModuleIO::save_mat(istep,
                                vxc_tot_k_mo.data(),

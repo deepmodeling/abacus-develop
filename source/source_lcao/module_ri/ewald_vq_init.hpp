@@ -20,7 +20,7 @@
 #include "singular_value.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_base/element_basis_index.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -122,19 +122,13 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
 }
 
 template <typename Tdata>
-void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const std::array<Tcell, Ndim>& period_Vs_NAO)
+void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
+                               const ExxDistribution::Lists& partition)
 {
     ModuleBase::TITLE("Ewald_Vq", "init_ions");
     ModuleBase::timer::start("Ewald_Vq", "init_ions");
 
-    const std::array<Tcell, Ndim> period_Vs
-        = LRI_CV_Tools::cal_latvec_range<Tcell>(1 + this->ccp_rmesh_times, ucell, this->g_lcaos_rcut);
-
-    const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, std::array<Tcell, Ndim>>>>> list_As_Vs
-        = RI::Distribute_Equally::distribute_atoms_periods(this->mpi_comm, this->atoms_vec, period_Vs, 2, false);
-
-    this->list_A0 = list_As_Vs.first;
-    this->list_A1 = list_As_Vs.second[0];
+    ExxDistribution::assign_ewald(partition, this->list_A0, this->list_A1);
 
     const std::array<int, 1> Nks = {this->nks0};
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, TK>>>> list_As_Vq
@@ -171,7 +165,8 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const std::array<Tcell, N
 }
 
 template <typename Tdata>
-double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list, const double& qdiv)
+double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list,
+                                        const double& qdiv, Gaussian_Abfs::Strain* dchi)
 {
     ModuleBase::TITLE("Ewald_Vq", "get_singular_chi");
     ModuleBase::timer::start("Ewald_Vq", "get_singular_chi");
@@ -181,11 +176,11 @@ double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vecto
     {
         if(param.at("singularity_correction") == "carrier")
         {
-            chi = Singular_Value::cal_carrier(ucell, this->kvec_c, qdiv, 100, 30, 1e-6, 3);
+            chi = Singular_Value::cal_carrier(ucell, this->kvec_c, qdiv, 100, 30, 1e-6, 3, dchi);
         }
         else if(param.at("singularity_correction") == "massidda")
         {
-            chi = Singular_Value::cal_massidda(ucell, this->nmp, qdiv, 1, 5, 1e-4);
+            chi = Singular_Value::cal_massidda(ucell, this->nmp, qdiv, 1, 5, 1e-4, dchi);
         }
         else
         {            

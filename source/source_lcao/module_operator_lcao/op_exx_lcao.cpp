@@ -194,11 +194,11 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             // 1. cal Cs, Vs
             if (exx_info_ptr->info_ri.real_number)
             {
-                this->exd->cal_exx_ions(ucell, PARAM.inp.out_ri_cv);
+                this->exd->cal_exx_ions(ucell, PARAM.inp);
             }
             else
             {
-                this->exc->cal_exx_ions(ucell, PARAM.inp.out_ri_cv);
+                this->exc->cal_exx_ions(ucell, PARAM.inp);
             }
 
             // 2. read DM

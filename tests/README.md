@@ -30,6 +30,11 @@ The purposes for this test directory are:
 | `PP_ORB` | Collection of all the used pseudopotentials and numerical atomic orbitals. |
 | `README.md` | This file. |
 
+`tests_pw_ofdft` is only registered when the build has `ENABLE_LCAO=OFF` and
+`ENABLE_LIBXC=ON` (CI: the `abacus_pw_para` job), so `ctest -R tests_pw_ofdft`
+finds no test in other builds. GPU coverage runs the suite directly through
+`tests/integrate/Autotest.sh` in `cuda.yml`.
+
 ## `CASES_CPU.txt` / `CASES_GPU.txt`
 
 Each category directory (`tests_pw_ksdft`, `tests_basic_nao_gamma`, ...) contains its own
@@ -192,7 +197,10 @@ When merging or renaming a test case:
 
 1. Move/rename the directory: `git mv <old_dir> <new_dir>`
 2. Update the INPUT file with new parameters (keep the original style)
-3. Update the case README to describe the new test purpose
+3. Update the case README with the three-line format: a purpose line, a
+   `System <element>; calculation=..., <key INPUT parameters>` line, and a
+   `Files - refs: <reference files>.` line; keep every parameter value
+   identical to the case INPUT (see `tests_pw_ksdft` for examples)
 4. Update `CASES_CPU.txt` and `CASES_GPU.txt`: remove old name, add new name
 5. Remove the old directory: `git rm -rf <old_dir>`
 6. Regenerate `result.ref`: `OMP_NUM_THREADS=1 ../../integrate/Single_job.sh ref`

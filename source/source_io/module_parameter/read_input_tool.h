@@ -82,24 +82,28 @@
 #define sync_string(PARAMETER)                                                                                         \
     {                                                                                                                  \
         item.domain.bind(AvailabilityValueKind::String, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind_setter([](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_string_bcast(PARAMETER);                                                                                   \
     }
 #define sync_int(PARAMETER)                                                                                            \
     {                                                                                                                  \
         item.domain.bind(AvailabilityValueKind::Integer, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind_setter([](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_int_bcast(PARAMETER);                                                                                      \
     }
 #define sync_double(PARAMETER)                                                                                         \
     {                                                                                                                  \
         item.domain.bind(AvailabilityValueKind::Real, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind_setter([](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_double_bcast(PARAMETER);                                                                                   \
     }
 #define sync_bool(PARAMETER)                                                                                           \
     {                                                                                                                  \
         item.domain.bind(AvailabilityValueKind::Boolean, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind_setter([](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_bool_bcast(PARAMETER);                                                                                     \
     }

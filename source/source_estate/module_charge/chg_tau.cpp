@@ -13,19 +13,20 @@ namespace detail
 
 void mix_tau_recip(
     Charge *chr,
-    const int nspin,
-    const bool double_grid,
+    const MixingConfig &cfg,
     ModulePW::PW_Basis *rhopw,
     ModulePW::PW_Basis *rhodpw,
     Base_Mixing::Mixing *mixing,
     Base_Mixing::Mixing_Data &tau_mdata,
-    Base_Mixing::Plain_Mixing *mixing_highf,
-    double beta,
-    double beta_mag)
+    Base_Mixing::Plain_Mixing *mixing_highf)
 {
     ModuleBase::TITLE("module_charge", "mix_tau_recip");
     ModuleBase::timer::start("module_charge", "mix_tau_recip");
 
+    const int nspin = cfg.nspin;
+    const bool double_grid = cfg.double_grid;
+    const double beta = cfg.mixing_beta;
+    const double beta_mag = cfg.mixing_beta_mag;
     if (chr == nullptr)
     {
         ModuleBase::WARNING_QUIT("mix_tau_recip", "chr is null");
@@ -92,7 +93,7 @@ void mix_tau_recip(
 
     // Note: there is no kerker modification for tau because I'm not sure
     // if we should have it. If necessary we can try it in the future.
-    const bool spin_tb09 = !chr->tb09_core_tau.empty() && nspin > 1;
+    const bool spin_tb09 = cfg.mix_spin_tau && nspin > 1;
     if (spin_tb09)
     {
         const std::function<void(std::complex<double> *, const std::complex<double> *, const std::complex<double> *)>

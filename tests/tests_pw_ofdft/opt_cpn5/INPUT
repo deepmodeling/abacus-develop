@@ -3,7 +3,6 @@ INPUT_PARAMETERS
 suffix            autotest
 calculation       scf
 esolver_type      ofdft
-ntype             1
 symmetry          1
 nspin             1
 pseudo_dir        ../../PP_ORB/

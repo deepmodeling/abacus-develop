@@ -42,6 +42,7 @@ int main(int argc, char** argv)
     ModuleIO::ReadInput reader(rank);
     reader.check_ntype_flag = false;
     Parameter input;
+    input.set_pal_param(rank, process_count, thread_count);
     reader.read_parameters(input, filename);
     if (input.inp.suffix == "force_bcast")
     {
@@ -51,6 +52,11 @@ int main(int argc, char** argv)
     if (input.inp.suffix == "dftu_dc_bcast")
     {
         std::printf("DFTU DC received: %s %.17g\n", input.inp.dftu_dc.c_str(), input.inp.dftu_alpha);
+    }
+    if (input.inp.suffix == "stage_bcast")
+    {
+        std::printf("Staged values received: %s %d %.17g %d %d\n", input.inp.device.c_str(),
+                    input.inp.diago_proc, input.mdp.md_plast, input.inp.scf_nmax, input.inp.out_freq_elec);
     }
     return 0;
 }

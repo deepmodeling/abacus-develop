@@ -1,7 +1,7 @@
 #include "tb09_radial_data.h"
 
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/ylm.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_cell/unitcell.h"
@@ -12,6 +12,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <numeric>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -196,8 +198,14 @@ ElementData read_element(
         throw std::runtime_error("UPF does not match its TB09 dataset " + path);
     }
     ElementData data;
+    // snap() groups ket functions by l. Equal-l projectors retain their UPF order (zeta).
+    std::vector<int> ket_order(atom.ncpp.nbeta);
+    std::iota(ket_order.begin(), ket_order.end(), 0);
+    std::stable_sort(ket_order.begin(), ket_order.end(), [&atom](int lhs, int rhs) {
+        return atom.ncpp.lll[lhs] < atom.ncpp.lll[rhs];
+    });
     std::vector<int> starts(atom.ncpp.nbeta);
-    for (int j = 0; j < atom.ncpp.nbeta; ++j)
+    for (int j : ket_order)
     {
         starts[j] = data.raw_harmonics;
         data.raw_harmonics += 2 * atom.ncpp.lll[j] + 1;
@@ -322,7 +330,8 @@ ElementData read_element(
         {
             throw std::runtime_error("TB09_SPHERE_AXES accepts 1 (V4) or 3 (cyclic average)");
         }
-        make_spheres(points, data, axes == "3" ? 3 : 1);
+        const int axis_count = axes == "3" ? 3 : 1;
+        make_spheres(points, data, axis_count);
         log << " TB09 angular quadrature axes = " << axes << '\n';
     }
     const std::string message = " TB09 NC augmentation read " + path;

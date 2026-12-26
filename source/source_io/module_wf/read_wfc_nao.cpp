@@ -7,8 +7,13 @@
 #include "source_base/tool_title.h" // use title
 #include "source_base/global_function.h" // use READ_VALUE
 
+#include "read_wfc_nao_kvec.h"
+
+#include <cmath>
+#include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace
@@ -127,10 +132,18 @@ bool ModuleIO::read_wfc_nao_spin_populations(const std::string& readin_dir,
     {
         const int nk = nkstot / nspin;
         const int read_type = binary ? 2 : 1;
+        // The name carries no band, component, band-group, variant or explicit
+        // spin block.
+        const int band = 0;
+        const std::string component = "";
+        const int band_group = 0;
+        const std::string variant = "";
+        const int spin = 0;
         for (int ik = 0; ik < nkstot && success; ++ik)
         {
-            const std::string file = ModuleIO::filename_output(readin_dir, "wf", "nao",
-                ik, ik2iktot, nspin, nkstot, read_type, false, gamma_only, -1);
+            const std::string file = ModuleIO::filename_output(readin_dir, "wf", "nao", ik,
+                    ik2iktot, nspin, nkstot, read_type, 0, gamma_only, -1, -1,
+                    band, component, band_group, variant, spin);
             const std::ios_base::openmode mode = binary ? std::ios::in | std::ios::binary : std::ios::in;
             std::ifstream ifs(file.c_str(), mode);
             if (!binary)
@@ -234,6 +247,8 @@ bool ModuleIO::read_wfc_nao(
     const int nkstot,
     const int nspin,
     const bool binary,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_c,
+    const bool strict_kvec,
     const int skip_band,
     const int istep)
 {
@@ -277,6 +292,8 @@ bool ModuleIO::read_wfc_nao(
         psid.zero_out();
     }
 
+    KPointScale scale;
+    bool opened = false;
     // lambda function to read one file
     auto read_one_file = [&](const std::string& ss, 
             std::stringstream& error_message, 
@@ -287,7 +304,8 @@ bool ModuleIO::read_wfc_nao(
         const std::ios_base::openmode mode
             = binary ? (std::ios::in | std::ios::binary) : std::ios::in;
         ifs.open(ss.c_str(), mode);
-        if (!ifs)
+        opened = ifs.is_open();
+        if (!opened)
         {
             error_message << " Can't open file:" << ss << std::endl;
             return false;
@@ -309,27 +327,31 @@ bool ModuleIO::read_wfc_nao(
             return false;
         };
 
+        ModuleBase::Vector3<double> k_file;
         if (!gamma_only)
         {
+            if (kvec_c.size() < static_cast<std::size_t>(nk))
+            {
+                error_message << "Expected " << nk << " Cartesian k-vectors, got " << kvec_c.size() << " while reading "
+                              << ss << std::endl;
+                return false;
+            }
             int ik_file = 0;
-            double kx = 0.0;
-            double ky = 0.0;
-            double kz = 0.0;
             if (!read_record_value(ifs, ik_file, binary))
             {
                 return incomplete_file("the k-point index");
             }
             if (binary)
             {
-                if (!read_binary_value(ifs, kx) || !read_binary_value(ifs, ky)
-                    || !read_binary_value(ifs, kz))
+                if (!read_binary_value(ifs, k_file.x) || !read_binary_value(ifs, k_file.y) ||
+                    !read_binary_value(ifs, k_file.z))
                 {
                     return incomplete_file("the k-point vector");
                 }
             }
             else
             {
-                ifs >> kx >> ky >> kz;
+                ifs >> k_file.x >> k_file.y >> k_file.z;
                 if (!ifs)
                 {
                     return incomplete_file("the k-point vector");
@@ -378,6 +400,10 @@ bool ModuleIO::read_wfc_nao(
             {
                 return incomplete_file("band " + std::to_string(i + 1) + " metadata");
             }
+            if (!gamma_only && (!std::isfinite(ekb(ik, ib_read)) || !std::isfinite(wg(ik, ib_read))))
+            {
+                return incomplete_file("nonfinite band metadata");
+            }
             if (i+1 != ib)
             {
                 error_message << "The band index read in from file do not match the global parameter band index!\n";
@@ -398,13 +424,20 @@ bool ModuleIO::read_wfc_nao(
                     read_wfc_nao_one_data(ifs, ctot[ib_read * nlocal + j]);
                     data_read = static_cast<bool>(ifs);
                 }
-                if (!data_read)
+                const T &coefficient = ctot[ib_read * nlocal + j];
+                if (!data_read ||
+                    (!gamma_only && (!std::isfinite(std::real(coefficient)) || !std::isfinite(std::imag(coefficient)))))
                 {
                     return incomplete_file("band " + std::to_string(i + 1) + " coefficients");
                 }
             }
         }
         ifs.close();
+        if (!gamma_only)
+        {
+            const int ordinal = ik + 1;
+            return check_kpoint(k_file, kvec_c[ik], ss, ordinal, binary, strict_kvec, scale, error_message);
+        }
         return true;
     }; // end read one file
         
@@ -450,117 +483,55 @@ bool ModuleIO::read_wfc_nao(
             //   non-restart TDDFT). Try the step-suffixed g1 layout first,
             //   then fall back to the append-mode fixed-name file.
             // - istep < 0: default read. Append-mode fixed-name file only.
-            std::vector<std::string> candidates;
+
+            // The candidates differ only in the directory and the out_app_flag
+            // used to build the name, so collect those pairs first and build
+            // every name at a single call site.
+            std::vector<std::pair<std::string, int>> specs;
             if (istep > 0)
             {
-                const int suffix_app_flag = 2;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string psi_dir = global_readin_dir + "PSI/";
-                candidates.push_back(ModuleIO::filename_output(psi_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string legacy_dir = global_readin_dir + "WFC/";
-                candidates.push_back(ModuleIO::filename_output(legacy_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
+                specs.push_back(std::make_pair(global_readin_dir, 2));
+                specs.push_back(std::make_pair(psi_dir, 2));
+                specs.push_back(std::make_pair(legacy_dir, 2));
             }
             else if (istep == 0)
             {
-                const int suffix_app_flag = 2;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string psi_dir = global_readin_dir + "PSI/";
-                candidates.push_back(ModuleIO::filename_output(psi_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
                 const std::string legacy_dir = global_readin_dir + "WFC/";
-                candidates.push_back(ModuleIO::filename_output(legacy_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        suffix_app_flag,
-                        gamma_only,
-                        istep));
-                const int append_app_flag = 1;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        append_app_flag,
-                        gamma_only,
-                        istep));
+                specs.push_back(std::make_pair(global_readin_dir, 2));
+                specs.push_back(std::make_pair(psi_dir, 2));
+                specs.push_back(std::make_pair(legacy_dir, 2));
+                specs.push_back(std::make_pair(global_readin_dir, 1));
             }
             else
             {
-                const int append_app_flag = 1;
-                candidates.push_back(ModuleIO::filename_output(global_readin_dir,
-                        "wf",
-                        "nao",
-                        ik,
-                        ik2iktot,
-                        nspin,
-                        nkstot,
-                        read_type,
-                        append_app_flag,
-                        gamma_only,
-                        istep));
+                specs.push_back(std::make_pair(global_readin_dir, 1));
+            }
+
+            std::vector<std::string> candidates(specs.size());
+            // The name carries no band, component, band-group, variant or
+            // explicit spin block.
+            const int band = 0;
+            const std::string component = "";
+            const int band_group = 0;
+            const std::string variant = "";
+            const int spin = 0;
+            for (size_t ic = 0; ic < specs.size(); ++ic)
+            {
+                const std::string& directory = specs[ic].first;
+                const int out_app_flag = specs[ic].second;
+                candidates[ic] = ModuleIO::filename_output(directory, "wf", "nao", ik, ik2iktot,
+                        nspin, nkstot, read_type, out_app_flag, gamma_only, istep, -1,
+                        band, component, band_group, variant, spin);
             }
 
             for (size_t ic = 0; ic < candidates.size(); ++ic)
             {
                 read_success = read_one_file(candidates[ic], error_message, ik, ctot);
-                if (read_success)
+                // Never mask a corrupt or mismatched complex snapshot with a stale alternate.
+                if (read_success || (!gamma_only && opened))
                 {
                     break;
                 }
@@ -614,6 +585,8 @@ template bool ModuleIO::read_wfc_nao<double>(const std::string& global_readin_di
     const int nkstot,
     const int nspin,
     const bool binary,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_c,
+    const bool strict_kvec,
     const int skip_band,
     const int istep);
 
@@ -627,6 +600,8 @@ template bool ModuleIO::read_wfc_nao<float>(const std::string& global_readin_dir
     const int nkstot,
     const int nspin,
     const bool binary,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_c,
+    const bool strict_kvec,
     const int skip_band,
     const int istep);
 
@@ -639,6 +614,8 @@ template bool ModuleIO::read_wfc_nao<std::complex<double>>(const std::string& gl
     const int nkstot,
     const int nspin,
     const bool binary,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_c,
+    const bool strict_kvec,
     const int skip_band,
     const int istep);
 
@@ -652,5 +629,7 @@ template bool ModuleIO::read_wfc_nao<std::complex<float>>(const std::string& glo
     const int nkstot,
     const int nspin,
     const bool binary,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_c,
+    const bool strict_kvec,
     const int skip_band,
     const int istep);

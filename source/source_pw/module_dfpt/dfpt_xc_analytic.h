@@ -42,7 +42,7 @@ class XC_First_Order_Analytic : public XC_First_Order
         const std::vector<int> &func_id,
         const int func_type,
         const std::vector<double> &rho0_r,
-        ModulePW::PW_Basis *pw_rho);
+        ModulePW::PW_Basis *ground_basis);
 
     /// Configured instantiation: ext_params_per_func carries the same
     /// external parameter lists the ground-state init_func would apply
@@ -54,14 +54,15 @@ class XC_First_Order_Analytic : public XC_First_Order
         const std::vector<int> &func_id,
         const int func_type,
         const std::vector<double> &rho0_r,
-        ModulePW::PW_Basis *pw_rho,
+        ModulePW::PW_Basis *ground_basis,
         const std::vector<std::vector<double>> &ext_params_per_func,
         const std::vector<double> &weights);
 
     void set_context(const ModuleBase::Vector3<double> &q_cart) const override;
 
-    void apply(
-        const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const override;
+    void compute_dvxc(
+        const ModulePW::PW_Basis &response_basis, const std::vector<std::complex<double>> &drho_r,
+        std::vector<std::complex<double>> &dvxc_r) const override;
 
   private:
     /// grho_(ipol)[ir] = d rho0 / d r_ipol on the rho grid (real part)
@@ -74,10 +75,11 @@ class XC_First_Order_Analytic : public XC_First_Order
     std::vector<int> func_id_;                    ///< libxc ids, exchange first (XC_Functional order)
     std::vector<std::vector<double>> ext_params_; ///< per-id set_ext_params lists
     std::vector<double> weights_;                 ///< signed per-id combination factors
-    ModulePW::PW_Basis *pw_rho_ = nullptr;
+    // Ground-state gradients and kernel fields use the density cutoff.
+    const ModulePW::PW_Basis *ground_basis_ = nullptr;
 
     mutable ModuleBase::Vector3<double> q_cart_; ///< phonon q, ucell::G units (1/lat0)
-    mutable bool q_set_ = false;                 ///< false: apply() behaves as q = 0 (Gamma)
+    mutable bool q_set_ = false;                 ///< false before set_context, implying Gamma
 
     std::vector<std::vector<double>> grho_; ///< [3][nrxx] ground-state gradient
     std::vector<double> k_rr_;              ///< rho-rho kernel field, Ry units

@@ -22,6 +22,16 @@
 class Center2_Orb::Orb11
 {
   public:
+    /// Use the Bessel table spacing for both quadrature and interpolation.
+    Orb11(const Numerical_Orbital_Lm& nA_in,
+          const Numerical_Orbital_Lm& nB_in,
+          const RadialBesselTable& bessel_table,
+          const ORB_gaunt_table& MGT_in)
+        : nA(nA_in), nB(nB_in), psb_(bessel_table.table), MGT(MGT_in), dr_(bessel_table.dr)
+    {
+    }
+
+    /// Standalone tables only carry the product dr * dk.
     Orb11(const Numerical_Orbital_Lm& nA_in,
           const Numerical_Orbital_Lm& nB_in,
           const ModuleBase::Sph_Bessel_Recursive::D2* psb,
@@ -59,7 +69,9 @@ class Center2_Orb::Orb11
 
     static void build_radial_tables(const std::vector<Orb11*>& orbitals,
                                     const bool use_gpu,
-                                    double* shared_values);
+                                    double* shared_values,
+                                    const int rank,
+                                    const int size);
     const double* radial_values(const int l, const int rmesh, const bool derivative) const;
     template <typename T> std::vector<T> contract_angular(const std::vector<T> &components) const;
 
@@ -75,13 +87,7 @@ class Center2_Orb::Orb11
     std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> radial_storage_;
     std::size_t radial_offset_ = 0;
 
-    // NOTE: the following variable is introduced during refactoring in order
-    // to decouple this class with ORB_table_phi. Before, MOT.dr is widely
-    // used by this class. MOT.dr, however, is in fact ORB.dR, which is in
-    // turn lcao_dr, one of the four parameters that define the two-center
-    // integration grid. This parameter is usually not set and defaults to
-    // 0.01.
-    const double dr_ = 0.01;
+    const double dr_ = radial_step(psb_, nA);
 };
 
 // this->Table_r[LAB][ir]

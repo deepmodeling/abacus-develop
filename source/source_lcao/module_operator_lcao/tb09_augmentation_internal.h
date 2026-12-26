@@ -80,6 +80,8 @@ struct TB09Augmentation::Impl
 
     void project_all(const HContainer<double> &density, const HContainer<double> *down);
     void reduce_packed();
+    void symmetrize();
+    void mix_collinear_step(Charge_Mixing *mixer, int history_before, double beta, double beta_mag);
     void integrate_owned();
     double one_center_gradient() const;
     void scatter_all(HContainer<double> &h, int spin);

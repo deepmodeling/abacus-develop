@@ -20,10 +20,6 @@ ENV TERM=xterm-256color \
     OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_btl_vader_single_copy_mechanism=none
     # The above environment variables are for using OpenMPI in Docker.
 
-RUN git clone https://github.com/llohse/libnpy.git && \
-    cp libnpy/include/npy.hpp /usr/local/include && \
-    rm -r libnpy
-
 RUN wget https://download.pytorch.org/libtorch/cpu/libtorch-cxx11-abi-shared-with-deps-2.0.0%2Bcpu.zip \
         --quiet -O libtorch.zip && \
     unzip -q libtorch.zip -d /opt && rm libtorch.zip

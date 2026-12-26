@@ -25,6 +25,24 @@ namespace
 using Vec = ModuleBase::Vector3<double>;
 using detail::Tb09SphereFunctional;
 
+// Check the integer indices used by the spin kernels and BLAS before multiplying.
+void validate_sphere(const Sphere &sphere, int nproj, int nspin, std::size_t occupation_size)
+{
+    if ((nspin != 1 && nspin != 2 && nspin != 4) || nproj <= 0 ||
+        nproj > std::numeric_limits<int>::max() / nspin / nproj ||
+        sphere.core.size() > std::numeric_limits<std::size_t>::max() / nproj)
+    {
+        throw std::invalid_argument("Invalid TB09 spin or projector dimensions");
+    }
+    const std::size_t matrix_size = nspin * nproj * nproj;
+    const std::size_t samples = sphere.core.size() * nproj;
+    if (occupation_size != matrix_size || sphere.phi.size() != samples || sphere.grad.size() != samples ||
+        sphere.lapl.size() != samples)
+    {
+        throw std::invalid_argument("Inconsistent one-center TB09 projector dimensions");
+    }
+}
+
 // The smooth grid and both one-center representations use the same total-density integrand.
 double sphere_gradient_integral(const Sphere &sphere, const std::vector<double> &total_occupation, int nproj)
 {
@@ -79,10 +97,11 @@ struct Tb09SphereWorkspace
 
     Tb09SphereWorkspace()
     {
-        exchange.initialize(XC_MGGA_X_TB09, "Libxc failed to initialize TB09 exchange");
-        correlation.initialize(XC_LDA_C_PW, "Libxc failed to initialize PW92 LDA correlation");
-        pbe_exchange.initialize(XC_GGA_X_PBE, "Could not initialize PBE exchange for one-center XC");
-        pbe_correlation.initialize(XC_GGA_C_PBE, "Could not initialize PBE correlation for one-center XC");
+        exchange.initialize(XC_MGGA_X_TB09, "Libxc failed to initialize TB09 exchange", XC_UNPOLARIZED);
+        correlation.initialize(XC_LDA_C_PW, "Libxc failed to initialize PW92 LDA correlation", XC_UNPOLARIZED);
+        pbe_exchange.initialize(XC_GGA_X_PBE, "Could not initialize PBE exchange for one-center XC", XC_UNPOLARIZED);
+        pbe_correlation.initialize(
+            XC_GGA_C_PBE, "Could not initialize PBE correlation for one-center XC", XC_UNPOLARIZED);
     }
 
     void resize(std::size_t points, std::size_t projectors, std::size_t matrix_size)
@@ -116,28 +135,10 @@ void add_sphere_xc(
     double sign,
     std::vector<double> &matrix)
 {
-    if (!std::isfinite(c))
-    {
-        throw std::invalid_argument("TB09 requires a finite c");
-    }
-    if (nproj <= 0)
-    {
-        throw std::invalid_argument("One-center TB09 needs a positive projector count");
-    }
     const std::size_t projectors = static_cast<std::size_t>(nproj);
     const std::size_t count = sphere.core.size();
     const std::size_t maximum_size = std::numeric_limits<std::size_t>::max();
-    if (projectors > maximum_size / projectors || count > maximum_size / projectors)
-    {
-        throw std::invalid_argument("One-center TB09 dimensions overflow the workspace size");
-    }
     const std::size_t matrix_size = projectors * projectors;
-    const std::size_t sphere_size = count * projectors;
-    if (occupation.size() != matrix_size || matrix.size() != matrix_size || sphere.phi.size() != sphere_size ||
-        sphere.grad.size() != sphere_size || sphere.lapl.size() != sphere_size)
-    {
-        throw std::invalid_argument("Inconsistent one-center TB09 projector dimensions");
-    }
     if (count == 0)
     {
         return;
@@ -322,6 +323,8 @@ double sphere_gradient_correction(
     const std::vector<double> &total_occupation,
     int nproj)
 {
+    validate_sphere(ae, nproj, 1, total_occupation.size());
+    validate_sphere(ps, nproj, 1, total_occupation.size());
     const double ae_integral = sphere_gradient_integral(ae, total_occupation, nproj);
     const double ps_integral = sphere_gradient_integral(ps, total_occupation, nproj);
     return ae_integral - ps_integral;
@@ -336,6 +339,13 @@ void add_sphere_correction(
     double c,
     std::vector<double> &matrix)
 {
+    // Validate both tables before accumulating either term into the output.
+    validate_sphere(ae, nproj, nspin, occupation.size());
+    validate_sphere(ps, nproj, nspin, occupation.size());
+    if (!std::isfinite(c) || matrix.size() != occupation.size())
+    {
+        throw std::invalid_argument("TB09 requires finite c and matching occupation and correction matrices");
+    }
     if (nspin == 1)
     {
         add_sphere_xc(ae, occupation, nproj, c, 1.0, matrix);
