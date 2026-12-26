@@ -71,6 +71,19 @@ addtest(
           ../pseudo.cpp)
 
 addtest(
+  TARGET MODULE_CELL_read_pp_upf201_so_test
+  LIBS base device
+  SOURCES test_read_pp_upf201_so.cpp
+          ../atom_pseudo.cpp
+          ../pseudo.cpp
+          ../read_pp.cpp
+          ../read_pp_complete.cpp
+          ../read_pp_upf201.cpp
+          ../read_pp_upf100.cpp
+          ../read_pp_vwr.cpp
+          ../read_pp_blps.cpp)
+
+addtest(
   TARGET MODULE_CELL_index_test
   LIBS base device
   SOURCES test_cell_index.cpp ../cell_index.cpp)
