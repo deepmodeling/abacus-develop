@@ -7,7 +7,7 @@
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/truncated_func.h"
 #include "source_cell/atom_pseudo.h"
 #include "source_cell/atom_spec.h"
