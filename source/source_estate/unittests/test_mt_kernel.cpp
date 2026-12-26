@@ -20,7 +20,7 @@ TEST(MtKernel, SlabZeroAndNormalModes)
         slab.normal[axis] = 1.0;
         const Vector3<double> zero;
         const mt::SlabScreen origin = mt::slab_screen(zero, slab);
-        EXPECT_DOUBLE_EQ(origin.value, ModuleBase::PI * 400.0);
+        EXPECT_DOUBLE_EQ(origin.value, -ModuleBase::PI * 400.0);
         EXPECT_DOUBLE_EQ(origin.strain_factor, 0.0);
         for (int n = 1; n < 6; ++n)
         {

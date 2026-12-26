@@ -65,7 +65,9 @@ SlabScreen slab_screen(const ModuleBase::Vector3<double>& g, const unitcell::Sla
     const double radius = slab.length * 0.5;
     if (g2 == 0.0)
     {
-        return {ModuleBase::e2 * ModuleBase::TWO_PI * radius * radius, 0.0};
+        // The charged-plane reference is zero at the source. Integrating
+        // -2 pi |z| from -L/2 to L/2 gives -pi L^2/2 before conversion to Ry.
+        return {-ModuleBase::e2 * ModuleBase::TWO_PI * radius * radius, 0.0};
     }
 
     const double gn = g * slab.normal;

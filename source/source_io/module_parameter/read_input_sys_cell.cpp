@@ -54,13 +54,14 @@ Available options are:
 
 Both MT options support PW and LCAO KS-DFT, nspin 1 or 2, SCF and fixed-cell relax in vacuum. E_mt includes the ionic, electronic and mixed image terms. Each open length L must be at least twice the extent of the charge distribution. The minimum-image ionic span is only a lower bound. Increase the vacuum and density cutoff to check convergence. The molecular kernel uses erf(alpha*r)/r with alpha = 7/min(L) in atomic units.
 
-For mt_2d the planar interaction in Hartree units is 2*pi*(L/2-|z|)/A for |z| <= L/2, with area A. Relative to the charged-plane zero used by pcc_2d, subtract pi*L*Q^2/(2*A) Hartree from the energy and add pi*L*Q/A Hartree to electron potentials or eigenvalues for net charge Q in units of e. A charged sheet has a physical electric field in vacuum. A neutral polar sheet can have two different vacuum plateaus.
+For mt_2d the planar interaction is -2*pi*|z|/A in Hartree atomic units for |z| <= L/2, where A is the periodic area and L is the open length. The potential of a charged plane vanishes on the plane, as in pcc_2d. The reported energy, electron potential, eigenvalues and in-plane stress already use this reference. A charged sheet has a physical electric field in vacuum. A neutral polar sheet can have two different vacuum plateaus.
 
 The PCC correction folds at the midpoint of the largest gap between periodic ionic projections along each cell axis for pcc_0d or along the open axis for pcc_2d. Tied largest gaps produce a warning because the selected gap may depend on the cell origin. Check energy and force convergence with vacuum size and keep the electron density and any dielectric transition small near the fold planes.
 
 pcc_0d and pcc_2d contribute to the energy, the potential and the fixed-cell forces; the correction energy is printed as E_pcc. They require CPU KS-DFT (esolver_type ksdft) with basis_type pw or lcao, calculation scf or relax, and nspin 1 or 2, without efield_flag, gate_flag, cal_stress, DFT-1/2, deepks output or dm_to_rho. With imp_sol=2, pcc_0d and pcc_2d support SCF energies, forces and fixed-cell relax; imp_sol=1 is not supported.
 
 MT follows G. J. Martyna and M. E. Tuckerman, J. Chem. Phys. 110, 2810 (1999), doi:10.1063/1.477923.
+For the periodic background and the vacuum field of a charged sheet see M. J. Rutter, Electron. Struct. 3, 015002 (2021), doi:10.1088/2516-1075/abeda2. ABACUS selects the source-plane reference above for both slab corrections.
 Theory: G. Makov and M. C. Payne, Phys. Rev. B 51, 4014 (1995); PCC: O. Andreussi and N. Marzari, Phys. Rev. B 90, 245101 (2014).)";
         item.default_value = "none";
         read_sync_string(input.assume_isolated);

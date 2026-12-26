@@ -117,10 +117,15 @@ TEST_F(PotMtTest, ChargedRectangularGamma)
     check_pair(0.6);
 }
 
-TEST_F(PotMtTest, GaussianSheetEnergyPotentialAndStress)
+class GaussianSheetTest : public PotMtTest, public testing::WithParamInterface<double>
+{
+};
+
+TEST_P(GaussianSheetTest, ChargedPlaneReference)
 {
     const double height = 5.0 * std::sqrt(3.0);
-    const ModuleBase::Matrix3 lattice(10, 0, 0, -5, height, 0, 0, 0, 20);
+    const double length = GetParam();
+    const ModuleBase::Matrix3 lattice(10, 0, 0, -5, height, 0, 0, 0, length);
     initialize(lattice, false);
     atom.ncpp.zv = 0.0;
     charge.nspin = 2;
@@ -152,8 +157,10 @@ TEST_F(PotMtTest, GaussianSheetEnergyPotentialAndStress)
     stress(2, 2) = 1.0;
     correction.cal_v_eff(&charge, &cell, v);
     correction.correct_stress(stress);
-    const double energy = 2.0 * PI / area * (10.0 - 2.0 * std::sqrt(2.0 * b / PI));
-    const double potential = 4.0 * PI / area * (10.0 - 2.0 * std::sqrt(b / PI));
+    // Integrate -2 pi |z|/A against the Gaussian and its self-convolution.
+    // These isolated limits must be independent of the vacuum length.
+    const double energy = -4.0 * PI / area * std::sqrt(2.0 * b / PI);
+    const double potential = -8.0 * PI / area * std::sqrt(b / PI);
     EXPECT_NEAR(correction.get_energy() + periodic_energy, energy, 1.e-9);
     EXPECT_NEAR(v(0, 0) + periodic_potential, potential, 1.e-9);
     EXPECT_DOUBLE_EQ(v(0, 0), v(1, 0));
@@ -167,7 +174,30 @@ TEST_F(PotMtTest, GaussianSheetEnergyPotentialAndStress)
     localized.correct_stress(local_stress);
     // With no ions the electron potential integral is twice the energy.
     EXPECT_NEAR(local_stress(0, 0), -stress(0, 0), 1.e-12);
+
+    // Change only the zero mode, distributing one electron increment
+    // uniformly over the grid and both spin channels.
+    const double step = 1.e-4;
+    double mean_potential = 0.0;
+    for (int ir = 0; ir < basis.nrxx; ++ir)
+    {
+        mean_potential += v(0, ir) / basis.nxyz;
+        rho[ir] += 0.5 * step / cell.omega;
+    }
+    v.zero_out();
+    correction.cal_v_eff(&charge, &cell, v);
+    const double plus = correction.get_energy();
+    for (double& value : rho)
+    {
+        value -= step / cell.omega;
+    }
+    v.zero_out();
+    correction.cal_v_eff(&charge, &cell, v);
+    const double derivative = (plus - correction.get_energy()) / (2.0 * step);
+    EXPECT_NEAR(derivative, mean_potential, 1.e-9);
 }
+
+INSTANTIATE_TEST_SUITE_P(Vacuum, GaussianSheetTest, testing::Values(20.0, 24.0));
 
 TEST_F(PotMtTest, RejectInvalidCells)
 {
