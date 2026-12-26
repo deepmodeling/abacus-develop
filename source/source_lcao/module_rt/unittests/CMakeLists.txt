@@ -40,3 +40,8 @@ addtest(
           ../../../source_lcao/module_op/pos_op_csr.cpp
           ../../../source_cell/soc.cpp
           ${SNAP_PSIBETA_CUDA_TEST_SOURCES})
+
+addtest(
+  TARGET MODULE_LCAO_tddft_fixed_occupied_set
+  LIBS parameter base device
+  SOURCES test_fixed_occupied_set.cpp ../fixed_occupied_set.cpp)

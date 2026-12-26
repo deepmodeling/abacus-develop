@@ -975,6 +975,7 @@ OBJS_LCAO=evolve_elec.o\
       evolve_psi.o\
       band_energy.o\
       middle_hamilt.o\
+      fixed_occupied_set.o\
       norm_psi.o\
       propagator.o\
       propagator_cn2.o\
