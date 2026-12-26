@@ -21,20 +21,20 @@ add_library(
   glob_fn_ddotreal.cpp
   global_variable.cpp
   intarray.cpp
-  math_integral.cpp
-  math_lebedev_laikov.cpp
-  math_polyint.cpp
-  math_sphbes.cpp
-  math_erf_complex.cpp
-  math_ylmreal.cpp
-  math_bspline.cpp
-  math_chebyshev.cpp
+  module_math/math_integral.cpp
+  module_math/math_lebedev_laikov.cpp
+  module_math/math_polyint.cpp
+  module_math/math_sort.cpp
+  module_math/math_sphbes.cpp
+  module_math/math_erf_complex.cpp
+  module_math/math_ylmreal.cpp
+  module_math/math_bspline.cpp
+  module_math/math_chebyshev.cpp
   mathzone_add1.cpp
   matrix.cpp
   matrix3.cpp
   memory_budget.cpp
   memory_recorder.cpp
-  mymath.cpp
   opt_cg.cpp
   opt_dcsrch.cpp
   opt_tn.cpp
@@ -109,6 +109,7 @@ if(BUILD_TESTING)
     SOURCES test/test_basis_flattened_indexing.cpp basis_flattened_indexing.cpp
             parallel_blkcyc.cpp element_basis_index.cpp)
   add_subdirectory(unittests)
+  add_subdirectory(module_math/unittests)
   # TODO: classify the serial and parallel tests
   if(ENABLE_MPI)
     add_test(
