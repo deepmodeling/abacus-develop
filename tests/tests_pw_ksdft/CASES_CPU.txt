@@ -130,3 +130,5 @@ dfpt_si_g
 dfpt_si_g_symm
 scf_ppcg_si
 scf_ppcg_uspp_fe_20bands
+scf_rvv10_pbe
+scf_rvv10_libxc

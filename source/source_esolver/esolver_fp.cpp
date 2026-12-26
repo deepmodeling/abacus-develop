@@ -18,6 +18,7 @@
 #include "source_base/module_parallel/para_tag.h"
 #include "source_base/module_parallel/para_world.h"
 #include "source_estate/write_init.h"              // write_chg_init, write_pot_init
+#include "source_hamilt/module_vdw/rvv10_kernel.h"
 #include "source_hamilt/module_xc/xc_functional.h" // mohan 20251005
 #include "source_io/module_ctrl/ctrl_output_fp.h"
 #include "source_pw/module_pwdft/setup_pwrho.h" // mohan 20251005
@@ -58,6 +59,10 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
     xc_parameters.exx_erfc_alpha = inp.exx_erfc_alpha;
     xc_parameters.xc_exch_ext = inp.xc_exch_ext;
     xc_parameters.xc_corr_ext = inp.xc_corr_ext;
+    if (inp.vdw_method == "rvv10")
+    {
+        xc_parameters.rvv10_params = {inp.rvv10_b, inp.rvv10_c};
+    }
     XC_Functional::set_runtime_parameters(xc_parameters);
 
     ModuleBase::TITLE("ESolver_FP", "before_all_runners");
@@ -278,6 +283,9 @@ void ESolver_FP::after_all_runners(BaseCell &basecell)
     GlobalV::ofs_running << std::setprecision(16);
     GlobalV::ofs_running << " !FINAL_ETOT_IS " << this->pelec->f_en.etot * ModuleBase::Ry_to_eV << " eV" << std::endl;
     GlobalV::ofs_running << " --------------------------------------------\n\n" << std::endl;
+
+    // the rVV10 transforms hold FFTW plans, which must go before main() cleans up FFTW
+    vdw::release_rvv10_cache();
 }
 
 } // namespace ModuleESolver

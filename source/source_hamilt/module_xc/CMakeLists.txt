@@ -29,6 +29,11 @@ if(ENABLE_COVERAGE)
   add_coverage(xc_)
 endif()
 
+# The XC evaluators (v_xc, v_xc_libxc, v_xc_meta) and Stress_Func::stress_gga add rVV10 through this adapter.
+target_sources(
+  xc_ PRIVATE ../module_vdw/nonlocal_xc.cpp ../module_vdw/rvv10_kernel.cpp
+              ../module_vdw/rvv10_table.cpp ../module_vdw/rvv10_half_sphere.cpp)
+
 if(BUILD_TESTING)
   if(ENABLE_MPI)
     if(ENABLE_LIBXC)

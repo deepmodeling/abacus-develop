@@ -38,6 +38,7 @@ struct XCFunctionalParameters
     std::vector<std::string> exx_erfc_alpha = {"default"};
     std::vector<double> xc_exch_ext;
     std::vector<double> xc_corr_ext;
+    std::vector<double> rvv10_params; ///< b and C of rVV10 (vdw_method rvv10); empty when rVV10 is not used
 };
 
 class XC_Functional
@@ -544,9 +545,6 @@ class XC_Functional
         double &v1cup,
         double &v1cdw,
         double &v2c);
-
-    // static void ggac_spin(double rho, double zeta, double grho, double &sc,
-    //   double &v1cup, double &v1cdw, double &v2c);
 
     static void pbec_spin(
         double rho,

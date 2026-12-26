@@ -55,6 +55,7 @@ void XC_Functional::ScopedType::restore() noexcept
     XC_Functional::runtime_parameters.exx_erfc_alpha.swap(runtime_parameters_.exx_erfc_alpha);
     XC_Functional::runtime_parameters.xc_exch_ext.swap(runtime_parameters_.xc_exch_ext);
     XC_Functional::runtime_parameters.xc_corr_ext.swap(runtime_parameters_.xc_corr_ext);
+    XC_Functional::runtime_parameters.rvv10_params.swap(runtime_parameters_.rvv10_params);
     XC_Functional::scaling_factor_xc.swap(scaling_factor_xc_);
 }
 

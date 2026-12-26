@@ -343,7 +343,6 @@ struct Input_para
     bool td_vext = false;                        ///< add extern potential or not
     int td_vg_nl = 2;                            ///< Nonlocal electromagnetic coupling in PW velocity gauge.
     bool td_nl_motion = true;                    ///< Include atomic velocity phases in PW nonlocal projectors.
-    // std::string td_vext_dire = "1";   ///< vext direction
     std::vector<int> td_vext_dire = {1}; ///< vector of vext direction
 
     bool init_vecpot = false;              ///< initialize the vector potential, though file or integral
@@ -405,7 +404,6 @@ struct Input_para
     std::vector<int> td_supsine_tend = {1000};
 
     bool ocp = false;
-    // std::string ocp_set = "";
     std::vector<double> ocp_kb = {}; ///< OCP kb values
 
     // ==============   #Parameters (10.lr-tddft) ===========================
@@ -669,6 +667,8 @@ struct Input_para
     std::string vdw_cn_thr_unit = "Bohr";                   ///< unit of cn_thr, Bohr or Angstrom
     std::string vdw_d4_xc = "default";                      ///< functional name passed to DFT-D4
     std::string vdw_d4_model = "d4";                        ///< DFT-D4 dispersion model (d4 or d4s)
+    double rvv10_b = 6.3;                                   ///< rVV10 parameter b
+    double rvv10_c = 0.0093;                                ///< rVV10 parameter C
     ModuleBase::Vector3<int> vdw_cutoff_period = {3, 3, 3}; ///< periods of periodic structure
 
     // ==============   #Parameters (15.exx) ====================

@@ -1,0 +1,3 @@
+Test cell-relax with rVV10 nonlocal correlation (SnTe), rPW86-PBE from libxc; energy, force, stress in LCAO.
+System Sn1/Te1 (2 atoms); calc=cell-relax, relax_nmax=1, vdw=rvv10, fixed_axes=c, force, stress, ecutwfc=10, Monkhorst-Pack 2x2x1.
+Files - refs: result.ref.
