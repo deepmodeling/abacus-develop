@@ -89,6 +89,7 @@ scf_cg_float
 scf_dfthalf
 scf_kspacing_shift_4f
 scf_bpcg_kpar_bndpar_ocp
+scf_scan_bpcg_kpar_bndpar
 scf_uspp_bpcg
 scf_uspp_pchg_wfc
 scf_scan_nlcc_upf201
