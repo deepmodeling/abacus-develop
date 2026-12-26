@@ -28,17 +28,14 @@ void toW90_LCAO::initialize_orb_table(const UnitCell& ucell)
     const double dr = orb_.get_dR();
     const double dk = orb_.get_dk();
     const int kmesh = orb_.get_kmesh() * 4 + 1;
-    int Rmesh = static_cast<int>(orb_.get_Rmax() / dr) + 4;
-    Rmesh += 1 - Rmesh % 2;
+    const double trial_cutoff = (mesh_r - 1) * this->dr;
+    const double pair_cutoff = orb_.get_rcutmax_Phi() + trial_cutoff;
+    const double rmax = std::max(orb_.get_Rmax(), pair_cutoff);
 
     const int Lmax = lmax_orb + 1;
     const int Lmax_used = 2 * lmax_orb + 1;
-    Center2_Orb::init_Table_Spherical_Bessel(Lmax_used,
-                                             dr,
-                                             dk,
-                                             kmesh,
-                                             Rmesh,
-                                             psb_);
+    center2_orb11_A.clear();
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
     ModuleBase::Ylm::set_coefficients();
     mgt_.init_Gaunt_CH(Lmax);
     mgt_.init_Gaunt(Lmax);
@@ -430,7 +427,7 @@ void toW90_LCAO::construct_overlap_table_project()
                     0,
                     Center2_Orb::Orb11(orbs[iw2it[orb_index_row]][iw2iL[orb_index_row]][iw2iN[orb_index_row]],
                                        A_orbs[wannier_index][0],
-                                       psb_,
+                                       bessel_table_,
                                        mgt_)));
             }
             else
@@ -451,7 +448,7 @@ void toW90_LCAO::construct_overlap_table_project()
                         tmp_L,
                         Center2_Orb::Orb11(orbs[iw2it[orb_index_row]][iw2iL[orb_index_row]][iw2iN[orb_index_row]],
                                            A_orbs[wannier_index][tmp_L],
-                                           psb_,
+                                           bessel_table_,
                                            mgt_)));
                 }
             }

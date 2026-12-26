@@ -20,6 +20,16 @@
 class Center2_Orb::Orb21
 {
   public:
+    /// Product orbitals inherit the Bessel table and its distance step.
+    Orb21(const Numerical_Orbital_Lm& nA1_in,
+          const Numerical_Orbital_Lm& nA2_in,
+          const Numerical_Orbital_Lm& nB_in,
+          const RadialBesselTable& bessel_table,
+          const ORB_gaunt_table& MGT_in)
+        : nA1(nA1_in), nA2(nA2_in), nB(nB_in), bessel_table_(bessel_table), MGT(MGT_in)
+    {
+    }
+
     Orb21(const Numerical_Orbital_Lm& nA1_in,
           const Numerical_Orbital_Lm& nA2_in,
           const Numerical_Orbital_Lm& nB_in,
@@ -29,7 +39,7 @@ class Center2_Orb::Orb21
     void init_radial_table();
 
     /// Prepare shared product orbitals for direct same-center overlaps at R = 0.
-    /// Each pointer must be non-null and the two factors must share a radial grid over their common range.
+    /// Each pointer must be non-null and the two factors must share a radial mesh over their common range.
     static void prepare_origin(const std::vector<Orb21*>& orbitals);
 
     /// Evaluate all magnetic components directly at R = 0 without a two-center table.
@@ -76,7 +86,7 @@ class Center2_Orb::Orb21
     const Numerical_Orbital_Lm& nA2;
     const Numerical_Orbital_Lm& nB;
 
-    const ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
+    RadialBesselTable bessel_table_;
     const ORB_gaunt_table& MGT;
 
     using ProductOrbitals = std::map<int, Numerical_Orbital_Lm>;
