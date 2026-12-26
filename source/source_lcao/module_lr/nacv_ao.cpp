@@ -41,14 +41,14 @@ ct::Tensor pair_density_ao(
     orbitals.fix_k(0);
     Parallel_Blkcyclic particle_layout;
     Parallel_Blkcyclic hole_layout;
-    const int block_size = px.nb();
 #ifdef __MPI
+    const int block_size = px.nb();
     const int context = px.ictxt();
     LR_Util::setup_2d_division(particle_layout, block_size, naos, nocc, context);
     LR_Util::setup_2d_division(hole_layout, block_size, naos, nvirt, context);
 #else
-    LR_Util::setup_2d_division(particle_layout, block_size, naos, nocc);
-    LR_Util::setup_2d_division(hole_layout, block_size, naos, nvirt);
+    particle_layout.set_serial(naos, nocc);
+    hole_layout.set_serial(naos, nvirt);
 #endif
     const std::size_t particle_size = std::max<std::int64_t>(1, particle_layout.size());
     const std::size_t hole_size = std::max<std::int64_t>(1, hole_layout.size());
