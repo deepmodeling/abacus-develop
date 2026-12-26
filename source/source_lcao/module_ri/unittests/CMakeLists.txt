@@ -47,6 +47,7 @@ if(ENABLE_LCAO)
     SOURCES test_ewald_vq.cpp
             ../ewald_tail_utils.cpp
             ../ewald_mpi_utils.cpp
+            ../ewald_vq_tail_multipole.cpp
             ../gaussian_abfs.cpp
             ../lri_cv.cpp
             ../lri_cv_tools.cpp

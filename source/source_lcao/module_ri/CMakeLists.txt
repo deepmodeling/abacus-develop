@@ -8,6 +8,9 @@ if(ENABLE_LIBRI)
     invmat_ri.cpp
     ewald_tail_utils.cpp
     ewald_mpi_utils.cpp
+    ewald_vq_tail.cpp
+    ewald_vq_tail_multipole.cpp
+    exx_lri_ewald_range.cpp
     lri_cv_tools.cpp
     matrix_orbs11.cpp
     matrix_orbs21.cpp

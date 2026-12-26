@@ -23,7 +23,7 @@
 #include "source_lcao/module_ri/mix_dmk_2d.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_parameter/parameter.h"
-#include "source_lcao/module_ri/exx_lri_ewald_range.hpp"
+#include "source_lcao/module_ri/exx_lri_ewald_range.h"
 
 #include "exx_distribution.h"
 #include <RI/global/Map_Operator-3.h>

@@ -20,7 +20,6 @@ int comm_rank()
     return 0;
 #endif
 }
-
 int comm_size()
 {
 #ifdef __MPI
@@ -31,13 +30,8 @@ int comm_size()
     return 1;
 #endif
 }
-
-void reduce_min_over_ranks(int& value)
-{
-    Parallel_Reduce::reduce_min(value);
-}
-
-TailStats reduce_tail_stats(const TailStats& local)
+void reduce_min_over_ranks(int &value) { Parallel_Reduce::reduce_min(value); }
+TailStats reduce_tail_stats(const TailStats &local)
 {
     TailStats global = local;
     long long production_blocks = static_cast<long long>(local.production_blocks);
@@ -86,12 +80,11 @@ TailStats reduce_tail_stats(const TailStats& local)
     global.coverage_complete = coverage_complete != 0;
     return global;
 }
-
-std::vector<TailKey> distribute_tail_shell_keys(const std::vector<int>& atoms,
-                                                const TailCell& production_period,
-                                                const TailCell& probe_period,
-                                                const int mpi_rank,
-                                                const int mpi_size)
+std::vector<TailKey> distribute_tail_shell_keys(const std::vector<int> &atoms,
+    const TailCell &production_period,
+    const TailCell &probe_period,
+    const int mpi_rank,
+    const int mpi_size)
 {
     if (mpi_rank < 0 || mpi_rank >= mpi_size)
     {
@@ -105,7 +98,7 @@ std::vector<TailKey> distribute_tail_shell_keys(const std::vector<int>& atoms,
     {
         for (const int atom_j : atoms)
         {
-            for (const TailCell& cell : shell_cells)
+            for (const TailCell &cell : shell_cells)
             {
                 const TailKey key{atom_i, atom_j, cell};
                 if (shell_owner(key, mpi_size) == mpi_rank)

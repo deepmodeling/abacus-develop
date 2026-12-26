@@ -174,10 +174,10 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
     // table of k points must hold the complete mesh here.
     if (this->p_kv->kvec_c_full.size() < static_cast<std::size_t>(this->nks0))
     {
-        throw std::runtime_error("Ewald_Vq::init_ions: kvec_c_full holds "
-                                 + std::to_string(this->p_kv->kvec_c_full.size())
-                                 + " k points but the Ewald sum needs the full mesh of "
-                                 + std::to_string(this->nks0) + " k points.");
+        ModuleBase::WARNING_QUIT("Ewald_Vq::init_ions",
+                                 "The table of k points holds " + std::to_string(this->p_kv->kvec_c_full.size())
+                                     + " k points, but the Ewald sum needs the full mesh of "
+                                     + std::to_string(this->nks0) + " k points.");
     }
     for (size_t ik = 0; ik != this->nks0; ++ik)
         this->kvec_c[ik] = this->p_kv->kvec_c_full[ik];
