@@ -8,7 +8,7 @@
 #include "source_base/module_device/memory_op.h"           // memory operations
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
-#include "source_lcao/module_rt/fixed_occupied_set.h"
+#include "source_lcao/module_rt/selected_bands.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
 #include "source_hsolver/kernels/cublasmp_context.h"
@@ -155,11 +155,12 @@ class Evolve_elec
     ~Evolve_elec();
 
   private:
-    static void solve_psi(const std::vector<EijOutputInfo>& eij_output,
-                          const FixedOccupiedSet& occupations,
+    // Returns true only when the trial already supplied the k-space density matrices.
+    static bool solve_psi(const std::vector<EijOutputInfo>& eij_output,
+                          PropagationBands& state,
                           OccupiedLowdinWorkspace& workspace,
                           const Input_para& input,
-                          const int& nks,
+                          std::vector<std::vector<std::complex<double>>>& dmk,
                           hamilt::Hamilt<std::complex<double>>* phm,
                           const Parallel_Blkcyclic& matrix_layout,
                           const Parallel_Blkcyclic& wfc_layout,

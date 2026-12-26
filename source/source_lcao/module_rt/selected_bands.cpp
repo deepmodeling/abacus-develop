@@ -89,38 +89,132 @@ void transfer_columns(const std::vector<int>& bands,
     }
 }
 
-void SelectedBands::pack(const OccupiedBands& bands, const Parallel_Blkcyclic& full, Complex* previous)
+void SelectedBands::bind(const OccupiedBands& bands, const Parallel_Blkcyclic& full, Complex* previous)
 {
     const int count = bands.indices.size();
-    energies.resize(count);
-    if (count == 0)
+    if (!count)
     {
         return;
     }
-    if (wfc.ictxt() != full.ictxt() || wfc.nb() != full.nb()
-        || wfc.nrglb() != full.nrglb() || wfc.ncglb() != count)
+    if (wfc.nrglb() > 0)
     {
-        wfc.set(full.nrglb(), count, full.nb(), full.ictxt());
-        mo.set(count, count, full.nb(), full.ictxt());
+        if (wfc.ictxt() != full.ictxt() || wfc.nb() != full.nb()
+            || wfc.nrglb() != full.nrglb() || wfc.ncglb() != count)
+        {
+            throw std::logic_error("RT propagation layout changed after occupation freeze");
+        }
+        return;
     }
-    const std::size_t size = std::max<std::size_t>(1, wfc.size());
-    left.resize(size);
-    right.resize(size);
-    transfer_columns(bands.indices, full, previous, wfc, left.data(), true);
+    wfc.set(full.nrglb(), count, full.nb(), full.ictxt());
+    mo.set(count, count, full.nb(), full.ictxt());
+    // Frozen indices are strictly increasing. A prefix has identical local
+    // column owners and leading dimensions in the full and compact layouts.
+    leading_ = bands.indices.back() == count - 1;
+    if (!leading_)
+    {
+        trial_.resize(std::max<std::size_t>(1, wfc.size()));
+        energies_.resize(count);
+        transfer_columns(bands.indices, full, previous, wfc, trial_.data(), true);
+        std::copy_n(trial_.data(), wfc.size(), previous);
+    }
 }
 
-void SelectedBands::unpack(const OccupiedBands& bands, const Parallel_Blkcyclic& full, Complex* current, double* ekb)
+Complex* SelectedBands::trial(Complex* current)
 {
-    std::fill_n(current, full.size(), Complex(0));
-    std::fill_n(ekb, full.ncglb(), 0.0);
-    if (!bands.indices.empty())
+    return leading_ ? current : trial_.data();
+}
+
+double* SelectedBands::energies(double* ekb)
+{
+    return leading_ ? ekb : energies_.data();
+}
+
+void SelectedBands::finish_energies(const OccupiedBands& bands, double* ekb) const
+{
+    if (!leading_)
     {
-        transfer_columns(bands.indices, full, current, wfc, right.data(), false);
         for (std::size_t i = 0; i < bands.indices.size(); ++i)
         {
-            ekb[bands.indices[i]] = energies[i];
+            ekb[bands.indices[i]] = energies_[i];
         }
     }
 }
+
+void SelectedBands::density(const OccupiedBands& bands, const Parallel_Blkcyclic& matrix,
+                            Complex* current, Complex* dmk, std::vector<Complex>& weighted)
+{
+    if (bands.indices.empty())
+    {
+        std::fill_n(dmk, matrix.size(), Complex(0));
+        return;
+    }
+    // C F C^H uses the compact column map, including on ranks with no columns.
+    const int n = matrix.nrglb();
+    Complex* c = trial(current);
+    weighted.resize(std::max<std::size_t>(1, wfc.size()));
+    const int rows = wfc.nrloc();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (wfc.size() >= 65536)
 #endif
+    for (int j = 0; j < wfc.ncloc(); ++j)
+    {
+        const double f = bands.weights[wfc.icglb(j)];
+        const std::size_t offset = static_cast<std::size_t>(j) * wfc.desc()[8];
+        for (int i = 0; i < rows; ++i)
+        {
+            weighted[offset + i] = f * c[offset + i];
+        }
+    }
+    ScalapackConnector::gemm('N', 'C', n, n, wfc.ncglb(), 1.0, weighted.data(), 1, 1, wfc.desc(),
+                             c, 1, 1, wfc.desc(), 0.0, dmk, 1, 1, matrix.desc());
+}
+
+void SelectedBands::accept(const OccupiedBands& bands, const Parallel_Blkcyclic& full,
+                           Complex* current, Complex* previous)
+{
+    // Boundary phases act on basis rows, so they also apply to compact history.
+    const std::size_t size = bands.indices.empty() ? 0 : wfc.size();
+    if (size)
+    {
+        std::copy_n(trial(current), size, previous);
+    }
+    const std::size_t keep = leading_ ? size : 0;
+    if (full.size() > keep)
+    {
+        std::fill(current + keep, current + full.size(), Complex(0));
+    }
+    if (!leading_)
+    {
+        transfer_columns(bands.indices, full, current, wfc, trial_.data(), false);
+    }
+}
+#endif
+
+bool PropagationBands::begin(const Input_para& input, int nks, bool use_tensor)
+{
+#ifdef __MPI
+    if (!use_tensor && input.td_orthonormal == "lowdin" && !needs_full_bands(input))
+    {
+        if (selected.empty())
+        {
+            selected.resize(nks);
+        }
+        return true;
+    }
+#endif
+    return false;
+}
+
+void PropagationBands::save(int ik, const Parallel_Blkcyclic& full, std::complex<double>* current,
+                            std::complex<double>* previous, std::size_t size)
+{
+#ifdef __MPI
+    if (!selected.empty())
+    {
+        selected[ik].accept(*occupations.at(ik), full, current, previous);
+        return;
+    }
+#endif
+    std::copy_n(current, size, previous);
+}
 } // namespace module_rt

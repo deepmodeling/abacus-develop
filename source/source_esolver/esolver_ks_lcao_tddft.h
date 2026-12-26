@@ -3,7 +3,7 @@
 #include "esolver_ks.h"
 #include "esolver_ks_lcao.h"
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
-#include "source_lcao/module_rt/fixed_occupied_set.h"
+#include "source_lcao/module_rt/selected_bands.h"
 #include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
@@ -70,7 +70,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     //! Write the electronic-step energy and TD observables after the SCF loop.
     virtual void after_scf(UnitCell &ucell, const int istep, const bool conv_esolver) override;
 
-    //! Wave functions for all local k-points of the last electronic step.
+    //! Accepted wave functions. Occupied-only propagation uses compact prefixes per k point.
     psi::Psi<std::complex<double>> *psi_laststep = nullptr;
 
     //! Hamiltonian for all local k-points of the last electronic step.
@@ -108,13 +108,13 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::shared_ptr<elecstate::TDFieldManager> td_field_manager_;
 
   private:
-    //! Fixed electronic-step origin loaded at restart, independent of field advancement.
-    module_rt::FixedOccupiedSet occupations_;
+    module_rt::PropagationBands propagation_;
     module_rt::OccupiedLowdinWorkspace lowdin_workspace_;
+    //! Fixed electronic-step origin loaded at restart, independent of field advancement.
     int restart_step_ = 0;
 
     //! Apply specified occupations and rebuild band energy, density matrices, and charge density.
-    void weight_dm_rho(const UnitCell &ucell);
+    void weight_dm_rho(const UnitCell &ucell, const bool density_ready);
 };
 
 } // namespace ModuleESolver

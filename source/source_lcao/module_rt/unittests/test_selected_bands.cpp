@@ -1,6 +1,7 @@
 #include "source_lcao/module_rt/selected_bands.h"
 #include "source_lcao/module_rt/solve_propagation.h"
 #include "source_base/parallel_global.h"
+#include "source_base/constants.h"
 #include "source_io/module_parameter/input_parameter.h"
 
 #include <algorithm>
@@ -49,23 +50,74 @@ TEST(SelectedBands, CompactSolveMatchesFullForChangingWidths)
         }
     }
     module_rt::solve_propagation(matrix, full, 6, n, 0.01, s.data(), h.data(), previous.data(), reference.data());
-    module_rt::SelectedBands batch;
+    std::vector<Complex> weighted;
+    std::vector<Complex> density(matrix.size());
     const std::vector<std::vector<int>> sets{{0}, {0, 1, 2}, {1, 3, 4, 5}, {}, {0, 2}};
     for (const std::vector<int>& indices : sets)
     {
         module_rt::OccupiedBands active;
         active.indices = indices;
-        batch.pack(active, full, previous.data());
-        std::vector<double> energies(6, -1);
-        if (!indices.empty())
+        module_rt::SelectedBands batch;
+        for (int band : indices)
         {
-            const int width = indices.size();
-            EXPECT_EQ(batch.wfc.ncglb(), width);
-            module_rt::solve_propagation(matrix, batch.wfc, width, n, 0.01, s.data(), h.data(),
-                                         batch.left.data(), batch.right.data());
-            std::fill(batch.energies.begin(), batch.energies.end(), 3.0);
+            active.weights.push_back(0.125 * (band + 1));
         }
-        batch.unpack(active, full, current.data(), energies.data());
+        std::vector<Complex> history(previous);
+        batch.bind(active, full, history.data());
+        const std::vector<Complex> frozen(history);
+        std::vector<double> energies(6, 0.0);
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            batch.bind(active, full, history.data());
+            if (!indices.empty())
+            {
+                const int width = indices.size();
+                EXPECT_EQ(batch.wfc.ncglb(), width);
+                module_rt::solve_propagation(matrix, batch.wfc, width, n, 0.01, s.data(), h.data(),
+                                             history.data(), batch.trial(current.data()));
+                std::fill_n(batch.energies(energies.data()), width, 3.0);
+            }
+            batch.finish_energies(active, energies.data());
+            batch.density(active, matrix, current.data(), density.data(), weighted);
+            EXPECT_EQ(history, frozen);
+            if (attempt == 0 && !indices.empty())
+            {
+                std::fill_n(batch.trial(current.data()), batch.wfc.size(), Complex(-100));
+            }
+        }
+        batch.accept(active, full, current.data(), history.data());
+        // The next interval must reuse the compact history, even for a gapped set.
+        batch.bind(active, full, history.data());
+        for (int j = 0; j < batch.wfc.ncloc(); ++j)
+        {
+            const int band = indices[batch.wfc.icglb(j)];
+            for (int i = 0; i < batch.wfc.nrloc(); ++i)
+            {
+                const int row = batch.wfc.irglb(i);
+                const Complex phase(0, 0.0025 * (row + 1) / ModuleBase::AU_to_FS);
+                const Complex value = Complex(row + 1, band + 1) * (1.0 - phase) / (1.0 + phase);
+                EXPECT_NEAR(std::abs(history[i + j * batch.wfc.nrloc()] - value), 0.0, 1e-13);
+            }
+        }
+        for (int j = 0; j < matrix.ncloc(); ++j)
+        {
+            const int col = matrix.icglb(j);
+            for (int i = 0; i < matrix.nrloc(); ++i)
+            {
+                const int row = matrix.irglb(i);
+                Complex expected = 0.0;
+                for (int band : indices)
+                {
+                    const double dt = 0.0025 / ModuleBase::AU_to_FS;
+                    const Complex r(0, dt * (row + 1));
+                    const Complex c(0, dt * (col + 1));
+                    const Complex left = Complex(row + 1, band + 1) * (1.0 - r) / (1.0 + r);
+                    const Complex right = Complex(col + 1, band + 1) * (1.0 - c) / (1.0 + c);
+                    expected += 0.125 * (band + 1) * left * std::conj(right);
+                }
+                EXPECT_NEAR(std::abs(density[i + j * matrix.nrloc()] - expected), 0.0, 1e-12);
+            }
+        }
         for (int j = 0; j < full.ncloc(); ++j)
         {
             const int band = full.icglb(j);

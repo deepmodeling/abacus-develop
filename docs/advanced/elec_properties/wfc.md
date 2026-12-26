@@ -52,8 +52,12 @@ SVD. To avoid a broadcast issue observed with oneMKL 2022.1, a grid that
 contains MPI world rank zero away from its origin also uses the grid root
 for this factorization. Other grids remain independent.
 
-The solver propagates only the occupied columns at each k point. Original
-band numbers are preserved. Entries for excluded bands in `eig_occ` have
+Each k point keeps a compact history of its occupied columns in the existing
+wavefunction allocation. Self-consistency iterations reuse the last accepted
+state and build the density matrix directly from the compact trial. Leading
+columns use the original storage. Noncontiguous columns are packed once and
+scattered to the original band positions when the electronic step is accepted.
+Original band numbers are preserved. Entries for excluded bands in `eig_occ` have
 zero energy placeholders. Requesting full wavefunction output (including
 restart snapshots), Eij output, or band-resolved postprocessing restores
 full propagation. In this case excluded columns are normalized individually

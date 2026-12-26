@@ -50,7 +50,7 @@ addtest(
   TARGET MODULE_LCAO_tddft_selected_bands
   LIBS parameter base device
   SOURCES test_selected_bands.cpp ../selected_bands.cpp
-          ../solve_propagation.cpp)
+          ../fixed_occupied_set.cpp ../solve_propagation.cpp)
 add_test(
   NAME MODULE_LCAO_tddft_selected_bands_parallel
   COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
@@ -59,7 +59,7 @@ set_tests_properties(MODULE_LCAO_tddft_selected_bands_parallel
                      PROPERTIES PROCESSORS 4 TIMEOUT 120)
 
 set(OCCUPIED_SOURCES
-    ../occupied_lowdin.cpp ../selected_bands.cpp
+    ../occupied_lowdin.cpp ../selected_bands.cpp ../fixed_occupied_set.cpp
     ../../../source_hsolver/module_linalg/orthonormal_small.cpp
     ../../../source_hsolver/module_linalg/overlap_spectrum.cpp)
 
