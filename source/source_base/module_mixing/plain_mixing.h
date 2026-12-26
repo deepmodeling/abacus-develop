@@ -90,7 +90,7 @@ class Plain_Mixing : public Mixing
     void plain_mix(double* data_new,
                   const double* data_in,
                   const double* data_out,
-                  const int& length,
+                  const size_t& length,
                   std::function<void(double*)> screen)
     {
         this->simple_mix(data_new, data_in, data_out, length, screen);
@@ -98,7 +98,7 @@ class Plain_Mixing : public Mixing
     void plain_mix(std::complex<double>* data_new,
                   const std::complex<double>* data_in,
                   const std::complex<double>* data_out,
-                  const int& length,
+                  const size_t& length,
                   std::function<void(std::complex<double>*)> screen)
     {
         this->simple_mix(data_new, data_in, data_out, length, screen);
@@ -134,7 +134,7 @@ class Plain_Mixing : public Mixing
     void simple_mix(FPTYPE* data_new,
                     const FPTYPE* data_in,
                     const FPTYPE* data_out,
-                    const int& length,
+                    const size_t& length,
                     std::function<void(FPTYPE*)> screen);
 };
 } // namespace Base_Mixing

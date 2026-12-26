@@ -109,90 +109,72 @@ int Pseudopot_upf::read_pseudo_upf201(std::ifstream &ifs, Atom_pseudo& pp)
 
 void Pseudopot_upf::getnameval(std::ifstream& ifs, int& n, std::string* name, std::string* val)
 {
+    bool is_self_closing = false;
+    this->getnameval(ifs, n, name, val, is_self_closing);
+}
+
+void Pseudopot_upf::getnameval(std::ifstream& ifs, int& n, std::string* name, std::string* val, bool& is_self_closing)
+{
     std::string txt;
     std::string word;
+    is_self_closing = false;
+    n = 0;
 
-    // get long txt
-    ifs >> txt;
-    while (ifs >> word)
-    {
-        size_t wl = word.length() - 1;
-        txt = txt + " " + word;
-        if (word.substr(wl, 1) == ">")
-        {
-            break;
+    bool tag_closed = false;
+    if (ifs >> txt) {
+        if (txt.back() == '>') {
+            tag_closed = true;
+        } else {
+            while (ifs >> word) {
+                txt += " " + word;
+                if (word.back() == '>') {
+                    tag_closed = true;
+                    break;
+                }
+            }
         }
     }
+    if (!tag_closed) { return; }
+
+    size_t prev = txt.size() - 1;
+    while (prev > 0 && (txt[prev - 1] == ' ' || txt[prev - 1] == '\t' || txt[prev - 1] == '\r')) { --prev; }
+    is_self_closing = (prev > 0 && txt[prev - 1] == '/');
 
     // count number of parameters according to "="
     size_t pos = 0;
-    n = 0;
-    while (1)
-    {
-        pos = txt.find("=", pos);
-        if (pos == std::string::npos)
-        {
-            break;
-        }
-        pos++;
-        n++;
+    while ((pos = txt.find("=", pos)) != std::string::npos) {
+        ++pos;
+        ++n;
     }
 
     // get name & value
     pos = 0;
-    size_t pos2=0;
-    size_t ll=0;
-    for (int i = 0; i < n; ++i)
-    {
-        pos2 = txt.find("=", pos);
-        for (; pos2 > pos; --pos2) // There may be a space before "=";
-        {
-            if (txt.substr(pos2 - 1, 1) != " ")
-            {
-                break;
-            }
-        }
-        ll = pos2 - pos;
-        name[i] = txt.substr(pos, ll);
+    for (int i = 0; i < n; ++i) {
+        size_t pos2 = txt.find("=", pos);
+        while (pos2 > pos && txt[pos2 - 1] == ' ') { --pos2; }
+        name[i] = txt.substr(pos, pos2 - pos);
         std::string mark;
         bool findmark = false;
-        for (int j = 0; j < 100; ++j) // The mark can be ' or " or .
-        {
+        for (int j = 0; j < 100 && pos2 < txt.size(); ++j) { // The mark can be ' or " or .
             mark = txt.substr(pos2, 1);
-            pos2++;
-            if (mark == "\"" || mark == "\'" || mark == ".")
-            {
-                findmark = true;
-                break;
-            }
+            ++pos2;
+            if (mark == "\"" || mark == "\'" || mark == ".") { findmark = true; break; }
         }
-        if (!findmark)
-        {
+        if (!findmark) {
             ModuleBase::WARNING_QUIT(
-                    "Pseudopot_upf::getnameval",
-                    "The values are not in \' or \". Please improve the program in read_pp_upf201.cpp");
+                "Pseudopot_upf::getnameval",
+                "The values are not in \' or \". Please improve the program in read_pp_upf201.cpp");
         }
         pos = pos2;
         pos2 = txt.find(mark, pos);
-        ll = pos2 - pos;
-        std::string tmpval = txt.substr(pos, ll);
-        tmpval = pseudopot::trim(tmpval);
-        val[i] = tmpval;
+        if (pos2 == std::string::npos) { n = i; return; }
+        std::string tmpval = txt.substr(pos, pos2 - pos);
+        val[i] = pseudopot::trim(tmpval);
         pos = pos2 + 1;
-        for (int j = 0; j < 100; ++j)
-        {
-            if (txt.substr(pos, 1) == " " || txt.substr(pos, 1) == ",")
-            {
-                pos++;
-            }
-            else
-            {
-                break;
-            }
+        for (int j = 0; j < 100 && pos < txt.size(); ++j) {
+            if (txt[pos] == ' ' || txt[pos] == ',') { ++pos; } else { break; }
         }
-        //std::cout<<name[i]<<"=\""<<val[i]<<"\""<<std::endl;
     }
-    return;
 }
 
 void Pseudopot_upf::read_pseudo_upf201_header(std::ifstream& ifs, Atom_pseudo& pp)
@@ -800,128 +782,84 @@ void Pseudopot_upf::read_pseudo_upf201_pswfc(std::ifstream& ifs, Atom_pseudo& pp
     ModuleBase::GlobalFunc::SCAN_END(ifs, "</PP_PSWFC>");
 }
 
-/*
-// only used in paw?
-void Pseudopot_upf::read_pseudo_upf201_fullwfc(std::ifstream& ifs)
+namespace
 {
-    std::string word;
-    std::string name[50];
-    std::string val[50];
-    int nparameter = 0;
-    this->aewfc.create(this->nbeta, this->mesh);
-    this->pswfc.create(this->nbeta, this->mesh);
-    ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, "<PP_FULL_WFC");
-    this->getnameval(ifs, nparameter, name, val);
-    ifs.ignore(150, '>');
-    for (int ib = 0; ib < nbeta; ib++)
-    {
-        // All-electron wavefunctions corresponding to beta functions
-        word = "<PP_AEWFC." + std::to_string(ib + 1);
-        ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, word);
-        ifs.ignore(150, '>');
-        for (int ir = 0; ir < mesh; ir++)
-        {
-            ifs >> this->aewfc(ib, ir);
-        }
-        word = "</PP_AEWFC." + std::to_string(ib + 1) + ">";
-        ModuleBase::GlobalFunc::SCAN_END(ifs, word);
+void update_farthest_pos(std::ifstream& ifs, std::streampos& end_pos)
+{
+    if (ifs.fail()) { return; }
+    const std::streampos pos = ifs.tellg();
+    if (pos != std::streampos(-1) && (end_pos == std::streampos(-1) || (pos - end_pos) > 0)) { end_pos = pos; }
+}
 
-        // Pseudo wavefunctions corresponding to beta functions
-        word = "<PP_PSWFC." + std::to_string(ib + 1);
-        ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, word);
-        ifs.ignore(150, '>');
-        for (int ir = 0; ir < mesh; ir++)
-        {
-            ifs >> this->pswfc(ib, ir);
-        }
-        word = "</PP_PSWFC." + std::to_string(ib + 1) + ">";
-        ModuleBase::GlobalFunc::SCAN_END(ifs, word);
+bool scan_spin_orb_tag(std::ifstream& ifs, const std::string& tag, const std::streampos spin_orb_pos)
+{
+    if (ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, tag, false, false)) { return true; }
+    if (spin_orb_pos != std::streampos(-1)) {
+        ifs.clear();
+        ifs.seekg(spin_orb_pos);
+        return ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, tag, false, true);
     }
-    ModuleBase::GlobalFunc::SCAN_END(ifs, "</PP_FULL_WFC>");
-}*/
+    return false;
+}
+} // namespace
 
 void Pseudopot_upf::read_pseudo_upf201_so(std::ifstream& ifs, Atom_pseudo& pp)
 {
-    std::string word;
-
     const int max_n = 100;
+    std::string word;
     std::string name[max_n];
     std::string val[max_n];
-    int nparameter=0;
+    int nparameter = 0;
 
-    ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, "<PP_SPIN_ORB>");
     pp.jchi = std::vector<double>(pp.nchi, 0.0);
     pp.jjj = std::vector<double>(pp.nbeta, 0.0);
     pp.nn = std::vector<int>(pp.nchi, 0);
 
-    for (int nw = 0; nw < pp.nchi; nw++)
-    {
+    if (!ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, "<PP_SPIN_ORB>")) { return; }
+    const std::streampos spin_orb_pos = ifs.fail() ? std::streampos(-1) : ifs.tellg();
+    std::streampos end_pos = spin_orb_pos;
+
+    for (int nw = 0; nw < pp.nchi; nw++) {
         word = "<PP_RELWFC." + std::to_string(nw + 1);
-        ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, word);
-        this->getnameval(ifs, nparameter, name, val);
-        for (int ip = 0; ip < nparameter; ++ip)
-        {
-            if (name[ip] == "index")
-            {
-            }
-            else if (name[ip] == "els")
-            {
-                pp.els[nw] = val[ip];
-            }
-            else if (name[ip] == "nn")
-            {
-                pp.nn[nw] = atoi(val[ip].c_str());
-            }
-            else if (name[ip] == "lchi")
-            {
-                pp.lchi[nw] = atoi(val[ip].c_str());
-            }
-            else if (name[ip] == "jchi")
-            {
-                pp.jchi[nw] = atof(val[ip].c_str());
-            }
-            else if (name[ip] == "oc")
-            {
-                pp.oc[nw] = atof(val[ip].c_str());
-            }
-            else
-            {
-                std::string warningstr
-                    = name[ip] + " is not read in. Please add this parameter in read_pp_upf201.cpp if needed.";
-                ModuleBase::WARNING("PP_RELWFC reading", warningstr);
+        if (!scan_spin_orb_tag(ifs, word, spin_orb_pos)) { continue; }
+        bool is_self_closing = false;
+        this->getnameval(ifs, nparameter, name, val, is_self_closing);
+        for (int ip = 0; ip < nparameter; ++ip) {
+            if (name[ip] == "index") {
+            } else if (name[ip] == "els") { pp.els[nw] = val[ip];
+            } else if (name[ip] == "nn") { pp.nn[nw] = atoi(val[ip].c_str());
+            } else if (name[ip] == "lchi") { pp.lchi[nw] = atoi(val[ip].c_str());
+            } else if (name[ip] == "jchi") { pp.jchi[nw] = atof(val[ip].c_str());
+            } else if (name[ip] == "oc") { pp.oc[nw] = atof(val[ip].c_str());
+            } else {
+                ModuleBase::WARNING("PP_RELWFC reading",
+                    name[ip] + " is not read in. Please add this parameter in read_pp_upf201.cpp if needed.");
             }
         }
-        word = "</PP_RELWFC." + std::to_string(nw + 1) + ">";
-        ModuleBase::GlobalFunc::SCAN_END(ifs, word);
+        if (!is_self_closing) { ModuleBase::GlobalFunc::SCAN_END(ifs, "</PP_RELWFC." + std::to_string(nw + 1) + ">"); }
+        update_farthest_pos(ifs, end_pos);
     }
 
-    for (int nb = 0; nb < pp.nbeta; nb++)
-    {
+    for (int nb = 0; nb < pp.nbeta; nb++) {
         word = "<PP_RELBETA." + std::to_string(nb + 1);
-        ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, word);
-        this->getnameval(ifs, nparameter, name, val);
-        for (int ip = 0; ip < nparameter; ++ip)
-        {
-            if (name[ip] == "index")
-            {
-            }
-            else if (name[ip] == "lll")
-            {
-                pp.lll[nb] = atoi(val[ip].c_str());
-            }
-            else if (name[ip] == "jjj")
-            {
-                pp.jjj[nb] = atof(val[ip].c_str());
-            }
-            else
-            {
-                std::string warningstr
-                    = name[ip] + " is not read in. Please add this parameter in read_pp_upf201.cpp if needed.";
-                ModuleBase::WARNING("PP_RELBETA reading", warningstr);
+        if (!scan_spin_orb_tag(ifs, word, spin_orb_pos)) { continue; }
+        bool is_self_closing = false;
+        this->getnameval(ifs, nparameter, name, val, is_self_closing);
+        for (int ip = 0; ip < nparameter; ++ip) {
+            if (name[ip] == "index") {
+            } else if (name[ip] == "lll") { pp.lll[nb] = atoi(val[ip].c_str());
+            } else if (name[ip] == "jjj") { pp.jjj[nb] = atof(val[ip].c_str());
+            } else {
+                ModuleBase::WARNING("PP_RELBETA reading",
+                    name[ip] + " is not read in. Please add this parameter in read_pp_upf201.cpp if needed.");
             }
         }
-        word = "</PP_RELBETA." + std::to_string(nb + 1) + ">";
-        ModuleBase::GlobalFunc::SCAN_END(ifs, word);
+        if (!is_self_closing) { ModuleBase::GlobalFunc::SCAN_END(ifs, "</PP_RELBETA." + std::to_string(nb + 1) + ">"); }
+        update_farthest_pos(ifs, end_pos);
+    }
+    if (end_pos != std::streampos(-1)) {
+        ifs.clear();
+        ifs.seekg(end_pos);
     }
     ModuleBase::GlobalFunc::SCAN_END(ifs, "</PP_SPIN_ORB>");
 }
