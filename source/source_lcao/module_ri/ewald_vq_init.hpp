@@ -30,12 +30,11 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "ewald_gamma_g0.h"
+#include "ewald_tail_utils.h"
 
 template<typename Tdata>
 Ewald_Vq<Tdata>::Ewald_Vq(){}
-
-template<typename Tdata>
-Ewald_Vq<Tdata>::~Ewald_Vq(){}
 
 template <typename Tdata>
 void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
@@ -48,7 +47,8 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
                            std::shared_ptr<ORB_gaunt_table> MGT_in,
                            const double &ccp_rmesh_times_in,
                            const double &kmesh_times_in,
-                           const int abfs_Lmax_in)
+                           const int abfs_Lmax_in,
+                           const Exx_Info_RI& info)
 {
     ModuleBase::TITLE("Ewald_Vq", "init");
     ModuleBase::timer::start("Ewald_Vq", "init");
@@ -60,12 +60,30 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
     this->ccp_rmesh_times = ccp_rmesh_times_in;
     this->abfs_Lmax = abfs_Lmax_in;
     this->coulomb_param = coulomb_param_in;
+    // The width of the Gaussian and the mode of the tail check are set by the
+    // exchange term and by the fixed settings of the check.
+    this->ewald_lambda = info.ewald_lambda;
+    this->tail_mode_ = EwaldVqDetail::parse_tail_mode(EwaldVqDetail::tail_settings().mode);
+    this->p_info_ri = &info;
+    this->abfs = abfs_in;
+    this->abfs_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(abfs_in);
+    // The sum of the Fock alpha scales the analytic multipole blocks.
+    this->bare_multipole_scale = EwaldVqDetail::fock_alpha_sum(this->coulomb_param);
 
     this->g_lcaos = this->init_gauss(lcaos_in);
     this->g_abfs = this->init_gauss(abfs_in);
+    // In the adaptive modes the exact radial mesh of the auxiliary basis is
+    // enlarged so that the bare and the Gaussian pair ranges coincide.
+    double exact_ccp_rmesh_times = this->ccp_rmesh_times;
+    if (EwaldVqDetail::uses_adaptive_realspace_range(this->tail_mode_))
+    {
+        exact_ccp_rmesh_times = EwaldVqDetail::adaptive_exact_rmesh_times(this->ccp_rmesh_times,
+                                                                           Exx_Abfs::Construct_Orbs::get_Rcut(lcaos_in),
+                                                                           Exx_Abfs::Construct_Orbs::get_Rcut(abfs_in));
+    }
     this->g_abfs_ccp = Conv_Coulomb_Pot_K::cal_orbs_ccp(this->g_abfs,
                                                         this->coulomb_param,
-                                                        this->ccp_rmesh_times);
+                                                        exact_ccp_rmesh_times);
     this->multipole = Exx_Abfs::Construct_Orbs::get_multipole(abfs_in);
     this->s_second_moment.clear();
     this->s_second_moment.resize(abfs_in.size());
@@ -94,6 +112,7 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
     }
     this->lcaos_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(lcaos_in);
     this->g_lcaos_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->g_lcaos);
+    this->g_abfs_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->g_abfs);
     this->g_abfs_ccp_rcut = Exx_Abfs::Construct_Orbs::get_Rcut(this->g_abfs_ccp);
 
     const ModuleBase::Element_Basis_Index::Range range_abfs = ModuleBase::Element_Basis_Index::construct_range(abfs_in);
@@ -151,6 +170,15 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
     this->list_A0_pair_k = list_As_Vq_atoms.first;
     this->list_A1_pair_k = list_As_Vq_atoms.second[0];
 
+    // The Fourier sum of the Ewald method runs over the full mesh, so the
+    // table of k points must hold the complete mesh here.
+    if (this->p_kv->kvec_c_full.size() < static_cast<std::size_t>(this->nks0))
+    {
+        ModuleBase::WARNING_QUIT("Ewald_Vq::init_ions",
+                                 "The table of k points holds " + std::to_string(this->p_kv->kvec_c_full.size())
+                                     + " k points, but the Ewald sum needs the full mesh of "
+                                     + std::to_string(this->nks0) + " k points.");
+    }
     for (size_t ik = 0; ik != this->nks0; ++ik)
         this->kvec_c[ik] = this->p_kv->kvec_c_full[ik];
 
@@ -163,6 +191,9 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
 
     ModuleBase::timer::end("Ewald_Vq", "init_ions");
 }
+
+template<typename Tdata>
+Ewald_Vq<Tdata>::~Ewald_Vq(){}
 
 template <typename Tdata>
 double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list,

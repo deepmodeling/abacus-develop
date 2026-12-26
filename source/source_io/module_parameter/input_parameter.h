@@ -671,8 +671,7 @@ struct Input_para
     std::string vdw_d4_model = "d4";                        ///< DFT-D4 dispersion model (d4 or d4s)
     ModuleBase::Vector3<int> vdw_cutoff_period = {3, 3, 3}; ///< periods of periodic structure
 
-    // ==============   #Parameters (15.exx) ====================
-    // ==========================================================
+    // =================   #Parameters (15.exx)  =================
     //  exx
     //  Peize Lin add 2018-06-20
     // ==========================================================
@@ -687,6 +686,7 @@ struct Input_para
     int exx_hybrid_step = 100;                              ///< the maximal electronic iteration number in
                                                             ///< the evaluation of Fock exchange
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
+    double exx_ewald_lambda = 1.0;               ///< Gaussian decay coefficient for Ewald full Coulomb in RI-EXX
     std::string exx_real_number = "default";                ///< exx calculated in real or complex
     std::string device_exx = "cpu";                        ///< computing device for LCAO EXX tensor contractions
     double exx_pca_threshold = 0.0001;                      ///< threshold to screen on-site ABFs in exx

@@ -170,7 +170,7 @@ void Exx_LRI<Tdata>::rebuild_coulomb(const UnitCell& ucell, const LCAO_Orbitals&
             const int evq_abfs_Lmax = this->abfs_Lmax_;
             object.evq.init(ucell, orb, this->mpi_comm, this->p_kv, this->lcaos, this->abfs,
                             settings_list.second.second, this->MGT, this->info.ccp_rmesh_times,
-                            this->info.kmesh_times, evq_abfs_Lmax);
+                            this->info.kmesh_times, evq_abfs_Lmax, this->info);
         }
     }
 }

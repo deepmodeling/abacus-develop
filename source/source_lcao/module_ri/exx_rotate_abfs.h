@@ -37,7 +37,17 @@ class Moment_abfs
         const std::vector<double>& orb_cutoff,
         const double Rc,
         LRI_CV<Tdata>& cv,
-        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_cut);
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_cut,
+        // apply_cutoff: no, evaluate every block, whatever its distance.
+        // write_vws: no, do not fill the Vws table of the LRI coefficients.
+        // allow_insert: no, do not add blocks to Vs_cut.
+        // value_scale multiplies every block.
+        // ignore_upper_coulomb_cutoff: no, drop blocks beyond the Coulomb cutoff.
+        const bool apply_cutoff,
+        const bool write_vws,
+        const bool allow_insert,
+        const double value_scale,
+        const bool ignore_upper_coulomb_cutoff); ///< no: drop blocks beyond the Coulomb cutoff
     void discard0_VR(
         const UnitCell& ucell,
         const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& orb_in,

@@ -1,4 +1,5 @@
 #include "exx_lri.h"
+#include "exx_lri_ewald_range.h"
 #include "exx_distribution.h"
 #include "hybrid_image_domain.h"
 #include "lri_cv_tools.h"
@@ -363,6 +364,9 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
         if (settings_list.first == Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
         {
             this->exx_objs[settings_list.first].evq.init_ions(ucell, period_Vs, list_As_Vs);
+            // The size of the bare-minus-Gaussian difference outside the real-space range is reported.
+            ExxLriDetail::check_ewald_realspace_tail<Tdata>(this->info, ucell, this->abfs, period_Vs, list_As_Vs, Vs_temp,
+                                                            this->exx_objs[settings_list.first]);
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_ewald;
             for (const typename CoulombSettings::mapped_type::second_type::value_type& param_list : settings_list.second.second)
             {
