@@ -298,6 +298,7 @@ OBJS_ELECSTAT=elecstate.o\
     elecstate_exx.o\
     elecstate_print.o\
     elecstate_tools.o\
+    band_window.o\
     makov_payne.o\
     charge_moments.o\
     pcc_0d.o\
@@ -432,6 +433,7 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_exx_ace.o\
     op_pw_exx_fft.o\
     op_pw_exx_pot.o\
+    op_pw_exx_vel.o\
     exx_slab.o\
     hpsi_norm_op.o\
     op_pw_veff.o\
@@ -944,6 +946,7 @@ OBJS_IO_LCAO=module_op/pos_op_mat.o\
       module_wf/get_wf_lcao.o\
       module_dm/write_dmk.o\
       module_unk/unk_overlap_lcao.o\
+      module_unk/unk_overlap_orb.o\
       module_wf/read_wfc_nao.o\
       module_wf/read_wfc_nao_kvec.o\
       module_wf/write_wfc_nao.o\
@@ -1037,10 +1040,12 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       hybrid_gauge_phase.o\
       hybrid_image_domain.o\
       exx_lri_interface.o\
+      exx_lri_ions.o\
       exx_distribution.o\
       symm_rotation.o\
       symm_rot_out.o\
       gaussian_abfs.o\
+      gaussian_abfs_strain.o\
       exx_lri_detail.o\
       exx_workspace.o\
       ri_util.o\
