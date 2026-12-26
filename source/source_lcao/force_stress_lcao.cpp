@@ -189,7 +189,7 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     if (isforce)
     {
         parts.fpcc.create(ucell.nat, 3);
-        pelec->pot->add_pcc_force(ucell, parts.fpcc);
+        pelec->pot->add_force(ucell, parts.fpcc);
         // imp_sol 1 fills fsol in cal_vdw_fields_fs; only SCCS uses the component hook.
         if (cfg.imp_sol == 2)
         {
