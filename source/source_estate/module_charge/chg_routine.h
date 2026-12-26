@@ -25,6 +25,7 @@ struct ScfMixingCtx
     bool converged_u;      ///< whether DFT+U has converged
     bool ks_run;           ///< whether the current run is a KS calculation (PARAM.globalv.ks_run)
     bool model_changed = false; ///< a potential component changed its model in this iteration (SCCS delayed start); the SCF is not converged
+    bool kinetic_converged = true; ///< whether any required kinetic-density criterion is satisfied
     double drho;            ///< charge density deviation (in/out)
     bool oscillate_esolver; ///< whether esolver oscillates (out)
     bool conv_esolver;      ///< whether esolver converged (out)
@@ -54,6 +55,16 @@ void chgmixing_ks(const int iter,
         Charge_Mixing* p_chgmix,
         ScfMixingCtx& ctx,
         const Input_para& inp);
+
+/// Mix a TB09 iterate and return its kinetic-density residual before mixing.
+double chgmixing_tb09(
+    int iter,
+    UnitCell &ucell,
+    elecstate::ElecState *pelec,
+    Charge &chr,
+    Charge_Mixing *p_chgmix,
+    ScfMixingCtx &ctx,
+    const Input_para &inp);
 
 void chgmixing_ks_pw(const int iter,
         const int iter_limit,

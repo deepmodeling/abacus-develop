@@ -1,5 +1,6 @@
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_estate/module_charge/chg_dmr.h"
+#include "source_estate/module_charge/chg_drho.h"
 
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_common.h"
@@ -104,7 +105,7 @@ void module_charge::chgmixing_ks(const int iter,
         // not ground state
         bool not_restart_step = !(iter == p_chgmix->mixing_restart_step && inp.mixing_restart > 0.0);
 
-        conv_esolver = (drho < scf_thr && not_restart_step && converged_u && !ctx.model_changed);
+        conv_esolver = (drho < scf_thr && ctx.kinetic_converged && not_restart_step && converged_u && !ctx.model_changed);
 
         // add energy threshold for SCF convergence
         if (scf_ene_thr > 0.0)
@@ -186,6 +187,22 @@ void module_charge::chgmixing_ks(const int iter,
     return;
 }
 
+double module_charge::chgmixing_tb09(
+    int iter,
+    UnitCell &ucell,
+    elecstate::ElecState *pelec,
+    Charge &chr,
+    Charge_Mixing *p_chgmix,
+    ScfMixingCtx &ctx,
+    const Input_para &inp)
+{
+    // Compare the unmixed output to the density that built this Hamiltonian.
+    const MixingConfig &mixing = p_chgmix->get_mixing_config();
+    const double dkin = cal_dkin(&chr, inp.nelec, *chr.rhopw, mixing, ucell.omega);
+    ctx.kinetic_converged = dkin < ctx.scf_thr && chr.tb09_projector_residual < ctx.scf_thr;
+    chgmixing_ks(iter, ucell, pelec, chr, *chr.rhopw, p_chgmix, ctx, inp);
+    return dkin;
+}
 
 void module_charge::chgmixing_ks_pw(const int iter, // scf iteration number
         const int iter_limit,

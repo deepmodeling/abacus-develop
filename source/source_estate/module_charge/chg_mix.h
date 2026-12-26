@@ -92,6 +92,7 @@ class Charge_Mixing
     double get_mixing_beta() const {return cfg_.mixing_beta;}
     int get_mixing_ndim() const {return cfg_.mixing_ndim;}
     Base_Mixing::Mixing* get_mixing() const {return mixing.get();}
+    int charge_history_length() const { return rho_mdata.ndim_history; }
 
     /**
      * @brief mutable access to the real-space density-matrix mixing history

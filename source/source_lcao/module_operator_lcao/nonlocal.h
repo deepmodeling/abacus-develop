@@ -8,11 +8,17 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <array>
+#include <iosfwd>
+#include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
+class Charge;
+
 namespace hamilt
 {
+class TB09Augmentation;
 
 #ifndef __NONLOCALNEWTEMPLATE
 #define __NONLOCALNEWTEMPLATE
@@ -130,6 +136,9 @@ class Nonlocal<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     virtual void set_HR_fixed(void*) override;
 
+    void setup_tb09_augmentation(const std::string& pseudo_dir, const std::string& mode, bool transverse, Charge& charge, std::ostream& log);
+    TB09Augmentation* update_tb09_density(const HContainer<double>& density, const HContainer<double>* down, double mixing, double magnetic_mixing, bool use_history);
+
   private:
     const UnitCell* ucell = nullptr;
 
@@ -198,6 +207,7 @@ class Nonlocal<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
                         double* stress);
 
     std::vector<AdjacentAtomInfo> adjs_all;
+    std::unique_ptr<TB09Augmentation> tb09_augmentation;
 };
 
 } // namespace hamilt

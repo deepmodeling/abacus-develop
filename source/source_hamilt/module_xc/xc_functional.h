@@ -108,6 +108,10 @@ class XC_Functional
 
     static void set_xc_type(const std::string xc_func_in);
 
+    static bool is_tb09();
+
+    static bool has_kinetic_potential();
+
     // Temporary adapter for legacy Potential -> PotXC -> XC evaluation globals.
     // Restores the complete selection on scope exit, including exception unwinding.
     // Scopes may nest, but must not overlap across threads: this is process-wide state.
@@ -181,11 +185,7 @@ class XC_Functional
     /// signed combination weight of a functional component id (1.0 when
     /// the functional is not in the scaling table), e.g. BLYP_LR
     /// subtracts its short-range components
-    static double get_weight(const int id)
-    {
-        const std::map<int, double>::iterator it = scaling_factor_xc.find(id);
-        return it != scaling_factor_xc.end() ? it->second : 1.0;
-    }
+    static double get_weight(const int id);
 
     //-------------------
     //  xc_lda_wrap.cpp

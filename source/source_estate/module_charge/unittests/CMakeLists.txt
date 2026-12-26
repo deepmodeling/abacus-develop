@@ -167,8 +167,9 @@ if(ENABLE_MPI)
   # rank, so restrict the run with a gtest filter.
   add_test(
     NAME MODULE_CHARGE_rhog_io_4np
-    COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_CHARGE_rhog_io>"
-            --gtest_filter=ReadRhogTest.ReadFullSphereIntoGammaOnlyBasis:ReadRhogTest.ReadHalfSphereIntoFullBasis
+    COMMAND
+      mpirun -np 4 "$<TARGET_FILE:MODULE_CHARGE_rhog_io>"
+      --gtest_filter=ReadRhogTest.ReadFullSphereIntoGammaOnlyBasis:ReadRhogTest.ReadHalfSphereIntoFullBasis
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 endif()

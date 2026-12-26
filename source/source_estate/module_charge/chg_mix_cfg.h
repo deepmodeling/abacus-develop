@@ -27,6 +27,7 @@ struct MixingConfig
     bool domag;                ///< whether magnetism (non-collinear) is considered
     bool domag_z;              ///< whether only the z-component magnetism is considered
     int scf_nmax;              ///< max SCF iterations, sizes the drho oscillation history (PARAM.inp.scf_nmax)
+    bool mix_spin_tau;         ///< use mixing_beta_mag for the magnetic kinetic density
 };
 
 #endif // CHG_MIX_CFG_H

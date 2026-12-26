@@ -3,8 +3,9 @@
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
-#include "source_lcao/module_operator_lcao/operator_lcao.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
+#include "source_lcao/module_operator_lcao/operator_lcao.h"
+#include "tb09_augmentation.h"
 #ifdef _OPENMP
 #include <unordered_set>
 #endif
@@ -14,13 +15,13 @@ namespace hamilt
 
 template <typename TK, typename TR>
 Nonlocal<OperatorLCAO<TK, TR>>::Nonlocal(
-    HS_Matrix_K<TK>* hsk_in,
-    const std::vector<ModuleBase::Vector3<double>>& kvec_d_in,
-    HContainer<TR>* hR_in,
-    const UnitCell* ucell_in,
-    const std::vector<double>& orb_cutoff,
-    const Grid_Driver* GridD_in,
-    const TwoCenterIntegrator* intor)
+    HS_Matrix_K<TK> *hsk_in,
+    const std::vector<ModuleBase::Vector3<double>> &kvec_d_in,
+    HContainer<TR> *hR_in,
+    const UnitCell *ucell_in,
+    const std::vector<double> &orb_cutoff,
+    const Grid_Driver *GridD_in,
+    const TwoCenterIntegrator *intor)
     : OperatorLCAO<TK, TR>(hsk_in, kvec_d_in, hR_in), orb_cutoff_(orb_cutoff), intor_(intor)
 {
     this->cal_type = calculation_type::lcao_fixed;
@@ -30,7 +31,7 @@ Nonlocal<OperatorLCAO<TK, TR>>::Nonlocal(
     assert(this->ucell != nullptr);
 #endif
     // initialize HR to allocate sparse Nonlocal matrix memory
-    if(hR_in != nullptr) 
+    if (hR_in != nullptr)
     {
         this->initialize_HR(GridD_in);
     }
@@ -48,12 +49,12 @@ Nonlocal<OperatorLCAO<TK, TR>>::~Nonlocal()
 
 // initialize_HR()
 template <typename TK, typename TR>
-void Nonlocal<OperatorLCAO<TK, TR>>::initialize_HR(const Grid_Driver* GridD)
+void Nonlocal<OperatorLCAO<TK, TR>>::initialize_HR(const Grid_Driver *GridD)
 {
     ModuleBase::TITLE("Nonlocal", "initialize_HR");
     ModuleBase::timer::start("Nonlocal", "initialize_HR");
 
-    const Parallel_Orbitals* paraV = this->hR->get_paraV();// get parallel orbitals from HR
+    const Parallel_Orbitals *paraV = this->hR->get_paraV(); // get parallel orbitals from HR
     // TODO: if paraV is nullptr, AtomPair can not use paraV for constructor, I will repair it in the future.
 
     this->adjs_all.clear();
@@ -71,14 +72,14 @@ void Nonlocal<OperatorLCAO<TK, TR>>::initialize_HR(const Grid_Driver* GridD)
             const int T1 = adjs.ntype[ad1];
             const int I1 = adjs.natom[ad1];
             const int iat1 = ucell->itia2iat(T1, I1);
-            const ModuleBase::Vector3<double>& tau1 = adjs.adjacent_tau[ad1];
-            const ModuleBase::Vector3<int>& R_index1 = adjs.box[ad1];
+            const ModuleBase::Vector3<double> &tau1 = adjs.adjacent_tau[ad1];
+            const ModuleBase::Vector3<int> &R_index1 = adjs.box[ad1];
             // choose the real adjacent atoms
             // Note: the distance of atoms should less than the cutoff radius,
             // When equal, the theoretical value of matrix element is zero,
             // but the calculated value is not zero due to the numerical error, which would lead to result changes.
-            if (this->ucell->cal_dtau(iat0, iat1, R_index1).norm() * this->ucell->lat0
-                < orb_cutoff_[T1] + this->ucell->infoNL->get_rcut_max(T0))
+            if (this->ucell->cal_dtau(iat0, iat1, R_index1).norm() * this->ucell->lat0 <
+                orb_cutoff_[T1] + this->ucell->infoNL->get_rcut_max(T0))
             {
                 is_adj[ad1] = true;
             }
@@ -90,23 +91,19 @@ void Nonlocal<OperatorLCAO<TK, TR>>::initialize_HR(const Grid_Driver* GridD)
             const int T1 = adjs.ntype[ad1];
             const int I1 = adjs.natom[ad1];
             const int iat1 = ucell->itia2iat(T1, I1);
-            const ModuleBase::Vector3<int>& R_index1 = adjs.box[ad1];
+            const ModuleBase::Vector3<int> &R_index1 = adjs.box[ad1];
             for (int ad2 = 0; ad2 < adjs.adj_num + 1; ++ad2)
             {
                 const int T2 = adjs.ntype[ad2];
                 const int I2 = adjs.natom[ad2];
                 const int iat2 = ucell->itia2iat(T2, I2);
-                ModuleBase::Vector3<int>& R_index2 = adjs.box[ad2];
+                ModuleBase::Vector3<int> &R_index2 = adjs.box[ad2];
                 if (paraV->is_invalid_atom_pair(iat1, iat2))
                 {
                     continue;
                 }
-                AtomPair<TR> tmp(iat1,
-                                         iat2,
-                                         R_index2.x - R_index1.x,
-                                         R_index2.y - R_index1.y,
-                                         R_index2.z - R_index1.z,
-                                         paraV);
+                AtomPair<TR> tmp(
+                    iat1, iat2, R_index2.x - R_index1.x, R_index2.y - R_index1.y, R_index2.z - R_index1.z, paraV);
                 this->hR->insert_pair(tmp);
             }
         }
@@ -123,7 +120,7 @@ void Nonlocal<OperatorLCAO<TK, TR>>::calculate_HR()
     ModuleBase::TITLE("Nonlocal", "calculate_HR");
     ModuleBase::timer::start("Nonlocal", "calculate_HR");
 
-    const Parallel_Orbitals* paraV = this->HR_fixed->get_atom_pair(0).get_paraV();
+    const Parallel_Orbitals *paraV = this->HR_fixed->get_atom_pair(0).get_paraV();
     const int npol = this->ucell->get_npol();
     // 1. calculate <psi|beta> for each pair of atoms
 #ifdef _OPENMP
@@ -141,7 +138,7 @@ void Nonlocal<OperatorLCAO<TK, TR>>::calculate_HR()
             ModuleBase::Vector3<double> tau0 = ucell->get_tau(iat0);
             int T0, I0;
             ucell->iat2iait(iat0, &I0, &T0);
-            AdjacentAtomInfo& adjs = this->adjs_all[iat0];
+            AdjacentAtomInfo &adjs = this->adjs_all[iat0];
 
             std::vector<std::unordered_map<int, std::vector<double>>> nlm_tot;
             nlm_tot.resize(adjs.adj_num + 1);
@@ -151,8 +148,8 @@ void Nonlocal<OperatorLCAO<TK, TR>>::calculate_HR()
                 const int T1 = adjs.ntype[ad];
                 const int I1 = adjs.natom[ad];
                 const int iat1 = ucell->itia2iat(T1, I1);
-                const ModuleBase::Vector3<double>& tau1 = adjs.adjacent_tau[ad];
-                const Atom* atom1 = &ucell->atoms[T1];
+                const ModuleBase::Vector3<double> &tau1 = adjs.adjacent_tau[ad];
+                const Atom *atom1 = &ucell->atoms[T1];
 
                 std::vector<int> all_indexes = paraV->get_indexes_row(iat1);
 #ifdef _OPENMP
@@ -198,18 +195,17 @@ void Nonlocal<OperatorLCAO<TK, TR>>::calculate_HR()
                     continue;
                 }
 #endif
-                ModuleBase::Vector3<int>& R_index1 = adjs.box[ad1];
+                ModuleBase::Vector3<int> &R_index1 = adjs.box[ad1];
                 for (int ad2 = 0; ad2 < adjs.adj_num + 1; ++ad2)
                 {
                     const int T2 = adjs.ntype[ad2];
                     const int I2 = adjs.natom[ad2];
                     const int iat2 = ucell->itia2iat(T2, I2);
-                    ModuleBase::Vector3<int>& R_index2 = adjs.box[ad2];
-                    ModuleBase::Vector3<int> R_vector(R_index2[0] - R_index1[0],
-                                                      R_index2[1] - R_index1[1],
-                                                      R_index2[2] - R_index1[2]);
-                    BaseMatrix<TR>* tmp
-                        = this->HR_fixed->find_matrix(iat1, iat2, R_vector[0], R_vector[1], R_vector[2]);
+                    ModuleBase::Vector3<int> &R_index2 = adjs.box[ad2];
+                    ModuleBase::Vector3<int> R_vector(
+                        R_index2[0] - R_index1[0], R_index2[1] - R_index1[1], R_index2[2] - R_index1[2]);
+                    BaseMatrix<TR> *tmp =
+                        this->HR_fixed->find_matrix(iat1, iat2, R_vector[0], R_vector[1], R_vector[2]);
                     // if not found , skip this pair of atoms
                     if (tmp != nullptr)
                     {
@@ -228,13 +224,13 @@ void Nonlocal<OperatorLCAO<TK, TR>>::calculate_HR()
 // cal_HR_IJR()
 template <typename TK, typename TR>
 void Nonlocal<OperatorLCAO<TK, TR>>::cal_HR_IJR(
-    const int& iat1,
-    const int& iat2,
-    const int& T0,
-    const Parallel_Orbitals* paraV,
-    const std::unordered_map<int, std::vector<double>>& nlm1_all,
-    const std::unordered_map<int, std::vector<double>>& nlm2_all,
-    TR* data_pointer)
+    const int &iat1,
+    const int &iat2,
+    const int &T0,
+    const Parallel_Orbitals *paraV,
+    const std::unordered_map<int, std::vector<double>> &nlm1_all,
+    const std::unordered_map<int, std::vector<double>> &nlm2_all,
+    TR *data_pointer)
 {
 
     // npol is the number of polarizations,
@@ -257,13 +253,13 @@ void Nonlocal<OperatorLCAO<TK, TR>>::cal_HR_IJR(
         }
     }
     // calculate the local matrix
-    const TR* tmp_d = nullptr;
+    const TR *tmp_d = nullptr;
     for (int iw1l = 0; iw1l < row_indexes.size(); iw1l += npol)
     {
-        const std::vector<double>& nlm1 = nlm1_all.find(row_indexes[iw1l])->second;
+        const std::vector<double> &nlm1 = nlm1_all.find(row_indexes[iw1l])->second;
         for (int iw2l = 0; iw2l < col_indexes.size(); iw2l += npol)
         {
-            const std::vector<double>& nlm2 = nlm2_all.find(col_indexes[iw2l])->second;
+            const std::vector<double> &nlm2 = nlm2_all.find(col_indexes[iw2l])->second;
 #ifdef __DEBUG
             assert(nlm1.size() == nlm2.size());
 #endif
@@ -287,10 +283,38 @@ void Nonlocal<OperatorLCAO<TK, TR>>::cal_HR_IJR(
 
 // set_HR_fixed()
 template <typename TK, typename TR>
-void Nonlocal<OperatorLCAO<TK, TR>>::set_HR_fixed(void* HR_fixed_in)
+void Nonlocal<OperatorLCAO<TK, TR>>::set_HR_fixed(void *HR_fixed_in)
 {
-    this->HR_fixed = static_cast<HContainer<TR>*>(HR_fixed_in);
+    this->HR_fixed = static_cast<HContainer<TR> *>(HR_fixed_in);
     this->allocated = false;
+}
+
+template <typename TK, typename TR>
+void Nonlocal<OperatorLCAO<TK, TR>>::setup_tb09_augmentation(
+    const std::string &pseudo_dir,
+    const std::string &mode,
+    bool transverse,
+    Charge &charge,
+    std::ostream &log)
+{
+    const Parallel_Orbitals *orbitals = this->hR->get_paraV();
+    this->tb09_augmentation.reset(new TB09Augmentation(
+        *this->ucell, pseudo_dir, mode, transverse, this->adjs_all, *this->intor_, *orbitals, charge, log));
+}
+
+template <typename TK, typename TR>
+TB09Augmentation *Nonlocal<OperatorLCAO<TK, TR>>::update_tb09_density(
+    const HContainer<double> &density,
+    const HContainer<double> *down,
+    double mixing,
+    double magnetic_mixing,
+    bool use_history)
+{
+    if (this->tb09_augmentation)
+    {
+        this->tb09_augmentation->update_density(density, down, mixing, magnetic_mixing, use_history);
+    }
+    return this->tb09_augmentation.get();
 }
 
 // contributeHR()
@@ -311,7 +335,7 @@ void Nonlocal<OperatorLCAO<TK, TR>>::contributeHR()
         if (this->next_sub_op != nullptr)
         {
             // pass pointer of HR_fixed to the next node
-            static_cast<OperatorLCAO<TK, TR>*>(this->next_sub_op)->set_HR_fixed(this->HR_fixed);
+            static_cast<OperatorLCAO<TK, TR> *>(this->next_sub_op)->set_HR_fixed(this->HR_fixed);
         }
         // calculate the values in HR_fixed
         this->calculate_HR();
@@ -321,6 +345,10 @@ void Nonlocal<OperatorLCAO<TK, TR>>::contributeHR()
     if (this->next_sub_op == nullptr)
     {
         this->hR->add(*(this->HR_fixed));
+    }
+    if (this->tb09_augmentation)
+    {
+        this->tb09_augmentation->contribute(*this->hR, this->current_spin);
     }
     ModuleBase::timer::end("Nonlocal", "contributeHR");
     return;

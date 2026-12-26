@@ -1,6 +1,7 @@
 #ifndef INPUT_PARAMETER_H
 #define INPUT_PARAMETER_H
 #include "md_parameter.h"
+#include "xc_parameter.h"
 #include "source_base/vector3.h"
 
 #include <cmath>
@@ -9,7 +10,7 @@
 
 // It stores all input parameters both defined in INPUT file and not defined in
 // INPUT file
-struct Input_para
+struct Input_para : XC_Input_para
 {
     // ---------------------------------------------------------------
     // --------------       INPUT  Parameters         ----------------
@@ -87,10 +88,7 @@ struct Input_para
     double nelec = 0.0;                ///< total number of electrons
     double nelec_delta = 0.0;          ///< change in the number of total electrons
     double nupdown = 0.0;
-    std::string dft_functional = "default"; ///< input DFT functional.
-    std::string device_xc = "cpu"; ///< Device for Libxc LDA/GGA potential evaluation.
     int gga_grad = 0; ///< Noncollinear GGA: 0 original, 1 local axis, 2 regularized mapped-density LCA.
-    double xc_temperature = 0.0;            ///< only relevant if finite temperature functional is used
     double pseudo_rcut = 15.0;              ///< cut-off radius for calculating msh
     bool pseudo_mesh = false;               ///< 0: use msh to normalize radial wave functions; 1:
                                             ///< use mesh, which is used in QE.
@@ -834,34 +832,6 @@ struct Input_para
     double exx_ene_thr = 1e-5;            ///< threshold when exx_thr_type = energy
     double ecutexx = 0.0;                 ///< energy cutoff for exx calculation, Ry
     int exx_batch_size = 0;               ///< band chunk width of the EXX batched path, 0 = all bands
-
-    // ====   #Parameters (23.XC external parameterization) ========
-    /*
-     * the following two sets of parameters are for the XC parameterization.
-     * The first element should be the LibXC id, to assign the analytical
-     * form of the eXchange and Correlation part of the functional.
-     *
-     * Starting from the second parameter, the parameters are the coefficients
-     * of the functional. For example the M06-L functional, one should refer
-     * to the source file (source code of LibXC)
-     *
-     * src/mgga_x_m06l.c
-     *
-     * the implementation can be found in the file
-     *
-     * src/maple2c/mgga_exc/mgga_x_m06l.c.
-     *
-     * There are 18 parameters for the exchange part, so the whole length of
-     * the xc_exch_ext should be 19. (MGGA_X_M06L, id = 203)
-     *
-     * Likewise, the correlation part can be found in corresponding files.
-     *
-     * These vectors are empty unless the user explicitly requests an
-     * override. This leaves the version-specific default parameters under
-     * Libxc's control.
-     */
-    std::vector<double> xc_exch_ext = {};
-    std::vector<double> xc_corr_ext = {};
 
     // ==============   #Parameters (24.td-ofdft) ===========================
     bool of_cd = false;        ///< add CD potential or not

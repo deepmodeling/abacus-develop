@@ -3,22 +3,23 @@
 #include <algorithm>
 
 #include "charge.h"
-#include "chg_init.h"
 #include "chg_atomic.h"
+#include "chg_init.h"
+#include "chg_rhog_io.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
 #include "source_base/libm/libm.h"
-#include "source_base/timer.h"
-#include "source_cell/magnetism.h"
-#include "source_base/parallel_grid.h"
-#include "source_io/module_output/cube_io.h"
-#include "chg_rhog_io.h"
-#include "source_io/module_wf/read_wf2rho_pw.h"
-#include "source_cell/klist.h"
-#include "source_base/module_parallel/para_world.h"
-#include "source_base/module_parallel/para_tag.h"
 #include "source_base/module_parallel/para_bridge.h"
+#include "source_base/module_parallel/para_tag.h"
+#include "source_base/module_parallel/para_world.h"
 #include "source_base/parallel_common.h"
+#include "source_base/parallel_grid.h"
+#include "source_base/timer.h"
+#include "source_cell/klist.h"
+#include "source_cell/magnetism.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_io/module_output/cube_io.h"
+#include "source_io/module_wf/read_wf2rho_pw.h"
 
 // ---------------------------------------------------------------------------
 // Thin member wrapper: Charge::init_rho delegates to the free function in
@@ -49,6 +50,7 @@ struct ReadCfg
     int rank;
     std::ostream& ofs_running;
     std::ostream& ofs_warning;
+    bool strict_density_restart;
 };
 
 /**
@@ -86,6 +88,10 @@ bool read_rho_file(Charge& chr,
     binary << readin_dir << suffix + "-CHARGE-DENSITY.restart";
     // Temporary bridge: use factory until ParaCollection is wired into driver.
     Parallel::ParaWorld pw_world = Parallel::make_pw_world();
+    if (cfg.strict_density_restart)
+    {
+        return module_charge::read_rho_from_binary(binary.str(), rhopw, nspin, rhog, rho, pw_world, ofs_running);
+    }
     if (module_charge::read_rhog(binary.str(), &rhopw, nspin, rhog, pw_world, &ofs_warning))
     {
         ofs_running << " Read electron density from file: " << binary.str() << std::endl;
@@ -180,6 +186,11 @@ bool read_kin_file(Charge& chr,
     Parallel::ParaWorld pw_world = Parallel::make_pw_world();
     std::stringstream binary;
     binary << readin_dir << suffix + "-TAU-DENSITY.restart";
+    if (cfg.strict_density_restart)
+    {
+        return module_charge::read_rho_from_binary(binary.str(), rhopw, nspin, kin_g.data(), kin_r,
+                                                  pw_world, ofs_running);
+    }
     if (module_charge::read_rhog(binary.str(), &rhopw, nspin, kin_g.data(), pw_world, &ofs_warning))
     {
         ofs_running << " Read in the kinetic energy density: " << binary.str() << std::endl;
@@ -344,15 +355,15 @@ void init_rho(Charge& chr,
     const std::string& readin_dir = cfg.global_readin_dir;
     const int rank = (cfg.esolver_type == "sdft" ? GlobalV::RANK_IN_BPGROUP : GlobalV::MY_RANK);
 
-    // Capture before the local ReadCfg (also named cfg) shadows the argument.
     const bool meta_gga = cfg.meta_gga;
+    const bool strict_density_restart = XC_Functional::is_tb09();
     bool read_error = false;
     bool read_kin_error = false;
     if (init_chg == "file" || init_chg == "auto")
     {
-        ReadCfg cfg{suffix, readin_dir, rank,
-                    GlobalV::ofs_running, GlobalV::ofs_warning};
-        read_error = !read_rho_file(chr, rhopw, ucell, pgrid, cfg);
+        const ReadCfg read_cfg{
+            suffix, readin_dir, rank, GlobalV::ofs_running, GlobalV::ofs_warning, strict_density_restart};
+        read_error = !read_rho_file(chr, rhopw, ucell, pgrid, read_cfg);
 
         if (read_error)
         {
@@ -370,13 +381,20 @@ void init_rho(Charge& chr,
         {
             if (!read_error)
             {
-                read_kin_error = !read_kin_file(chr, rhopw, ucell, pgrid, cfg);
+                read_kin_error = !read_kin_file(chr, rhopw, ucell, pgrid, read_cfg);
             }
             else
             {
                 read_kin_error = true;
             }
         }
+    }
+
+    if (strict_density_restart && read_kin_error)
+    {
+        ModuleBase::WARNING_QUIT("Charge::init_rho",
+                                 "TB09 file initialization requires matching binary charge and "
+                                 "kinetic-energy density restarts. Set init_chg dmr to start from PBE.");
     }
 
     const AtomicRhoCfg atomic_rho_cfg{

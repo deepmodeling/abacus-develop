@@ -1,3 +1,4 @@
+#include "source_base/formatter.h"
 #include "source_base/global_function.h"
 #include "source_base/tool_quit.h"
 #include "read_input.h"
@@ -267,10 +268,18 @@ In the current implementation, the automatic bypass thresholds are fixed indepen
 * True: The kinetic energy density will also be mixed. It seems for general cases, SCF converges fine even without this mixing. However, if there is difficulty in converging SCF for meta-GGA, it might be helpful to turn this on.
 * False: The kinetic energy density will not be mixed.
 
-This setting takes effect only when the selected exchange-correlation functional uses the kinetic energy density, such as a meta-GGA or hybrid meta-GGA functional.)";
-        item.default_value = "False";
+This setting takes effect only when the selected exchange-correlation functional uses the kinetic energy density, such as TB09 or a meta-GGA functional.)";
+        item.default_value = "True for TB09 SCF, False otherwise.";
         item.unit = "";
         read_sync_bool(input.mixing_tau);
+        item.reset_value = [](const Input_Item &item, Parameter &para)
+        {
+            if (!item.is_read() && para.input.calculation == "scf" &&
+                FmtCore::upper(para.input.dft_functional) == "TB09")
+            {
+                para.input.mixing_tau = true;
+            }
+        };
         this->add_item(item);
     }
     {

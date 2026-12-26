@@ -13,7 +13,7 @@ TOOLS = Path(__file__).resolve().parent
 INTEGRATE = TOOLS.parent
 
 
-class ForceCollectionTest(unittest.TestCase):
+class BasicCollectionTest(unittest.TestCase):
     def run_collector(self, calculation, atom_count, stru=None, log_force="", mode2=False,
                       stale_stru=None, log_stress="", has_force=1, has_stress=0,
                       input_text="INPUT_PARAMETERS\n"):
@@ -43,6 +43,19 @@ class ForceCollectionTest(unittest.TestCase):
             )
             output = (case / "result.out").read_text(encoding="utf-8") if (case / "result.out").exists() else ""
             return result, output
+
+    def test_fixed_dm_skips_total_energy_collection(self):
+        for fixed_dm in ("1", "TrUe", "0", "False"):
+            with self.subTest(fixed_dm=fixed_dm):
+                result, output = self.run_collector(
+                    "scf", 2, has_force=0,
+                    input_text=f"INPUT_PARAMETERS\ndeepks_pair_fixed_dm {fixed_dm}\n",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if fixed_dm in ("1", "TrUe"):
+                    self.assertEqual(output, "")
+                else:
+                    self.assertEqual(output, "etotref 1.0\netotperatomref 0.5000000000\n")
 
     def test_md_stress_uses_virial_and_restores_external_pressure(self):
         virial = " MD STEP: 5\n VIRIAL (kbar):\n 1 2 3\n 4 5 6\n 7 8 9\n"
@@ -191,6 +204,48 @@ class ForceCollectionTest(unittest.TestCase):
             self.assertIn("Reference generation failed", result.stdout)
             self.assertEqual((case / "result.ref").read_text(encoding="utf-8"), "original\n")
             self.assertFalse((case / "result.ref.new").exists())
+
+
+class Tb09CollectionTest(unittest.TestCase):
+    def collect(self, log, extra_input=""):
+        with tempfile.TemporaryDirectory(prefix="abacus-tb09-collector-") as scratch:
+            case = Path(scratch)
+            (case / "INPUT").write_text(
+                "INPUT_PARAMETERS\ncalculation scf\ndft_functional mBJ\n" + extra_input,
+                encoding="utf-8",
+            )
+            (case / "log.txt").write_text(log, encoding="utf-8")
+            (case / "running.log").write_text(" TB09 SCF converged.\n", encoding="utf-8")
+            command = (
+                'source "$1"; source "$2"; calculation=scf; has_scan=mBJ; '
+                'running_path=running.log; props_result_file=result.out; run_basic_props'
+            )
+            result = subprocess.run(
+                ["bash", "-c", command, "tb09-test", str(TOOLS / "props_common.sh"),
+                 str(TOOLS / "props_basic.sh")],
+                cwd=case, capture_output=True, text=True, check=False,
+            )
+            output = case / "result.out"
+            return result, output.read_text(encoding="utf-8") if output.exists() else ""
+
+    def test_automatic_c_uses_the_last_finite_value(self):
+        result, output = self.collect(" TB09 c (auto) = 1.2\n TB09 c (auto) = 1.39660077659e+00\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tb09cref 1.39660077659e+00\n", output)
+
+    def test_automatic_c_rejects_missing_and_invalid_values(self):
+        for value in ("", "NaN", "-Inf", "1.2invalid", "1e999"):
+            with self.subTest(value=value):
+                log = f" TB09 c (auto) = 1.2\n TB09 c (auto) = {value}\n" if value else ""
+                result, output = self.collect(log)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("TB09 automatic c is missing or nonfinite", result.stderr)
+                self.assertNotIn("tb09cref", output)
+
+    def test_fixed_c_does_not_require_an_automatic_value(self):
+        result, output = self.collect("", "xc_exch_ext 208 1.2 0\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("tb09cref", output)
 
 
 class PdosCollectionTest(unittest.TestCase):

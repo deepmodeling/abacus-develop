@@ -1,5 +1,7 @@
 #include "esolver_fp.h"
+#include "source_io/module_parameter/tb09_augmentation_mode.h"
 
+#include "source_base/formatter.h"
 #include "source_base/tool_quit.h"
 #include "source_basis/module_pw/pw_basis_big.h" // use PW_Basis_Big
 #include "source_cell/cal_ux.h"
@@ -76,7 +78,18 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
 
     elecstate::ParamUpdater::update_from_atoms_info(atoms_info);
 
-    XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
+    // The UPF is read after INPUT validation. Require the checked TB09 input path on every rank.
+    const std::string &resolved_xc = ucell.atoms[0].ncpp.xc_func;
+    if (inp.dft_functional == "default")
+    {
+        const std::string upf_xc = FmtCore::upper(resolved_xc);
+        if (upf_xc == "TB09" || upf_xc == "MBJ" || upf_xc.find("MGGA_X_TB09") != std::string::npos)
+        {
+            ModuleBase::WARNING_QUIT(
+                "ESolver_FP", "Set dft_functional TB09 explicitly in INPUT to enable TB09 input checks.");
+        }
+    }
+    XC_Functional::set_xc_type(resolved_xc);
     pw::validate_uspp_support(
         atoms_info.use_uspp, inp.basis_type, inp.esolver_type, inp.nspin, XC_Functional::get_func_type(),
         inp.berry_phase, inp.towannier90, inp.cal_cond);
@@ -106,7 +119,9 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SETUP UNITCELL");
 
     //! 7) setup k points in the Brillouin zone according to symmetry.
-    const bool use_ibz = !inp.berry_phase && ModuleSymmetry::Symmetry::symm_flag != -1;
+    // Onsite DMR contraction needs every k point, even when magnetic real-space symmetry is used.
+    const bool use_ibz =
+        !inp.berry_phase && !TB09::has_one_center(inp.tb09_augmentation) && ModuleSymmetry::Symmetry::symm_flag != -1;
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {this->inp_->kspacing[0], this->inp_->kspacing[1], this->inp_->kspacing[2]};
     const double koffset[3] = {this->inp_->koffset[0], this->inp_->koffset[1], this->inp_->koffset[2]};
@@ -147,11 +162,22 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
     std::ofstream& warning_log = GlobalV::ofs_warning;
     elecstate::report_band_window(this->pelec, *this->inp_, running_log, warning_log, std::cout);
 
-    //! Output convergence information
-    ModuleIO::output_convergence_after_scf(conv_esolver, this->pelec->f_en.etot, running_log);
-
-    //! Write Fermi energy
-    ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, running_log);
+    if (XC_Functional::is_tb09())
+    {
+        if (this->inp_->calculation == "scf")
+        {
+            const char *status = conv_esolver ? "TB09 SCF converged." : "TB09 SCF did not converge.";
+            std::cout << ' ' << status << '\n';
+            running_log << ' ' << status << '\n';
+            ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, running_log);
+        }
+    }
+    else
+    {
+        //! Output convergence information and Fermi energy.
+        ModuleIO::output_convergence_after_scf(conv_esolver, this->pelec->f_en.etot, running_log);
+        ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, running_log);
+    }
 
     //! Update delta_rho for charge extrapolation
     const module_charge::AtomicRhoCfg atomic_rho_cfg_after{
@@ -277,6 +303,11 @@ void ESolver_FP::after_all_runners(BaseCell &basecell)
 {
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &ucell = static_cast<UnitCell &>(basecell);
+
+    if (XC_Functional::is_tb09())
+    {
+        return;
+    }
 
     // print out the final total energy
     GlobalV::ofs_running << "\n --------------------------------------------" << std::endl;

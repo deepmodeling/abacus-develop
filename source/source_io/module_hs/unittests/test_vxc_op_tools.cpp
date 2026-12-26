@@ -22,6 +22,8 @@
 #include "source_base/matrix.h"
 
 #include <complex>
+#include <limits>
+#include <string>
 #include <vector>
 #ifdef __MPI
 #include <mpi.h>
@@ -54,6 +56,16 @@ TEST(VxcOpTools, GetRealComplex)
 {
     const std::complex<double> c(1.5, 2.5);
     EXPECT_DOUBLE_EQ(1.5, ModuleIO::get_real(c));
+}
+
+TEST(VxcOpTools, BandEnergyHeaderDistinguishesUnavailableTotalEnergy)
+{
+    const std::string time_stamp = "2026-01-01 00:00:00";
+    const double unavailable_energy = std::numeric_limits<double>::quiet_NaN();
+    const std::string model = ModuleIO::build_eband_header(0, unavailable_energy, "V_xc", time_stamp);
+    const std::string total = ModuleIO::build_eband_header(0, 0.0, "V_xc", time_stamp);
+    EXPECT_NE(model.find("# Ionic_Step 1, Energy: N/A\n"), std::string::npos);
+    EXPECT_NE(total.find("# Ionic_Step 1, Energy: 0.00000000 eV\n"), std::string::npos);
 }
 
 // ---------------------------------------------------------------------------

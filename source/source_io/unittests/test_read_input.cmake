@@ -119,6 +119,51 @@ elseif(INPUT_CASE STREQUAL "out_mat_exx_invalid_precision")
 elseif(INPUT_CASE STREQUAL "out_mat_exx_extra_token")
   string(APPEND contents "out_mat_exx 1 8 9\n")
   set(expected "Invalid INPUT parameter 'out_mat_exx': supplied '1 8 9'")
+elseif(INPUT_CASE STREQUAL "tb09_invalid_augmentation")
+  string(APPEND contents "tb09_augmentation unknown\n")
+  set(expected "Expected one String from {off, core, full, atom, fit}")
+  set(expected_manual "input-main.html#tb09-augmentation")
+elseif(INPUT_CASE STREQUAL "tb09_one_center_eband_alias")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional mBJ\ntb09_augmentation fit\nout_eband_terms 1\n"
+  )
+  set(expected
+      "One-center TB09 cannot export a complete XC matrix or band decomposition"
+  )
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_out_mat_dh")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\nout_mat_dh 1\n"
+  )
+  set(expected "TB09 does not support out_mat_dh or out_mat_dh_vxc.")
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_out_mat_dh_vxc")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\nout_mat_dh_vxc 1\n"
+  )
+  set(expected "TB09 does not support out_mat_dh or out_mat_dh_vxc.")
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_one_center_dh_vnl")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\ntb09_augmentation atom\nout_mat_dh_vnl 1\n"
+  )
+  set(expected "One-center TB09 does not support out_mat_dh_vnl.")
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_split_diago")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\ntb09_augmentation fit\ndiago_proc 2\n"
+  )
+  set(expected
+      "One-center TB09 requires diago_proc 0 or the total number of MPI processes."
+  )
+  set(expected_manual "")
+elseif(INPUT_CASE STREQUAL "tb09_collinear_gamma_pexsi")
+  set(contents
+      "INPUT_PARAMETERS\nbasis_type lcao\nntype 1\ndft_functional TB09\nks_solver pexsi\nnspin 2\ngamma_only 1\n"
+  )
+  set(expected
+      "TB09 does not support ks_solver pexsi with gamma_only 1 and nspin 2.")
+  set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "valid")
   string(APPEND contents "nspin 2\n")
   set(expected_exit 0)

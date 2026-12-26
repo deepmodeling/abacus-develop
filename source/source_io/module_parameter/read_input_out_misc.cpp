@@ -106,6 +106,8 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao");
+        item.description += " With TB09 the header reports Energy: N/A. Band decomposition is unavailable "
+                            "with tb09_augmentation atom, fit or full.";
         read_sync_bool(input.out_eband);
         this->add_item(item);
     }

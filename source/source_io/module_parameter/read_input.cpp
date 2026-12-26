@@ -280,6 +280,8 @@ std::string ReadInput::prepare_input(Parameter& param)
     errors = check_finalized_defaults(param, "legacy alias normalization");
     if (!errors.empty()) { return errors; }
 
+    errors += tb09_input_errors(param);
+
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
     // magnetic-quantum-number ordering, so only the spin-up block could be

@@ -10,6 +10,8 @@
 
 #include "xc_functional_ncgga_sf.h"
 
+#include <utility>
+
 #ifdef __LIBXC
 #include "libxc_abacus.h"
 #ifdef __EXX
@@ -49,6 +51,14 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
     if (use_libxc)
     {
 #ifdef __LIBXC
+        if (is_tb09())
+        {
+            std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> meta_gga_outputs =
+                XC_Functional_Libxc::v_xc_meta(
+                    get_func_id(), nrxx, ucell->omega, ucell->tpiba, chr, nspin, hybrid_alpha, hse_omega);
+            return std::make_tuple(
+                std::get<0>(meta_gga_outputs), std::get<1>(meta_gga_outputs), std::move(std::get<2>(meta_gga_outputs)));
+        }
         return XC_Functional_Libxc::v_xc_libxc(
             XC_Functional::get_func_id(), nrxx, ucell->omega, ucell->tpiba, chr, nspin, domag, domag_z, gga_grad,
             &(scaling_factor_xc), hybrid_alpha, hse_omega, use_gpu);
