@@ -4,8 +4,8 @@
 #include "source_base/tool_quit.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
-#include "source_base/math_integral.h"
-#include "source_base/math_sphbes.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_sphbes.h"
 #include "source_base/constants.h"
 
 #ifdef _OPENMP

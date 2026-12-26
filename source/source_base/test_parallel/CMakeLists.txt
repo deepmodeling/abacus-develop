@@ -35,11 +35,6 @@ add_test(
   COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_BASE_parallel_device>"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
-addtest(
-  TARGET MODULE_BASE_math_chebyshev_mpi
-  LIBS MPI::MPI_CXX parameter base device container
-  SOURCES math_cheby_mpi_test.cpp)
-
 add_test(
   NAME MODULE_BASE_para_gemm_parallel
   COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_BASE_para_gemm>"

@@ -8,8 +8,8 @@
 
 #include "source_base/complexmatrix.h"
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
-#include "source_base/math_sphbes.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_sphbes.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -360,16 +360,8 @@ void set_rho_core(const UnitCell& ucell,
     {
         rhoneg += std::min(0.0, rhopw.fft_bundle.get_auxr_data<double>()[ir].real());
         rhoima += std::abs(rhopw.fft_bundle.get_auxr_data<double>()[ir].imag());
-        // NOTE: Core charge is computed in reciprocal space and brought to real
-        // space by FFT. For non smooth core charges (or insufficient cut-off)
-        // this may result in negative values in some grid points.
-        // Up to October 1999 the core charge was forced to be positive definite.
-        // This induces an error in the force, and probably stress, calculation if
-        // the number of grid points where the core charge would be otherwise neg
-        // is large. The error disappears for sufficiently high cut-off, but may be
-        // rather large and it is better to leave the core charge as it is.
-        // If you insist to have it positive definite (with the possible problems
-        // mentioned above) uncomment the following lines.  SdG, Oct 15 1999
+        // Core charge transformed from reciprocal space may oscillate slightly below
+        // zero on finite FFT grids; leave it unclamped to keep forces and stress consistent.
     }
 
 #ifdef __MPI
@@ -383,8 +375,6 @@ void set_rho_core(const UnitCell& ucell,
     rhoneg /= rhopw.nxyz * ucell.omega;
     rhoima /= rhopw.nxyz * ucell.omega;
 
-    // calculate core_only exch-corr energy etxcc=E_xc[rho_core] if required
-    // The term was present in previous versions of the code but it shouldn't
     ModuleBase::timer::end("module_charge", "set_rho_core");
 }
 
