@@ -298,6 +298,7 @@ OBJS_ELECSTAT=elecstate.o\
     elecstate_exx.o\
     elecstate_print.o\
     elecstate_tools.o\
+    band_window.o\
     makov_payne.o\
     charge_moments.o\
     pcc_0d.o\
