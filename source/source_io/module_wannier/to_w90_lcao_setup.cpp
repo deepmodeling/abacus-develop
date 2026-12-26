@@ -35,7 +35,7 @@ void toW90_LCAO::initialize_orb_table(const UnitCell& ucell)
     const int Lmax = lmax_orb + 1;
     const int Lmax_used = 2 * lmax_orb + 1;
     center2_orb11_A.clear();
-    radial_grid_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
     ModuleBase::Ylm::set_coefficients();
     mgt_.init_Gaunt_CH(Lmax);
     mgt_.init_Gaunt(Lmax);
@@ -427,7 +427,7 @@ void toW90_LCAO::construct_overlap_table_project()
                     0,
                     Center2_Orb::Orb11(orbs[iw2it[orb_index_row]][iw2iL[orb_index_row]][iw2iN[orb_index_row]],
                                        A_orbs[wannier_index][0],
-                                       radial_grid_,
+                                       bessel_table_,
                                        mgt_)));
             }
             else
@@ -448,7 +448,7 @@ void toW90_LCAO::construct_overlap_table_project()
                         tmp_L,
                         Center2_Orb::Orb11(orbs[iw2it[orb_index_row]][iw2iL[orb_index_row]][iw2iN[orb_index_row]],
                                            A_orbs[wannier_index][tmp_L],
-                                           radial_grid_,
+                                           bessel_table_,
                                            mgt_)));
                 }
             }

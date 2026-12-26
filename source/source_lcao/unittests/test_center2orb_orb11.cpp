@@ -111,7 +111,7 @@ TEST_F(SharedRadialTablesTest, BesselTableLengthCoversTheRadialTables)
 {
     const double dr = 0.01;
     const int kmesh = 65;
-    // An orbital on a grid with the step dr. Its range is (nr - 1) * dr.
+    // An orbital with radial spacing dr. Its range is (nr - 1) * dr.
     const auto make = [dr, kmesh](const int l, const int nr) {
         std::vector<double> radial(nr);
         std::vector<double> rab(nr, dr);
@@ -145,7 +145,7 @@ TEST_F(SharedRadialTablesTest, BesselTableLengthCoversTheRadialTables)
     const Numerical_Orbital_Lm b = make(1, 151); // range 1.50
     const double rmax = a.getRcut() + b.getRcut();
     // In this case the table used to be one point shorter than the radial tables.
-    ASSERT_EQ(static_cast<int>(rmax / dr) % 2, 1) << "The test needs an odd number of grid steps in rmax";
+    ASSERT_EQ(static_cast<int>(rmax / dr) % 2, 1) << "The test needs an odd number of radial steps in rmax";
     const int needed = Center2_Orb::get_rmesh(a.getRcut(), b.getRcut(), dr);
     int former_length = static_cast<int>(rmax / dr) + 4;
     former_length += 1 - former_length % 2;
@@ -209,10 +209,11 @@ TEST_F(SharedRadialTablesTest, NonDefaultDistanceStep)
     const int nk = s.getNk();
     const double dk = s.getDk();
     const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
-    // A common grid point for all three steps, independent of the AO mesh.
+    // A distance sampled at all three step sizes, independent of the AO mesh.
     const ModuleBase::Vector3<double> point(0.0, 0.0, 1.0);
-    const Center2_Orb::RadialGrid ref_grid = Center2_Orb::init_Table_Spherical_Bessel(1, 0.01, dk, nk, cutoff);
-    Center2_Orb::Orb11 reference(s, p, ref_grid, gaunt);
+    const Center2_Orb::RadialBesselTable reference_table
+        = Center2_Orb::init_Table_Spherical_Bessel(1, 0.01, dk, nk, cutoff);
+    Center2_Orb::Orb11 reference(s, p, reference_table, gaunt);
     reference.init_radial_table();
     const double overlap = reference.cal_overlap(origin, point, 0, 0);
     const ModuleBase::Vector3<double> gradient = reference.cal_grad_overlap(origin, point, 0, 0);
@@ -222,8 +223,9 @@ TEST_F(SharedRadialTablesTest, NonDefaultDistanceStep)
     for (const double dr : {0.02, 0.005})
     {
         SCOPED_TRACE(dr);
-        const Center2_Orb::RadialGrid grid = Center2_Orb::init_Table_Spherical_Bessel(1, dr, dk, nk, cutoff);
-        Center2_Orb::Orb11 full(s, p, grid, gaunt);
+        const Center2_Orb::RadialBesselTable bessel_table
+            = Center2_Orb::init_Table_Spherical_Bessel(1, dr, dk, nk, cutoff);
+        Center2_Orb::Orb11 full(s, p, bessel_table, gaunt);
         std::vector<Center2_Orb::Orb11*> batch{&full};
         Center2_Orb::Orb11::init_radial_table(batch, false);
         compare(full.cal_overlap(origin, point, 0, 0), overlap);
@@ -231,11 +233,11 @@ TEST_F(SharedRadialTablesTest, NonDefaultDistanceStep)
 
         const std::size_t index = static_cast<std::size_t>(point.z / dr);
         const std::set<std::size_t> stencil{index, index + 1, index + 2, index + 3};
-        Center2_Orb::Orb11 selective(s, p, grid, gaunt);
+        Center2_Orb::Orb11 selective(s, p, bessel_table, gaunt);
         selective.init_radial_table(stencil);
         compare(selective.cal_overlap(origin, point, 0, 0), overlap);
         compare(selective.cal_grad_overlap(origin, point, 0, 0), gradient);
-        // Another grid must not invalidate a previously retained table.
+        // Adding another Bessel table must preserve earlier references.
         reference.init_radial_table();
         compare(reference.cal_overlap(origin, point, 0, 0), overlap);
     }

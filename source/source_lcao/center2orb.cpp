@@ -36,11 +36,11 @@ int Center2_Orb::get_bessel_table_length(const double& rmax, const double& dr)
 }
 
 // Peize Lin update 2016-01-26
-Center2_Orb::RadialGrid Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
-                                                                const double dr,
-                                                                const double dk,
-                                                                const int kmesh,
-                                                                const double rmax)
+Center2_Orb::RadialBesselTable Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
+                                                                       const double dr,
+                                                                       const double dk,
+                                                                       const int kmesh,
+                                                                       const double rmax)
 {
     ModuleBase::TITLE("Center2_Orb", "init_Table_Spherical_Bessel");
 

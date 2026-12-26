@@ -29,7 +29,7 @@ void PosOpBasis::setup_tables(const LCAO_Orbitals& orb)
 
     const int Lmax = lmax_orb + 1;
     const int Lmax_used = 2 * lmax_orb + 1;
-    radial_grid_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
     ModuleBase::Ylm::set_coefficients();
     MGT.init_Gaunt_CH(Lmax);
     MGT.init_Gaunt(Lmax);
@@ -239,7 +239,8 @@ void PosOpBasis::build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal
                         for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
                         {
                             center2_orb11[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB, Center2_Orb::Orb11(orbs[TA][LA][NA], orbs[TB][LB][NB], radial_grid_, MGT)));
+                                std::make_pair(NB,
+                                    Center2_Orb::Orb11(orbs[TA][LA][NA], orbs[TB][LB][NB], bessel_table_, MGT)));
                         }
                     }
                 }
@@ -260,7 +261,8 @@ void PosOpBasis::build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal
                         for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
                         {
                             center2_orb21_r[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB, Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs[TB][LB][NB], radial_grid_, MGT)));
+                                std::make_pair(NB,
+                                    Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs[TB][LB][NB], bessel_table_, MGT)));
                         }
                     }
                 }
@@ -338,7 +340,8 @@ void PosOpBasis::build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb,
                     for (int ip = 0; ip < infoNL_.get_nproj(TB); ip++)
                     {
                         center2_orb11_nonlocal[TA][TB][LA][NA].insert(
-                            std::make_pair(ip, Center2_Orb::Orb11(orbs[TA][LA][NA], orbs_nonlocal[TB][ip], radial_grid_, MGT)));
+                            std::make_pair(ip,
+                                Center2_Orb::Orb11(orbs[TA][LA][NA], orbs_nonlocal[TB][ip], bessel_table_, MGT)));
                     }
                 }
             }
@@ -356,7 +359,8 @@ void PosOpBasis::build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb,
                     for (int ip = 0; ip < infoNL_.get_nproj(TB); ip++)
                     {
                         center2_orb21_r_nonlocal[TA][TB][LA][NA].insert(
-                            std::make_pair(ip, Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs_nonlocal[TB][ip], radial_grid_, MGT)));
+                            std::make_pair(ip,
+                                Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs_nonlocal[TB][ip], bessel_table_, MGT)));
                     }
                 }
             }

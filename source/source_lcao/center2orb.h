@@ -31,8 +31,8 @@ class Center2_Orb
     static int get_bessel_table_length(const double& rmax, const double& dr);
 
     /// A pooled Bessel table is keyed by dr * dk. Keep its actual distance
-    /// step with each user, since different grids can share that product.
-    struct RadialGrid
+    /// step with each user, since different step sizes can share that product.
+    struct RadialBesselTable
     {
         const ModuleBase::Sph_Bessel_Recursive::D2* table;
         double dr;
@@ -46,11 +46,11 @@ class Center2_Orb
     }
 
     /// Prepare all radial points up to the largest pair cutoff, in Bohr.
-    static RadialGrid init_Table_Spherical_Bessel(const int Lmax_used,
-                                                 const double dr,
-                                                 const double dk,
-                                                 const int kmesh,
-                                                 const double rmax);
+    static RadialBesselTable init_Table_Spherical_Bessel(const int Lmax_used,
+                                                        const double dr,
+                                                        const double dk,
+                                                        const int kmesh,
+                                                        const double rmax);
 
     static void cal_ST_Phi12_R(const int& job,
                                const int& l,

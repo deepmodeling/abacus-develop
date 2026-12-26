@@ -942,7 +942,7 @@ OBJS_IO_LCAO=module_op/pos_op_mat.o\
       module_wf/get_wf_lcao.o\
       module_dm/write_dmk.o\
       module_unk/unk_overlap_lcao.o\
-      module_unk/unk_overlap_lcao_orbitals.o\
+      module_unk/unk_overlap_orb.o\
       module_wf/read_wfc_nao.o\
       module_wf/read_wfc_nao_kvec.o\
       module_wf/write_wfc_nao.o\

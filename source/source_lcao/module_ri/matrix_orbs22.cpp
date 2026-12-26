@@ -45,7 +45,7 @@ void Matrix_Orbs22::init(
     const double rmax
         = std::min({Exx_Abfs::Construct_Orbs::get_Rmax(orb_A1), Exx_Abfs::Construct_Orbs::get_Rmax(orb_A2)})
         + std::min({Exx_Abfs::Construct_Orbs::get_Rmax(orb_B1), Exx_Abfs::Construct_Orbs::get_Rmax(orb_B2)});
-    radial_grid_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
 
     assert(orb_A1.size() == orb_A2.size());
     assert(orb_B1.size() == orb_B2.size());
@@ -67,7 +67,7 @@ void Matrix_Orbs22::init(
                                                         orb_A2[TA][LA2][NA2],
                                                         orb_B1[TB][LB1][NB1],
                                                         orb_B2[TB][LB2][NB2],
-                                                        radial_grid_,
+                                                        bessel_table_,
                                                         *this->MGT)));
     }}}}}}}}}}
     ModuleBase::timer::end("Matrix_Orbs22", "init");
@@ -115,7 +115,7 @@ void Matrix_Orbs22::init_radial_table(const std::map<size_t, std::map<size_t, st
                 std::set<size_t> radials;
                 for (const double& R: RsB.second)
                 {
-                    const double position = R * lat0 / radial_grid_.dr;
+                    const double position = R * lat0 / bessel_table_.dr;
                     const size_t iq = static_cast<size_t>(position);
                     for (size_t i = 0; i != 4; ++i)
                         radials.insert(iq + i);

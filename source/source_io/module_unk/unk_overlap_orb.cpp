@@ -18,20 +18,29 @@ void unkOverlap_lcao::init_orbitals(const LCAO_Orbitals& orb, const bool cal_for
     const double dr = orb.get_dR();
     const double dk = orb.get_dk();
     const int kmesh = orb.get_kmesh() * 4 + 1;
-    const double rmax = std::max(orb.get_Rmax(), 2 * cutoff);
+    const double pair_cutoff = 2 * cutoff;
+    const double rmax = std::max(orb.get_Rmax(), pair_cutoff);
     // The position operator contributes one additional angular momentum.
     const int gaunt_lmax = lmax + 1;
     const int pair_lmax = 2 * lmax + 1;
-    const Center2_Orb::RadialGrid grid = Center2_Orb::init_Table_Spherical_Bessel(pair_lmax, dr, dk, kmesh, rmax);
+    const Center2_Orb::RadialBesselTable bessel_table
+        = Center2_Orb::init_Table_Spherical_Bessel(pair_lmax, dr, dk, kmesh, rmax);
     ModuleBase::Ylm::set_coefficients();
     MGT.init_Gaunt_CH(gaunt_lmax);
     MGT.init_Gaunt(gaunt_lmax);
 
-    const Numerical_Orbital_Lm& mesh = orb.Phi[0].PhiLN(0, 0);
+    const int atom_type_index = 0;
+    const int s_orbital_l = 0;
+    const int first_chi = 0;
+    const Numerical_Orbital_Lm& mesh = orb.Phi[atom_type_index].PhiLN(s_orbital_l, first_chi);
+    const int position_l = 1;
+    const int position_chi = 1;
+    const bool plot_orbital = false;
+    const bool use_bessel_pool = true;
     orb_r.set_orbital_info(mesh.getLabel(),
-                           0,
-                           1,
-                           1,
+                           atom_type_index,
+                           position_l,
+                           position_chi,
                            mesh.getNr(),
                            mesh.getRab(),
                            mesh.getRadial(),
@@ -40,8 +49,8 @@ void unkOverlap_lcao::init_orbitals(const LCAO_Orbitals& orb, const bool cal_for
                            mesh.getNk(),
                            mesh.getDk(),
                            mesh.getDruniform(),
-                           false,
-                           true,
+                           plot_orbital,
+                           use_bessel_pool,
                            cal_force);
 
     center2_orb11.clear();
@@ -60,8 +69,8 @@ void unkOverlap_lcao::init_orbitals(const LCAO_Orbitals& orb, const bool cal_for
                         for (int nb = 0; nb < orb.Phi[tb].getNchi(lb); ++nb)
                         {
                             const Numerical_Orbital_Lm& b = orb.Phi[tb].PhiLN(lb, nb);
-                            Center2_Orb::Orb11 overlap(a, b, grid, MGT);
-                            Center2_Orb::Orb21 position(a, orb_r, b, grid, MGT);
+                            Center2_Orb::Orb11 overlap(a, b, bessel_table, MGT);
+                            Center2_Orb::Orb21 position(a, orb_r, b, bessel_table, MGT);
                             overlap.init_radial_table();
                             position.init_radial_table();
                             center2_orb11[ta][tb][la][na][lb].emplace(nb, std::move(overlap));

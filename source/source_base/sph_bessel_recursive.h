@@ -92,7 +92,7 @@ public:
     class D2
     {
         public:
-        // Orbitals retain table pointers while new dr * dk grids are added.
+        // Orbitals retain table pointers as new dr * dk values are added.
         static std::deque<Sph_Bessel_Recursive::D2> sb_pool;
     };
 };

@@ -43,7 +43,7 @@ void Matrix_Orbs21::init(
     const double rmax
         = std::min({Exx_Abfs::Construct_Orbs::get_Rmax(orb_A1), Exx_Abfs::Construct_Orbs::get_Rmax(orb_A2)})
         + Exx_Abfs::Construct_Orbs::get_Rmax(orb_B);
-    radial_grid_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
 
     assert(orb_A1.size() == orb_A2.size());
     for (size_t TA = 0; TA != orb_A1.size(); ++TA) {
@@ -61,7 +61,7 @@ void Matrix_Orbs21::init(
                                                 orb_A1[TA][LA1][NA1],
                                                 orb_A2[TA][LA2][NA2],
                                                 orb_B[TB][LB][NB],
-                                                radial_grid_,
+                                                bessel_table_,
                                                 *this->MGT)));
     }}}}}}}}
     ModuleBase::timer::end("Matrix_Orbs21", "init");
@@ -127,7 +127,7 @@ void Matrix_Orbs21::init_radial_table(const std::map<size_t, std::map<size_t, st
                 std::set<size_t> radials;
                 for (const double& R: RsB.second)
                 {
-                    const double position = R * lat0 / radial_grid_.dr;
+                    const double position = R * lat0 / bessel_table_.dr;
                     const size_t iq = static_cast<size_t>(position);
                     for (size_t i = 0; i != 4; ++i)
                     {

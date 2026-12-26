@@ -22,12 +22,12 @@
 class Center2_Orb::Orb11
 {
   public:
-    /// Use the grid that sized the Bessel table for both quadrature and interpolation.
+    /// Use the Bessel table spacing for both quadrature and interpolation.
     Orb11(const Numerical_Orbital_Lm& nA_in,
           const Numerical_Orbital_Lm& nB_in,
-          const RadialGrid& grid,
+          const RadialBesselTable& bessel_table,
           const ORB_gaunt_table& MGT_in)
-        : nA(nA_in), nB(nB_in), psb_(grid.table), MGT(MGT_in), dr_(grid.dr)
+        : nA(nA_in), nB(nB_in), psb_(bessel_table.table), MGT(MGT_in), dr_(bessel_table.dr)
     {
     }
 

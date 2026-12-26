@@ -98,7 +98,7 @@ if(ENABLE_LCAO)
     APPEND
     objects_advanced
     module_unk/unk_overlap_lcao.cpp
-    module_unk/unk_overlap_lcao_orbitals.cpp
+    module_unk/unk_overlap_orb.cpp
     module_hs/hs_dense_io.cpp
     module_hs/hs_sparse_io.cpp
     module_hs/dhs_sparse_writer.cpp

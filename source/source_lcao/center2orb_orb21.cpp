@@ -18,8 +18,8 @@ Center2_Orb::Orb21::Orb21(const Numerical_Orbital_Lm& nA1_in,
                           const ORB_gaunt_table& MGT_in)
     : nA1(nA1_in), nA2(nA2_in), nB(nB_in), MGT(MGT_in)
 {
-    grid_.table = psb;
-    grid_.dr = radial_step(psb, nA1);
+    bessel_table_.table = psb;
+    bessel_table_.dr = radial_step(psb, nA1);
 }
 
 void Center2_Orb::Orb21::prepare_radial_table()
@@ -72,7 +72,7 @@ void Center2_Orb::Orb21::bind_product_orbitals()
             product.first, Orb11(
                                product.second,
                                this->nB,
-                               this->grid_,
+                               this->bessel_table_,
                                this->MGT));
     }
 }

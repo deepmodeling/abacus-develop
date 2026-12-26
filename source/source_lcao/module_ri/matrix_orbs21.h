@@ -73,7 +73,7 @@ class Matrix_Orbs21
     std::shared_ptr<ORB_gaunt_table> MGT;
 
   private:
-    Center2_Orb::RadialGrid radial_grid_{};
+    Center2_Orb::RadialBesselTable bessel_table_{};
     double* lat0 = nullptr;                                                         // restore ucell.lat0
     std::map<size_t,                                                                // TA
              std::map<size_t,                                                       // TB

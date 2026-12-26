@@ -41,7 +41,7 @@ void Matrix_Orbs11::init(
     const double rmax
         = Exx_Abfs::Construct_Orbs::get_Rmax(orb_A)
         + Exx_Abfs::Construct_Orbs::get_Rmax(orb_B);
-    radial_grid_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
 
     for (size_t TA = 0; TA != orb_A.size(); ++TA) {
         for (size_t TB = 0; TB != orb_B.size(); ++TB) {
@@ -51,7 +51,8 @@ void Matrix_Orbs11::init(
                         for (size_t NB = 0; NB != orb_B[TB][LB].size(); ++NB) {
                             center2_orb11_s[TA][TB][LA][NA][LB].insert(std::make_pair(
                                 NB,
-                                Center2_Orb::Orb11(orb_A[TA][LA][NA], orb_B[TB][LB][NB], radial_grid_, *this->MGT)));
+                                Center2_Orb::Orb11(orb_A[TA][LA][NA],
+                                    orb_B[TB][LB][NB], bessel_table_, *this->MGT)));
     }}}}}}
 
     ModuleBase::timer::end("Matrix_Orbs11", "init");
@@ -102,7 +103,7 @@ void Matrix_Orbs11::init_radial_table(const std::map<size_t, std::map<size_t, st
                 std::set<size_t> radials;
                 for (const double& R: RsB.second)
                 {
-                    const double position = R * lat0 / radial_grid_.dr;
+                    const double position = R * lat0 / bessel_table_.dr;
                     const size_t iq = static_cast<size_t>(position);
                     for (size_t i = 0; i != 4; ++i) {
                         radials.insert(iq + i);
