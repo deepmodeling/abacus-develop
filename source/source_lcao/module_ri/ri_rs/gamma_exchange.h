@@ -259,7 +259,8 @@ void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex)
     k.differentiated=false;
     if (k.linear)
     {
-        k.linear->densities.clear();
+        const size_t spins = ds.size();
+        k.linear->begin_exchange(spins);
         std::unique_ptr<linear::OperatorSlice> op;
         if (k.config.linear.mix_operator) op.reset(new linear::OperatorSlice(k.ao, k.rank, k.ranks));
         const double weight = ds.size() == 1 ? 2. : 1.;

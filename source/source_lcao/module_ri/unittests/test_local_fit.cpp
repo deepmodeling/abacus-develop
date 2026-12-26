@@ -5,6 +5,7 @@
 #include "../ri_rs/distributed_matrix.h"
 #include "source_base/module_external/blacs_connector.h"
 #include <cmath>
+#include <functional>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -244,6 +245,49 @@ class LocalFit : public ::testing::Test
         EXPECT_EQ(metric, before);
     }
 };
+
+TEST_F(LocalFit, ReuseRequiresTheSameSpinGeometryAndBlockLayout)
+{
+    using namespace rirs::linear;
+    const rirs::GridPlan grid(nullptr);
+    LinearState state(cfg, grid);
+    state.begin_exchange(2);
+    const std::function<double(NodeValues&, bool)> cold = [&](NodeValues& values, bool warm) {
+        EXPECT_FALSE(warm);
+        values.publish(layout.c_total, MPI_COMM_WORLD, [&](double* dst, int rank, int) {
+            if (!rank) std::fill_n(dst, layout.c_total, 1.);
+        });
+        return 1.;
+    };
+    const std::function<double(NodeValues&, bool)> reuse = [](NodeValues& values, bool warm) {
+        EXPECT_TRUE(warm);
+        return values.data()[0];
+    };
+    state.c_prev[0].update(layout, cold);
+    state.c_prev[1].update(layout, cold);
+    state.begin_exchange(2);
+    EXPECT_DOUBLE_EQ(state.c_prev[0].update(layout, reuse), 1.);
+    std::swap(layout.atom_block[0], layout.atom_block[1]);
+    state.c_prev[0].update(layout, cold);
+    ++layout.c_offsets[1];
+    state.c_prev[0].update(layout, cold);
+    ++layout.blocks[0].nrows;
+    state.c_prev[0].update(layout, cold);
+    layout.local_blocks.push_back(0);
+    state.c_prev[0].update(layout, cold);
+    state.begin_exchange(1);
+    state.c_prev[0].update(layout, cold);
+    state.reset_history();
+    state.begin_exchange(1);
+    state.c_prev[0].update(layout, cold);
+    const std::function<double(NodeValues&, bool)> failed = [](NodeValues&, bool warm) -> double {
+        EXPECT_TRUE(warm);
+        throw std::runtime_error("iteration limit");
+    };
+    EXPECT_THROW(state.c_prev[0].update(layout, failed), std::runtime_error);
+    EXPECT_EQ(state.c_prev[0].values().size(), 0u);
+    state.c_prev[0].update(layout, cold);
+}
 
 TEST_F(LocalFit, CoupledBlocksMatchDirectSolutionWithColdAndWarmStarts)
 {

@@ -207,6 +207,55 @@ void linear_quadrature_pass(const Geometry& g, const ImageCells& aux_cells,
                             const DensityBlocks& d, const NodeValues* c_packed, Row* y_packed, FockBlocks* h_out,
                             Row* forces, const std::vector<GridSupport>& quad_cache, MPI_Comm comm);
 
+// The packed length alone cannot identify a spin's previous fit. Ownership
+// is rank-local, so the solver combines the reuse decision across ranks.
+class SpinCoefficients
+{
+    NodeValues coefficients;
+    std::vector<int> membership;
+    std::vector<int> owned;
+    std::vector<size_t> offsets;
+    std::vector<int> rows;
+    int rank = -1;
+    int ranks = 0;
+
+    bool matches(const LinearLayout& layout) const
+    {
+        if (rank != layout.rank || ranks != layout.ranks || coefficients.size() != layout.c_total
+            || membership != layout.atom_block || owned != layout.local_blocks
+            || offsets != layout.c_offsets || rows.size() != layout.blocks.size()) return false;
+        for (size_t b = 0; b < rows.size(); ++b)
+            if (rows[b] != layout.blocks[b].nrows) return false;
+        return true;
+    }
+
+  public:
+    const NodeValues& values() const { return coefficients; }
+
+    template<class Solve>
+    double update(const LinearLayout& layout, Solve solve)
+    {
+        const bool warm = matches(layout);
+        // Leave no reusable guess if the solve throws. A local mismatch must
+        // not release a shared MPI window before the collective cold start.
+        NodeValues candidate;
+        std::swap(candidate, coefficients);
+        const double energy = solve(candidate, warm);
+        if (!warm)
+        {
+            rank = layout.rank;
+            ranks = layout.ranks;
+            membership = layout.atom_block;
+            owned = layout.local_blocks;
+            offsets = layout.c_offsets;
+            rows.clear();
+            for (const BlockInfo& block : layout.blocks) rows.push_back(block.nrows);
+        }
+        coefficients = std::move(candidate);
+        return energy;
+    }
+};
+
 struct LinearState
 {
     typedef std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> Basis;
@@ -222,7 +271,7 @@ struct LinearState
     BlockPCGSolver solver;
     OperatorMixing mixing;
     std::vector<GridSupport> quad_cache;
-    std::vector<NodeValues> c_prev;
+    std::vector<SpinCoefficients> c_prev;
     std::vector<Row> y_prev;
     std::vector<std::unique_ptr<DensityBlocks>> densities;
     AtomPairs local_products{0};
@@ -261,6 +310,23 @@ struct LinearState
 
     LinearState(const LinearConfig& config, const GridPlan& grid) : cfg(config), plan(grid) {}
 
+    void reset_history()
+    {
+        c_prev.clear();
+        y_prev.clear();
+    }
+
+    void begin_exchange(size_t spins)
+    {
+        densities.clear();
+        if (c_prev.size() != spins)
+        {
+            reset_history();
+            c_prev.resize(spins);
+            y_prev.resize(spins);
+        }
+    }
+
     template<class CV, class Cell>
     void initialize(CV& cv, const Cell& cell, const Basis& basis, const Points& points,
                     int alpha, double cutoff, double omega, double base_tail_width,
@@ -268,6 +334,7 @@ struct LinearState
     {
         if (!(omega > 0.0))
             throw std::invalid_argument("RI-RS local fitting requires screened exchange (omega > 0)");
+        reset_history();
         ao_basis = &basis;
         ao_cutoff = cutoff;
         aux_screened = &base_aux;
@@ -315,24 +382,17 @@ struct LinearState
         const DensityBlocks &d = *density;
         const AtomPairs requested = fock_pairs(present, global_products);
         FockBlocks h(base_geom->ao, requested, local_products);
-        if (c_prev.size() <= spin)
-        {
-            c_prev.resize(spin + 1);
-        }
-        if (y_prev.size() <= spin)
-        {
-            y_prev.resize(spin + 1);
-        }
 
         Row y_packed;
         y_packed.swap(y_prev[spin]);
         linear_quadrature_pass(
             *base_geom, *aux_cells, *ao_basis, *aux_screened, points, ao_cutoff, layout, sx, d, nullptr,
             &y_packed, nullptr, nullptr, quad_cache, comm);
-        const bool warm = (c_prev[spin].size() == layout.c_total);
-        const double energy = solver.solve_and_differentiate(
-            *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed, c_prev[spin], warm, cfg.tol, comm,
-            &h, nullptr, nullptr);
+        const double energy = c_prev[spin].update(layout, [&](NodeValues& c, bool warm) {
+            return solver.solve_and_differentiate(
+                *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed, c, warm, cfg.tol, comm,
+                &h, nullptr, nullptr);
+        });
 
         if (keep_y)
         {
@@ -342,8 +402,9 @@ struct LinearState
         {
             Row().swap(y_packed);
         }
+        const NodeValues& c = c_prev[spin].values();
         linear_quadrature_pass(
-            *base_geom, *aux_cells, *ao_basis, *aux_screened, points, ao_cutoff, layout, sx, d, &c_prev[spin],
+            *base_geom, *aux_cells, *ao_basis, *aux_screened, points, ao_cutoff, layout, sx, d, &c,
             nullptr, &h, nullptr, quad_cache, comm);
         if (keep_y)
         {
@@ -385,13 +446,15 @@ struct LinearState
 
         Row forces(sum_forces.size(), 0.0);
         SparseBlocks m_blocks;
-        const bool warm = (c_prev[spin].size() == layout.c_total);
-        solver.solve_and_differentiate(
-            *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed, c_prev[spin], warm, cfg.force_tol,
-            comm, nullptr, &m_blocks, &forces);
+        c_prev[spin].update(layout, [&](NodeValues& c, bool warm) {
+            return solver.solve_and_differentiate(
+                *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed, c, warm, cfg.force_tol,
+                comm, nullptr, &m_blocks, &forces);
+        });
 
+        const NodeValues& c = c_prev[spin].values();
         linear_quadrature_pass(
-            *base_geom, *aux_cells, *ao_basis, *aux_screened, points, ao_cutoff, layout, sx, d, &c_prev[spin],
+            *base_geom, *aux_cells, *ao_basis, *aux_screened, points, ao_cutoff, layout, sx, d, &c,
             nullptr, nullptr, &forces, quad_cache, comm);
 
         const Row dv = sparse_fourier(cv, cell, layout, nullptr, &m_blocks, strain, radial);

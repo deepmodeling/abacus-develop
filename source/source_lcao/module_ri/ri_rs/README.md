@@ -72,6 +72,11 @@ in read-only storage shared by ranks on a node. Each rank holds its own
 PCG right-hand side and returns symmetric exchange blocks to the original
 density owners. The active density support can still be dense.
 
+Local PCG starts each spin from its last converged coefficients and checks
+the true residual with the current density. A new geometry, a change in
+spin count or block layout, or a failed solve invalidates the affected
+history. The next fit then starts from zero.
+
 Append `:mix=1` to the `linear` value to mix the distributed symmetric
 operator across outer iterations. This requires `exx_separate_loop 1` and
 `exx_mixing_beta 1`. The default is `:mix=0`. A final physical exchange
