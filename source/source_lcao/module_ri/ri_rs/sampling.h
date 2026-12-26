@@ -104,15 +104,20 @@ inline void add_image_force(Row& forces, int nat, int a, int b, const Point& sep
     }
 }
 
-// The LCAO driver applies the hybrid fraction to the symmetric tensor.
+// At fixed D, LCAO orbital stresses have antisymmetric rotational parts.
+// Their cancellation in the sum requires the same upper triangle for every term.
 template<class Ex>
 void exchange_stress(Ex& ex, double* raw, double scale, int)
 {
     for (int i = 0; i < 9; ++i) raw[i] *= scale;
     ex.stress_exx.create(3, 3);
     for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            ex.stress_exx(i, j) = .5 * (raw[3*i+j] + raw[3*j+i]);
+        for (int j = i; j < 3; ++j)
+        {
+            const double value = raw[3 * i + j];
+            ex.stress_exx(i, j) = value;
+            ex.stress_exx(j, i) = value;
+        }
 }
 
 template<class Basis>

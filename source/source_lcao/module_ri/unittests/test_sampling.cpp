@@ -1,4 +1,5 @@
 #include "../ri_rs/sampling.h"
+#include "source_base/matrix.h"
 #include <gtest/gtest.h>
 #include <cstddef>
 #include <vector>
@@ -109,6 +110,22 @@ TEST(Sample, SelfImageHasStrainButNoNetForce)
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(response[3 + 3*i + j], grad[i] * separation[j]);
     }
+}
+
+TEST(Sampling, ExchangeStressMirrorsScaledUpperTriangle)
+{
+    struct Exchange
+    {
+        ModuleBase::matrix stress_exx;
+    } ex;
+    double raw[9] = {4., -8., 12., 40., 16., -20., 44., 48., 24.};
+    const double inverse_volume = 0.25;
+    exchange_stress(ex, raw, inverse_volume, 0);
+
+    const double expected[3][3] = {{1., -2., 3.}, {-2., 4., -5.}, {3., -5., 6.}};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            EXPECT_EQ(expected[i][j], ex.stress_exx(i, j));
 }
 
 TEST(ReferenceGrid, FollowsOnlyItsOwnerAcrossThePeriodicBoundary)
