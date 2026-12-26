@@ -45,3 +45,15 @@ addtest(
   TARGET MODULE_LCAO_tddft_fixed_occupied_set
   LIBS parameter base device
   SOURCES test_fixed_occupied_set.cpp ../fixed_occupied_set.cpp)
+
+addtest(
+  TARGET MODULE_LCAO_tddft_selected_bands
+  LIBS parameter base device
+  SOURCES test_selected_bands.cpp ../selected_bands.cpp
+          ../solve_propagation.cpp)
+add_test(
+  NAME MODULE_LCAO_tddft_selected_bands_parallel
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:MODULE_LCAO_tddft_selected_bands> ${MPIEXEC_POSTFLAGS})
+set_tests_properties(MODULE_LCAO_tddft_selected_bands_parallel
+                     PROPERTIES PROCESSORS 4 TIMEOUT 120)

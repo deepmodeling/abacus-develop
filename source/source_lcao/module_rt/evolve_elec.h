@@ -8,11 +8,13 @@
 #include "source_base/module_device/memory_op.h"           // memory operations
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
+#include "source_lcao/module_rt/fixed_occupied_set.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
 #include "source_hsolver/kernels/cublasmp_context.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_psi/psi.h"
 
+struct Input_para;
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
 namespace ModuleESolver
@@ -153,7 +155,8 @@ class Evolve_elec
 
   private:
     static void solve_psi(const std::vector<EijOutputInfo>& eij_output,
-                          const int nband,
+                          const FixedOccupiedSet& occupations,
+                          const Input_para& input,
                           const int nlocal,
                           const int& nks,
                           hamilt::Hamilt<std::complex<double>>* phm,

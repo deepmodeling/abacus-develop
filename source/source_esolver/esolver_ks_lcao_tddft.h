@@ -3,6 +3,7 @@
 #include "esolver_ks.h"
 #include "esolver_ks_lcao.h"
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
+#include "source_lcao/module_rt/fixed_occupied_set.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_op/velocity_op.h"
@@ -107,6 +108,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
   private:
     //! Fixed electronic-step origin loaded at restart, independent of field advancement.
+    module_rt::FixedOccupiedSet occupations_;
     int restart_step_ = 0;
 
     //! Apply specified occupations and rebuild band energy, density matrices, and charge density.

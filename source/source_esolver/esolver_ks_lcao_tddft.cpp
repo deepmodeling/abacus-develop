@@ -105,10 +105,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
         ModuleIO::prep_td_vecpot_out(output_dir, inp.mdp.md_restart, &GlobalV::ofs_running);
     }
 
-    // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
+    occupations_ = module_rt::FixedOccupiedSet();
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, *(this->basis_index_), this->pv.para_2d(), this->orb_, *td_field_manager_);
     totstep += restart_step_;
@@ -381,27 +381,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
     }
 
-    if (this->inp_->init_wfc == "file")
+    const bool from_file = this->inp_->init_wfc == "file";
+    if (from_file || istep >= 1)
     {
-        if (istep >= restart_step_ + 1)
+        if (this->inp_->ocp == 1)
+        {
+            elecstate::fixed_weights(
+                this->inp_->ocp_kb, this->inp_->nbands, this->inp_->nelec, this->pelec->klist, this->pelec->wg,
+                this->pelec->skip_weights);
+        }
+        if (!from_file || istep > restart_step_)
         {
             module_rt::Evolve_elec<Device>::solve_psi(
-                eij_output, this->inp_->nbands, PARAM.globalv.nlocal, this->kv.get_nks(),
+                eij_output, occupations_, *this->inp_, PARAM.globalv.nlocal, this->kv.get_nks(),
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
                 this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
                 this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor,
                 use_lapack, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
         }
-        this->weight_dm_rho(ucell);
-    }
-    else if (istep >= 1)
-    {
-        module_rt::Evolve_elec<Device>::solve_psi(
-            eij_output, this->inp_->nbands, PARAM.globalv.nlocal, this->kv.get_nks(),
-            static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
-            this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
-            this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor, use_lapack,
-            this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
         this->weight_dm_rho(ucell);
     }
     else
@@ -667,14 +664,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell &ucell, const int ist
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell)
 {
-    if (this->inp_->ocp == 1)
-    {
-        elecstate::fixed_weights(
-            this->inp_->ocp_kb, this->inp_->nbands, this->inp_->nelec, this->pelec->klist, this->pelec->wg,
-            this->pelec->skip_weights);
-    }
-
-    // Calculate Eband energy
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
     module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
@@ -687,7 +676,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell)
         this->dmat.dm->cal_dmr(-1);
     }
 
-    // get the real-space charge density, mohan add 2025-10-24
     LCAO_domain::dm2rho(
         this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
 }

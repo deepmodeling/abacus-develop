@@ -1,6 +1,8 @@
 #include "evolve_elec.h"
 
 #include "evolve_psi.h"
+#include "selected_bands.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/timer.h"
 #ifdef __CUBLASMP
@@ -22,7 +24,8 @@ ct::DeviceType Evolve_elec<Device>::ct_device_type = ct::DeviceTypeToEnum<Device
 // this routine only serves for TDDFT using LCAO basis set
 template <typename Device>
 void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output,
-                                    const int nband,
+                                    const FixedOccupiedSet& occupations,
+                                    const Input_para& input,
                                     const int nlocal,
                                     const int& nks,
                                     hamilt::Hamilt<std::complex<double>>* phm,
@@ -46,6 +49,11 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
 
+    const int nband = input.nbands;
+#ifdef __MPI
+    const bool full_output = needs_full_bands(input);
+    SelectedBands selected;
+#endif
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
 
@@ -95,23 +103,35 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : matrix_layout.size();
-            evolve_psi(nband,
-                       nlocal,
-                       matrix_layout,
-                       wfc_layout,
-                       mo_repr_layout,
-                       phm,
-                       psi[0].get_pointer(),
-                       psi_laststep[0].get_pointer(),
-                       Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       P_k_local.data(),
-                       use_td_moving_gauge,
-                       &(ekb(ik, 0)),
-                       propagator,
-                       ofs_running,
-                       print_matrix,
-                       eij_output[ik]);
+#ifdef __MPI
+            const OccupiedBands* bands = occupations.at(ik);
+            const bool pack = bands && !full_output && bands->indices.size() < static_cast<std::size_t>(nband);
+            const int width = pack ? static_cast<int>(bands->indices.size()) : nband;
+            std::complex<double>* previous = psi_laststep[0].get_pointer();
+            std::complex<double>* current = psi[0].get_pointer();
+            double* energies = &ekb(ik, 0);
+            if (pack)
+            {
+                selected.pack(*bands, wfc_layout, previous);
+            }
+            if (width > 0)
+            {
+                const Parallel_Blkcyclic& wfc = pack ? selected.wfc : wfc_layout;
+                const Parallel_Blkcyclic& mo = pack ? selected.mo : mo_repr_layout;
+                std::complex<double>* left = pack ? selected.left.data() : previous;
+                std::complex<double>* right = pack ? selected.right.data() : current;
+                double* values = pack ? selected.energies.data() : energies;
+                evolve_psi(width, nlocal, matrix_layout, wfc, mo, phm, right, left,
+                           Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           P_k_local.data(), use_td_moving_gauge, values, propagator, ofs_running,
+                           print_matrix, eij_output[ik]);
+            }
+            if (pack)
+            {
+                selected.unpack(*bands, wfc_layout, current, energies);
+            }
+#endif
             // GlobalV::ofs_running << "Print ekb: " << std::endl;
             // ekb.print(GlobalV::ofs_running);
         }
