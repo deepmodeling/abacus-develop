@@ -12,14 +12,14 @@ namespace hamilt
 {
 namespace
 {
-int positive_mod(const int value, const int modulus)
+int wrap_grid_idx(const int idx, const int dim)
 {
-    const int remainder = value % modulus;
-    return remainder < 0 ? remainder + modulus : remainder;
+    const int rem = idx % dim;
+    return rem < 0 ? rem + dim : rem;
 }
 
 template <typename T>
-void conjugate_real_cpu(const T* in, T* out, const std::size_t nxyz)
+void conj_real_cpu(const T* in, T* out, const std::size_t nxyz)
 {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -31,7 +31,7 @@ void conjugate_real_cpu(const T* in, T* out, const std::size_t nxyz)
 }
 
 template <typename T>
-void rotate_realspace_cpu(
+void rot_real_cpu(
     const int nx,
     const int ny,
     const int nz,
@@ -69,47 +69,52 @@ void rotate_realspace_cpu(
         const double rep_y = rx * r.e12 + ry * r.e22 + rz * r.e32 + t.y;
         const double rep_z = rx * r.e13 + ry * r.e23 + rz * r.e33 + t.z;
 
-        const int rep_ix = positive_mod(static_cast<int>(std::llround(rep_x * nx)), nx);
-        const int rep_iy = positive_mod(static_cast<int>(std::llround(rep_y * ny)), ny);
-        const int rep_iz = positive_mod(static_cast<int>(std::llround(rep_z * nz)), nz);
+        const int raw_ix = static_cast<int>(std::llround(rep_x * nx));
+        const int raw_iy = static_cast<int>(std::llround(rep_y * ny));
+        const int raw_iz = static_cast<int>(std::llround(rep_z * nz));
+        const int rep_ix = wrap_grid_idx(raw_ix, nx);
+        const int rep_iy = wrap_grid_idx(raw_iy, ny);
+        const int rep_iz = wrap_grid_idx(raw_iz, nz);
         const std::size_t rep_ir = static_cast<std::size_t>(rep_iz)
                                    + static_cast<std::size_t>(rep_iy) * static_cast<std::size_t>(nz)
                                    + static_cast<std::size_t>(rep_ix) * nyz;
 
-        const double phase_arg = ModuleBase::TWO_PI
-                                 * (k_rep.x * rep_x + k_rep.y * rep_y + k_rep.z * rep_z
-                                    + full_sign * (k_full.x * rx + k_full.y * ry + k_full.z * rz));
-        const T phase(static_cast<Real>(std::cos(phase_arg)), static_cast<Real>(std::sin(phase_arg)));
-        T value = phase * in[rep_ir];
+        const double k_dot_rep = k_rep.x * rep_x + k_rep.y * rep_y + k_rep.z * rep_z;
+        const double k_dot_full = k_full.x * rx + k_full.y * ry + k_full.z * rz;
+        const double phase_arg = ModuleBase::TWO_PI * (k_dot_rep + full_sign * k_dot_full);
+        const Real cos_p = static_cast<Real>(std::cos(phase_arg));
+        const Real sin_p = static_cast<Real>(std::sin(phase_arg));
+        const T phase(cos_p, sin_p);
+        T psi_rot = phase * in[rep_ir];
         if (params.time_reversal)
         {
-            value = std::conj(value);
+            psi_rot = std::conj(psi_rot);
         }
-        out[ir] = value;
+        out[ir] = psi_rot;
     }
 }
 } // namespace
 
 template <>
-void exx_conjugate_real<std::complex<float>, base_device::DEVICE_CPU>(
+void exx_conj_real<std::complex<float>, base_device::DEVICE_CPU>(
     const std::complex<float>* in,
     std::complex<float>* out,
     const std::size_t nxyz)
 {
-    conjugate_real_cpu(in, out, nxyz);
+    conj_real_cpu(in, out, nxyz);
 }
 
 template <>
-void exx_conjugate_real<std::complex<double>, base_device::DEVICE_CPU>(
+void exx_conj_real<std::complex<double>, base_device::DEVICE_CPU>(
     const std::complex<double>* in,
     std::complex<double>* out,
     const std::size_t nxyz)
 {
-    conjugate_real_cpu(in, out, nxyz);
+    conj_real_cpu(in, out, nxyz);
 }
 
 template <>
-void exx_rotate_realspace<std::complex<float>, base_device::DEVICE_CPU>(
+void exx_rot_real<std::complex<float>, base_device::DEVICE_CPU>(
     const int nx,
     const int ny,
     const int nz,
@@ -117,11 +122,11 @@ void exx_rotate_realspace<std::complex<float>, base_device::DEVICE_CPU>(
     const std::complex<float>* in,
     std::complex<float>* out)
 {
-    rotate_realspace_cpu(nx, ny, nz, params, in, out);
+    rot_real_cpu(nx, ny, nz, params, in, out);
 }
 
 template <>
-void exx_rotate_realspace<std::complex<double>, base_device::DEVICE_CPU>(
+void exx_rot_real<std::complex<double>, base_device::DEVICE_CPU>(
     const int nx,
     const int ny,
     const int nz,
@@ -129,12 +134,12 @@ void exx_rotate_realspace<std::complex<double>, base_device::DEVICE_CPU>(
     const std::complex<double>* in,
     std::complex<double>* out)
 {
-    rotate_realspace_cpu(nx, ny, nz, params, in, out);
+    rot_real_cpu(nx, ny, nz, params, in, out);
 }
 
 #if defined(__ROCM) && !defined(__CUDA)
 template <>
-void exx_conjugate_real<std::complex<float>, base_device::DEVICE_GPU>(
+void exx_conj_real<std::complex<float>, base_device::DEVICE_GPU>(
     const std::complex<float>*,
     std::complex<float>*,
     std::size_t)
@@ -143,7 +148,7 @@ void exx_conjugate_real<std::complex<float>, base_device::DEVICE_GPU>(
 }
 
 template <>
-void exx_conjugate_real<std::complex<double>, base_device::DEVICE_GPU>(
+void exx_conj_real<std::complex<double>, base_device::DEVICE_GPU>(
     const std::complex<double>*,
     std::complex<double>*,
     std::size_t)
@@ -152,7 +157,7 @@ void exx_conjugate_real<std::complex<double>, base_device::DEVICE_GPU>(
 }
 
 template <>
-void exx_rotate_realspace<std::complex<float>, base_device::DEVICE_GPU>(
+void exx_rot_real<std::complex<float>, base_device::DEVICE_GPU>(
     int,
     int,
     int,
@@ -164,7 +169,7 @@ void exx_rotate_realspace<std::complex<float>, base_device::DEVICE_GPU>(
 }
 
 template <>
-void exx_rotate_realspace<std::complex<double>, base_device::DEVICE_GPU>(
+void exx_rot_real<std::complex<double>, base_device::DEVICE_GPU>(
     int,
     int,
     int,

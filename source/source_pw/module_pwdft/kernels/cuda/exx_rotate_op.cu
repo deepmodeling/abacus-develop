@@ -1,5 +1,6 @@
 #include "source_pw/module_pwdft/kernels/exx_rotate_op.h"
 
+#include "source_base/constants.h"
 #include "source_base/module_device/device_check.h"
 #include "source_base/module_device/types.h"
 
@@ -14,18 +15,17 @@ namespace hamilt
 {
 namespace
 {
-constexpr int ROTATE_THREADS_PER_BLOCK = 256;
-constexpr std::size_t ROTATE_MAX_BLOCKS = 65535u;
-constexpr double ROTATE_TWO_PI = 6.283185307179586476925286766559;
+constexpr int ROT_BLOCK_DIM = 256;
+constexpr std::size_t ROT_MAX_BLOCKS = 65535u;
 
-__device__ int exx_positive_mod(const int value, const int modulus)
+__device__ int wrap_grid_idx(const int idx, const int dim)
 {
-    const int remainder = value % modulus;
-    return remainder < 0 ? remainder + modulus : remainder;
+    const int rem = idx % dim;
+    return rem < 0 ? rem + dim : rem;
 }
 
 template <typename FPTYPE>
-__global__ void exx_conjugate_real_kernel(
+__global__ void conj_real_kernel(
     const thrust::complex<FPTYPE>* in,
     thrust::complex<FPTYPE>* out,
     const std::size_t nxyz)
@@ -39,7 +39,7 @@ __global__ void exx_conjugate_real_kernel(
 }
 
 template <typename FPTYPE>
-__global__ void exx_rotate_realspace_kernel(
+__global__ void rot_real_kernel(
     const thrust::complex<FPTYPE>* in,
     thrust::complex<FPTYPE>* out,
     const std::size_t nxyz,
@@ -47,6 +47,7 @@ __global__ void exx_rotate_realspace_kernel(
     const int ny,
     const int nz,
     const bool time_reversal,
+    const double two_pi,
     const double e11,
     const double e12,
     const double e13,
@@ -89,31 +90,36 @@ __global__ void exx_rotate_realspace_kernel(
         const double rep_y = rx * e12 + ry * e22 + rz * e32 + ty;
         const double rep_z = rx * e13 + ry * e23 + rz * e33 + tz;
 
-        const int rep_ix = exx_positive_mod(static_cast<int>(llround(rep_x * nx)), nx);
-        const int rep_iy = exx_positive_mod(static_cast<int>(llround(rep_y * ny)), ny);
-        const int rep_iz = exx_positive_mod(static_cast<int>(llround(rep_z * nz)), nz);
+        const int raw_ix = static_cast<int>(llround(rep_x * nx));
+        const int raw_iy = static_cast<int>(llround(rep_y * ny));
+        const int raw_iz = static_cast<int>(llround(rep_z * nz));
+        const int rep_ix = wrap_grid_idx(raw_ix, nx);
+        const int rep_iy = wrap_grid_idx(raw_iy, ny);
+        const int rep_iz = wrap_grid_idx(raw_iz, nz);
         const std::size_t rep_ir = static_cast<std::size_t>(rep_iz)
                                    + static_cast<std::size_t>(rep_iy) * static_cast<std::size_t>(nz)
                                    + static_cast<std::size_t>(rep_ix) * nyz;
 
-        const double phase_arg = ROTATE_TWO_PI
-                                 * (rep_kx * rep_x + rep_ky * rep_y + rep_kz * rep_z
-                                    + full_sign * (full_kx * rx + full_ky * ry + full_kz * rz));
-        double sin_val = 0.0;
-        double cos_val = 0.0;
-        sincos(phase_arg, &sin_val, &cos_val);
-        const thrust::complex<FPTYPE> phase(static_cast<FPTYPE>(cos_val), static_cast<FPTYPE>(sin_val));
-        thrust::complex<FPTYPE> value = phase * in[rep_ir];
+        const double k_dot_rep = rep_kx * rep_x + rep_ky * rep_y + rep_kz * rep_z;
+        const double k_dot_full = full_kx * rx + full_ky * ry + full_kz * rz;
+        const double phase_arg = two_pi * (k_dot_rep + full_sign * k_dot_full);
+        double sin_p = 0.0;
+        double cos_p = 0.0;
+        sincos(phase_arg, &sin_p, &cos_p);
+        const FPTYPE cos_f = static_cast<FPTYPE>(cos_p);
+        const FPTYPE sin_f = static_cast<FPTYPE>(sin_p);
+        const thrust::complex<FPTYPE> phase(cos_f, sin_f);
+        thrust::complex<FPTYPE> psi_rot = phase * in[rep_ir];
         if (time_reversal)
         {
-            value = thrust::conj(value);
+            psi_rot = thrust::conj(psi_rot);
         }
-        out[ir] = value;
+        out[ir] = psi_rot;
     }
 }
 
 template <typename FPTYPE>
-void launch_conjugate_gpu(
+void launch_conj_gpu(
     const std::complex<FPTYPE>* in,
     std::complex<FPTYPE>* out,
     const std::size_t nxyz)
@@ -122,18 +128,17 @@ void launch_conjugate_gpu(
     {
         return;
     }
-    const std::size_t blocks = std::min((nxyz + ROTATE_THREADS_PER_BLOCK - 1u) / ROTATE_THREADS_PER_BLOCK,
-                                        ROTATE_MAX_BLOCKS);
+    const std::size_t raw_blocks = (nxyz + ROT_BLOCK_DIM - 1u) / ROT_BLOCK_DIM;
+    const std::size_t blocks = std::min(raw_blocks, ROT_MAX_BLOCKS);
     const int num_blocks = static_cast<int>(blocks);
-    exx_conjugate_real_kernel<FPTYPE><<<num_blocks, ROTATE_THREADS_PER_BLOCK>>>(
-        reinterpret_cast<const thrust::complex<FPTYPE>*>(in),
-        reinterpret_cast<thrust::complex<FPTYPE>*>(out),
-        nxyz);
-    CHECK_LAST_CUDA_ERROR("exx_conjugate_real_kernel");
+    const thrust::complex<FPTYPE>* d_in = reinterpret_cast<const thrust::complex<FPTYPE>*>(in);
+    thrust::complex<FPTYPE>* d_out = reinterpret_cast<thrust::complex<FPTYPE>*>(out);
+    conj_real_kernel<FPTYPE><<<num_blocks, ROT_BLOCK_DIM>>>(d_in, d_out, nxyz);
+    CHECK_LAST_CUDA_ERROR("conj_real_kernel");
 }
 
 template <typename FPTYPE>
-void launch_rotate_gpu(
+void launch_rot_gpu(
     const int nx,
     const int ny,
     const int nz,
@@ -147,48 +152,52 @@ void launch_rotate_gpu(
     {
         return;
     }
-    const std::size_t blocks = std::min((nxyz + ROTATE_THREADS_PER_BLOCK - 1u) / ROTATE_THREADS_PER_BLOCK,
-                                        ROTATE_MAX_BLOCKS);
+    const std::size_t raw_blocks = (nxyz + ROT_BLOCK_DIM - 1u) / ROT_BLOCK_DIM;
+    const std::size_t blocks = std::min(raw_blocks, ROT_MAX_BLOCKS);
     const int num_blocks = static_cast<int>(blocks);
     const ModuleBase::Matrix3& m = params.gmatrix;
-    exx_rotate_realspace_kernel<FPTYPE><<<num_blocks, ROTATE_THREADS_PER_BLOCK>>>(
-        reinterpret_cast<const thrust::complex<FPTYPE>*>(in),
-        reinterpret_cast<thrust::complex<FPTYPE>*>(out),
+    const thrust::complex<FPTYPE>* d_in = reinterpret_cast<const thrust::complex<FPTYPE>*>(in);
+    thrust::complex<FPTYPE>* d_out = reinterpret_cast<thrust::complex<FPTYPE>*>(out);
+    const double two_pi = ModuleBase::TWO_PI;
+    rot_real_kernel<FPTYPE><<<num_blocks, ROT_BLOCK_DIM>>>(
+        d_in,
+        d_out,
         nxyz,
         nx,
         ny,
         nz,
         params.time_reversal,
+        two_pi,
         m.e11, m.e12, m.e13,
         m.e21, m.e22, m.e23,
         m.e31, m.e32, m.e33,
         params.gtrans.x, params.gtrans.y, params.gtrans.z,
         params.rep_kvec_d.x, params.rep_kvec_d.y, params.rep_kvec_d.z,
         params.full_kvec_d.x, params.full_kvec_d.y, params.full_kvec_d.z);
-    CHECK_LAST_CUDA_ERROR("exx_rotate_realspace_kernel");
+    CHECK_LAST_CUDA_ERROR("rot_real_kernel");
 }
 } // namespace
 
 template <>
-void exx_conjugate_real<std::complex<float>, base_device::DEVICE_GPU>(
+void exx_conj_real<std::complex<float>, base_device::DEVICE_GPU>(
     const std::complex<float>* in,
     std::complex<float>* out,
     const std::size_t nxyz)
 {
-    launch_conjugate_gpu<float>(in, out, nxyz);
+    launch_conj_gpu<float>(in, out, nxyz);
 }
 
 template <>
-void exx_conjugate_real<std::complex<double>, base_device::DEVICE_GPU>(
+void exx_conj_real<std::complex<double>, base_device::DEVICE_GPU>(
     const std::complex<double>* in,
     std::complex<double>* out,
     const std::size_t nxyz)
 {
-    launch_conjugate_gpu<double>(in, out, nxyz);
+    launch_conj_gpu<double>(in, out, nxyz);
 }
 
 template <>
-void exx_rotate_realspace<std::complex<float>, base_device::DEVICE_GPU>(
+void exx_rot_real<std::complex<float>, base_device::DEVICE_GPU>(
     const int nx,
     const int ny,
     const int nz,
@@ -196,11 +205,11 @@ void exx_rotate_realspace<std::complex<float>, base_device::DEVICE_GPU>(
     const std::complex<float>* in,
     std::complex<float>* out)
 {
-    launch_rotate_gpu<float>(nx, ny, nz, params, in, out);
+    launch_rot_gpu<float>(nx, ny, nz, params, in, out);
 }
 
 template <>
-void exx_rotate_realspace<std::complex<double>, base_device::DEVICE_GPU>(
+void exx_rot_real<std::complex<double>, base_device::DEVICE_GPU>(
     const int nx,
     const int ny,
     const int nz,
@@ -208,7 +217,7 @@ void exx_rotate_realspace<std::complex<double>, base_device::DEVICE_GPU>(
     const std::complex<double>* in,
     std::complex<double>* out)
 {
-    launch_rotate_gpu<double>(nx, ny, nz, params, in, out);
+    launch_rot_gpu<double>(nx, ny, nz, params, in, out);
 }
 
 } // namespace hamilt

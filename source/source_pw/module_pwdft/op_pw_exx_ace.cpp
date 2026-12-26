@@ -380,7 +380,7 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
             if (owns_q)
             {
                 const T *source = get_pw(local_q, ib);
-                xfer_buf = prepare_source_orbital(qp, local_q, source);
+                xfer_buf = rot_src_wfc(qp, local_q, source);
             }
 #ifdef __MPI
             transfer_source(owner, xfer_buf, grid);

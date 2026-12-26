@@ -8,19 +8,14 @@
 #include <string>
 #include <vector>
 
-namespace ModuleSymmetry
-{
-class Symmetry;
-}
-
 namespace hamilt
 {
-constexpr std::size_t EXX_FFT_GRID_MAX_CANDIDATE_TRIALS = 4096u;
-constexpr std::size_t EXX_AUTO_BATCH_GPU_TARGET_BYTES = 32u * 1024u * 1024u;
-constexpr std::size_t EXX_AUTO_BATCH_CPU_TARGET_BYTES = 64u * 1024u * 1024u;
+constexpr std::size_t EXX_GRID_TRIALS = 4096u;
+constexpr std::size_t EXX_GPU_BATCH_B = 32u * 1024u * 1024u;
+constexpr std::size_t EXX_CPU_BATCH_B = 64u * 1024u * 1024u;
 
 //! Choose a cache- and memory-aware band chunk width when exx_batch_size == 0.
-int choose_auto_exx_batch_size(
+int exx_auto_batch(
     int nbands,
     int grid_size,
     std::size_t complex_bytes,
@@ -46,102 +41,91 @@ struct ExxFftGrid
     }
 };
 
-struct ExxSymmetryGridOperation
+struct ExxSymmGridOp
 {
     int symop = 0;
     ModuleBase::Matrix3 rotation;
     ModuleBase::Vector3<double> translation;
 };
 
-enum class ExxFftGridCondition
+enum class ExxGridRule
 {
-    invalid_dimensions,
-    rotation_ratio,
+    invalid_dims,
+    rot_ratio,
     translation
 };
 
-struct ExxFftGridFailure
+struct ExxGridFail
 {
-    ExxFftGridCondition condition = ExxFftGridCondition::invalid_dimensions;
-    int operation_index = -1;
+    ExxGridRule rule = ExxGridRule::invalid_dims;
+    int op_index = -1;
     int symop = -1;
-    int target_axis = -1;
-    int source_axis = -1;
-    double coefficient = 0.0;
-    double value = 0.0;
+    int dst_axis = -1;
+    int src_axis = -1;
+    double coeff = 0.0;
+    double scaled_val = 0.0;
 };
 
-struct ExxFftGridCompatibility
+struct ExxGridCompat
 {
     bool compatible = false;
-    std::vector<ExxFftGridFailure> failures;
+    std::vector<ExxGridFail> failures;
 };
 
-enum class ExxFftGridStopReason
+enum class ExxGridStop
 {
     none,
-    invalid_initial_grid,
+    invalid_init,
     memory_limit,
     trial_limit,
-    candidates_exhausted
+    exhausted
 };
 
-struct ExxFftGridPolicyInput
+struct ExxGridQuery
 {
-    ExxFftGrid initial_grid;
-    std::vector<ExxSymmetryGridOperation> operations;
-    std::size_t max_grid_points = 0;
-    std::size_t max_candidate_trials = EXX_FFT_GRID_MAX_CANDIDATE_TRIALS;
+    ExxFftGrid init_grid;
+    std::vector<ExxSymmGridOp> ops;
+    std::size_t max_npts = 0;
+    std::size_t max_trials = EXX_GRID_TRIALS;
 };
 
-struct ExxFftGridPolicyResult
+struct ExxGridChoice
 {
     bool found = false;
     bool adjusted = false;
-    bool requires_full_k_fallback = false;
+    bool need_full_k = false;
     ExxFftGrid grid;
-    ExxFftGrid last_attempted_grid;
-    std::size_t grid_points = 0;
-    std::size_t max_grid_points = 0;
-    std::size_t candidates_tested = 0;
-    ExxFftGridStopReason stop_reason = ExxFftGridStopReason::none;
-    ExxFftGridCompatibility initial_compatibility;
-    ExxFftGridCompatibility last_compatibility;
+    ExxFftGrid last_grid;
+    std::size_t grid_npts = 0;
+    std::size_t max_npts = 0;
+    std::size_t n_tested = 0;
+    ExxGridStop stop_reason = ExxGridStop::none;
+    ExxGridCompat init_compat;
+    ExxGridCompat last_compat;
 };
 
-bool checked_exx_fft_grid_points(const ExxFftGrid& grid, std::size_t& points);
+bool exx_grid_npts(const ExxFftGrid& grid, std::size_t& npts);
 
-bool is_exx_fft_friendly_dimension(int dimension);
+bool is_fft_smooth(int dim);
 
-ExxFftGridCompatibility check_exx_fft_grid_compatibility(
+ExxGridCompat check_exx_grid(
     const ExxFftGrid& grid,
-    const std::vector<ExxSymmetryGridOperation>& operations);
+    const std::vector<ExxSymmGridOp>& ops);
 
-ExxFftGridPolicyResult choose_exx_fft_grid(const ExxFftGridPolicyInput& input);
+ExxGridChoice choose_exx_grid(const ExxGridQuery& query);
 
-std::size_t default_exx_fft_grid_max_points(
-    const ExxFftGrid& initial_grid,
+std::size_t exx_grid_cap(
+    const ExxFftGrid& init_grid,
     std::size_t complex_bytes);
 
-std::vector<ExxSymmetryGridOperation> extract_symmetry_grid_operations(
-    const ModuleSymmetry::Symmetry& symm);
-
-bool can_use_reduced_k_exx_fft_grid(
-    int nx,
-    int ny,
-    int nz,
-    const ModuleSymmetry::Symmetry& symm,
-    std::size_t complex_bytes,
-    std::string* reason);
-
-std::string describe_exx_fft_grid_incompatibility(
+std::string exx_compat_msg(
     const ExxFftGrid& grid,
-    const std::vector<ExxSymmetryGridOperation>& operations,
-    const ExxFftGridCompatibility& compatibility);
+    const std::vector<ExxSymmGridOp>& ops,
+    const ExxGridCompat& compat);
 
-std::string describe_exx_fft_grid_fallback(
-    const ExxFftGridPolicyInput& input,
-    const ExxFftGridPolicyResult& result);
+std::string exx_grid_msg(
+    const ExxGridQuery& query,
+    const ExxGridChoice& choice);
 
 } // namespace hamilt
 

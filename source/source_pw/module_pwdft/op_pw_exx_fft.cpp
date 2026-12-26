@@ -160,7 +160,7 @@ int OperatorEXXPW<T, Device>::exx_band_chunk(const int nbands) const
     if (!exx_grid_active()) { return 1; }
     if (exx_batch_size_ > 0) { return std::min(exx_batch_size_, nbands); }
     const bool is_gpu = device_ == ct::DeviceType::GpuDevice;
-    return choose_auto_exx_batch_size(nbands, exx_grid_size(), sizeof(T), is_gpu);
+    return exx_auto_batch(nbands, exx_grid_size(), sizeof(T), is_gpu);
 }
 
 template <typename T, typename Device>
@@ -427,7 +427,7 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
         return; // batched path assumes the whole box is local
     }
 
-    if (select_symmetry_grid()) { return; }
+    if (set_symm_grid()) { return; }
     // ecut_exx selects the exchange basis; products determine the FFT size.
     int shape[3] = {0, 0, 0};
     const bool shared = source_points_->para_k.kpar > 1;

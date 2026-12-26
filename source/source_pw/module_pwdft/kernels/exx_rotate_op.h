@@ -20,12 +20,12 @@ struct ExxRotateParams
 
 //! Complex-conjugate one local 3D real-space orbital box (supports in-place in == out).
 template <typename T, typename Device>
-void exx_conjugate_real(const T* in, T* out, std::size_t nxyz);
+void exx_conj_real(const T* in, T* out, std::size_t nxyz);
 
 //! Rotate one local 3D real-space orbital box (nx, ny, nz) from representative to full-BZ state.
 //! Requires in != out and a symmetry-compatible (nx, ny, nz) grid.
 template <typename T, typename Device>
-void exx_rotate_realspace(
+void exx_rot_real(
     int nx,
     int ny,
     int nz,

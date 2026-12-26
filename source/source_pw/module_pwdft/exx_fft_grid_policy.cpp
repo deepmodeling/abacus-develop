@@ -1,7 +1,5 @@
 #include "source_pw/module_pwdft/exx_fft_grid_policy.h"
 
-#include "source_cell/module_symmetry/symmetry.h"
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -14,81 +12,105 @@ namespace hamilt
 {
 namespace
 {
-const double INTEGRAL_TOLERANCE = 1.0e-8;
+const double INT_TOL = 1.0e-8;
 const std::size_t BYTES_PER_MIB = 1024u * 1024u;
-const std::size_t DEFAULT_GRID_ENLARGEMENT_BUDGET_BYTES = 256u * BYTES_PER_MIB;
-const std::size_t DEFAULT_GRID_ENLARGEMENT_FACTOR = 4u;
+const std::size_t GRID_BUDGET_B = 256u * BYTES_PER_MIB;
+const std::size_t GRID_FACTOR = 4u;
 
-bool is_integral(const double value)
+bool is_integral(const double scaled_val)
 {
-    return std::isfinite(value) && std::abs(value - std::round(value)) < INTEGRAL_TOLERANCE;
+    if (!std::isfinite(scaled_val))
+    {
+        return false;
+    }
+    const double diff = std::abs(scaled_val - std::round(scaled_val));
+    return diff < INT_TOL;
 }
 
-int grid_dimension(const ExxFftGrid& grid, const int axis)
+int grid_dim(const ExxFftGrid& grid, const int axis)
 {
-    return axis == 0 ? grid.nx : (axis == 1 ? grid.ny : grid.nz);
+    if (axis == 0)
+    {
+        return grid.nx;
+    }
+    if (axis == 1)
+    {
+        return grid.ny;
+    }
+    return grid.nz;
 }
 
-double rotation_coefficient(const ModuleBase::Matrix3& rot, const int src, const int dst)
+double rot_coeff(const ModuleBase::Matrix3& rot, const int src, const int dst)
 {
-    const double coeff[3][3] = {{rot.e11, rot.e12, rot.e13}, {rot.e21, rot.e22, rot.e23}, {rot.e31, rot.e32, rot.e33}};
-    return coeff[src][dst];
+    const double mat[3][3] = {
+        {rot.e11, rot.e12, rot.e13},
+        {rot.e21, rot.e22, rot.e23},
+        {rot.e31, rot.e32, rot.e33}};
+    return mat[src][dst];
 }
 
-double translation_component(const ModuleBase::Vector3<double>& trans, const int axis)
+double trans_comp(const ModuleBase::Vector3<double>& trans, const int axis)
 {
-    return axis == 0 ? trans.x : (axis == 1 ? trans.y : trans.z);
+    if (axis == 0)
+    {
+        return trans.x;
+    }
+    if (axis == 1)
+    {
+        return trans.y;
+    }
+    return trans.z;
 }
 
-void append_failure(
-    std::vector<ExxFftGridFailure>& failures,
-    const ExxFftGridCondition condition,
-    const int op_idx,
+void push_fail(
+    std::vector<ExxGridFail>& fails,
+    const ExxGridRule rule,
+    const int iop,
     const int symop,
     const int dst_axis,
     const int src_axis,
     const double coeff,
-    const double val)
+    const double scaled_val)
 {
-    ExxFftGridFailure failure;
-    failure.condition = condition;
-    failure.operation_index = op_idx;
-    failure.symop = symop;
-    failure.target_axis = dst_axis;
-    failure.source_axis = src_axis;
-    failure.coefficient = coeff;
-    failure.value = val;
-    failures.push_back(failure);
+    ExxGridFail fail;
+    fail.rule = rule;
+    fail.op_index = iop;
+    fail.symop = symop;
+    fail.dst_axis = dst_axis;
+    fail.src_axis = src_axis;
+    fail.coeff = coeff;
+    fail.scaled_val = scaled_val;
+    fails.push_back(fail);
 }
 
-std::vector<int> fft_friendly_dimensions(const int minimum, const int maximum)
+std::vector<int> fft_smooth_dims(const int min_dim, const int max_dim)
 {
     std::vector<int> dims;
-    if (minimum <= 0 || maximum < minimum)
+    if (min_dim <= 0 || max_dim < min_dim)
     {
         return dims;
     }
-    for (long long f2 = 1; f2 <= maximum; f2 *= 2)
+    for (long long f2 = 1; f2 <= max_dim; f2 *= 2)
     {
-        for (long long f3 = f2; f3 <= maximum; f3 *= 3)
+        for (long long f3 = f2; f3 <= max_dim; f3 *= 3)
         {
-            for (long long v = f3; v <= maximum; v *= 5)
+            for (long long f5 = f3; f5 <= max_dim; f5 *= 5)
             {
-                if (v >= minimum)
+                if (f5 >= min_dim)
                 {
-                    dims.push_back(static_cast<int>(v));
+                    dims.push_back(static_cast<int>(f5));
                 }
-                if (v > maximum / 5)
+                if (f5 > max_dim / 5)
                 {
                     break;
                 }
             }
-            if (f3 > maximum / 3)
+            if (f3 > max_dim / 3)
             {
                 break;
             }
         }
-        if (f2 > maximum / 2)
+        if (f2 > max_dim / 2)
         {
             break;
         }
@@ -98,76 +120,98 @@ std::vector<int> fft_friendly_dimensions(const int minimum, const int maximum)
     return dims;
 }
 
-struct GridCandidate
+struct GridCand
 {
-    std::size_t x_index = 0;
-    std::size_t y_index = 0;
-    std::size_t z_index = 0;
+    std::size_t ix = 0;
+    std::size_t iy = 0;
+    std::size_t iz = 0;
     ExxFftGrid grid;
-    std::size_t points = 0;
+    std::size_t npts = 0;
 };
 
-struct GridCandidateLater
+struct GridCandLater
 {
-    bool operator()(const GridCandidate& lhs, const GridCandidate& rhs) const
+    bool operator()(const GridCand& lhs, const GridCand& rhs) const
     {
-        if (rhs.points != lhs.points) { return rhs.points < lhs.points; }
-        if (rhs.grid.nx != lhs.grid.nx) { return rhs.grid.nx < lhs.grid.nx; }
-        if (rhs.grid.ny != lhs.grid.ny) { return rhs.grid.ny < lhs.grid.ny; }
+        if (rhs.npts != lhs.npts)
+        {
+            return rhs.npts < lhs.npts;
+        }
+        if (rhs.grid.nx != lhs.grid.nx)
+        {
+            return rhs.grid.nx < lhs.grid.nx;
+        }
+        if (rhs.grid.ny != lhs.grid.ny)
+        {
+            return rhs.grid.ny < lhs.grid.ny;
+        }
         return rhs.grid.nz < lhs.grid.nz;
     }
 };
 
-using CandidateQueue = std::priority_queue<GridCandidate, std::vector<GridCandidate>, GridCandidateLater>;
-using IndexTriple = std::tuple<std::size_t, std::size_t, std::size_t>;
+using CandQueue = std::priority_queue<GridCand, std::vector<GridCand>, GridCandLater>;
+using GridTriple = std::tuple<std::size_t, std::size_t, std::size_t>;
 
-void enqueue_candidate(
+void push_cand(
     const std::vector<int>& xs,
     const std::vector<int>& ys,
     const std::vector<int>& zs,
     const std::size_t xi,
     const std::size_t yi,
     const std::size_t zi,
-    std::set<IndexTriple>& queued,
-    CandidateQueue& candidates)
+    std::set<GridTriple>& visited,
+    CandQueue& cands)
 {
     if (xi >= xs.size() || yi >= ys.size() || zi >= zs.size())
     {
         return;
     }
-    const IndexTriple key(xi, yi, zi);
-    if (!queued.insert(key).second)
+    const GridTriple grid_idx(xi, yi, zi);
+    if (!visited.insert(grid_idx).second)
     {
         return;
     }
-    GridCandidate cand;
-    cand.x_index = xi;
-    cand.y_index = yi;
-    cand.z_index = zi;
+    GridCand cand;
+    cand.ix = xi;
+    cand.iy = yi;
+    cand.iz = zi;
     cand.grid = ExxFftGrid(xs[xi], ys[yi], zs[zi]);
-    if (checked_exx_fft_grid_points(cand.grid, cand.points))
+    if (exx_grid_npts(cand.grid, cand.npts))
     {
-        candidates.push(cand);
+        cands.push(cand);
     }
 }
 
-const char* axis_name(const int axis)
+const char* axis_label(const int axis)
 {
     const char* names[3] = {"x", "y", "z"};
-    return (axis >= 0 && axis < 3) ? names[axis] : "?";
+    const bool valid = axis >= 0 && axis < 3;
+    return valid ? names[axis] : "?";
 }
 
-const char* stop_reason_description(const ExxFftGridStopReason reason)
+const char* stop_msg(const ExxGridStop reason)
 {
-    if (reason == ExxFftGridStopReason::invalid_initial_grid) { return "the initial FFT dimensions are invalid or overflow the grid size"; }
-    if (reason == ExxFftGridStopReason::memory_limit) { return "the next enlarged FFT grid exceeds the defensive memory search limit"; }
-    if (reason == ExxFftGridStopReason::trial_limit) { return "the candidate-trial limit was reached"; }
-    if (reason == ExxFftGridStopReason::candidates_exhausted) { return "no further FFT-friendly candidate exists within the search limits"; }
+    if (reason == ExxGridStop::invalid_init)
+    {
+        return "the initial FFT dimensions are invalid or overflow the grid size";
+    }
+    if (reason == ExxGridStop::memory_limit)
+    {
+        return "the next enlarged FFT grid exceeds the defensive memory search limit";
+    }
+    if (reason == ExxGridStop::trial_limit)
+    {
+        return "the candidate-trial limit was reached";
+    }
+    if (reason == ExxGridStop::exhausted)
+    {
+        return "no further FFT-friendly candidate exists within the search limits";
+    }
     return "the search ended without a compatible grid";
 }
 } // namespace
 
-int choose_auto_exx_batch_size(
+int exx_auto_batch(
     const int nbands,
     const int grid_size,
     const std::size_t complex_bytes,
@@ -181,14 +225,14 @@ int choose_auto_exx_batch_size(
     {
         return nbands;
     }
-    const std::size_t target_bytes = is_gpu ? EXX_AUTO_BATCH_GPU_TARGET_BYTES : EXX_AUTO_BATCH_CPU_TARGET_BYTES;
-    const std::size_t grid_points = static_cast<std::size_t>(grid_size);
-    if (grid_points > std::numeric_limits<std::size_t>::max() / complex_bytes)
+    const std::size_t target_b = is_gpu ? EXX_GPU_BATCH_B : EXX_CPU_BATCH_B;
+    const std::size_t npts = static_cast<std::size_t>(grid_size);
+    if (npts > std::numeric_limits<std::size_t>::max() / complex_bytes)
     {
         return 1;
     }
-    const std::size_t bytes_per_band = grid_points * complex_bytes;
-    const std::size_t max_bands = target_bytes / bytes_per_band;
+    const std::size_t band_bytes = npts * complex_bytes;
+    const std::size_t max_bands = target_b / band_bytes;
     if (max_bands >= static_cast<std::size_t>(nbands))
     {
         return nbands;
@@ -197,7 +241,7 @@ int choose_auto_exx_batch_size(
     {
         return 1;
     }
-    // Round down to a power of two so same-k triangular splits reuse the same FFT plan widths.
+    // Round down to a power of two so same-k triangular splits reuse FFT plan widths.
     int chunk = 1;
     while (static_cast<std::size_t>(chunk) <= max_bands / 2u)
     {
@@ -206,9 +250,9 @@ int choose_auto_exx_batch_size(
     return chunk;
 }
 
-bool checked_exx_fft_grid_points(const ExxFftGrid& grid, std::size_t& points)
+bool exx_grid_npts(const ExxFftGrid& grid, std::size_t& npts)
 {
-    points = 0;
+    npts = 0;
     if (grid.nx <= 0 || grid.ny <= 0 || grid.nz <= 0)
     {
         return false;
@@ -226,243 +270,209 @@ bool checked_exx_fft_grid_points(const ExxFftGrid& grid, std::size_t& points)
     {
         return false;
     }
-    points = nxy * nz;
+    npts = nxy * nz;
     return true;
 }
 
-bool is_exx_fft_friendly_dimension(int dimension)
+bool is_fft_smooth(int dim)
 {
-    if (dimension <= 0)
+    if (dim <= 0)
     {
         return false;
     }
-    const int factors[3] = {2, 3, 5};
+    const int primes[3] = {2, 3, 5};
     for (int i = 0; i < 3; ++i)
     {
-        while (dimension % factors[i] == 0)
+        while (dim % primes[i] == 0)
         {
-            dimension /= factors[i];
+            dim /= primes[i];
         }
     }
-    return dimension == 1;
+    return dim == 1;
 }
 
-ExxFftGridCompatibility check_exx_fft_grid_compatibility(
+ExxGridCompat check_exx_grid(
     const ExxFftGrid& grid,
-    const std::vector<ExxSymmetryGridOperation>& operations)
+    const std::vector<ExxSymmGridOp>& ops)
 {
-    ExxFftGridCompatibility result;
-    std::size_t ignored_points = 0;
-    if (!checked_exx_fft_grid_points(grid, ignored_points))
+    ExxGridCompat compat;
+    std::size_t npts = 0;
+    const int no_idx = -1;
+    const double zero = 0.0;
+    if (!exx_grid_npts(grid, npts))
     {
-        append_failure(result.failures, ExxFftGridCondition::invalid_dimensions, -1, -1, -1, -1, 0.0, 0.0);
-        return result;
+        push_fail(compat.failures, ExxGridRule::invalid_dims, no_idx, no_idx, no_idx, no_idx, zero, zero);
+        return compat;
     }
-    for (std::size_t op_idx = 0; op_idx < operations.size(); ++op_idx)
+    for (std::size_t iop = 0; iop < ops.size(); ++iop)
     {
-        const ExxSymmetryGridOperation& op = operations[op_idx];
+        const ExxSymmGridOp& op = ops[iop];
+        const int op_i = static_cast<int>(iop);
         for (int dst = 0; dst < 3; ++dst)
         {
+            const int n_dst = grid_dim(grid, dst);
             for (int src = 0; src < 3; ++src)
             {
-                const double coeff = rotation_coefficient(op.rotation, src, dst);
-                if (std::abs(coeff) < INTEGRAL_TOLERANCE)
+                const double coeff = rot_coeff(op.rotation, src, dst);
+                if (std::abs(coeff) < INT_TOL)
                 {
                     continue;
                 }
-                const double val = coeff * grid_dimension(grid, dst) / grid_dimension(grid, src);
-                if (!is_integral(val))
+                const int n_src = grid_dim(grid, src);
+                const double ratio = coeff * n_dst / n_src;
+                if (!is_integral(ratio))
                 {
-                    append_failure(result.failures, ExxFftGridCondition::rotation_ratio,
-                                   static_cast<int>(op_idx), op.symop, dst, src, coeff, val);
+                    push_fail(compat.failures, ExxGridRule::rot_ratio, op_i, op.symop, dst, src, coeff, ratio);
                 }
             }
-            const double t_coeff = translation_component(op.translation, dst);
-            const double t_val = t_coeff * grid_dimension(grid, dst);
-            if (!is_integral(t_val))
+            const double t_comp = trans_comp(op.translation, dst);
+            const double t_grid = t_comp * n_dst;
+            if (!is_integral(t_grid))
             {
-                append_failure(result.failures, ExxFftGridCondition::translation,
-                               static_cast<int>(op_idx), op.symop, dst, -1, t_coeff, t_val);
+                push_fail(compat.failures, ExxGridRule::translation, op_i, op.symop, dst, no_idx, t_comp, t_grid);
             }
         }
     }
-    result.compatible = result.failures.empty();
-    return result;
+    compat.compatible = compat.failures.empty();
+    return compat;
 }
 
-ExxFftGridPolicyResult choose_exx_fft_grid(const ExxFftGridPolicyInput& input)
+ExxGridChoice choose_exx_grid(const ExxGridQuery& query)
 {
-    ExxFftGridPolicyResult result;
-    result.grid = input.initial_grid;
-    result.max_grid_points = input.max_grid_points;
-    result.initial_compatibility = check_exx_fft_grid_compatibility(input.initial_grid, input.operations);
-    result.last_attempted_grid = input.initial_grid;
-    result.last_compatibility = result.initial_compatibility;
-    const std::size_t trial_limit = std::min(input.max_candidate_trials, EXX_FFT_GRID_MAX_CANDIDATE_TRIALS);
+    ExxGridChoice choice;
+    choice.grid = query.init_grid;
+    choice.max_npts = query.max_npts;
+    choice.init_compat = check_exx_grid(query.init_grid, query.ops);
+    choice.last_grid = query.init_grid;
+    choice.last_compat = choice.init_compat;
+    const std::size_t trial_cap = std::min(query.max_trials, EXX_GRID_TRIALS);
 
-    std::size_t initial_points = 0;
-    if (!checked_exx_fft_grid_points(input.initial_grid, initial_points))
+    std::size_t init_npts = 0;
+    if (!exx_grid_npts(query.init_grid, init_npts))
     {
-        result.requires_full_k_fallback = true;
-        result.stop_reason = ExxFftGridStopReason::invalid_initial_grid;
-        return result;
+        choice.need_full_k = true;
+        choice.stop_reason = ExxGridStop::invalid_init;
+        return choice;
     }
-    if (result.initial_compatibility.compatible)
+    if (choice.init_compat.compatible)
     {
-        result.found = true;
-        result.grid_points = initial_points;
-        return result;
+        choice.found = true;
+        choice.grid_npts = init_npts;
+        return choice;
     }
-    if (input.max_grid_points < initial_points || trial_limit == 0)
+    if (query.max_npts < init_npts || trial_cap == 0)
     {
-        result.requires_full_k_fallback = true;
-        result.stop_reason = (input.max_grid_points < initial_points) ? ExxFftGridStopReason::memory_limit
-                                                                      : ExxFftGridStopReason::trial_limit;
-        return result;
+        choice.need_full_k = true;
+        choice.stop_reason = (query.max_npts < init_npts) ? ExxGridStop::memory_limit : ExxGridStop::trial_limit;
+        return choice;
     }
 
     const std::size_t int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
-    const std::size_t max_x = input.max_grid_points / static_cast<std::size_t>(input.initial_grid.ny)
-                              / static_cast<std::size_t>(input.initial_grid.nz);
-    const std::size_t max_y = input.max_grid_points / static_cast<std::size_t>(input.initial_grid.nx)
-                              / static_cast<std::size_t>(input.initial_grid.nz);
-    const std::size_t max_z = input.max_grid_points / static_cast<std::size_t>(input.initial_grid.nx)
-                              / static_cast<std::size_t>(input.initial_grid.ny);
-    const bool memory_bounded = max_x < int_max || max_y < int_max || max_z < int_max;
-    const std::vector<int> xs = fft_friendly_dimensions(input.initial_grid.nx, static_cast<int>(std::min(max_x, int_max)));
-    const std::vector<int> ys = fft_friendly_dimensions(input.initial_grid.ny, static_cast<int>(std::min(max_y, int_max)));
-    const std::vector<int> zs = fft_friendly_dimensions(input.initial_grid.nz, static_cast<int>(std::min(max_z, int_max)));
+    const std::size_t nx0 = static_cast<std::size_t>(query.init_grid.nx);
+    const std::size_t ny0 = static_cast<std::size_t>(query.init_grid.ny);
+    const std::size_t nz0 = static_cast<std::size_t>(query.init_grid.nz);
+    const std::size_t max_x = query.max_npts / ny0 / nz0;
+    const std::size_t max_y = query.max_npts / nx0 / nz0;
+    const std::size_t max_z = query.max_npts / nx0 / ny0;
+    const bool mem_capped = max_x < int_max || max_y < int_max || max_z < int_max;
+    const int lim_x = static_cast<int>(std::min(max_x, int_max));
+    const int lim_y = static_cast<int>(std::min(max_y, int_max));
+    const int lim_z = static_cast<int>(std::min(max_z, int_max));
+    const std::vector<int> xs = fft_smooth_dims(query.init_grid.nx, lim_x);
+    const std::vector<int> ys = fft_smooth_dims(query.init_grid.ny, lim_y);
+    const std::vector<int> zs = fft_smooth_dims(query.init_grid.nz, lim_z);
     if (xs.empty() || ys.empty() || zs.empty())
     {
-        result.requires_full_k_fallback = true;
-        result.stop_reason = ExxFftGridStopReason::memory_limit;
-        return result;
+        choice.need_full_k = true;
+        choice.stop_reason = ExxGridStop::memory_limit;
+        return choice;
     }
 
-    CandidateQueue candidates;
-    std::set<IndexTriple> queued;
-    enqueue_candidate(xs, ys, zs, 0u, 0u, 0u, queued, candidates);
-    while (!candidates.empty())
+    CandQueue cands;
+    std::set<GridTriple> visited;
+    const std::size_t zero_idx = 0u;
+    push_cand(xs, ys, zs, zero_idx, zero_idx, zero_idx, visited, cands);
+    while (!cands.empty())
     {
-        const GridCandidate cand = candidates.top();
-        candidates.pop();
-        if (cand.points > input.max_grid_points)
+        const GridCand cand = cands.top();
+        cands.pop();
+        if (cand.npts > query.max_npts)
         {
-            result.requires_full_k_fallback = true;
-            result.stop_reason = ExxFftGridStopReason::memory_limit;
-            return result;
+            choice.need_full_k = true;
+            choice.stop_reason = ExxGridStop::memory_limit;
+            return choice;
         }
-        if (result.candidates_tested >= trial_limit)
+        if (choice.n_tested >= trial_cap)
         {
-            result.requires_full_k_fallback = true;
-            result.stop_reason = ExxFftGridStopReason::trial_limit;
-            return result;
+            choice.need_full_k = true;
+            choice.stop_reason = ExxGridStop::trial_limit;
+            return choice;
         }
-        ++result.candidates_tested;
-        const ExxFftGridCompatibility compat = check_exx_fft_grid_compatibility(cand.grid, input.operations);
-        result.last_attempted_grid = cand.grid;
-        result.last_compatibility = compat;
+        ++choice.n_tested;
+        const ExxGridCompat compat = check_exx_grid(cand.grid, query.ops);
+        choice.last_grid = cand.grid;
+        choice.last_compat = compat;
         if (compat.compatible)
         {
-            result.found = true;
-            result.adjusted = (cand.grid != input.initial_grid);
-            result.grid = cand.grid;
-            result.grid_points = cand.points;
-            return result;
+            choice.found = true;
+            choice.adjusted = (cand.grid != query.init_grid);
+            choice.grid = cand.grid;
+            choice.grid_npts = cand.npts;
+            return choice;
         }
-        const std::size_t next_x = cand.x_index + 1u;
-        const std::size_t next_y = cand.y_index + 1u;
-        const std::size_t next_z = cand.z_index + 1u;
-        enqueue_candidate(xs, ys, zs, next_x, cand.y_index, cand.z_index, queued, candidates);
-        enqueue_candidate(xs, ys, zs, cand.x_index, next_y, cand.z_index, queued, candidates);
-        enqueue_candidate(xs, ys, zs, cand.x_index, cand.y_index, next_z, queued, candidates);
+        const std::size_t next_x = cand.ix + 1u;
+        const std::size_t next_y = cand.iy + 1u;
+        const std::size_t next_z = cand.iz + 1u;
+        push_cand(xs, ys, zs, next_x, cand.iy, cand.iz, visited, cands);
+        push_cand(xs, ys, zs, cand.ix, next_y, cand.iz, visited, cands);
+        push_cand(xs, ys, zs, cand.ix, cand.iy, next_z, visited, cands);
     }
-    result.requires_full_k_fallback = true;
-    result.stop_reason = memory_bounded ? ExxFftGridStopReason::memory_limit
-                                        : ExxFftGridStopReason::candidates_exhausted;
-    return result;
+    choice.need_full_k = true;
+    choice.stop_reason = mem_capped ? ExxGridStop::memory_limit : ExxGridStop::exhausted;
+    return choice;
 }
 
-std::size_t default_exx_fft_grid_max_points(const ExxFftGrid& initial_grid, const std::size_t complex_bytes)
+std::size_t exx_grid_cap(const ExxFftGrid& init_grid, const std::size_t complex_bytes)
 {
-    std::size_t initial_points = 0;
-    if (!checked_exx_fft_grid_points(initial_grid, initial_points))
+    std::size_t init_npts = 0;
+    if (!exx_grid_npts(init_grid, init_npts))
     {
         return 0;
     }
     const std::size_t max_int = static_cast<std::size_t>(std::numeric_limits<int>::max());
-    const std::size_t factor_cap = (initial_points <= max_int / DEFAULT_GRID_ENLARGEMENT_FACTOR)
-                                       ? (initial_points * DEFAULT_GRID_ENLARGEMENT_FACTOR)
-                                       : max_int;
+    const std::size_t fac_cap = (init_npts <= max_int / GRID_FACTOR) ? (init_npts * GRID_FACTOR) : max_int;
     if (complex_bytes == 0)
     {
-        return factor_cap;
+        return fac_cap;
     }
-    const std::size_t budget_points = std::min(DEFAULT_GRID_ENLARGEMENT_BUDGET_BYTES / complex_bytes, max_int);
-    return std::max(initial_points, std::min(factor_cap, budget_points));
+    const std::size_t raw_budget = GRID_BUDGET_B / complex_bytes;
+    const std::size_t mem_cap = std::min(raw_budget, max_int);
+    const std::size_t capped = std::min(fac_cap, mem_cap);
+    return std::max(init_npts, capped);
 }
 
-std::vector<ExxSymmetryGridOperation> extract_symmetry_grid_operations(const ModuleSymmetry::Symmetry& symm)
-{
-    std::vector<ExxSymmetryGridOperation> ops;
-    if (symm.nrotk <= 0)
-    {
-        return ops;
-    }
-    ops.reserve(static_cast<std::size_t>(symm.nrotk));
-    for (int isym = 0; isym < symm.nrotk; ++isym)
-    {
-        ExxSymmetryGridOperation op;
-        op.symop = isym;
-        op.rotation = symm.gmatrix[isym];
-        op.translation = symm.gtrans[isym];
-        ops.push_back(op);
-    }
-    return ops;
-}
-
-bool can_use_reduced_k_exx_fft_grid(
-    const int nx,
-    const int ny,
-    const int nz,
-    const ModuleSymmetry::Symmetry& symm,
-    const std::size_t complex_bytes,
-    std::string* reason)
-{
-    ExxFftGridPolicyInput input;
-    input.initial_grid = ExxFftGrid(nx, ny, nz);
-    input.operations = extract_symmetry_grid_operations(symm);
-    input.max_grid_points = default_exx_fft_grid_max_points(input.initial_grid, complex_bytes);
-    const ExxFftGridPolicyResult result = choose_exx_fft_grid(input);
-    if (!result.found && reason != nullptr)
-    {
-        *reason = describe_exx_fft_grid_fallback(input, result);
-    }
-    return result.found;
-}
-
-std::string describe_exx_fft_grid_incompatibility(
+std::string exx_compat_msg(
     const ExxFftGrid& grid,
-    const std::vector<ExxSymmetryGridOperation>& operations,
-    const ExxFftGridCompatibility& compatibility)
+    const std::vector<ExxSymmGridOp>& ops,
+    const ExxGridCompat& compat)
 {
     std::ostringstream oss;
     oss << "EXX FFT grid (" << grid.nx << ", " << grid.ny << ", " << grid.nz
-        << ") is incompatible with " << operations.size() << " symmetry operation(s)";
-    if (!compatibility.failures.empty())
+        << ") is incompatible with " << ops.size() << " symmetry operation(s)";
+    if (!compat.failures.empty())
     {
-        const ExxFftGridFailure& first = compatibility.failures.front();
+        const ExxGridFail& first = compat.failures.front();
         oss << ": first failure symop=" << first.symop;
-        if (first.condition == ExxFftGridCondition::rotation_ratio)
+        if (first.rule == ExxGridRule::rot_ratio)
         {
-            oss << " rotation ratio R[" << axis_name(first.source_axis) << "," << axis_name(first.target_axis)
-                << "]*N_" << axis_name(first.target_axis) << "/N_" << axis_name(first.source_axis)
-                << "=" << first.value;
+            oss << " rotation ratio R[" << axis_label(first.src_axis) << "," << axis_label(first.dst_axis)
+                << "]*N_" << axis_label(first.dst_axis) << "/N_" << axis_label(first.src_axis)
+                << "=" << first.scaled_val;
         }
-        else if (first.condition == ExxFftGridCondition::translation)
+        else if (first.rule == ExxGridRule::translation)
         {
-            oss << " fractional translation tau_" << axis_name(first.target_axis)
-                << "*N_" << axis_name(first.target_axis) << "=" << first.value;
+            oss << " fractional translation tau_" << axis_label(first.dst_axis)
+                << "*N_" << axis_label(first.dst_axis) << "=" << first.scaled_val;
         }
         else
         {
@@ -472,15 +482,12 @@ std::string describe_exx_fft_grid_incompatibility(
     return oss.str();
 }
 
-std::string describe_exx_fft_grid_fallback(
-    const ExxFftGridPolicyInput& input,
-    const ExxFftGridPolicyResult& result)
+std::string exx_grid_msg(const ExxGridQuery& query, const ExxGridChoice& choice)
 {
     std::ostringstream oss;
-    oss << describe_exx_fft_grid_incompatibility(input.initial_grid, input.operations, result.initial_compatibility)
-        << "; falling back to full-k (symmetry=-1) because " << stop_reason_description(result.stop_reason)
-        << " (tested " << result.candidates_tested << " candidate(s), max_grid_points=" << result.max_grid_points
-        << ")";
+    oss << exx_compat_msg(query.init_grid, query.ops, choice.init_compat)
+        << "; set symmetry=-1 (full-k) because " << stop_msg(choice.stop_reason)
+        << " (tested " << choice.n_tested << " candidate(s), max_npts=" << choice.max_npts << ")";
     return oss.str();
 }
 

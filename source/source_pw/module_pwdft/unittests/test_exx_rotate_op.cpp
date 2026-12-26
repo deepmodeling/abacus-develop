@@ -103,26 +103,29 @@ TEST(ExxRotateOpTest, NonsymmorphicHexagonalRotationAndTimeReversalCpu)
     params.full_kvec_d = k_rep * rot.Transpose();
     params.time_reversal = false;
 
+    const double bloch_tol = 1.0e-12;
+    const double conj_tol = 1.0e-15;
+
     std::vector<std::complex<double>> u_full(nxyz);
-    hamilt::exx_rotate_realspace<std::complex<double>, base_device::DEVICE_CPU>(
+    hamilt::exx_rot_real<std::complex<double>, base_device::DEVICE_CPU>(
         nx, ny, nz, params, u_rep.data(), u_full.data());
-    verify_bloch_transform(nx, ny, nz, params, g_rep, u_full, 1.0e-12);
+    verify_bloch_transform(nx, ny, nz, params, g_rep, u_full, bloch_tol);
 
     // Time-reversal: k_full = -k_rep * R^T.
     params.full_kvec_d = -(k_rep * rot.Transpose());
     params.time_reversal = true;
-    hamilt::exx_rotate_realspace<std::complex<double>, base_device::DEVICE_CPU>(
+    hamilt::exx_rot_real<std::complex<double>, base_device::DEVICE_CPU>(
         nx, ny, nz, params, u_rep.data(), u_full.data());
-    verify_bloch_transform(nx, ny, nz, params, g_rep, u_full, 1.0e-12);
+    verify_bloch_transform(nx, ny, nz, params, g_rep, u_full, bloch_tol);
 
     // Pure conjugation in-place.
     std::vector<std::complex<double>> conj_buf = u_rep;
-    hamilt::exx_conjugate_real<std::complex<double>, base_device::DEVICE_CPU>(
+    hamilt::exx_conj_real<std::complex<double>, base_device::DEVICE_CPU>(
         conj_buf.data(), conj_buf.data(), nxyz);
     for (std::size_t ir = 0; ir < nxyz; ++ir)
     {
-        EXPECT_NEAR(conj_buf[ir].real(), u_rep[ir].real(), 1.0e-15);
-        EXPECT_NEAR(conj_buf[ir].imag(), -u_rep[ir].imag(), 1.0e-15);
+        EXPECT_NEAR(conj_buf[ir].real(), u_rep[ir].real(), conj_tol);
+        EXPECT_NEAR(conj_buf[ir].imag(), -u_rep[ir].imag(), conj_tol);
     }
 }
 
@@ -146,6 +149,7 @@ TEST(ExxRotateOpTest, CudaMatchesCpuForHexagonalRotationAndTimeReversal)
     base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_CPU>()(
         d_in, u_rep.data(), nxyz);
 
+    const double bloch_tol = 1.0e-12;
     for (int tr = 0; tr < 2; ++tr)
     {
         hamilt::ExxRotateParams params;
@@ -155,12 +159,12 @@ TEST(ExxRotateOpTest, CudaMatchesCpuForHexagonalRotationAndTimeReversal)
         params.time_reversal = (tr == 1);
         params.full_kvec_d = params.time_reversal ? -(k_rep * rot.Transpose()) : (k_rep * rot.Transpose());
 
-        hamilt::exx_rotate_realspace<std::complex<double>, base_device::DEVICE_GPU>(
+        hamilt::exx_rot_real<std::complex<double>, base_device::DEVICE_GPU>(
             nx, ny, nz, params, d_in, d_out);
         std::vector<std::complex<double>> h_out(nxyz);
         base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_CPU, base_device::DEVICE_GPU>()(
             h_out.data(), d_out, nxyz);
-        verify_bloch_transform(nx, ny, nz, params, g_rep, h_out, 1.0e-12);
+        verify_bloch_transform(nx, ny, nz, params, g_rep, h_out, bloch_tol);
     }
 
     base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(d_in);

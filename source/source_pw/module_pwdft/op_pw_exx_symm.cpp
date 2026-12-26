@@ -18,39 +18,49 @@ namespace hamilt
 namespace
 {
 const double SYMM_VEC_TOL = 1.0e-8;
+const double KPT_EQUIV_TOL = 1.0e-6;
 
-bool is_identity_matrix(const ModuleBase::Matrix3& m)
+bool is_eye_mat(const ModuleBase::Matrix3& m)
 {
-    return std::abs(m.e11 - 1.0) < SYMM_VEC_TOL && std::abs(m.e12) < SYMM_VEC_TOL && std::abs(m.e13) < SYMM_VEC_TOL
-           && std::abs(m.e21) < SYMM_VEC_TOL && std::abs(m.e22 - 1.0) < SYMM_VEC_TOL && std::abs(m.e23) < SYMM_VEC_TOL
-           && std::abs(m.e31) < SYMM_VEC_TOL && std::abs(m.e32) < SYMM_VEC_TOL && std::abs(m.e33 - 1.0) < SYMM_VEC_TOL;
+    const bool row1 = std::abs(m.e11 - 1.0) < SYMM_VEC_TOL && std::abs(m.e12) < SYMM_VEC_TOL
+                      && std::abs(m.e13) < SYMM_VEC_TOL;
+    const bool row2 = std::abs(m.e21) < SYMM_VEC_TOL && std::abs(m.e22 - 1.0) < SYMM_VEC_TOL
+                      && std::abs(m.e23) < SYMM_VEC_TOL;
+    const bool row3 = std::abs(m.e31) < SYMM_VEC_TOL && std::abs(m.e32) < SYMM_VEC_TOL
+                      && std::abs(m.e33 - 1.0) < SYMM_VEC_TOL;
+    return row1 && row2 && row3;
 }
 
-bool is_zero_vector(const ModuleBase::Vector3<double>& v)
+bool is_zero_vec(const ModuleBase::Vector3<double>& v)
 {
-    return std::abs(v.x) < SYMM_VEC_TOL && std::abs(v.y) < SYMM_VEC_TOL && std::abs(v.z) < SYMM_VEC_TOL;
+    const bool zero_x = std::abs(v.x) < SYMM_VEC_TOL;
+    const bool zero_y = std::abs(v.y) < SYMM_VEC_TOL;
+    const bool zero_z = std::abs(v.z) < SYMM_VEC_TOL;
+    return zero_x && zero_y && zero_z;
 }
 
-bool vectors_close(const ModuleBase::Vector3<double>& a, const ModuleBase::Vector3<double>& b)
+bool vecs_close(const ModuleBase::Vector3<double>& a, const ModuleBase::Vector3<double>& b)
 {
-    return std::abs(a.x - b.x) < SYMM_VEC_TOL && std::abs(a.y - b.y) < SYMM_VEC_TOL
-           && std::abs(a.z - b.z) < SYMM_VEC_TOL;
+    const bool close_x = std::abs(a.x - b.x) < SYMM_VEC_TOL;
+    const bool close_y = std::abs(a.y - b.y) < SYMM_VEC_TOL;
+    const bool close_z = std::abs(a.z - b.z) < SYMM_VEC_TOL;
+    return close_x && close_y && close_z;
 }
 
-int next_smooth_fft_dim(const int minimum)
+int next_fft_dim(const int min_dim)
 {
-    const int factors[3] = {2, 3, 5};
-    for (int dim = minimum;; ++dim)
+    const int primes[3] = {2, 3, 5};
+    for (int dim = min_dim;; ++dim)
     {
-        int remainder = dim;
+        int rem = dim;
         for (int i = 0; i < 3; ++i)
         {
-            while (remainder % factors[i] == 0)
+            while (rem % primes[i] == 0)
             {
-                remainder /= factors[i];
+                rem /= primes[i];
             }
         }
-        if (remainder == 1)
+        if (rem == 1)
         {
             return dim;
         }
@@ -59,7 +69,7 @@ int next_smooth_fft_dim(const int minimum)
 } // namespace
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::init_full_q_mesh() const
+void OperatorEXXPW<T, Device>::init_full_q() const
 {
     const K_Vectors& kv = *source_points_;
     const Parallel_Kpoints& pools = kv.para_k;
@@ -102,7 +112,7 @@ void OperatorEXXPW<T, Device>::init_full_q_mesh() const
     const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
     const ModuleBase::Matrix3 eye(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
     const ModuleBase::Vector3<double> zero_vec(0.0, 0.0, 0.0);
-    std::vector<ExxQPoint> points;
+    std::vector<ExxQPoint> qpts;
     if (has_kstars)
     {
         const ModuleSymmetry::Symmetry& symm = ucell->symm;
@@ -141,10 +151,11 @@ void OperatorEXXPW<T, Device>::init_full_q_mesh() const
                 qp.qvec_c = k_full_d * ucell->G;
                 qp.weight = q_weight;
                 qp.weight_scale = weight_scale;
-                const bool id_op = is_identity_matrix(qp.gmatrix) && is_zero_vector(qp.gtrans);
-                qp.identity = !tr && id_op && vectors_close(k_full_d, qp.rep_kvec_d);
-                qp.conjugate_only = tr && id_op && vectors_close(k_full_d, -qp.rep_kvec_d);
-                points.push_back(qp);
+                const bool id_op = is_eye_mat(qp.gmatrix) && is_zero_vec(qp.gtrans);
+                const ModuleBase::Vector3<double> neg_rep = -qp.rep_kvec_d;
+                qp.identity = !tr && id_op && vecs_close(k_full_d, qp.rep_kvec_d);
+                qp.conjugate_only = tr && id_op && vecs_close(k_full_d, neg_rep);
+                qpts.push_back(qp);
             }
         }
     }
@@ -155,9 +166,10 @@ void OperatorEXXPW<T, Device>::init_full_q_mesh() const
             const int owner = pools.kpar > 1 ? pools.whichpool[rep] : 0;
             const int local = pools.kpar > 1 ? (rep - pools.startk_pool[owner]) : rep;
             const ModuleBase::Vector3<double>& k_rep_d = rep_kvec_d[rep];
-            ModuleBase::Vector3<double> neg_k = -k_rep_d;
-            ModuleCell::restrict_kpt(neg_k, 1.0e-6);
-            const bool self_tr = ModuleCell::kpoints_equivalent(neg_k, k_rep_d, 1.0e-6);
+            const ModuleBase::Vector3<double> raw_neg_k = -k_rep_d;
+            ModuleBase::Vector3<double> neg_k = raw_neg_k;
+            ModuleCell::restrict_kpt(neg_k, KPT_EQUIV_TOL);
+            const bool self_tr = ModuleCell::kpoints_equivalent(neg_k, k_rep_d, KPT_EQUIV_TOL);
             const int star_size = self_tr ? 1 : 2;
             const double weight_scale = 1.0 / static_cast<double>(star_size);
             const double q_weight = rep_wk[rep] / (spin_deg * static_cast<double>(star_size));
@@ -177,7 +189,7 @@ void OperatorEXXPW<T, Device>::init_full_q_mesh() const
             id_pt.qvec_c = k_rep_d * ucell->G;
             id_pt.weight = q_weight;
             id_pt.weight_scale = weight_scale;
-            points.push_back(id_pt);
+            qpts.push_back(id_pt);
 
             if (!self_tr)
             {
@@ -187,24 +199,24 @@ void OperatorEXXPW<T, Device>::init_full_q_mesh() const
                 tr_pt.identity = false;
                 tr_pt.qvec_d = neg_k;
                 tr_pt.qvec_c = neg_k * ucell->G;
-                tr_pt.conjugate_only = vectors_close(neg_k, -k_rep_d);
-                points.push_back(tr_pt);
+                tr_pt.conjugate_only = vecs_close(neg_k, raw_neg_k);
+                qpts.push_back(tr_pt);
             }
         }
     }
 
-    if (static_cast<int>(points.size()) <= nq_ibz)
+    if (static_cast<int>(qpts.size()) <= nq_ibz)
     {
         return;
     }
-    if (static_cast<int>(points.size()) != kv.get_nkstot_nospin())
+    if (static_cast<int>(qpts.size()) != kv.get_nkstot_nospin())
     {
         ModuleBase::WARNING_QUIT(
             "OperatorEXXPW",
             "Reconstructed full EXX q-mesh size does not match unreduced k-point count.");
     }
 
-    full_q_.swap(points);
+    full_q_.swap(qpts);
     has_reduced_q_ = true;
     has_kstars_q_ = has_kstars;
     qvec_c_.resize(full_q_.size());
@@ -219,7 +231,7 @@ void OperatorEXXPW<T, Device>::init_full_q_mesh() const
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::compute_reduced_q_grid_shape(int* shape) const
+void OperatorEXXPW<T, Device>::symm_grid_shape(int* shape) const
 {
     int gmin_tgt[3] = {0, 0, 0};
     int gmax_tgt[3] = {0, 0, 0};
@@ -256,20 +268,19 @@ void OperatorEXXPW<T, Device>::compute_reduced_q_grid_shape(int* shape) const
         const double rk_x = qp.rep_kvec_d.x * r.e11 + qp.rep_kvec_d.y * r.e12 + qp.rep_kvec_d.z * r.e13;
         const double rk_y = qp.rep_kvec_d.x * r.e21 + qp.rep_kvec_d.y * r.e22 + qp.rep_kvec_d.z * r.e23;
         const double rk_z = qp.rep_kvec_d.x * r.e31 + qp.rep_kvec_d.y * r.e32 + qp.rep_kvec_d.z * r.e33;
-        const int g0[3] = {
-            static_cast<int>(std::lround(sgn * rk_x - qp.qvec_d.x)),
-            static_cast<int>(std::lround(sgn * rk_y - qp.qvec_d.y)),
-            static_cast<int>(std::lround(sgn * rk_z - qp.qvec_d.z))};
+        const int g0_x = static_cast<int>(std::lround(sgn * rk_x - qp.qvec_d.x));
+        const int g0_y = static_cast<int>(std::lround(sgn * rk_y - qp.qvec_d.y));
+        const int g0_z = static_cast<int>(std::lround(sgn * rk_z - qp.qvec_d.z));
         for (int ig = 0; ig < wfcpw->npwk[rep_local]; ++ig)
         {
             const ModuleBase::Vector3<double> g = wfcpw->getgdirect(rep_local, ig);
             const double rx = g.x * r.e11 + g.y * r.e12 + g.z * r.e13;
             const double ry = g.x * r.e21 + g.y * r.e22 + g.z * r.e23;
             const double rz = g.x * r.e31 + g.y * r.e32 + g.z * r.e33;
-            const int rot[3] = {
-                static_cast<int>(std::lround(sgn * rx)) + g0[0],
-                static_cast<int>(std::lround(sgn * ry)) + g0[1],
-                static_cast<int>(std::lround(sgn * rz)) + g0[2]};
+            const int rx_i = static_cast<int>(std::lround(sgn * rx));
+            const int ry_i = static_cast<int>(std::lround(sgn * ry));
+            const int rz_i = static_cast<int>(std::lround(sgn * rz));
+            const int rot[3] = {rx_i + g0_x, ry_i + g0_y, rz_i + g0_z};
             for (int axis = 0; axis < 3; ++axis)
             {
                 gmin_src[axis] = std::min(gmin_src[axis], rot[axis]);
@@ -283,7 +294,8 @@ void OperatorEXXPW<T, Device>::compute_reduced_q_grid_shape(int* shape) const
         for (int axis = 0; axis < 3; ++axis)
         {
             const int h = static_cast<int>(std::lround(rhopw_dev_->gdirect[ig][axis]));
-            hmax[axis] = std::max(hmax[axis], std::abs(h));
+            const int abs_h = std::abs(h);
+            hmax[axis] = std::max(hmax[axis], abs_h);
         }
     }
 
@@ -300,28 +312,30 @@ void OperatorEXXPW<T, Device>::compute_reduced_q_grid_shape(int* shape) const
         const int fwd_span = gmax_tgt[axis] - gmin_src[axis];
         const int bwd_span = gmax_src[axis] - gmin_tgt[axis];
         const int pair_bound = std::max(fwd_span, bwd_span) + hmax[axis];
-        const int tgt_extent = std::max(-gmin_tgt[axis], gmax_tgt[axis]);
-        const int src_extent = std::max(-gmin_src[axis], gmax_src[axis]);
-        const int wfc_extent = std::max(tgt_extent, src_extent);
-        const int map_extent = std::max(wfc_extent, hmax[axis]);
-        const int map_bound = 2 * map_extent;
+        const int neg_tgt = -gmin_tgt[axis];
+        const int neg_src = -gmin_src[axis];
+        const int tgt_ext = std::max(neg_tgt, gmax_tgt[axis]);
+        const int src_ext = std::max(neg_src, gmax_src[axis]);
+        const int wfc_ext = std::max(tgt_ext, src_ext);
+        const int map_ext = std::max(wfc_ext, hmax[axis]);
+        const int map_bound = 2 * map_ext;
         const int bound = std::max(pair_bound, map_bound);
-        const int minimum = bound + 1;
-        shape[axis] = next_smooth_fft_dim(minimum);
+        const int min_dim = bound + 1;
+        shape[axis] = next_fft_dim(min_dim);
     }
 }
 
 template <typename T, typename Device>
-bool OperatorEXXPW<T, Device>::select_symmetry_grid() const
+bool OperatorEXXPW<T, Device>::set_symm_grid() const
 {
     if (!has_reduced_q_)
     {
         return false;
     }
     int min_shape[3] = {0, 0, 0};
-    compute_reduced_q_grid_shape(min_shape);
+    symm_grid_shape(min_shape);
 
-    std::vector<ExxSymmetryGridOperation> ops;
+    std::vector<ExxSymmGridOp> ops;
     for (std::size_t i = 0; i < full_q_.size(); ++i)
     {
         const ExxQPoint& qp = full_q_[i];
@@ -329,7 +343,7 @@ bool OperatorEXXPW<T, Device>::select_symmetry_grid() const
         {
             continue;
         }
-        ExxSymmetryGridOperation op;
+        ExxSymmGridOp op;
         op.symop = qp.symop;
         op.rotation = qp.gmatrix;
         op.translation = qp.gtrans;
@@ -337,45 +351,45 @@ bool OperatorEXXPW<T, Device>::select_symmetry_grid() const
     }
 
     const ExxFftGrid wfc_grid(wfcpw->nx, wfcpw->ny, wfcpw->nz);
-    const std::size_t wfc_points = static_cast<std::size_t>(wfcpw->nrxx);
+    const std::size_t wfc_npts = static_cast<std::size_t>(wfcpw->nrxx);
     const long long min_vol = static_cast<long long>(min_shape[0]) * min_shape[1] * min_shape[2];
     const bool use_small_base = min_vol < wfcpw->nrxx;
-    ExxFftGridPolicyInput input;
-    input.initial_grid = use_small_base ? ExxFftGrid(min_shape[0], min_shape[1], min_shape[2]) : wfc_grid;
-    input.operations = ops;
-    const std::size_t default_budget = default_exx_fft_grid_max_points(input.initial_grid, sizeof(T));
-    input.max_grid_points = std::max(default_budget, wfc_points);
-    ExxFftGridPolicyResult result = choose_exx_fft_grid(input);
-    if (use_small_base && (!result.found || result.grid_points >= wfc_points))
+    ExxGridQuery query;
+    query.init_grid = use_small_base ? ExxFftGrid(min_shape[0], min_shape[1], min_shape[2]) : wfc_grid;
+    query.ops = ops;
+    const std::size_t default_cap = exx_grid_cap(query.init_grid, sizeof(T));
+    query.max_npts = std::max(default_cap, wfc_npts);
+    ExxGridChoice choice = choose_exx_grid(query);
+    if (use_small_base && (!choice.found || choice.grid_npts >= wfc_npts))
     {
-        ExxFftGridPolicyInput fallback_input;
-        fallback_input.initial_grid = wfc_grid;
-        fallback_input.operations = ops;
-        fallback_input.max_grid_points = default_exx_fft_grid_max_points(wfc_grid, sizeof(T));
-        const ExxFftGridPolicyResult fallback_result = choose_exx_fft_grid(fallback_input);
-        if (fallback_result.found && (!result.found || fallback_result.grid_points <= result.grid_points))
+        ExxGridQuery fallback_q;
+        fallback_q.init_grid = wfc_grid;
+        fallback_q.ops = ops;
+        fallback_q.max_npts = exx_grid_cap(wfc_grid, sizeof(T));
+        const ExxGridChoice fallback_c = choose_exx_grid(fallback_q);
+        if (fallback_c.found && (!choice.found || fallback_c.grid_npts <= choice.grid_npts))
         {
-            result = fallback_result;
+            choice = fallback_c;
         }
     }
-    if (!result.found)
+    if (!choice.found)
     {
-        ModuleBase::WARNING_QUIT("OperatorEXXPW", describe_exx_fft_grid_fallback(input, result));
+        ModuleBase::WARNING_QUIT("OperatorEXXPW", exx_grid_msg(query, choice));
     }
 
-    if (result.grid == wfc_grid)
+    if (choice.grid == wfc_grid)
     {
         return true;
     }
-    sg_nx = result.grid.nx;
-    sg_ny = result.grid.ny;
-    sg_nz = result.grid.nz;
+    sg_nx = choice.grid.nx;
+    sg_ny = choice.grid.ny;
+    sg_nz = choice.grid.nz;
     sg_nxyz = sg_nx * sg_ny * sg_nz;
     exx_sg_ok = true;
     if (sg_nxyz > wfcpw->nrxx)
     {
-        const std::size_t source_size = static_cast<std::size_t>(npol_) * static_cast<std::size_t>(sg_nxyz);
-        resmem_complex_op()(psi_mq_real, source_size);
+        const std::size_t src_size = static_cast<std::size_t>(npol_) * static_cast<std::size_t>(sg_nxyz);
+        resmem_complex_op()(psi_mq_real, src_size);
     }
     if (my_rank_ == 0)
     {
@@ -387,7 +401,7 @@ bool OperatorEXXPW<T, Device>::select_symmetry_grid() const
 }
 
 template <typename T, typename Device>
-T* OperatorEXXPW<T, Device>::prepare_source_orbital(
+T* OperatorEXXPW<T, Device>::rot_src_wfc(
     const ExxQPoint* qp,
     const int rep_local_spin,
     const T* source_pw) const
@@ -400,7 +414,7 @@ T* OperatorEXXPW<T, Device>::prepare_source_orbital(
     const std::size_t grid = static_cast<std::size_t>(exx_grid_size());
     if (qp->conjugate_only)
     {
-        exx_conjugate_real<T, Device>(psi_mq_real, psi_mq_real, grid);
+        exx_conj_real<T, Device>(psi_mq_real, psi_mq_real, grid);
         return psi_mq_real;
     }
     if (!exx_grid_active())
@@ -420,12 +434,12 @@ T* OperatorEXXPW<T, Device>::prepare_source_orbital(
     params.full_kvec_d = qp->qvec_d;
     params.time_reversal = qp->time_reversal;
     T* rotated = psi_rot_real_.data<T>();
-    exx_rotate_realspace<T, Device>(nx, ny, nz, params, psi_mq_real, rotated);
+    exx_rot_real<T, Device>(nx, ny, nz, params, psi_mq_real, rotated);
     return rotated;
 }
 
 template <typename T, typename Device>
-void OperatorEXXPW<T, Device>::symmetrize_exx_stress(ModuleBase::matrix* sigma) const
+void OperatorEXXPW<T, Device>::symm_exx_stress(ModuleBase::matrix* sigma) const
 {
     if (has_kstars_q_ && sigma != nullptr && ucell != nullptr && ucell->symm.nrotk > 0)
     {

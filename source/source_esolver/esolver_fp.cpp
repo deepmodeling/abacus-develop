@@ -20,7 +20,6 @@
 #include "source_estate/write_init.h"              // write_chg_init, write_pot_init
 #include "source_hamilt/module_xc/xc_functional.h" // mohan 20251005
 #include "source_io/module_ctrl/ctrl_output_fp.h"
-#include "source_pw/module_pwdft/exx_fft_grid_policy.h"
 #include "source_pw/module_pwdft/setup_pwrho.h" // mohan 20251005
 #include "source_pw/module_pwdft/uspp_support.h"
 namespace ModuleESolver
@@ -101,21 +100,6 @@ void ESolver_FP::before_all_runners(BaseCell &basecell, const Input_para &inp)
             ucell.lat, ucell.atoms, ucell.nat, ucell.ntype, ucell.iat2it, ucell.iat2ia, ucell.itia2iat,
             GlobalV::ofs_running, this->inp_->symmetry_prec, inp.nspin, this->inp_->calculation, cal_symm_repr);
         ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SYMMETRY");
-
-        const int xc_type = XC_Functional::get_func_type();
-        const bool is_pw_hybrid = (inp.basis_type == "pw") && (xc_type == 4 || xc_type == 5);
-        if (ModuleSymmetry::Symmetry::symm_flag == 1 && is_pw_hybrid && this->pw_rho != nullptr)
-        {
-            const std::size_t complex_bytes = (inp.precision == "single") ? sizeof(std::complex<float>)
-                                                                          : sizeof(std::complex<double>);
-            std::string fallback_reason;
-            if (!hamilt::can_use_reduced_k_exx_fft_grid(
-                    this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz, ucell.symm, complex_bytes, &fallback_reason))
-            {
-                ModuleBase::WARNING("ESolver_FP", fallback_reason);
-                ModuleSymmetry::Symmetry::symm_flag = -1;
-            }
-        }
     }
 
     ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SETUP UNITCELL");

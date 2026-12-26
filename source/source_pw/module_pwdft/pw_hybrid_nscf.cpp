@@ -140,6 +140,8 @@ void validate_unreduced_source_mesh(const K_Vectors &points, const int nq)
     {
         return;
     }
+    const double weight_tol = 1.0e-6;
+    const double kpt_tol = 1.0e-5;
     double min_wk = points.wk[0];
     double max_wk = points.wk[0];
     for (int iq = 1; iq < nq; ++iq)
@@ -147,16 +149,17 @@ void validate_unreduced_source_mesh(const K_Vectors &points, const int nq)
         min_wk = std::min(min_wk, points.wk[iq]);
         max_wk = std::max(max_wk, points.wk[iq]);
     }
-    const bool unequal_weights = (max_wk - min_wk) > 1.0e-6 * std::max(1.0, max_wk);
+    const double wk_scale = std::max(1.0, max_wk);
+    const bool unequal_weights = (max_wk - min_wk) > weight_tol * wk_scale;
     bool missing_neg_k = false;
     for (int iq = 0; iq < nq && !missing_neg_k; ++iq)
     {
         ModuleBase::Vector3<double> neg_k = -points.kvec_d[iq];
-        ModuleCell::restrict_kpt(neg_k, 1.0e-5);
+        ModuleCell::restrict_kpt(neg_k, kpt_tol);
         bool found = false;
         for (int jq = 0; jq < nq; ++jq)
         {
-            if (ModuleCell::kpoints_equivalent(neg_k, points.kvec_d[jq], 1.0e-5))
+            if (ModuleCell::kpoints_equivalent(neg_k, points.kvec_d[jq], kpt_tol))
             {
                 found = true;
                 break;

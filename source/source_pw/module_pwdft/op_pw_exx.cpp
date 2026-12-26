@@ -116,7 +116,7 @@ void OperatorEXXPW<T, Device>::init_pool_grid() const
 {
     if (pool_grid_init_) { return; }
     pool_grid_init_ = true;
-    init_full_q_mesh();
+    init_full_q();
 #ifdef __MPI
     const K_Vectors &kv = *source_points_;
     const Parallel_Kpoints &pools = kv.para_k;
@@ -341,7 +341,7 @@ void OperatorEXXPW<T, Device>::act_op(
             for (const int ib : bands)
             {
                 const T *source = get_pw(iq, ib);
-                const T *src_real = prepare_source_orbital(qp, iq, source);
+                const T *src_real = rot_src_wfc(qp, iq, source);
                 const Real weight = static_cast<Real>(source_wg_(iq, ib) * wscale / spin_deg);
                 add_source(nbands, weight, src_real);
             }
@@ -540,7 +540,7 @@ double OperatorEXXPW<T, Device>::direct_energy(
                 for (const int ib : bands)
                 {
                     const T *source = get_pw(iq, ib);
-                    const T *src_real = prepare_source_orbital(qp, iq, source);
+                    const T *src_real = rot_src_wfc(qp, iq, source);
                     const double scale = source_wg_(iq, ib) * wscale / spin_deg * norm;
                     for (int start = 0; start < count; start += chunk)
                     {

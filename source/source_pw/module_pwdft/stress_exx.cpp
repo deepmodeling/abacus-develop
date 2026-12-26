@@ -107,7 +107,7 @@ void OperatorEXXPW<T, Device>::cal_kq_rho2(
         else if (local_q >= 0)
         {
             const T *source = psi_q + static_cast<std::size_t>(jb) * width;
-            orbital = prepare_source_orbital(qpoint, local_q, source);
+            orbital = rot_src_wfc(qpoint, local_q, source);
         }
 #ifdef __MPI
         if (send_pool >= 0)
@@ -274,7 +274,7 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
     Tensor sum = {};
     base_device::memory::synchronize_memory_op<double, Cpu, Device>()(sum.data(), stress_dev, 6);
     ModuleBase::matrix sigma = reduce_stress(sum.data());
-    symmetrize_exx_stress(&sigma);
+    symm_exx_stress(&sigma);
     ModuleBase::timer::end("OperatorEXXPW", "cal_exx_stress");
     return sigma;
 }
