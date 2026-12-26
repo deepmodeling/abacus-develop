@@ -1,8 +1,13 @@
 #include "evolve_elec.h"
 
+#include <algorithm>
+
 #include "evolve_psi.h"
+#include "selected_bands.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #ifdef __CUBLASMP
 #include "source_base/module_device/device.h"
 #include "source_base/module_device/device_check.h"
@@ -21,10 +26,11 @@ ct::DeviceType Evolve_elec<Device>::ct_device_type = ct::DeviceTypeToEnum<Device
 
 // this routine only serves for TDDFT using LCAO basis set
 template <typename Device>
-void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output,
-                                    const int nband,
-                                    const int nlocal,
-                                    const int& nks,
+bool Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output,
+                                    PropagationBands& state,
+                                    OccupiedLowdinWorkspace& workspace,
+                                    const Input_para& input,
+                                    std::vector<std::vector<std::complex<double>>>& dmk,
                                     hamilt::Hamilt<std::complex<double>>* phm,
                                     const Parallel_Blkcyclic& matrix_layout,
                                     const Parallel_Blkcyclic& wfc_layout,
@@ -35,7 +41,6 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                                     ct::Tensor& Sk_laststep,
                                     ModuleBase::matrix& ekb,
                                     std::ofstream& ofs_running,
-                                    const int propagator,
                                     const bool use_tensor,
                                     const bool use_lapack,
                                     module_rt::TD_MovingGauge* td_mg,
@@ -46,6 +51,17 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     ModuleBase::TITLE("Evolve_elec", "solve_psi");
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
 
+    const int nband = input.nbands;
+    const int nlocal = matrix_layout.nrglb();
+    const int propagator = input.propagator;
+    const int nks = psi->get_nk();
+    const std::size_t local_k = static_cast<std::size_t>(nks);
+    const bool compact = state.begin(input, nks, use_tensor);
+    if (!psi_laststep || psi_laststep->get_nk() != nks || ekb.nr != nks || eij_output.size() != local_k
+        || (compact && dmk.size() != local_k) || (use_td_moving_gauge && kvec_d.size() < local_k))
+    {
+        ModuleBase::WARNING_QUIT("Evolve_elec::solve_psi", "Inconsistent local k-point counts for RT propagation");
+    }
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
 
@@ -95,25 +111,35 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
             }
 
             const int len_HS_laststep = use_lapack ? nlocal * nlocal : matrix_layout.size();
-            evolve_psi(nband,
-                       nlocal,
-                       matrix_layout,
-                       wfc_layout,
-                       mo_repr_layout,
-                       phm,
-                       psi[0].get_pointer(),
-                       psi_laststep[0].get_pointer(),
-                       Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
-                       P_k_local.data(),
-                       use_td_moving_gauge,
-                       &(ekb(ik, 0)),
-                       propagator,
-                       ofs_running,
-                       print_matrix,
-                       eij_output[ik]);
-            // GlobalV::ofs_running << "Print ekb: " << std::endl;
-            // ekb.print(GlobalV::ofs_running);
+#ifdef __MPI
+            const OccupiedBands* bands = state.occupations.at(ik);
+            SelectedBands* selected = compact ? &state.selected[ik] : nullptr;
+            std::complex<double>* previous = psi_laststep[0].get_pointer();
+            std::complex<double>* current = psi[0].get_pointer();
+            double* energies = &ekb(ik, 0);
+            if (selected)
+            {
+                selected->bind(*bands, wfc_layout, previous);
+                std::fill_n(energies, nband, 0.0);
+            }
+            if (!selected || !bands->indices.empty())
+            {
+                const Parallel_Blkcyclic& wfc = selected ? selected->wfc : wfc_layout;
+                const Parallel_Blkcyclic& mo = selected ? selected->mo : mo_repr_layout;
+                std::complex<double>* trial = selected ? selected->trial(current) : current;
+                double* values = selected ? selected->energies(energies) : energies;
+                evolve_psi(matrix_layout, wfc, mo, phm, trial, previous,
+                           Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
+                           P_k_local.data(), use_td_moving_gauge, values,
+                           propagator, ofs_running, print_matrix, eij_output[ik], bands, workspace);
+            }
+            if (selected)
+            {
+                selected->finish_energies(*bands, energies);
+                selected->density(*bands, matrix_layout, current, dmk[ik].data(), state.weighted);
+            }
+#endif
         }
         else
         {
@@ -288,7 +314,7 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
 #endif
 
     ModuleBase::timer::end("Evolve_elec", "solve_psi");
-    return;
+    return compact;
 }
 
 template class Evolve_elec<base_device::DEVICE_CPU>;

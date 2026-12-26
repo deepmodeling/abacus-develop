@@ -9,15 +9,14 @@
 #include "source_base/module_container/ATen/core/tensor.h" // ct::Tensor
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
+#include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_hsolver/kernels/cublasmp_context.h"
 
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
 namespace module_rt
 {
-void evolve_psi(const int nband,
-                const int nlocal,
-                const Parallel_Blkcyclic& matrix_layout,
+void evolve_psi(const Parallel_Blkcyclic& matrix_layout,
                 const Parallel_Blkcyclic& wfc_layout,
                 const Parallel_Blkcyclic& mo_repr_layout,
                 hamilt::Hamilt<std::complex<double>>* p_hamilt,
@@ -31,7 +30,9 @@ void evolve_psi(const int nband,
                 int propagator,
                 std::ofstream& ofs_running,
                 const int print_matrix,
-                const EijOutputInfo& output_info);
+                const EijOutputInfo& output_info,
+                const OccupiedBands* occupied,
+                OccupiedLowdinWorkspace& workspace);
 
 template <typename Device>
 void evolve_psi_tensor(const int nband,

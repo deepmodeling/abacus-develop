@@ -32,6 +32,52 @@ For example, the first k point of a spin-polarized binary calculation uses `wfk1
 
 For `get_wf` and `get_pchg`, set `read_file_dir` to the directory containing the unindexed files. The reader takes the first frame. Select `init_wfc file txt` or `init_wfc file binary` to match the SCF format. These calculations normally default to `symmetry 0`, while SCF normally defaults to `symmetry 1`. Explicitly match the SCF `symmetry` (including `-1` when used), `KPT`, k-point order, basis and spin settings. A Cartesian k-vector mismatch stops these calculations and real-time TDDFT restarts. For an initial guess it produces a warning.
 
+### LCAO real-time propagation
+
+CPU MPI calculations use per-band normalization by default. To orthonormalize
+the occupied columns at each k point, set
+
+```
+td_orthonormal lowdin
+td_occ_thr     1e-12
+```
+
+For propagated columns $C$ and the endpoint overlap $S$, the corrected
+columns $Q$ minimize $\sum_i f_i \|Q_i-C_i\|_S^2$ subject to $Q^\dagger S Q=I$.
+Here $f_i$ are the positive frozen occupations. Equal weights give symmetric
+Löwdin orthonormalization. The matrix grid distributes the overlap products and orbital update.
+For at most 256 occupied columns the grid root factors the Gram matrix.
+Larger matrices use distributed eigendecomposition and, for unequal weights,
+SVD. To avoid a broadcast issue observed with oneMKL 2022.1, a grid that
+contains MPI world rank zero away from its origin also uses the grid root
+for this factorization. Other grids remain independent.
+
+Each k point keeps a compact history of its occupied columns in the existing
+wavefunction allocation. Self-consistency iterations reuse the last accepted
+state and build the density matrix directly from the compact trial. Leading
+columns use the original storage. Noncontiguous columns are packed once and
+scattered to the original band positions when the electronic step is saved.
+Entries for excluded bands in `eig_occ` have zero energy placeholders.
+
+Full wavefunction output (including restart snapshots), Eij and band-resolved
+outputs such as `out_eband` and `out_mat_xc` require all bands to propagate
+from the first step, even when output is infrequent. This also applies to
+RPA exports and DeePKS bandgap labels. Excluded columns are then normalized
+individually and need not be orthogonal to the occupied set. The log reports
+which path was used. PW keeps its existing full-band orthonormalization methods.
+
+LCAO RT saves a step at convergence or at the iteration limit. If
+`scf_os_stop` detects oscillation before either condition, the run stops
+without publishing a current or wavefunction for the unsaved step.
+
+The initial diagonalization is unchanged. At entry to real-time propagation, automatic
+occupation fractions at or below `td_occ_thr` are zeroed in the density and
+energy weights. The log reports the discarded electron count. Zero keeps
+all positive weights. Explicit `ocp_set` weights bypass this cutoff. Negative
+weights are unsupported. Keep the same method, cutoff and occupation
+settings on restart. Lowering the cutoff cannot recover weights already
+zeroed in a saved wavefunction.
+
 ## Wave Function in Real Space
 
 One can also choose to output real-space wave functions with the keyword [`out_wfc_norm`](https://abacus-rtd.readthedocs.io/en/latest/advanced/input_files/input-main.html#out-wfc-norm) or [`out_wfc_re_im`](https://abacus-rtd.readthedocs.io/en/latest/advanced/input_files/input-main.html#out-wfc-re-im).

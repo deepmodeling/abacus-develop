@@ -6,6 +6,9 @@ if(ENABLE_LCAO)
     evolve_psi.cpp
     band_energy.cpp
     middle_hamilt.cpp
+    fixed_occupied_set.cpp
+    selected_bands.cpp
+    occupied_lowdin.cpp
     norm_psi.cpp
     propagator.cpp
     propagator_cn2.cpp
