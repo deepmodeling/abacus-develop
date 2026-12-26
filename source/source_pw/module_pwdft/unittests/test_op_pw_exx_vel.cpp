@@ -424,8 +424,17 @@ TEST(OpPwExxVel, AccumulatesAndIsHermitian)
     ASSERT_NO_FATAL_FAILURE(exx_vel_test::fill_orbitals(b0, 1, nbands, &psi0, nullptr));
 
     exx_vel_test::Operator op(tpoints.isk.data(), &b0, &rho_basis, &tpoints, &cell, info, 1, 0);
+    ModuleBase::matrix gathered_wg;
+    std::vector<std::vector<int>> gathered_bands;
+    EXPECT_FALSE(op.gather_velocity_bands(0, &gathered_wg, &gathered_bands));
     op.set_source(std::move(src_basis), std::move(src_points), std::move(src_tensor), src_wg);
     EXPECT_FALSE(op.source_distributed());
+    ASSERT_TRUE(op.gather_velocity_bands(0, &gathered_wg, &gathered_bands));
+    ASSERT_EQ(gathered_bands.size(), static_cast<std::size_t>(src_wg.nr));
+    for (int iq = 0; iq < src_wg.nr; ++iq)
+    {
+        EXPECT_FALSE(gathered_bands[iq].empty());
+    }
 
     const std::size_t total = static_cast<std::size_t>(3) * nbands * nbasis;
     const exx_vel_test::Complex seed(0.7, -0.3);

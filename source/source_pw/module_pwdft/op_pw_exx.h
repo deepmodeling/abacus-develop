@@ -102,7 +102,6 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Collect one spin channel of source occupations in geometric q order for multi-pool act_velocity_kpar.
     bool gather_velocity_bands(
         const int spin,
-        const ModuleBase::matrix &wg,
         ModuleBase::matrix *weights,
         std::vector<std::vector<int>> *bands) const;
 

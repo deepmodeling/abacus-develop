@@ -9,6 +9,7 @@
 #include "source_base/parallel_comm.h"
 #include "source_base/parallel_device.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_estate/occupy.h"
 #include "source_hamilt/module_xc/xc_functional.h"
@@ -128,7 +129,7 @@ void EleCond<FPTYPE, Device>::KG(
         std::vector<std::vector<int>> bands;
         for (int spin = 0; spin < spins; ++spin)
         {
-            if (!exx_op->gather_velocity_bands(spin, wg, &weights, &bands))
+            if (!exx_op->gather_velocity_bands(spin, &weights, &bands))
             {
                 for (int round = 0; round < rounds; ++round)
                 {
@@ -446,6 +447,11 @@ void run_elecond_pw(
     const Input_para &inp)
 {
     using Real = typename GetTypeReal<T>::type;
+    if (inp.bndpar > 1)
+    {
+        ModuleBase::WARNING_QUIT(
+            "run_elecond_pw", "cal_cond with esolver_type=ksdft does not support bndpar > 1; please set bndpar = 1");
+    }
     EleCond<Real, Device> elec_cond(&ucell, &kv, pelec, pw_wfc, psi_in, ppcell);
     elec_cond.KG(
         inp.cond_smear, inp.cond_fwhm, inp.cond_wcut, inp.cond_dw, inp.cond_dt, inp.cond_nonlocal, inp.cond_mgga_vel,

@@ -18,11 +18,14 @@ namespace hamilt
 template <typename T, typename Device>
 bool OperatorEXXPW<T, Device>::gather_velocity_bands(
     const int spin,
-    const ModuleBase::matrix &wg,
     ModuleBase::matrix *weights,
     std::vector<std::vector<int>> *bands) const
 {
-    return gather_bands(spin, wg, weights, bands);
+    if (!source_ready_)
+    {
+        return false;
+    }
+    return gather_bands(spin, source_wg_, weights, bands);
 }
 
 template <typename T, typename Device>
