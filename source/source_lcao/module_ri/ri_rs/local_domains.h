@@ -2,8 +2,11 @@
 #define ABACUS_RIRS_LOCAL_DOMAINS_H
 
 #include "config.h"
+#include "distribution.h"
 #include "sampling.h"
+#include "source_base/matrix.h"
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -16,6 +19,9 @@ struct BlockInfo
     std::vector<int> col_off;
     int nrows = 0;
     int ncols = 0;
+    // Multiplicity of this coefficient block in truncated quadrature domains.
+    int domains = 0;
+    int shell_domains = 0;
 };
 
 struct LinearLayout
@@ -38,6 +44,13 @@ struct LinearLayout
     std::vector<std::vector<int>> quad_nbrs;
     std::vector<size_t> c_offsets;
     size_t c_total = 0;
+    int full_domains = 0;
+
+    // A layout lives for one geometry, independently of SCF restarts.
+    bool check_coverage();
+    bool check_occupations(const ModuleBase::matrix& wg, const Row& wk);
+    double shell_fraction(const std::array<const double*, 2>& coefficients, MPI_Comm comm) const;
+    bool check_shell(const std::array<const double*, 2>& coefficients, MPI_Comm comm);
 
     static Points unit_centers(const Geometry& g);
     static std::vector<int> unique_atoms_within(const Geometry& g, const ImageCells& cells,
@@ -46,6 +59,11 @@ struct LinearLayout
                               int rank, std::vector<int>& out);
     static LinearLayout build(const Geometry& g, int alpha_in, double cutoff,
                               const LinearConfig& cfg, int rank_in, int ranks_in);
+
+  private:
+    bool warned_coverage = false;
+    bool warned_occupations = false;
+    bool checked_shell = false;
 };
 
 namespace linear

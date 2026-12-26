@@ -105,6 +105,21 @@ operator. This increases work per step and keeps the same local coefficient
 space, regularization and stopping criteria. Check the fit against a dense
 calculation when selecting a partition and cutoffs for a new system.
 
+In `linear` mode, rank zero writes each of these warnings to `warning.log`
+at most once per geometry. They leave the fit and SCF settings unchanged.
+
+* If at least 70% of quadrature centres see every auxiliary block, a dense
+  calculation can avoid the cost of iterative fitting.
+* A final hybrid occupation strictly between 1% and 99% of the full
+  k-point weight can signal metallic behaviour and slow density-matrix decay.
+* After the first converged fit across all spins, the code checks centres
+  that exclude at least one block. Each retained centre-block pair contributes
+  the squared Frobenius norm of its coefficient block. A warning appears
+  when at least 20% of that sum comes from blocks whose nearest periodic
+  image lies in the outer 15% of `ro`. This fraction measures boundary
+  weight. Check the energy with larger `rq` and `ro` or a dense fit to
+  estimate the truncation error.
+
 ## Distributed quadrature
 
 Each real Gamma integration centre belongs to one MPI rank. Bounded row

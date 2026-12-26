@@ -89,6 +89,12 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
             elec.f_en.etot,
             scf_ene_thr, elec.pot->td_field_manager());
 
+#ifdef __CUDA
+        // Only the final hybrid occupations diagnose metallicity reliably.
+        if (conv_esolver && ri_rs && ri_rs->linear)
+            ri_rs->linear->layout.check_occupations(elec.wg, kv.wk);
+#endif
+
         // On the first hybrid step, rebuild v_eff to remove the previous
         // GGA exchange before adding Hexx. Refresh vnew and descf together
         // for force_scc, even when the second loop converges immediately.

@@ -11,6 +11,7 @@
 #include "distributed_matrix.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -403,6 +404,13 @@ struct LinearState
             Row().swap(y_packed);
         }
         const NodeValues& c = c_prev[spin].values();
+        if (spin + 1 == c_prev.size())
+        {
+            std::array<const double*, 2> coefficients = {};
+            coefficients[0] = c_prev[0].values().data();
+            if (spin == 1) coefficients[1] = c.data();
+            layout.check_shell(coefficients, comm);
+        }
         linear_quadrature_pass(
             *base_geom, *aux_cells, *ao_basis, *aux_screened, points, ao_cutoff, layout, sx, d, &c,
             nullptr, &h, nullptr, quad_cache, comm);

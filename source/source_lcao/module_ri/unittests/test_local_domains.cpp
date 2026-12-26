@@ -77,6 +77,109 @@ rirs::Geometry make_cubic_geometry(int nx, int ny, int nz, double a, bool displa
 }
 } // namespace
 
+TEST(LocalDomains, FullCoverageSkipsTheShellEvenWithManyPeriodicImages)
+{
+    const rirs::Geometry g = make_cubic_geometry(2, 2, 2, 6., false);
+    const rirs::LinearConfig cfg("atom:rq=18:ro=18");
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("coverage", MPI_COMM_WORLD);
+    const int rank = world.rank();
+    const int ranks = world.size();
+    rirs::LinearLayout layout = rirs::LinearLayout::build(g, 2, 5., cfg, rank, ranks);
+    EXPECT_EQ(layout.full_domains, layout.nat);
+    EXPECT_FALSE(layout.check_coverage());
+    const rirs::Row c(layout.c_total, 1.);
+    const std::array<const double*, 2> coefficients = {{c.data(), nullptr}};
+    EXPECT_FALSE(layout.check_shell(coefficients, MPI_COMM_WORLD));
+
+    rirs::LinearLayout partial;
+    partial.nat = 10;
+    partial.rank = rank;
+    partial.full_domains = 6;
+    EXPECT_FALSE(partial.check_coverage());
+    partial.full_domains = 7;
+    EXPECT_EQ(partial.check_coverage(), rank == 0);
+    EXPECT_FALSE(partial.check_coverage());
+}
+
+TEST(LocalDomains, OccupationsUseSpinWeightsAndIgnoreSmearingTails)
+{
+    rirs::LinearLayout layout;
+    ModuleBase::matrix wg(1, 4);
+    const rirs::Row wk = {2.};
+    wg(0, 0) = 2. - 1.e-8;
+    wg(0, 1) = 1.98;
+    wg(0, 2) = .02;
+    wg(0, 3) = 1.e-8;
+    EXPECT_FALSE(layout.check_occupations(wg, wk));
+    wg(0, 2) = 1.;
+    EXPECT_TRUE(layout.check_occupations(wg, wk));
+    EXPECT_FALSE(layout.check_occupations(wg, wk));
+
+    rirs::LinearLayout next;
+    ModuleBase::matrix spin(2, 1);
+    const rirs::Row weights = {1., 1.};
+    spin(0, 0) = 1.;
+    spin(1, 0) = 0.;
+    EXPECT_FALSE(next.check_occupations(spin, weights));
+    spin(1, 0) = .98;
+    next.rank = 1;
+    EXPECT_FALSE(next.check_occupations(spin, weights));
+    next.rank = 0;
+    EXPECT_TRUE(next.check_occupations(spin, weights));
+}
+
+TEST(LocalDomains, ShellUsesTheClosestImageAndCountsEachBlockOnce)
+{
+    // Eight opposite-sublattice neighbors at sqrt(3)*3, six same-sublattice
+    // images at 6 but only three distinct atoms in this periodic box.
+    const rirs::Geometry g = make_cubic_geometry(2, 2, 2, 6., false);
+    const rirs::LinearConfig cfg("atom:rq=18:ro=6");
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("shell", MPI_COMM_WORLD);
+    const int rank = world.rank();
+    const int ranks = world.size();
+    rirs::LinearLayout layout = rirs::LinearLayout::build(g, 2, 5., cfg, rank, ranks);
+    EXPECT_EQ(layout.full_domains, 0);
+    EXPECT_FALSE(layout.check_coverage());
+    for (const rirs::BlockInfo& block : layout.blocks)
+    {
+        EXPECT_EQ(block.domains, 12);
+        EXPECT_EQ(block.shell_domains, 11);
+    }
+    const rirs::Row c(layout.c_total, 1.);
+    const std::array<const double*, 2> coefficients = {{c.data(), nullptr}};
+    EXPECT_DOUBLE_EQ(layout.shell_fraction(coefficients, MPI_COMM_WORLD), 11. / 12.);
+    EXPECT_EQ(layout.check_shell(coefficients, MPI_COMM_WORLD), rank == 0);
+    EXPECT_FALSE(layout.check_shell(coefficients, MPI_COMM_WORLD));
+}
+
+TEST(LocalDomains, ShellReducesSquaredNormsAcrossSpinsAndOwnersIncludingEmptyRanks)
+{
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("fit", MPI_COMM_WORLD);
+    rirs::LinearLayout layout;
+    layout.rank = world.rank();
+    layout.ranks = world.size();
+    layout.nat = 3;
+    layout.blocks.resize(2);
+    layout.c_offsets = {0, 2, 3};
+    for (int b = 0; b < 2; ++b)
+    {
+        if (b % layout.ranks == layout.rank) layout.local_blocks.push_back(b);
+        layout.blocks[b].domains = 2;
+    }
+    layout.blocks[1].shell_domains = 1;
+    rirs::Row up(3);
+    rirs::Row down(3);
+    const std::array<const double*, 2> coefficients = {{up.data(), down.data()}};
+    EXPECT_EQ(layout.shell_fraction(coefficients, MPI_COMM_WORLD), 0.);
+    up[0] = 3.;
+    up[1] = -4.;
+    down[2] = 1.;
+    EXPECT_DOUBLE_EQ(layout.shell_fraction(coefficients, MPI_COMM_WORLD), 1. / 52.);
+    EXPECT_FALSE(layout.check_shell(coefficients, MPI_COMM_WORLD));
+    down[2] = 5.;
+    EXPECT_DOUBLE_EQ(layout.shell_fraction(coefficients, MPI_COMM_WORLD), .25);
+}
+
 TEST(LocalDomains, ParsesConfigOptionsAndRejectsInvalid)
 {
     const rirs::LinearConfig off(nullptr);

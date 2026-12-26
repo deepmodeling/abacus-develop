@@ -1,11 +1,13 @@
 #include "local_domains.h"
 #include "distribution.h"
+#include "source_base/tool_quit.h"
 #include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <map>
 #include <numeric>
+#include <sstream>
 #include <utility>
 
 namespace rirs
@@ -36,6 +38,16 @@ std::vector<int> LinearLayout::unique_atoms_within(const Geometry& g, const Imag
 
 namespace
 {
+// A fully covered domain saves no quadrature blocks. Count such domains
+// rather than treating a large but still truncated neighborhood as dense.
+constexpr double dense_domain_fraction = 0.70;
+// Ignore smearing tails within one percent of an empty or full band.
+constexpr double occupation_margin = 0.01;
+// Measure the outer 15% of ro by the closest periodic image of each block.
+constexpr double shell_start = 0.85;
+// Fraction of the squared coefficient norm over truncated domains.
+constexpr double shell_threshold = 0.20;
+
 using AtomIterator = std::vector<int>::iterator;
 
 // Use the same spatial ordering for local clusters and rank ownership.
@@ -194,16 +206,109 @@ LinearLayout LinearLayout::build(const Geometry& g, int alpha_in, double cutoff,
 
     layout.quad_nbrs.resize(layout.nat);
     const double o_reach = cfg.ro + 1e-9;
+    const double inner = shell_start * cfg.ro;
+    const double inner_squared = inner * inner;
+    const double unseen = std::numeric_limits<double>::infinity();
+    std::vector<double> nearest(layout.nblocks, unseen);
     for (int c = 0; c < layout.nat; ++c)
     {
-        const std::vector<int> near_atoms = unique_atoms_within(g, cells, centers[c], o_reach);
+        const std::vector<size_t> images = cells.within(g.centers, centers[c], o_reach);
         std::vector<int>& nbrs = layout.quad_nbrs[c];
-        nbrs.reserve(near_atoms.size());
-        for (int a : near_atoms) nbrs.push_back(layout.atom_block[a]);
+        for (size_t j : images)
+        {
+            const int b = layout.atom_block[g.images[j].first];
+            if (nearest[b] == unseen) nbrs.push_back(b);
+            const double distance_squared = (g.centers[j] - centers[c]).norm2();
+            nearest[b] = std::min(nearest[b], distance_squared);
+        }
         std::sort(nbrs.begin(), nbrs.end());
-        nbrs.erase(std::unique(nbrs.begin(), nbrs.end()), nbrs.end());
+        const bool full = nbrs.size() == layout.blocks.size();
+        if (full) ++layout.full_domains;
+        for (int b : nbrs)
+        {
+            if (!full)
+            {
+                ++layout.blocks[b].domains;
+                if (nearest[b] >= inner_squared) ++layout.blocks[b].shell_domains;
+            }
+            nearest[b] = unseen;
+        }
     }
+    layout.check_coverage();
     return layout;
+}
+
+bool LinearLayout::check_coverage()
+{
+    if (rank || warned_coverage || !nat) return false;
+    const double coverage = double(full_domains) / nat;
+    if (coverage < dense_domain_fraction) return false;
+    warned_coverage = true;
+    std::ostringstream message;
+    message << 100. * coverage << "% of quadrature domains cover all auxiliary blocks. "
+            << "For small cells, dense mode avoids iterative fitting overhead.";
+    const std::string warning = message.str();
+    ModuleBase::WARNING("RI-RS linear", warning);
+    return true;
+}
+
+bool LinearLayout::check_occupations(const ModuleBase::matrix& wg, const Row& wk)
+{
+    if (rank || warned_occupations) return false;
+    // Occupy stores wg = wk * occupation. wk includes the spin degeneracy.
+    for (int k = 0; k < wg.nr && size_t(k) < wk.size(); ++k)
+    {
+        if (!(wk[k] > 0.)) continue;
+        for (int band = 0; band < wg.nc; ++band)
+        {
+            const double fraction = wg(k, band) / wk[k];
+            if (fraction > occupation_margin && fraction < 1. - occupation_margin)
+            {
+                warned_occupations = true;
+                std::ostringstream message;
+                message << "Partial occupation (" << fraction << "). In metals, algebraic density-matrix "
+                        << "decay can cause real-space truncation error. Consider dense mode or larger rq and ro.";
+                const std::string warning = message.str();
+                ModuleBase::WARNING("RI-RS linear", warning);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+double LinearLayout::shell_fraction(const std::array<const double*, 2>& coefficients, MPI_Comm comm) const
+{
+    // C is block diagonal. Each retained (quadrature center, block) pair
+    // uses the same C_b, so accumulate its squared norm once on its PCG owner.
+    double norms[2] = {};
+    for (int b : local_blocks)
+    {
+        double squared = 0.;
+        for (const double* c : coefficients)
+        {
+            if (!c) continue;
+            for (size_t i = c_offsets[b]; i < c_offsets[b + 1]; ++i) squared += c[i] * c[i];
+        }
+        norms[0] += squared * blocks[b].shell_domains;
+        norms[1] += squared * blocks[b].domains;
+    }
+    sum_matrix(norms, 2, comm);
+    return norms[1] > 0. ? norms[0] / norms[1] : 0.;
+}
+
+bool LinearLayout::check_shell(const std::array<const double*, 2>& coefficients, MPI_Comm comm)
+{
+    if (checked_shell || full_domains == nat) return false;
+    checked_shell = true;
+    const double fraction = shell_fraction(coefficients, comm);
+    if (rank || !(fraction >= shell_threshold)) return false;
+    std::ostringstream message;
+    message << 100. * fraction << "% of the squared coefficient norm in truncated domains lies in the outer "
+            << "shell of ro. Consider larger rq and ro or dense mode.";
+    const std::string warning = message.str();
+    ModuleBase::WARNING("RI-RS linear", warning);
+    return true;
 }
 
 namespace linear
