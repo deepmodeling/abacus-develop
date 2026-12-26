@@ -1,5 +1,5 @@
+#include "../libxc_host.h"
 #include "../xc_functional.h"
-#include "../xc_math.h"
 
 #include "gtest/gtest.h"
 #include <cmath>
@@ -22,7 +22,7 @@ double rs_from_rho(const double rho)
 TEST(XcLdaExchTest, SlaterMatchesLibxcUnpolarizedAndVariationalDerivative)
 {
     xc_func_type func;
-    ASSERT_EQ(xc_func_init(&func, XC_LDA_X, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&func, XC_LDA_X, XC_UNPOLARIZED), 0);
 
     const std::vector<double> densities = {1.0e-5, 1.0e-3, 0.088, 0.5, 1.5, 1.7, 25.0, 1800.0};
     for (std::size_t i = 0; i < densities.size(); ++i)
@@ -52,14 +52,16 @@ TEST(XcLdaExchTest, SlaterMatchesLibxcUnpolarizedAndVariationalDerivative)
 
         // Central finite difference: vx = d(rho * ex(rs(rho))) / drho.
         const double h = 1.0e-6 * rho;
-        const double rs_plus = rs_from_rho(rho + h);
-        const double rs_minus = rs_from_rho(rho - h);
+        const double rho_plus = rho + h;
+        const double rho_minus = rho - h;
+        const double rs_plus = rs_from_rho(rho_plus);
+        const double rs_minus = rs_from_rho(rho_minus);
         double ex_plus = 0.0;
         double vx_unused = 0.0;
         double ex_minus = 0.0;
         XC_Functional::slater(rs_plus, ex_plus, vx_unused);
         XC_Functional::slater(rs_minus, ex_minus, vx_unused);
-        const double fd_vx = ((rho + h) * ex_plus - (rho - h) * ex_minus) / (2.0 * h);
+        const double fd_vx = (rho_plus * ex_plus - rho_minus * ex_minus) / (2.0 * h);
         const double fd_tol = 1.0e-9 * std::abs(vx);
         EXPECT_NEAR(vx, fd_vx, fd_tol);
     }
@@ -70,7 +72,7 @@ TEST(XcLdaExchTest, SlaterMatchesLibxcUnpolarizedAndVariationalDerivative)
 TEST(XcLdaExchTest, SlaterSpinMatchesLibxcPolarizedAndSpinDerivatives)
 {
     xc_func_type func;
-    ASSERT_EQ(xc_func_init(&func, XC_LDA_X, XC_POLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&func, XC_LDA_X, XC_POLARIZED), 0);
 
     const std::vector<double> densities = {1.0e-3, 0.088, 1.5, 1.7, 180.0};
     const std::vector<double> polarizations = {-1.0, -0.8, -0.35, 0.0, 0.2, 0.5, 0.85, 1.0};

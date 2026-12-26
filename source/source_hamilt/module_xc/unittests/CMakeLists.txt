@@ -16,3 +16,8 @@ addtest(
   TARGET MODULE_HAMILT_XCTest_HCTH
   LIBS parameter MPI::MPI_CXX Libxc::xc
   SOURCES test_xc_hcth.cpp ../xc_hcth.cpp)
+
+addtest(
+  TARGET MODULE_HAMILT_XCTest_XC_MATH
+  LIBS parameter MPI::MPI_CXX Libxc::xc
+  SOURCES test_xc_math.cpp)

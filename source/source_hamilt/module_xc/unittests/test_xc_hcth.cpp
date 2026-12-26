@@ -1,3 +1,4 @@
+#include "../libxc_host.h"
 #include "../xc_functional.h"
 
 #include "gtest/gtest.h"
@@ -9,7 +10,7 @@
 TEST(XcHcthTest, MatchesLibxcHcth120AndPartialDerivatives)
 {
     xc_func_type fn_hcth;
-    ASSERT_EQ(xc_func_init(&fn_hcth, XC_GGA_XC_HCTH_120, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_hcth, XC_GGA_XC_HCTH_120, XC_UNPOLARIZED), 0);
 
     const std::vector<double> densities = {0.088, 0.35, 1.5, 1.7, 8.0};
     const std::vector<double> grad_sqs = {1.0e-8, 0.087, 1.7, 36.0};

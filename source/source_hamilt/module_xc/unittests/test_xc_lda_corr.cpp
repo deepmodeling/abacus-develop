@@ -1,9 +1,10 @@
+#include "../libxc_host.h"
 #include "../xc_functional.h"
-#include "../xc_math.h"
 
 #include "gtest/gtest.h"
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <vector>
 #include <xc.h>
 #include <xc_funcs.h>
@@ -74,12 +75,12 @@ TEST(XcLdaCorrTest, UnpolarizedFunctionalsMatchLibxcAndVariationalDerivatives)
     xc_func_type fn_vwn;
     xc_func_type fn_hl;
     xc_func_type fn_gl;
-    ASSERT_EQ(xc_func_init(&fn_pw, XC_LDA_C_PW, XC_UNPOLARIZED), 0);
-    ASSERT_EQ(xc_func_init(&fn_pz, XC_LDA_C_PZ, XC_UNPOLARIZED), 0);
-    ASSERT_EQ(xc_func_init(&fn_ob, XC_LDA_C_OB_PZ, XC_UNPOLARIZED), 0);
-    ASSERT_EQ(xc_func_init(&fn_vwn, XC_LDA_C_VWN, XC_UNPOLARIZED), 0);
-    ASSERT_EQ(xc_func_init(&fn_hl, XC_LDA_C_HL, XC_UNPOLARIZED), 0);
-    ASSERT_EQ(xc_func_init(&fn_gl, XC_LDA_C_GL, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_pw, XC_LDA_C_PW, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_pz, XC_LDA_C_PZ, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_ob, XC_LDA_C_OB_PZ, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_vwn, XC_LDA_C_VWN, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_hl, XC_LDA_C_HL, XC_UNPOLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_gl, XC_LDA_C_GL, XC_UNPOLARIZED), 0);
 
     const std::vector<double> rs_grid = {0.2, 0.5, 0.9, 1.5, 3.0, 10.0, 50.0};
     for (std::size_t i = 0; i < rs_grid.size(); ++i)
@@ -157,8 +158,8 @@ TEST(XcLdaCorrTest, SpinPolarizedPwAndPzMatchLibxcAndSpinDerivatives)
 {
     xc_func_type fn_pw_spn;
     xc_func_type fn_pz_spn;
-    ASSERT_EQ(xc_func_init(&fn_pw_spn, XC_LDA_C_PW, XC_POLARIZED), 0);
-    ASSERT_EQ(xc_func_init(&fn_pz_spn, XC_LDA_C_PZ, XC_POLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_pw_spn, XC_LDA_C_PW, XC_POLARIZED), 0);
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_pz_spn, XC_LDA_C_PZ, XC_POLARIZED), 0);
 
     const std::vector<double> rs_grid = {0.3, 0.8, 1.5, 4.0, 20.0};
     const std::vector<double> zetas = {-0.85, -0.3, 0.0, 0.25, 0.7, 1.0};
@@ -262,4 +263,65 @@ TEST(XcLdaCorrTest, LdaWrapperZeroPolarizationConsistency)
     EXPECT_NEAR(exc, exc_spn, 1.0e-12 * std::abs(exc));
     EXPECT_NEAR(vxc, vup, 1.0e-12 * std::abs(vxc));
     EXPECT_NEAR(vxc, vdw, 1.0e-12 * std::abs(vxc));
+}
+
+TEST(XcLdaCorrTest, LdaWrapperPbe0AppliesHybridAlphaWeight)
+{
+    const std::string xc_name = "PBE0";
+    XC_Functional::ScopedType guard(xc_name);
+    const double alpha = 0.35;
+    XC_Functional::set_hybrid_alpha(alpha);
+    const double dft_exch_weight = 1.0 - alpha;
+
+    const double rs = 1.25;
+    const double rho = rho_from_rs(rs);
+
+    double exc = 0.0;
+    double vxc = 0.0;
+    XC_Functional::xc(rho, exc, vxc);
+
+    double ex_ref = 0.0;
+    double vx_ref = 0.0;
+    double ec_ref = 0.0;
+    double vc_ref = 0.0;
+    XC_Functional::slater(rs, ex_ref, vx_ref);
+    XC_Functional::pw(rs, 0, ec_ref, vc_ref);
+    const double exc_expected = dft_exch_weight * ex_ref + ec_ref;
+    const double vxc_expected = dft_exch_weight * vx_ref + vc_ref;
+    EXPECT_NEAR(exc, exc_expected, 1.0e-12 * std::abs(exc_expected));
+    EXPECT_NEAR(vxc, vxc_expected, 1.0e-12 * std::abs(vxc_expected));
+
+    const double zeta = 0.4;
+    double exc_spn = 0.0;
+    double vup = 0.0;
+    double vdw = 0.0;
+    XC_Functional::xc_spin(rho, zeta, exc_spn, vup, vdw);
+
+    double ex_spn = 0.0;
+    double vxup = 0.0;
+    double vxdw = 0.0;
+    double ec_spn = 0.0;
+    double vcup = 0.0;
+    double vcdw = 0.0;
+    XC_Functional::slater_spin(rho, zeta, ex_spn, vxup, vxdw);
+    XC_Functional::pw_spin(rs, zeta, ec_spn, vcup, vcdw);
+    const double exc_spn_expected = dft_exch_weight * ex_spn + ec_spn;
+    const double vup_expected = dft_exch_weight * vxup + vcup;
+    const double vdw_expected = dft_exch_weight * vxdw + vcdw;
+    EXPECT_NEAR(exc_spn, exc_spn_expected, 1.0e-12 * std::abs(exc_spn_expected));
+    EXPECT_NEAR(vup, vup_expected, 1.0e-12 * std::abs(vup_expected));
+    EXPECT_NEAR(vdw, vdw_expected, 1.0e-12 * std::abs(vdw_expected));
+}
+
+TEST(XcLdaCorrTest, LdaWrapperSpinThrowsOnUnsupportedFunctional)
+{
+    const std::string xc_name = "BLYP";
+    XC_Functional::ScopedType guard(xc_name);
+
+    const double rho = 0.42;
+    const double zeta = 0.2;
+    double exc = 0.0;
+    double vup = 0.0;
+    double vdw = 0.0;
+    EXPECT_THROW(XC_Functional::xc_spin(rho, zeta, exc, vup, vdw), std::domain_error);
 }
