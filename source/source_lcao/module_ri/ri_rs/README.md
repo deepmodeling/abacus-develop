@@ -96,6 +96,14 @@ electronic updates and `ftol` for derivatives. Nonpositive curvature or
 failure to converge stops the calculation. A local fit requires positive
 physical screening and excludes a range split or a Bloch mesh.
 
+The linear fit tabulates the screened two-center metric for each species
+pair. It combines the radial spherical Bessel transforms with real Gaunt
+coefficients and sums lattice images within the two orbital radii plus a
+tail satisfying `erfc(omega*d)/d <= 1e-15` in atomic units. The same table
+supplies Cartesian derivatives and the full strain response, including
+the virial of periodic self images. Dense and Bloch metrics retain their
+reciprocal-space projection.
+
 The example uses tighter tolerances than the defaults (`tol=1e-5`,
 `ftol=1e-6`, `it=128`). A solve starts with block Jacobi. If 32 PCG
 steps are insufficient, it checks the true residual and restarts with

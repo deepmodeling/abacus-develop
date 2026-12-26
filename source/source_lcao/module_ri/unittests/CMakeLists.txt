@@ -26,12 +26,19 @@ if(ENABLE_LCAO)
     endif()
     addtest(
       TARGET rirs_gpu
-      LIBS base parameter device module_ri_libri_usage abacus::link_libs
+      LIBS base
+           parameter
+           device
+           container
+           module_ri_libri_usage
+           abacus::link_libs
            CUDA::cusparse
       SOURCES ${rirs_host_sources}
               ${rirs_cuda_sources}
               ../../../source_base/test/mpi_test_main.cpp
               ../../../source_basis/module_ao/orb_atomic_lm.cpp
+              ../../../source_basis/module_nao/real_gaunt_table.cpp
+              test_local_metric.cpp
               test_partition.cpp
               test_bloch_sparse.cpp
               test_coulomb_projection.cpp

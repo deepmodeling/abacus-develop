@@ -54,6 +54,7 @@ if(ENABLE_LIBRI)
           ri_rs/local_adjoint.cpp
           ri_rs/local_domains.cpp
           ri_rs/local_fit.cpp
+          ri_rs/local_metric.cpp
           ri_rs/local_quadrature.cpp
           ri_rs/transfer.cu)
       target_sources(ri PRIVATE ${rirs_cuda_sources})

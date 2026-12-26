@@ -1062,6 +1062,7 @@ OBJS_MODULE_RI += ri_rs/bloch_sparse.o\
       ri_rs/local_adjoint.o\
       ri_rs/local_domains.o\
       ri_rs/local_fit.o\
+      ri_rs/local_metric.o\
       ri_rs/local_quadrature.o\
       ri_rs/transfer.o
 endif

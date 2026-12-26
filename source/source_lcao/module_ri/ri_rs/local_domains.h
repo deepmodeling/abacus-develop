@@ -5,6 +5,7 @@
 #include "distribution.h"
 #include "sampling.h"
 #include "source_base/matrix.h"
+#include "source_base/timer.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -86,6 +87,7 @@ struct SparseX
     void build(const Geometry& g, const Points& points, double cutoff, const Basis& basis,
                const LinearLayout& layout, const std::vector<bool>& needed)
     {
+        ModuleBase::timer::Scope timer("SparseX", "build");
         const int nat = layout.nat;
         const int alpha = layout.alpha;
         atoms.clear();

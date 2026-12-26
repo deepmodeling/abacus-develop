@@ -63,7 +63,9 @@ class ImageCells
         }
     }
 
-    std::vector<size_t> within(const Points& sites, const Point& point, double radius) const
+    // Stop on the first matching site. The caller decides the precise distance test.
+    template<class Match>
+    bool any(const Point& point, double radius, const Match& match) const
     {
         if (!(radius >= 0.)) throw std::invalid_argument("RI-RS image radius");
         const Point span(radius, radius, radius);
@@ -71,7 +73,6 @@ class ImageCells
         const Point upper = point + span;
         const Bin first = index(lower);
         const Bin last = index(upper);
-        std::vector<size_t> images;
         for (int i = first[0]; i <= last[0]; ++i)
             for (int j = first[1]; j <= last[1]; ++j)
                 for (int k = first[2]; k <= last[2]; ++k)
@@ -80,8 +81,18 @@ class ImageCells
                     const Buckets::const_iterator it = buckets.find(bin);
                     if (it == buckets.end()) continue;
                     for (size_t id : it->second)
-                        if ((sites[id] - point).norm() <= radius) images.push_back(id);
+                        if (match(id)) return true;
                 }
+        return false;
+    }
+
+    std::vector<size_t> within(const Points& sites, const Point& point, double radius) const
+    {
+        std::vector<size_t> images;
+        any(point, radius, [&](size_t id) {
+            if ((sites[id] - point).norm() <= radius) images.push_back(id);
+            return false;
+        });
         std::sort(images.begin(), images.end());
         return images;
     }
@@ -120,28 +131,48 @@ inline Points candidates(Point center, int nao, int alpha, int la, int lp, doubl
     return points;
 }
 
-inline bool owns_point(const Points& images, size_t atom, Point p)
+// Preserve the original image order for Voronoi ties, including across bin faces.
+struct CloserImage
 {
-    const double d = (p - images[atom]).norm2();
-    for (size_t i = 0; i < images.size(); ++i)
+    const Points& images;
+    size_t atom;
+    Point p;
+    double d;
+
+    bool operator()(size_t i) const
     {
         const double delta = (p - images[i]).norm2() - d;
-        if (delta < -1.e-12 || (std::abs(delta) <= 1.e-12 && i < atom)) return false;
+        return delta < -1.e-12 || (std::abs(delta) <= 1.e-12 && i < atom);
     }
+};
+
+// Limit the search to the tie-inclusive sphere in the local fit.
+inline bool owns_point(const Points& images, const ImageCells* cells, size_t atom, Point p)
+{
+    const double d = (p - images[atom]).norm2();
+    const CloserImage closer{images, atom, p, d};
+    if (cells)
+    {
+        const double radius = std::sqrt(d + 1.e-12) + 1.e-12;
+        return !cells->any(p, radius, closer);
+    }
+    for (size_t i = 0; i < images.size(); ++i)
+        if (closer(i)) return false;
     return true;
 }
 
 // Pivot on the full pool, including images outside the owner's Voronoi cell.
 // Only owned pivots can enter the grid. An empty selection requests refinement.
 template<class Evaluate>
-Points select(const Points& images, size_t atom, const Points& points, size_t count, Evaluate evaluate)
+Points select(const Points& images, const ImageCells* cells, size_t atom, const Points& points,
+              size_t count, Evaluate evaluate)
 {
     const Point a = images.at(atom);
     std::vector<bool> owned(points.size());
     size_t available = 0;
     for (size_t i = 0; i < points.size(); ++i)
     {
-        owned[i] = owns_point(images, atom, points[i]);
+        owned[i] = owns_point(images, cells, atom, points[i]);
         if (owned[i]) ++available;
     }
     if (available < count) return {};
@@ -153,8 +184,14 @@ Points select(const Points& images, size_t atom, const Points& points, size_t co
         if (length > 0.) nearest = std::min(nearest, length);
     }
     std::vector<size_t> cluster;
-    for (size_t i = 0; i < images.size(); ++i)
-        if ((images[i] - a).norm() <= 1.4 * nearest) cluster.push_back(i);
+    if (cells)
+    {
+        const double reach = std::isfinite(nearest) ? 1.4 * nearest : 0.;
+        cluster = cells->within(images, a, reach);
+    }
+    else
+        for (size_t i = 0; i < images.size(); ++i)
+            if ((images[i] - a).norm() <= 1.4 * nearest) cluster.push_back(i);
 
     std::vector<Row> phi(points.size());
     Row residual(points.size());

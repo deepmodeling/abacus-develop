@@ -77,6 +77,7 @@ const double* BlockPool::read(size_t row, size_t neighbor, const SparseBlocks& h
 
 void BlockPCGSolver::factor_v_diagonals(const LinearLayout& layout) try
 {
+    ModuleBase::timer::Scope timer("BlockPCGSolver", "factor_v_diagonals");
     v_pool.index(layout, true);
     gram_pool.index(layout, false);
     lv_count = 0;

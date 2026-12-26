@@ -124,7 +124,10 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     const int n=dimension(size_t(alpha)*m);
     const int p=g.aux.back();
     const distributed::ProcessGrid shape=distributed::fit_layout(rank,size,n,p);
-    k.points=k.reference.sample(g,basis,alpha,lp,cutoff,rank,size,comm);
+    if (k.config.linear.enabled)
+        k.points = k.reference.sample_linear(g, basis, alpha, lp, cutoff, rank, size, comm);
+    else
+        k.points=k.reference.sample(g,basis,alpha,lp,cutoff,rank,size,comm);
     k.radial.sphere.reference=k.reference.lattice;
     k.radial.sphere.radius=reciprocal_cutoff(cv.raw_basis(false),k.radial.split.omega,k.config.g_tol);
     k.comm=comm;
@@ -137,7 +140,7 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     {
         k.linear = std::make_shared<linear::LinearState>(lin_cfg, k.config.grid);
         k.linear->initialize(cv, cell, basis, k.points, alpha, cutoff,
-                             k.radial.split.omega, k.tail_width, auxiliary, k.radial, rank, size);
+                             k.radial.split.omega, k.tail_width, auxiliary, k.radial.sphere.radius, rank, size);
         return;
     }
     k.rows=shape.sampling_rows(n);
@@ -409,8 +412,8 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     {
         for (size_t s = 0; s < spins; ++s)
         {
-            k.linear->differentiate_spin(s, cv, cell, k.points, *k.linear->densities[s],
-                                         k.strain, k.radial, k.comm, spin_factor, sum);
+            k.linear->differentiate_spin(s, k.points, *k.linear->densities[s],
+                                         k.strain, k.comm, spin_factor, sum);
         }
     }
     else

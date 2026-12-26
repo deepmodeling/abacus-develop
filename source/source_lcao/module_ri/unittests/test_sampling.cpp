@@ -15,7 +15,7 @@ Points select_grid(Point p)
     const Points grid = candidates(p, 27, 10, 3, 6, 4);
     EXPECT_GE(grid.size(), 810u);
     EXPECT_EQ(grid.size() % 86, 0u);
-    const Points selected = select(images, 0, grid, 270, [](Point, const std::vector<size_t>& cluster) {
+    const Points selected = select(images, nullptr, 0, grid, 270, [](Point, const std::vector<size_t>& cluster) {
         EXPECT_EQ(cluster.size(), 2u);
         return Row{1};
     });
@@ -38,8 +38,47 @@ TEST(Sampling, VoronoiTieBelongsToFirstCenter)
 {
     const Points images{{0, 0, 0}, {2, 0, 0}};
     const Point midpoint(1, 0, 0);
-    EXPECT_TRUE(owns_point(images, 0, midpoint));
-    EXPECT_FALSE(owns_point(images, 1, midpoint));
+    const ImageCells cells(images, 1.);
+    EXPECT_TRUE(owns_point(images, &cells, 0, midpoint));
+    EXPECT_FALSE(owns_point(images, &cells, 1, midpoint));
+}
+
+TEST(Sampling, BinnedOwnershipMatchesOrderedScanForEveryCandidate)
+{
+    Points sites;
+    for (int i = -5; i <= 5; ++i)
+        for (int j = -4; j <= 4; ++j)
+            sites.emplace_back(2.6 * i, .3 * i + 2.9 * j, .2 * j);
+    const size_t center = sites.size() / 2;
+    const ImageCells cells(sites, 4.);
+    Points pool = candidates(sites[center], 13, 6, 2, 4, 7.);
+    pool.emplace_back(-1.3 + 1.e-14, -.15, 0.);
+    for (const Point& p : pool)
+    {
+        const double d = (p - sites[center]).norm2();
+        bool expected = true;
+        for (size_t i = 0; i < sites.size(); ++i)
+        {
+            const double delta = (p - sites[i]).norm2() - d;
+            if (delta < -1.e-12 || (std::abs(delta) <= 1.e-12 && i < center)) expected = false;
+        }
+        EXPECT_EQ(expected, owns_point(sites, &cells, center, p));
+    }
+    const std::function<Row(Point, const std::vector<size_t>&)> eval = [&](Point p, const std::vector<size_t>& cluster) {
+        Row orbitals;
+        for (size_t i : cluster)
+        {
+            const double r2 = (sites[i] - p).norm2();
+            orbitals.push_back(std::exp(-r2));
+        }
+        return orbitals;
+    };
+    const Points ordered = select(sites, nullptr, center, pool, 78, eval);
+    const Points binned = select(sites, &cells, center, pool, 78, eval);
+    ASSERT_EQ(ordered.size(), 78u);
+    ASSERT_EQ(binned.size(), ordered.size());
+    for (size_t i = 0; i < ordered.size(); ++i)
+        EXPECT_EQ((ordered[i] - binned[i]).norm2(), 0.);
 }
 
 TEST(Sampling, InsufficientOwnedPoolRequestsRefinementBeforeEvaluatingOrbitals)
@@ -47,7 +86,7 @@ TEST(Sampling, InsufficientOwnedPoolRequestsRefinementBeforeEvaluatingOrbitals)
     const Points centers{{0, 0, 0}, {2, 0, 0}};
     const Points pool{{.1, 0, 0}, {1.5, 0, 0}};
     int calls = 0;
-    const Points selected = select(centers, 0, pool, 2, [&](Point, const std::vector<size_t>&) {
+    const Points selected = select(centers, nullptr, 0, pool, 2, [&](Point, const std::vector<size_t>&) {
         ++calls;
         return Row{1};
     });

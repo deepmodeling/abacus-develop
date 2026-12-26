@@ -9,9 +9,11 @@
 #include "source_base/module_math/math_ylmreal.h"
 #include "source_base/matrix.h"
 #include "source_base/matrix3.h"
+#include "source_base/timer.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -217,7 +219,7 @@ struct Geometry
 
     template<class Orbitals>
     Points grid(int a, int alpha, int la, int lp, double radius, const Orbitals& orbitals,
-                const ImageCells& cells, size_t origin) const
+                const ImageCells& cells, size_t origin, bool binned) const
     {
         const Point center = centers[origin];
         Points local;
@@ -232,10 +234,14 @@ struct Geometry
         const int nao = width(a);
         const size_t target_size = size_t(alpha) * nao;
         const int target = dimension(target_size);
+        // The 2*radius search bounds the whole atomic pool. Linear fits also
+        // restrict each candidate's Voronoi comparison to its own distance.
+        std::unique_ptr<ImageCells> local_cells;
+        if (binned) local_cells.reset(new ImageCells(local, 4.));
         for (int density = alpha; ; density *= 2)
         {
             const Points pool = candidates(center, nao, density, la, lp, radius);
-            Points chosen = select(local, index, pool, target, [&](Point p, const std::vector<size_t>& cluster) -> Row {
+            Points chosen = select(local, local_cells.get(), index, pool, target, [&](Point p, const std::vector<size_t>& cluster) -> Row {
                 Row x;
                 for (size_t i : cluster)
                 {
@@ -368,6 +374,23 @@ struct ReferenceGrid
     Points sample(const Geometry& g, const Basis& basis, int alpha, int lp, double cutoff,
                   int rank, int size, MPI_Comm comm)
     {
+        return collect(g, basis, alpha, lp, cutoff, rank, size, comm, false);
+    }
+
+    /// Select the linear fit's pivots with distance-limited ownership searches.
+    template<class Basis>
+    Points sample_linear(const Geometry& g, const Basis& basis, int alpha, int lp, double cutoff,
+                         int rank, int size, MPI_Comm comm)
+    {
+        ModuleBase::timer::Scope timer("ReferenceGrid", "sample_linear");
+        return collect(g, basis, alpha, lp, cutoff, rank, size, comm, true);
+    }
+
+  private:
+    template<class Basis>
+    Points collect(const Geometry& g, const Basis& basis, int alpha, int lp, double cutoff,
+                   int rank, int size, MPI_Comm comm, bool binned)
+    {
         Points centers;
         for (size_t i : g.origins) centers.push_back(g.centers[i]);
         std::vector<int> boundaries = g.ao;
@@ -388,7 +411,7 @@ struct ReferenceGrid
         const ImageCells cells(g.centers, cutoff);
         for (size_t a = rank; a < centers.size(); a += size)
         {
-            const Points samples = g.grid(a, alpha, la, lp, cutoff, basis, cells, g.origins[a]);
+            const Points samples = g.grid(a, alpha, la, lp, cutoff, basis, cells, g.origins[a], binned);
             for (size_t i = 0; i < samples.size(); ++i)
                 displacements[boundaries[a] + i] = samples[i] - centers[a];
         }

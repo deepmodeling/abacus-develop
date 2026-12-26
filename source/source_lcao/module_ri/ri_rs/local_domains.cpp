@@ -115,6 +115,7 @@ void LinearLayout::rcb_partition(std::vector<int>& ids, const Points& pts, int r
 LinearLayout LinearLayout::build(const Geometry& g, int alpha_in, double cutoff,
                           const LinearConfig& cfg, int rank_in, int ranks_in)
 {
+    ModuleBase::timer::Scope timer("LinearLayout", "build");
     LinearLayout layout;
     layout.nat = static_cast<int>(g.type.size());
     layout.alpha = alpha_in;

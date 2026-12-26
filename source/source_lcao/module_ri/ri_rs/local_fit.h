@@ -2,14 +2,13 @@
 #define ABACUS_RIRS_LOCAL_FIT_H
 
 #include "gpu.h"
-#include "coulomb_projection.h"
+#include "local_metric.h"
 #include <memory>
 #include "local_domains.h"
 #include "linear_grid.h"
 #include "linear_mixing.h"
 #include "distribution.h"
 #include "distributed_matrix.h"
-#include "source_basis/module_ao/orb_atomic_lm.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -22,9 +21,6 @@ namespace rirs
 {
 namespace linear
 {
-typedef std::vector<std::vector<Row>> SparseBlocks;
-typedef std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> LocalBasis;
-
 // Local rows of a block matrix, indexed by the neighbor order of LinearLayout.
 // A matrix outside the device budget is uploaded one block at a time.
 struct BlockPool
@@ -269,6 +265,7 @@ struct LinearState
     std::unique_ptr<Geometry> base_geom;
     std::unique_ptr<ImageCells> aux_cells;
     SparseX sx;
+    LocalMetric metric;
     BlockPCGSolver solver;
     OperatorMixing mixing;
     std::vector<GridSupport> quad_cache;
@@ -331,7 +328,7 @@ struct LinearState
     template<class CV, class Cell>
     void initialize(CV& cv, const Cell& cell, const Basis& basis, const Points& points,
                     int alpha, double cutoff, double omega, double base_tail_width,
-                    const Basis& base_aux, RadialTable& radial, int rank, int size)
+                    const Basis& base_aux, double qmax, int rank, int size)
     {
         if (!(omega > 0.0))
             throw std::invalid_argument("RI-RS local fitting requires screened exchange (omega > 0)");
@@ -363,7 +360,9 @@ struct LinearState
         }
         sx.build(*base_geom, points, cutoff, basis, layout, needed);
 
-        sparse_fourier(cv, cell, layout, &solver.v_blocks, nullptr, false, radial);
+        const Basis& bare = cv.raw_basis(false);
+        metric.tabulate(bare, omega, qmax);
+        metric.local_v_metric(*base_geom, layout, solver.v_blocks);
         solver.factor_v_diagonals(layout);
     }
 
@@ -436,15 +435,11 @@ struct LinearState
         return energy;
     }
 
-    template <class CV, class Cell>
     void differentiate_spin(
         size_t spin,
-        CV &cv,
-        const Cell &cell,
         const Points &points,
         const DensityBlocks &d,
         bool strain,
-        RadialTable &radial,
         MPI_Comm comm,
         double spin_factor,
         Row &sum_forces)
@@ -465,7 +460,7 @@ struct LinearState
             *base_geom, *aux_cells, *ao_basis, *aux_screened, points, ao_cutoff, layout, sx, d, &c,
             nullptr, nullptr, &forces, quad_cache, comm);
 
-        const Row dv = sparse_fourier(cv, cell, layout, nullptr, &m_blocks, strain, radial);
+        const Row dv = metric.derivative(*base_geom, layout, m_blocks, strain);
         for (size_t i = 0; i < sum_forces.size(); ++i)
         {
             sum_forces[i] += spin_factor * (forces[i] - dv[i]);
