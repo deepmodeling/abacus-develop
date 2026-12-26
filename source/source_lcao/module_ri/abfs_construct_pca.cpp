@@ -4,9 +4,10 @@
 #include "source_base/global_function.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_base/matrix.h"
-#include "source_lcao/module_ri/matrix_orbs11.h"
-#include "source_lcao/module_ri/matrix_orbs21.h"
+#include "source_lcao/center2orb_orb21.h"
+#include "source_lcao/module_ri/exx_abfs_ctor_orbs.h"
 
+#include <algorithm>
 #include <cassert>
 #include <limits>
 
@@ -112,28 +113,61 @@ void tensor_syev<std::complex<float>>(char jobz, char uplo, RI::Tensor<std::comp
 // 	dsyev_(&jobz, &uplo, &nr, a.ptr(), &nc, w, work.data(), &lwork, &info);
 // }
 
-RI::Tensor<double> get_sub_matrix(const RI::Tensor<double>& m, // size: (lcaos, lcaos, abfs)
-                                  const std::size_t& T,
-                                  const std::size_t& L,
-                                  const ModuleBase::Element_Basis_Index::Range& range,
-                                  const ModuleBase::Element_Basis_Index::IndexLNM& index)
+namespace
+{
+using Shells = std::vector<std::vector<Numerical_Orbital_Lm>>;
+
+RI::Tensor<double> origin_block(const Shells& basis,
+                                const Shells::value_type& auxiliary,
+                                const ModuleBase::Element_Basis_Index::IndexLNM& index,
+                                const size_t type,
+                                const ORB_gaunt_table& gaunt)
+{
+    const size_t size = index[type].count_size;
+    RI::Tensor<double> block({size * size, auxiliary.size()});
+    for (size_t n = 0; n < auxiliary.size(); ++n)
     {
-        ModuleBase::TITLE("ABFs_Construct::PCA::get_sub_matrix");		
-        assert(m.shape.size() == 3);
-    RI::Tensor<double> m_sub({m.shape[0], m.shape[1], range[T][L].N});
-    for (std::size_t ir = 0; ir != m.shape[0]; ++ir)
-    {
-        for (std::size_t jr = 0; jr != m.shape[1]; ++jr)
+        for (size_t l = 0; l < basis.size(); ++l)
         {
-            for (std::size_t N = 0; N != range[T][L].N; ++N)
+            for (size_t i = 0; i < basis[l].size(); ++i)
             {
-                    m_sub(ir, jr, N) = m(ir, jr, index[T][L][N][0]);
-}
-}
-}
-    m_sub = m_sub.reshape({m.shape[0] * m.shape[1], range[T][L].N});
-        return m_sub;
+                std::vector<Center2_Orb::Orb21> pairs;
+                for (const Shells::value_type& shell : basis)
+                {
+                    for (const Numerical_Orbital_Lm& right : shell)
+                    {
+                        pairs.emplace_back(auxiliary[n], basis[l][i], right, nullptr, gaunt);
+                    }
+                }
+                std::vector<Center2_Orb::Orb21*> batch;
+                for (Center2_Orb::Orb21& pair : pairs)
+                {
+                    batch.push_back(&pair);
+                }
+                Center2_Orb::Orb21::prepare_origin(batch);
+                size_t k = 0;
+                for (size_t r = 0; r < basis.size(); ++r)
+                {
+                    for (size_t j = 0; j < basis[r].size(); ++j)
+                    {
+                        const std::vector<double> values = pairs[k++].overlap_at_origin();
+                        // PCA uses only the first magnetic component of the auxiliary shell.
+                        for (size_t a = 0; a <= 2 * l; ++a)
+                        {
+                            const size_t row = index[type][l][i][a] * size;
+                            for (size_t b = 0; b <= 2 * r; ++b)
+                            {
+                                block(row + index[type][r][j][b], n) = values[a * (2 * r + 1) + b];
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+    return block;
+}
+} // namespace
 
 RI::Tensor<double> get_column_mean0_matrix(const RI::Tensor<double>& m)
     {
@@ -168,34 +202,19 @@ RI::Tensor<double> get_column_mean0_matrix(const RI::Tensor<double>& m)
     const ModuleBase::Element_Basis_Index::IndexLNM index_lcaos
         = ModuleBase::Element_Basis_Index::construct_index(range_lcaos);
 
-    const ModuleBase::Element_Basis_Index::Range range_abfs = ModuleBase::Element_Basis_Index::construct_range(abfs);
-    const ModuleBase::Element_Basis_Index::IndexLNM index_abfs
-        = ModuleBase::Element_Basis_Index::construct_index(range_abfs);
-
-    Matrix_Orbs21 m_abfslcaos_lcaos;
-    m_abfslcaos_lcaos.init(abfs, lcaos, lcaos, ucell, orb, kmesh_times);
-
-    std::map<std::size_t, std::map<std::size_t, std::set<double>>> delta_R;
-    for (std::size_t it = 0; it != abfs.size(); ++it)
-        { delta_R[it][it] = {0.0}; }
-        m_abfslcaos_lcaos.init_radial_table(delta_R);
-        
+    ORB_gaunt_table gaunt;
+    const int abf_lmax = Exx_Abfs::Construct_Orbs::get_Lmax(abfs);
+    const int lcao_lmax = Exx_Abfs::Construct_Orbs::get_Lmax(lcaos);
+    const int lmax = std::max(abf_lmax, lcao_lmax);
+    gaunt.init_Gaunt_CH(lmax);
+    gaunt.init_Gaunt(lmax);
     std::vector<std::vector<std::pair<std::vector<double>, RI::Tensor<double>>>> eig(abfs.size());
     for (std::size_t T = 0; T != abfs.size(); ++T)
-        {
-        const RI::Tensor<double> A = m_abfslcaos_lcaos.cal_overlap_matrix<double>(T,
-                T, 
-                                                                                  ModuleBase::Vector3<double>{0, 0, 0},
-                                                                                  ModuleBase::Vector3<double>{0, 0, 0},
-                index_abfs, 
-                index_lcaos,
-                index_lcaos,
-                Matrix_Orbs21::Matrix_Order::A2BA1);
-            
-            eig[T].resize(abfs[T].size());
+    {
+        eig[T].resize(abfs[T].size());
         for (std::size_t L = 0; L != abfs[T].size(); ++L)
-            {
-            const RI::Tensor<double> A_sub = get_sub_matrix(A, T, L, range_abfs, index_abfs);
+        {
+            const RI::Tensor<double> A_sub = origin_block(lcaos[T], abfs[T][L], index_lcaos, T, gaunt);
                 RI::Tensor<double> mm = A_sub.transpose() * A_sub;
                 std::vector<double> eig_value(mm.shape[0]);
                 

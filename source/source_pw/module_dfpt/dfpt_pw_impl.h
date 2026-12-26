@@ -49,12 +49,6 @@ class DFPT_PW::Impl
     Impl();
     ~Impl();
 
-    /// occupied-state projector set at k+q for every k of this q
-    /// (nscf path: the k+q states come from a block-Davidson
-    /// diagonalization of the full H(k+q) on the k+q ball, QE run_nscf
-    /// alignment)
-    ResponseResult build_occ_kq(int q_idx);
-
     /// one self-consistent Sternheimer cycle for the displacement
     /// (iat, idir) at q; returns the achieved density residual (zero
     /// when unwired)
@@ -102,22 +96,24 @@ class DFPT_PW::Impl
         int nspin,
         int nat);
 
-    // ----- build_occ_kq helpers (dfpt_pw_init.cpp) -----
+    /// Map the ground-state occupied bands into the Gamma projector basis.
+    void proj_gamma_occ(int q_idx);
     int occupied_band_count(int ik) const;
 
     // ----- run() dispatch helpers (dfpt_pw_run.cpp) -----
-    ResponseResult run_q(int q_idx, const QResponsePlan *kq_orbits);
+    ResponseResult run_prepared_q(int q_idx, const QResponsePlan *kq_orbits);
     ResponseResult run_q0_pre(int q_idx);
     ResponseResult run_displacement_irrep_pass(int q_idx, int irrep, const QResponsePlan *kq_orbits);
     QResponsePlan make_response_plan(int q_idx) const;
     ResponseResult run_non_gamma(int q_idx);
+    void init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_Basis_K &mp_basis) const;
     void bind_response_basis(ModulePW::PW_Basis_K *basis);
     ResponseResult build_response_states(
         int q_idx,
-        const QResponsePlan &kq_orbits,
+        const QResponsePlan *kq_orbits,
         int nbands,
         int nocc,
-        const std::vector<int> &plane_wave_counts);
+        const std::vector<int> &npw_by_k);
 
     /// lazily built on the first symmetry-reduced displacement pass:
     /// the mode-image table of the crystal operations and the FFT-grid
@@ -246,13 +242,9 @@ class DFPT_PW::Impl
     double ecutwfc_ = 0.0;
     const Plus_U_Base *dftu_ = nullptr;
 
-    ///< occupied states at k+q on the k+q G list, [ik][occ m][igl];
-    ///< rebuilt per q (they depend on q and k only); produced by the nscf
-    ///< diagonalization (DFPT_NSCF on the full H(k+q)), aligned with QE
+    /// Occupied k+q states in the projector basis. Gamma reuses the ground state.
     std::vector<std::vector<std::vector<std::complex<double>>>> occ_kq_;
-    ///< nscf eigenvalues at k+q, [ik][occ m] (Ry), ascending; diagnostic
-    ///< companion of occ_kq_ (the Sternheimer shift keeps using the GS
-    ///< eigenvalue of the coupled k band)
+    /// Corresponding energies in Ry. The Sternheimer shift uses the k leg.
     std::vector<std::vector<double>> eig_kq_;
     ///< remembers the (q_idx, ik) the shifted operator was last cached at
     int last_q_ = -1;

@@ -46,6 +46,10 @@ class Center2_Orb
                                std::vector<double> &drs,
                                const ModuleBase::Sph_Bessel_Recursive::D2* psb);
 
+    /// Evaluate the radial monopole directly at R = 0 for equal angular momenta.
+    /// Both orbitals must have compatible reciprocal-space data on the same odd-sized k mesh.
+    static double overlap_at_origin(const Numerical_Orbital_Lm& left, const Numerical_Orbital_Lm& right);
+
     // Peize Lin add 2017-10-13
     static void cal_ST_Phi12_R(const int& job,
                                const int& l,

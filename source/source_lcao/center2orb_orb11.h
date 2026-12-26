@@ -59,7 +59,9 @@ class Center2_Orb::Orb11
 
     static void build_radial_tables(const std::vector<Orb11*>& orbitals,
                                     const bool use_gpu,
-                                    double* shared_values);
+                                    double* shared_values,
+                                    const int rank,
+                                    const int size);
     const double* radial_values(const int l, const int rmesh, const bool derivative) const;
     template <typename T> std::vector<T> contract_angular(const std::vector<T> &components) const;
 

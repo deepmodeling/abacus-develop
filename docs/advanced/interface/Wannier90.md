@@ -104,6 +104,14 @@ To construct the MLWFs using the wave functions of ABACUS generally requires fou
     - [out_wannier_unk](../input_files/input-main.md#out_wannier_unk): control whether to output the "UNK.*" file.
     - [out_wannier_wvfn_formatted](../input_files/input-main.md#out_wannier_wvfn_formatted): control what format of the Wannier function file to output, `true`: output the formatted text file; `false`: output the binary file. Note that the `wvfn_formatted` option in `*.win` file (input file of Wannier90) has to be set accordingly with this option.
 
+    For `nspin=4`, each entry in the NNKP `spinor_projections` block specifies
+    a spin eigenvalue (`+1` or `-1`) and a finite, nonzero quantization axis.
+    The interface normalizes each spinor independently, including when
+    projectors use different axes. For LCAO `wannier_method=1`, both spin
+    components multiply the same spatial orbital before transformation to the
+    plane-wave representation. These conventions apply with or without SOC.
+    The norm of an AMN column depends on the selected band subspace.
+
     **Note: You need to turn off the symmetry during the entire nscf calculation.**
 
     To setup the `KPT` file according to the `diamond.win` file, which is similar to "begin kpoints ..." in the `diamond.win` file: 

@@ -9,6 +9,8 @@ if(ENABLE_LCAO)
   # interface target instead.
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
+  addtest(TARGET MODULE_RI_exx_spin_pair LIBS module_ri_libri_usage
+          SOURCES test_exx_spin_pair.cpp)
   addtest(TARGET MODULE_RI_exx_distribution
           LIBS base parameter device module_ri_libri_usage
           SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
@@ -19,6 +21,14 @@ if(ENABLE_LCAO)
                      ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
     set_tests_properties(MODULE_RI_exx_distribution_mpi PROPERTIES PROCESSORS 4)
   endif()
+  addtest(
+    TARGET MODULE_RI_lri_cv_tools
+    LIBS base parameter device cell domain_decomposition neighbor symmetry
+         module_ri_libri_usage
+    SOURCES test_lri_cv_tools.cpp
+            ../../../source_cell/module_neighlist/neighbor_search.cpp
+            ../../../source_cell/module_neighlist/bin_manager.cpp
+            ../../../source_cell/module_neighlist/page_allocator.cpp)
   addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage

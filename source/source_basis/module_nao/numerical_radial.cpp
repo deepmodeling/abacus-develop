@@ -9,7 +9,7 @@
 #include "source_base/constants.h"
 #include "source_base/cubic_spline.h"
 #include "source_base/global_variable.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/sph_bessel_tf.h"
 
 using ModuleBase::PI;

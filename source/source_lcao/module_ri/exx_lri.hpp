@@ -8,6 +8,7 @@
 
 #include "lri_cv_tools.h"
 #include "exx_lri.h"
+#include "exx_spin_pair.h"
 #include "hybrid_image_domain.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/sph_bessel_recursive.h"
@@ -229,15 +230,14 @@ void Exx_LRI<Tdata>::init_spencer(
         center2_settings->second.second,
         this->info.ccp_rmesh_times);
     this->exx_objs[Conv_Coulomb_Pot_K::Coulomb_Method::Center2].cv.set_orbitals(
-        ucell,
-        orb,
-        this->lcaos,
-        this->abfs,
+        ucell, orb, this->lcaos, this->abfs,
         this->exx_objs[Conv_Coulomb_Pot_K::Coulomb_Method::Center2].abfs_ccp,
-        this->info.kmesh_times,
-        this->MGT,
-        center2_settings->second.first,
+        this->info.kmesh_times, this->MGT, center2_settings->second.first,
+#ifdef __MPI
+        false, Parallel_Common::SharedMemoryContext(this->mpi_comm), 0.0);
+#else
         false);
+#endif
     this->exx_objs[Conv_Coulomb_Pot_K::Coulomb_Method::Center2].cv.set_info_ri(&this->info);
 
     ModuleBase::timer::end("Exx_LRI", "init_spencer");
@@ -360,7 +360,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_lri.set_dVs(std::move(dVs_order), this->info.V_grad_threshold);
         if(calculate_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dVRs = LRI_CV_Tools::cal_dMRs(ucell,dVs_order);
+            std::array<std::array<LRI_CV_Tools::TLRI<Tdata>, 3>, 3> dVRs = LRI_CV_Tools::cal_dMRs(ucell, dVs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
         }
     }
@@ -419,6 +419,11 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_lri.set_Vs(Vs, this->info.V_threshold);
         Vs.clear();
     }
+    // All integral lookups are complete. Drop cache aliases before weighting dC.
+    for (std::pair<const Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>>& object : this->exx_objs)
+    {
+        object.second.cv.clear_cache();
+    }
     this->exx_lri.set_Cs(Cs, this->info.C_threshold);
 
     if (cal_dCV)
@@ -428,15 +433,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
         if(calculate_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
+            std::array<std::array<LRI_CV_Tools::TLRI<Tdata>, 3>, 3> dCRs = LRI_CV_Tools::cal_dMRs(ucell, dCs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
         }
-    }
-    // Electronic, force and stress contractions use LibRI's distributed tensors.
-    // The original integral lookup caches are no longer needed for this ionic step.
-    for (std::pair<const Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>>& object : this->exx_objs)
-    {
-        object.second.cv.clear_cache();
     }
     ModuleBase::timer::end("Exx_LRI", "cal_exx_ions");
 }
@@ -563,7 +562,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         if(PARAM.inp.cal_stress)
         {
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dVRs
-                = LRI_CV_Tools::cal_dMRs(ucell,dVs_order);
+                = LRI_CV_Tools::cal_dMRs(ucell, dVs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
         }
     }
@@ -598,7 +597,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         if(PARAM.inp.cal_stress)
         {
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs
-                = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
+                = LRI_CV_Tools::cal_dMRs(ucell, dCs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
         }
     }
@@ -928,9 +927,9 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
     else
         { this->exx_lri.set_symmetry(false, {}); }
 
-    // (nspin=4) the spinor H(R) rotation mixes the 4 spin channels, so they cannot be rotated
-    // independently in the per-spin loop below; hand off to the SOC implementation.
-    if (p_symrot && PARAM.inp.nspin == 4)
+    // Spinor rotation mixes all four channels before reconstruction.
+    const Input_para& input = PARAM.inp;
+    if (p_symrot && input.nspin == 4)
     {
         this->cal_exx_elec_soc(Ds, ucell, judge, p_symrot);
         this->exx_lri.set_symmetry(false, {});
@@ -938,14 +937,25 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         return;
     }
 
-    this->Hexxs.resize(PARAM.inp.nspin);
+    this->Hexxs.resize(input.nspin);
     this->Eexx = 0;
-    for(int is=0; is<PARAM.inp.nspin; ++is)
+    const bool pair_spins = input.nspin == 4 && !this->info.unfold_hybrid_images
+        && !input.cal_force && !input.cal_stress && input.esolver_type == "ksdft";
+    for(int is=0; is<input.nspin; ++is)
     {
-        const std::string suffix = ((PARAM.inp.cal_force || PARAM.inp.cal_stress) ? std::to_string(is) : "");
+        if (pair_spins && is == 2) { continue; }
+        const std::string suffix = ((input.cal_force || input.cal_stress) ? std::to_string(is) : "");
 
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
         this->exx_lri.cal_Hs({ "","",suffix });
+        if (pair_spins && is == 1)
+        {
+            const TC period = {p_kv->nmp[0], p_kv->nmp[1], p_kv->nmp[2]};
+            // Reverse partial blocks before MPI reduction, since channel 2 has different owners.
+            this->Hexxs[2] = RI::Communicate_Tensors_Map_Judge::comm_map2_first(
+                mpi_comm, ExxSpinPair::adjoint(exx_lri.Hs, period), std::get<0>(judge[2]), std::get<1>(judge[2]));
+            post_process_Hexx(this->Hexxs[2]);
+        }
 
         if (this->info.unfold_hybrid_images)
         {
@@ -959,7 +969,6 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         }
         else
         {
-            // reduce but not repeat
             auto Hs_a2D = this->exx_lri.post_2D.set_tensors_map2(this->exx_lri.Hs);
             // rotate locally without repeat
             Hs_a2D = p_symrot->restore_HR(ucell.symm, ucell.atoms, ucell.iat2it, 'H', Hs_a2D);
@@ -971,7 +980,7 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
             this->Hexxs[is] = RI::Communicate_Tensors_Map_Judge::comm_map2_first(
                 this->mpi_comm, std::move(Hs_a2D), std::get<0>(judge[is]), std::get<1>(judge[is]));
         }
-        this->Eexx += std::real(this->exx_lri.energy);
+        this->Eexx += (pair_spins && is == 1 ? 2 : 1) * std::real(this->exx_lri.energy);
         post_process_Hexx(this->Hexxs[is]);
     }
     this->Eexx = post_process_Eexx(this->Eexx);
@@ -1039,23 +1048,6 @@ double Exx_LRI<Tdata>::post_process_Eexx(const double& Eexx_in) const
     const double frac = -SPIN_multiple;
     return frac * Eexx_in;
 }
-
-/*
-post_process_old
-{
-    // D
-    const std::map<int,double> SPIN_multiple = {{1,0.5}, {2,1}, {4,1}};							// ???
-    DR *= SPIN_multiple.at(NSPIN);
-
-    // H
-    HR *= -2;
-
-    // E
-    const std::map<int,double> SPIN_multiple = {{1,2}, {2,1}, {4,1}};							// ???
-    energy *= SPIN_multiple.at(PARAM.inp.nspin);			// ?
-    energy /= 2;					// /2 for Ry
-}
-*/
 
 template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_force(const int& nat)

@@ -13,6 +13,23 @@ that it rejects a disabled companion output before starting NSCF. With pytest in
 PYTHONPATH=.. python -m pytest test_interface.py
 ```
 
+## Spinor projection regression
+
+[The Si test](check_wannier_amn.py) runs scalar and nonmagnetic spinor LCAO
+calculations with `wannier_method 1` and no SOC. It uses the Si files in
+`tests/PP_ORB/` and creates its own NNKP. The test needs an MPI LCAO build
+with ScaLAPACK, Python 3 and NumPy. No Wannier90 executable is required.
+
+```sh
+ctest --test-dir ../../../build -R '^03_NAO_wannier_amn$' --no-tests=error --output-on-failure
+```
+
+The spinor result should give two copies of the scalar projection after
+accounting for the local projector spin axes. The test compares `A†A` and
+`A(k)† M(k,b) A(k+b)` at Gamma and a pair of opposite k points. These
+quantities are insensitive to phases and rotations of degenerate bands.
+A norm of one for individual AMN columns is not assumed.
+
 ## Spin-matrix regression
 
 The driver runs a spinor LCAO SCF and NSCF calculation, Wannier90 and
