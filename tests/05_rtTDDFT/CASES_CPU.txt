@@ -34,3 +34,4 @@
 34_PW_ETRS_retry_TDDFT
 35_PW_Ehrenfest
 36_PW_Ehrenfest_noTPP
+37_NO_hybrid_init_vecpot

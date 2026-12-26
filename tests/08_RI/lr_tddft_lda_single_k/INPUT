@@ -1,0 +1,25 @@
+INPUT_PARAMETERS
+suffix autotest
+pseudo_dir ../../PP_ORB
+orbital_dir ../../PP_ORB
+calculation scf
+basis_type lcao
+nspin 1
+gamma_only 0
+symmetry -1
+ks_solver scalapack_gvx
+nbands 7
+ecutwfc 40
+smearing_method fixed
+scf_thr 1e-10
+scf_nmax 100
+mixing_type broyden
+mixing_beta 0.4
+esolver_type ks-lr
+lr_solver lapack
+nocc 4
+nvirt 3
+lr_nstates 2
+xc_kernel lda
+abs_gauge none
+lr_thr 1e-11

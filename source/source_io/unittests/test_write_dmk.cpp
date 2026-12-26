@@ -1398,7 +1398,7 @@ TEST_F(DMKTest, ReadDMKMode0AcceptsFilesWithoutStepMarker) {
     ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, /*column_major=*/true,
                         out_dir, /*istep=*/0, /*out_app_flag=*/0, ofs_log);
 
-    // Strip the "Ionic_Step" marker line to mimic a pre-marker writer.
+    // A real Gamma-only file needs neither the step marker nor the coefficient order.
     if (on_io_rank())
     {
         const std::string fn = out_dir + "dm_nao.txt";
@@ -1407,7 +1407,7 @@ TEST_F(DMKTest, ReadDMKMode0AcceptsFilesWithoutStepMarker) {
         std::string line;
         while (std::getline(ifs, line))
         {
-            if (line.find("Ionic_Step") == std::string::npos)
+            if (line.find("Ionic_Step") == std::string::npos && line.find("# matrix element") == std::string::npos)
             {
                 lines.push_back(line);
             }
@@ -1480,15 +1480,31 @@ TEST_F(DMKTest, HeaderStatesConjLastConvention) {
             "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)"));
     }
 
-    // The '#' comment line inside the header must not disturb the round trip.
+    // Current complex files round-trip. Reject an old order or an unmarked file.
     std::vector<std::vector<std::complex<double>>> dmk_read;
     EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/true, out_dir,
                                    /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
     expect_dmk_eq(dmk_read, dmk);
 
+    const std::string filename = out_dir + "dmk1_nao.txt";
+    const std::string incompatible[] = {
+        "# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j",
+        "# unrelated comment"
+    };
+    for (const std::string& marker : incompatible)
+    {
+        if (on_io_rank())
+        {
+            EXPECT_TRUE(rewrite_line(filename, /*target=*/10, marker));
+        }
+        dmk_read.clear();
+        EXPECT_FALSE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/true, out_dir,
+                                        /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
+        EXPECT_TRUE(dmk_read.empty());
+    }
     if (on_io_rank())
     {
-        remove((out_dir + "dmk1_nao.txt").c_str());
+        remove(filename.c_str());
     }
 }
 

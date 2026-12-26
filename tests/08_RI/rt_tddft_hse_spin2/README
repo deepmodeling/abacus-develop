@@ -1,1 +1,2 @@
 Fixed-ion Si HSE/hybrid-gauge RT regression for two-spin HR storage during EXX image expansion on a Gamma-centered 2x1x1 mesh.
+The total current with out_current_k off must match the sum over both spins and all k points from out_current_k on.

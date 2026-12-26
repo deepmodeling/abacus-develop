@@ -432,8 +432,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
         init_dm_cfg.nspin = PARAM.inp.nspin;
         init_dm_cfg.nelec = PARAM.inp.nelec;
         init_dm_cfg.td_phase_hybrid =
-            (init_dm_cfg.td_stype == 2 && init_dm_cfg.esolver_type != "tddft") ? &td_info->get_phase_hybrid() : nullptr;
-        init_dm_cfg.td_cart_At = (init_dm_cfg.td_stype == 2 && init_dm_cfg.esolver_type != "tddft")
+            (init_dm_cfg.td_stype == 2 && init_dm_cfg.esolver_type == "tddft") ? &td_info->get_phase_hybrid() : nullptr;
+        init_dm_cfg.td_cart_At = (init_dm_cfg.td_stype == 2 && init_dm_cfg.esolver_type == "tddft")
                                      ? td_info->endpoint_A()
                                      : ModuleBase::Vector3<double>();
         init_dm_cfg.dm2rho_func = &LCAO_domain::dm2rho;

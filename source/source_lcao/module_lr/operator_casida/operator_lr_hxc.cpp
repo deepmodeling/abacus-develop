@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <vector>
 #include "source_io/module_parameter/parameter.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_lcao/module_lr/utils/lr_util.h"
 #include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
@@ -142,10 +143,28 @@ namespace LR
         // 2. transition electron density, evaluated for each real/imaginary part
         // \f[ \tilde{\rho}(r)=\sum_{\mu_j, \mu_b}\tilde{\rho}_{\mu_j,\mu_b}\phi_{\mu_b}(r)\phi_{\mu_j}(r) \f]
         const int nrxx = this->pot.lock()->nrxx;
-        const int nparts = nk > 1 ? 2 : 1; // real; also imaginary for multi-k
         std::vector<std::vector<double>>& density = density_cache[&this->DM_trans];
         if (density.empty())
         {
+            // A single non-Gamma point still carries a Bloch phase. At Gamma the
+            // transition matrix itself can be complex, e.g. for rephased orbitals.
+            int nparts = 2;
+            if (nk == 1 && kv.kvec_d[0].norm2() == 0.0)
+            {
+                int has_imag = 0;
+                for (const std::complex<double>& element : this->DM_trans.get_dmk_vec()[0])
+                {
+                    if (element.imag() != 0.0)
+                    {
+                        has_imag = 1;
+                        break;
+                    }
+                }
+                // All ranks sharing the grid must evaluate the same components.
+                Parallel_Reduce::reduce_pool(&has_imag, 1);
+                nparts = has_imag == 0 ? 1 : 2;
+            }
+
             module_dm::DensityMatrix<std::complex<double>, double> dm_real_imag(&pmat, 1, kv.kvec_d, nk);
             dm_real_imag.init_dmr(*this->hR);
             const std::vector<double> zeros(nrxx, 0.0);
@@ -164,7 +183,7 @@ namespace LR
         hamilt::HContainer<double> hr_real_imag(ucell, &this->pmat);
         LR_Util::initialize_HR<std::complex<double>, double>(hr_real_imag, ucell, gd, orb_cutoff_);
         this->hR->set_zero();   // clear hR for each band
-        for (int ipart = 0; ipart < nparts; ++ipart)
+        for (std::size_t ipart = 0; ipart < density.size(); ++ipart)
         {
             const char part = ipart == 0 ? 'R' : 'I';
             // 3. v_hxc = f_hxc * rho_trans, evaluated separately for each output spin
