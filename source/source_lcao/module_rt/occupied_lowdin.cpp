@@ -21,11 +21,7 @@ using Complex = std::complex<double>;
 
 int grid_max(const int context, int value)
 {
-    char scope[] = "All";
-    char topology[] = " ";
-    int row = 0;
-    int col = 0;
-    Cigamx2d(context, scope, topology, 1, 1, &value, 1, &row, &col, -1, -1, -1);
+    BlacsConnector::allreduce_max(context, &value, 1);
     return value;
 }
 
@@ -40,7 +36,7 @@ bool local_metric(int count, const Parallel_Blkcyclic& grid)
     // already reflect the remapping. Other grids decide independently.
     int world_rank = 0;
     int world_size = 0;
-    Cblacs_pinfo(&world_rank, &world_size);
+    BlacsConnector::pinfo(world_rank, world_size);
     const bool displaced_root = world_rank == 0 && !grid.blacs_in_this_processor(0, 0);
     return grid_max(grid.ictxt(), displaced_root) != 0;
 }
@@ -190,13 +186,8 @@ OccupiedLowdinWorkspace::Storage::workspace_queries(const Parallel_Blkcyclic& la
     request.key[12] = layout.icproc();
     request.missing[0] = eigen_query.matches(request.key) ? 0 : 1;
     request.missing[1] = equal_weights || svd_query.matches(request.key) ? 0 : 1;
-    char scope[] = "All";
-    char topology[] = " ";
-    int row = 0;
-    int col = 0;
     // A rank-local cold/cleared cache must not split collective query order.
-    Cigamx2d(layout.ictxt(), scope, topology, 1, 2, request.missing.data(), 1,
-              &row, &col, -1, -1, -1);
+    BlacsConnector::allreduce_max(layout.ictxt(), request.missing.data(), 2);
     return request;
 }
 

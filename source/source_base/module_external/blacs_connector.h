@@ -62,6 +62,8 @@ extern "C"
 
     // element-wise sum over `scope`; rdest = -1 leaves the result on every process
     void Cigsum2d(int ConTxt, char *scope, char *top, int m, int n, int *A, int lda, int rdest, int cdest);
+    void Cigamx2d(int context, char* scope, char* top, int m, int n, int* a,
+                  int lda, int* ra, int* ca, int rcflag, int rdest, int cdest);
 }
 
 class BlacsConnector
@@ -75,6 +77,16 @@ public:
     static inline void pinfo(int& rank, int& size)
     {
         Cblacs_pinfo(&rank, &size);
+    }
+
+    // Element-wise maximum on every grid rank, without the coordinates of the maxima.
+    static inline void allreduce_max(int context, int* values, int count)
+    {
+        char scope[] = "All";
+        char topology[] = " ";
+        int row = 0;
+        int col = 0;
+        Cigamx2d(context, scope, topology, 1, count, values, 1, &row, &col, -1, -1, -1);
     }
 
     // BLACS reads usermap in column-major order with the supplied leading dimension.

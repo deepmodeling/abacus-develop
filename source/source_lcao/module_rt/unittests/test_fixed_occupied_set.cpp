@@ -9,9 +9,10 @@ TEST(FixedOccupiedSet, FreezesRaggedSupportAfterKWeightScaling)
 {
     ModuleBase::matrix wg(3, 4);
     wg(0, 0) = 0.5;
+    // At k = 0 the cutoff in wg is 0.5e-12. Keep only weights strictly above it.
     wg(0, 1) = 0.5e-12;
     wg(0, 2) = 0.75e-12;
-    wg(0, 3) = 1e-176;
+    wg(0, 3) = 0.25e-12;
     wg(1, 0) = 1.5;
     wg(1, 2) = 0.75e-12;
     const std::vector<double> wk{0.5, 1.5, 0.0};
@@ -38,7 +39,7 @@ TEST(FixedOccupiedSet, FreezesRaggedSupportAfterKWeightScaling)
 TEST(FixedOccupiedSet, StrictCutoffAndInvalidWeights)
 {
     ModuleBase::matrix wg(1, 2);
-    wg(0, 0) = 1e-65;
+    wg(0, 0) = 0.5e-12;
     std::ostringstream log;
     Parallel_Blkcyclic layout;
     layout.set_serial(wg.nc, wg.nc);
@@ -46,12 +47,12 @@ TEST(FixedOccupiedSet, StrictCutoffAndInvalidWeights)
     const std::vector<double> wk{1.0};
     wg(0, 1) = -0.1;
     EXPECT_THROW(set.prepare(wg, wk, 1e-12, layout, log), std::invalid_argument);
-    EXPECT_DOUBLE_EQ(wg(0, 0), 1e-65);
+    EXPECT_DOUBLE_EQ(wg(0, 0), 0.5e-12);
     wg(0, 1) = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(set.prepare(wg, wk, 1e-12, layout, log), std::invalid_argument);
     wg(0, 1) = 0.0;
     EXPECT_THROW(set.prepare(wg, wk, 1e-12, layout, log), std::invalid_argument);
     set.prepare(wg, wk, 0.0, layout, log);
     EXPECT_EQ(set.at(0)->indices, std::vector<int>{0});
-    EXPECT_DOUBLE_EQ(set.at(0)->weights.front(), 1e-65);
+    EXPECT_DOUBLE_EQ(set.at(0)->weights.front(), 0.5e-12);
 }

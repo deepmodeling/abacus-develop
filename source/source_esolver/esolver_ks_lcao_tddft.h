@@ -114,7 +114,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     int restart_step_ = 0;
 
     //! Apply specified occupations and rebuild band energy, density matrices, and charge density.
-    void weight_dm_rho(const UnitCell &ucell, const bool density_ready);
+    void weight_dm_rho(const UnitCell &ucell, const bool dmk_ready);
 };
 
 } // namespace ModuleESolver

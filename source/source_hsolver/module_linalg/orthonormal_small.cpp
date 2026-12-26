@@ -9,22 +9,6 @@
 #include <limits>
 #include <stdexcept>
 
-extern "C" void zgesvd_(const char* jobu,
-                         const char* jobvt,
-                         const int* m,
-                         const int* n,
-                         std::complex<double>* a,
-                         const int* lda,
-                         double* s,
-                         std::complex<double>* u,
-                         const int* ldu,
-                         std::complex<double>* vt,
-                         const int* ldvt,
-                         std::complex<double>* work,
-                         const int* lwork,
-                         double* rwork,
-                         int* info);
-
 namespace hsolver
 {
 namespace
@@ -232,16 +216,16 @@ bool weighted_lowdin(const std::vector<Wide>& gram,
     Wide query;
     int lwork = -1;
     int info = 0;
-    zgesvd_(&all, &all, &n, &n, polar.data(), &n, sigma.data(), u.data(), &n, vh.data(), &n,
-            &query, &lwork, rwork.data(), &info);
+    ct::lapackConnector::gesvd(all, all, n, n, polar.data(), n, sigma.data(), u.data(), n, vh.data(), n,
+                               &query, lwork, rwork.data(), info);
     if (info != 0 || !(query.real() >= 1.0 && query.real() <= std::numeric_limits<int>::max()))
     {
         return false;
     }
     lwork = static_cast<int>(query.real());
     std::vector<Wide> work(lwork);
-    zgesvd_(&all, &all, &n, &n, polar.data(), &n, sigma.data(), u.data(), &n, vh.data(), &n,
-            work.data(), &lwork, rwork.data(), &info);
+    ct::lapackConnector::gesvd(all, all, n, n, polar.data(), n, sigma.data(), u.data(), n, vh.data(), n,
+                               work.data(), lwork, rwork.data(), info);
     if (info != 0 || !(sigma.back() > 0.0) || !std::isfinite(sigma.front()))
     {
         return false;

@@ -11,7 +11,10 @@ namespace module_rt
 {
 bool needs_full_bands(const Input_para& input)
 {
-    return input.out_wfc_lcao != 0 || input.td_print_eij >= 0.0 || input.out_band[0] != 0
+    // A later band-resolved output needs those orbitals evolved from the first step.
+    const bool gap_labels = input.deepks_out_labels > 0 && input.deepks_bandgap > 0;
+    return input.out_eband || input.out_mat_xc[0] != 0 || input.rpa || gap_labels
+           || input.out_wfc_lcao != 0 || input.td_print_eij >= 0.0 || input.out_band[0] != 0
            || input.out_dos[0] != 0 || input.out_proj_band || input.out_bandgap || input.towannier90
            || !input.out_wfc_norm.empty() || !input.out_wfc_re_im.empty() || !input.out_pchg.empty();
 }

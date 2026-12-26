@@ -282,6 +282,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         const int iter_limit = this->scf_iter_limit(totstep);
         this->niter = iter_limit;
         this->scf_nmax_flag = false;
+        this->oscillate_esolver = false;
         this->diag_ethr = this->inp_->pw_diag_thr;
         for (int iter = 1; iter <= iter_limit; ++iter)
         {
@@ -297,14 +298,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
             // 2.3) Finish the SCF iteration
             this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver);
 
-            // 2.4) Check convergence or density oscillation
-            if (conv_esolver || this->oscillate_esolver)
+            if (conv_esolver)
             {
                 this->niter = iter;
-                if (this->oscillate_esolver)
-                {
-                    std::cout << " !! Density oscillation is found, STOP HERE !!" << std::endl;
-                }
                 break;
             }
         } // end SCF iterations
@@ -393,17 +389,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             propagation_.occupations.prepare(
                 this->pelec->wg, this->kv.wk, cutoff, this->pv.mo_repr_layout(), running_log);
         }
-        bool density_ready = false;
+        bool dmk_ready = false;
         if (!from_file || istep > restart_step_)
         {
-            density_ready = module_rt::Evolve_elec<Device>::solve_psi(
+            dmk_ready = module_rt::Evolve_elec<Device>::solve_psi(
                 eij_output, propagation_, lowdin_workspace_, *this->inp_, this->dmat.dm->get_dmk_vec(),
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
                 this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
                 this->Sk_laststep, this->pelec->ekb, running_log, use_tensor,
                 use_lapack, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
         }
-        this->weight_dm_rho(ucell, density_ready);
+        this->weight_dm_rho(ucell, dmk_ready);
     }
     else
     {
@@ -476,9 +472,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
 
-    // Save the endpoint at convergence or the iteration limit for the next electronic step.
-    const int iter_limit = this->scf_iter_limit(istep);
-    const bool accept_state = conv_esolver || iter == iter_limit;
+    const bool accept_state = conv_esolver || iter == this->scf_iter_limit(istep);
+    if (this->oscillate_esolver && !accept_state)
+    {
+        // The trial may still be in compact storage. Do not publish it or advance with stale history.
+        const std::string message = "Density oscillation before saving RT electronic step " + std::to_string(istep);
+        ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::iter_finish", message);
+    }
     this->store_h_s_psi(ucell, istep, iter, accept_state);
 
     // At an ionic-step boundary, runner exits immediately after replaying the restart endpoint.
@@ -659,11 +659,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell &ucell, const int ist
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell, const bool density_ready)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell, const bool dmk_ready)
 {
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
-    if (!density_ready)
+    if (!dmk_ready)
     {
         module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
     }

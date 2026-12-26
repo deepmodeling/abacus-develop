@@ -73,6 +73,11 @@ void zgeev_(const char* jobvl, const char* jobvr, const int* n, std::complex<dou
             std::complex<double>* vr, const int* ldvr, std::complex<double>* work,
             const int* lwork, double* rwork, int* info);
 
+void zgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
+             std::complex<double>* a, const int* lda, double* s, std::complex<double>* u, const int* ldu,
+             std::complex<double>* vt, const int* ldvt, std::complex<double>* work, const int* lwork,
+             double* rwork, int* info);
+
 // Generalized symmetric-definite eigenproblems (divide-and-conquer)
 void ssygvd_(const int* itype, const char* jobz, const char* uplo, const int* n,
              float* a, const int* lda,
@@ -401,6 +406,15 @@ void geev(const char jobvl, const char jobvr, const int n, std::complex<double>*
     zgeev_(&jobvl, &jobvr, &n, a, &lda, w, vl, &ldvl, vr, &ldvr, work, &lwork, rwork, &info);
 }
 
+// Column-major SVD. LAPACK returns V^H in vt and accepts lwork = -1 for a workspace query.
+static inline
+void gesvd(const char jobu, const char jobvt, const int m, const int n, std::complex<double>* a, const int lda,
+           double* s, std::complex<double>* u, const int ldu, std::complex<double>* vt, const int ldvt,
+           std::complex<double>* work, const int lwork, double* rwork, int& info)
+{
+    zgesvd_(&jobu, &jobvt, &m, &n, a, &lda, s, u, &ldu, vt, &ldvt, work, &lwork, rwork, &info);
+}
+
 // Column-major symmetric/Hermitian eigenproblems; lwork=-1 queries the workspace.
 static inline
 void heev(const char jobz, const char uplo, const int n, double* a, const int lda,
@@ -495,24 +509,15 @@ void heevd(const char jobz, const char uplo, const int n,
             float* work, int lwork, float* rwork, int lrwork,
             int* iwork, int liwork, int& info)
 {
-    // call the fortran routine
-    ssyevd_( &jobz, &uplo, &n,
-             a, &lda, w,
-             work, &lwork,
-             iwork, &liwork, &info);
+    ssyevd_(&jobz, &uplo, &n, a, &lda, w, work, &lwork, iwork, &liwork, &info);
 }
-// wrap function of fortran lapack routine zhegvd.
 static inline
 void heevd(const char jobz, const char uplo, const int n,
             double* a, const int lda, double* w,
             double* work, int lwork, double* rwork, int lrwork,
             int* iwork, int liwork, int& info)
 {
-    // call the fortran routine
-    dsyevd_( &jobz, &uplo, &n,
-             a, &lda, w,
-             work, &lwork,
-             iwork, &liwork, &info);
+    dsyevd_(&jobz, &uplo, &n, a, &lda, w, work, &lwork, iwork, &liwork, &info);
 }
 static inline
 void heevd(const char jobz, const char uplo, const int n,
@@ -520,24 +525,15 @@ void heevd(const char jobz, const char uplo, const int n,
             std::complex<float>* work, int lwork, float* rwork, int lrwork,
             int* iwork, int liwork, int& info)
 {
-    // call the fortran routine
-    cheevd_( &jobz, &uplo, &n,
-             a, &lda, w,
-             work, &lwork, rwork, &lrwork,
-             iwork, &liwork, &info);
+    cheevd_(&jobz, &uplo, &n, a, &lda, w, work, &lwork, rwork, &lrwork, iwork, &liwork, &info);
 }
-// wrap function of fortran lapack routine zhegvd.
 static inline
 void heevd(const char jobz, const char uplo, const int n,
             std::complex<double>* a, const int lda, double* w,
             std::complex<double>* work, int lwork, double* rwork, int lrwork,
             int* iwork, int liwork, int& info)
 {
-    // call the fortran routine
-    zheevd_( &jobz, &uplo, &n,
-             a, &lda, w,
-             work, &lwork, rwork, &lrwork,
-             iwork, &liwork, &info);
+    zheevd_(&jobz, &uplo, &n, a, &lda, w, work, &lwork, rwork, &lrwork, iwork, &liwork, &info);
 }
 
 static inline

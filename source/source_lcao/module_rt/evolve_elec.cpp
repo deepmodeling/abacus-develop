@@ -7,6 +7,7 @@
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #ifdef __CUBLASMP
 #include "source_base/module_device/device.h"
 #include "source_base/module_device/device_check.h"
@@ -53,8 +54,14 @@ bool Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     const int nband = input.nbands;
     const int nlocal = matrix_layout.nrglb();
     const int propagator = input.propagator;
-    const int nks = eij_output.size();
+    const int nks = psi->get_nk();
+    const std::size_t local_k = static_cast<std::size_t>(nks);
     const bool compact = state.begin(input, nks, use_tensor);
+    if (!psi_laststep || psi_laststep->get_nk() != nks || ekb.nr != nks || eij_output.size() != local_k
+        || (compact && dmk.size() != local_k) || (use_td_moving_gauge && kvec_d.size() < local_k))
+    {
+        ModuleBase::WARNING_QUIT("Evolve_elec::solve_psi", "Inconsistent local k-point counts for RT propagation");
+    }
     // Control the print of matrix to running_md.log
     const int print_matrix = 0;
 

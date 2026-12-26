@@ -5,21 +5,7 @@
 #include <vector>
 
 #ifdef __MPI
-extern "C"
-{
-    void Cigamx2d(int context, char* scope, char* top, int m, int n, int* a,
-                  int lda, int* ra, int* ca, int rcflag, int rdest, int cdest);
-    void pzheevd_(const char* jobz, const char* uplo, const int* n,
-        std::complex<double>* a, const int* ia, const int* ja, const int* desca,
-        double* w, std::complex<double>* z, const int* iz, const int* jz, const int* descz,
-        std::complex<double>* work, const int* lwork, double* rwork, const int* lrwork,
-        int* iwork, const int* liwork, int* info);
-    void pzgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
-        std::complex<double>* a, const int* ia, const int* ja, const int* desca,
-        double* s, std::complex<double>* u, const int* iu, const int* ju, const int* descu,
-        std::complex<double>* vt, const int* ivt, const int* jvt, const int* descvt,
-        std::complex<double>* work, const int* lwork, double* rwork, int* info);
-}
+#include "source_base/module_external/scalapack_connector.h"
 
 namespace module_rt
 {
@@ -41,14 +27,12 @@ namespace occupied_scalapack
     {
         const char jobz = 'V';
         const char uplo = 'U';
-        const int first = 1;
         const int lwork = mode == Mode::query ? -1 : static_cast<int>(scratch.work.size());
         const int lrwork = mode == Mode::query ? -1 : static_cast<int>(scratch.rwork.size());
         const int liwork = mode == Mode::query ? -1 : static_cast<int>(scratch.iwork.size());
         int info = 0;
-        pzheevd_(&jobz, &uplo, &n, a, &first, &first, desc, w, z, &first, &first,
-                 desc, scratch.work.data(), &lwork, scratch.rwork.data(), &lrwork,
-                 scratch.iwork.data(), &liwork, &info);
+        ScalapackConnector::heevd(jobz, uplo, n, a, desc, w, z, scratch.work.data(), lwork,
+                                  scratch.rwork.data(), lrwork, scratch.iwork.data(), liwork, &info);
         return info;
     }
 
@@ -58,12 +42,10 @@ namespace occupied_scalapack
     {
         const char jobu = 'V';
         const char jobvt = 'V';
-        const int first = 1;
         const int lwork = mode == Mode::query ? -1 : static_cast<int>(scratch.work.size());
         int info = 0;
-        pzgesvd_(&jobu, &jobvt, &n, &n, a, &first, &first, desc, s,
-                 u, &first, &first, desc, vt, &first, &first, desc,
-                 scratch.work.data(), &lwork, scratch.rwork.data(), &info);
+        ScalapackConnector::gesvd(jobu, jobvt, n, a, desc, s, u, vt,
+                                  scratch.work.data(), lwork, scratch.rwork.data(), &info);
         return info;
     }
 } // namespace occupied_scalapack

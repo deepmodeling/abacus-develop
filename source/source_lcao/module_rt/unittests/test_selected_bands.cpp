@@ -18,6 +18,30 @@ TEST(SelectedBands, FullOutputNeedsEmptyOrbitals)
     EXPECT_TRUE(module_rt::needs_full_bands(input));
 }
 
+TEST(SelectedBands, BandResolvedOutputsNeedOrbitalsEvenBetweenOutputSteps)
+{
+    Input_para input;
+    input.out_freq_ion = 5;
+    input.out_current = 1;
+    EXPECT_FALSE(module_rt::needs_full_bands(input));
+    input.out_current = 2;
+    EXPECT_FALSE(module_rt::needs_full_bands(input));
+
+    input.out_eband = true;
+    EXPECT_TRUE(module_rt::needs_full_bands(input));
+    input.out_eband = false;
+    input.out_mat_xc[0] = 1;
+    EXPECT_TRUE(module_rt::needs_full_bands(input));
+    input.out_mat_xc[0] = 0;
+    input.rpa = true;
+    EXPECT_TRUE(module_rt::needs_full_bands(input));
+    input.rpa = false;
+    input.deepks_out_labels = 1;
+    EXPECT_FALSE(module_rt::needs_full_bands(input));
+    input.deepks_bandgap = 1;
+    EXPECT_TRUE(module_rt::needs_full_bands(input));
+}
+
 TEST(SelectedBands, CompactSolveMatchesFullForChangingWidths)
 {
     using Complex = std::complex<double>;

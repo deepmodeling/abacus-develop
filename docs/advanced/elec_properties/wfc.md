@@ -56,15 +56,21 @@ Each k point keeps a compact history of its occupied columns in the existing
 wavefunction allocation. Self-consistency iterations reuse the last accepted
 state and build the density matrix directly from the compact trial. Leading
 columns use the original storage. Noncontiguous columns are packed once and
-scattered to the original band positions when the electronic step is accepted.
-Original band numbers are preserved. Entries for excluded bands in `eig_occ` have
-zero energy placeholders. Requesting full wavefunction output (including
-restart snapshots), Eij output, or band-resolved postprocessing restores
-full propagation. In this case excluded columns are normalized individually
-and need not be orthogonal to the occupied set. The log reports which path
-was used. PW keeps its existing full-band orthonormalization methods.
+scattered to the original band positions when the electronic step is saved.
+Entries for excluded bands in `eig_occ` have zero energy placeholders.
 
-The initial SCF is unchanged. At entry to real-time propagation, automatic
+Full wavefunction output (including restart snapshots), Eij and band-resolved
+outputs such as `out_eband` and `out_mat_xc` require all bands to propagate
+from the first step, even when output is infrequent. This also applies to
+RPA exports and DeePKS bandgap labels. Excluded columns are then normalized
+individually and need not be orthogonal to the occupied set. The log reports
+which path was used. PW keeps its existing full-band orthonormalization methods.
+
+LCAO RT saves a step at convergence or at the iteration limit. If
+`scf_os_stop` detects oscillation before either condition, the run stops
+without publishing a current or wavefunction for the unsaved step.
+
+The initial diagonalization is unchanged. At entry to real-time propagation, automatic
 occupation fractions at or below `td_occ_thr` are zeroed in the density and
 energy weights. The log reports the discarded electron count. Zero keeps
 all positive weights. Explicit `ocp_set` weights bypass this cutoff. Negative
