@@ -6,6 +6,11 @@ namespace unitcell
                const std::string& basis_type, const std::string& esolver_type, const std::string& init_wfc, const int nbands) 
     {
         ModuleBase::TITLE("UnitCell", "cal_nwfc");
+        (void)log;
+        (void)basis_type;
+        (void)esolver_type;
+        (void)init_wfc;
+        (void)nbands;
         const int ntype = ucell.ntype;
         const int nat   = ucell.nat;
         assert(ntype > 0);
@@ -102,16 +107,6 @@ namespace unitcell
                 }
             }
         }
-        //=====================
-        // Use localized basis
-        //=====================
-        if ((basis_type == "lcao") || (basis_type == "lcao_in_pw")
-            || ((basis_type == "pw") && (init_wfc.substr(0, 3) == "nao")
-                && (esolver_type == "ksdft")))
-        {
-            ModuleBase::GlobalFunc::AUTO_SET("NBANDS", nbands);
-        }
-
         return;
     }
 
