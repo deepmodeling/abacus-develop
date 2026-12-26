@@ -96,8 +96,8 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
     if (XC_Functional::get_ked_flag())
     {
         this->stress_mgga(
-            ucell, sigmaxc, this->pelec->wg, this->pelec->pot->get_eff_vofk(), pelec->charge, p_kv, wfc_basis,
-            d_psi_in);
+            ucell, sigmaxc, this->pelec->wg, this->pelec->pot->get_eff_vofk(), this->pelec->pot->get_vofk_smooth(),
+            pelec->charge, p_kv, wfc_basis, d_psi_in);
     }
 
     // local contribution

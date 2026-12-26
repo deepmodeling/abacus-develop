@@ -15,6 +15,7 @@ class AtomPseudoTest;
 class AtomSpecTest;
 class NCPPTest;
 class ReadPPTest;
+class ReadPPUpf201SoTest;
 
 /**
  * @brief Pseudopot_upf class for reading pseudopotential files.
@@ -30,6 +31,7 @@ class Pseudopot_upf
     friend class AtomSpecTest;
     friend class NCPPTest;
     friend class ReadPPTest;
+    friend class ReadPPUpf201SoTest;
 
 public:
     /// PP_INFO
@@ -309,6 +311,17 @@ public:
      * @param sval2 string value 2 (output)
      */
     void getnameval(std::ifstream&, int&, std::string*, std::string*);
+
+    /**
+     * @brief Get name-value pair from input stream and report whether the tag is self-closing.
+     *
+     * @param ifs input file stream
+     * @param ival integer value (output)
+     * @param sval1 string value 1 (output)
+     * @param sval2 string value 2 (output)
+     * @param is_self_closing true when the tag closes with "/>" (output)
+     */
+    void getnameval(std::ifstream& ifs, int& ival, std::string* sval1, std::string* sval2, bool& is_self_closing);
 
     // complete default
     // void complete_default(Atom_pseudo& pp);

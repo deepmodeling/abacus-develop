@@ -32,7 +32,7 @@
 
 #ifdef __LCAO
 #include "fr_overlap.h"
-#include "source_base/math_lebedev_laikov.h"
+#include "source_base/module_math/math_lebedev_laikov.h"
 
 struct Coordinate_3D
 {

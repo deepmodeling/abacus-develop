@@ -1,6 +1,6 @@
 #include "source_basis/module_nao/smoothgen.h"
 
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 
 #include "gtest/gtest.h"
 #include <algorithm>
