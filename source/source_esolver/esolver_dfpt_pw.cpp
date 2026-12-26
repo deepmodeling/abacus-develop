@@ -10,7 +10,7 @@
 
 #include "source_base/global_variable.h"
 #include "source_base/macros.h"
-#include "source_base/math_polyint.h"
+#include "source_base/module_math/math_polyint.h"
 #include "source_base/parallel_cell.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/module_charge/charge.h"
