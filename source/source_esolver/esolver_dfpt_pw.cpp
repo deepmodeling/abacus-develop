@@ -300,6 +300,12 @@ void ESolver_DFPT_PW::after_all_runners(BaseCell &basecell)
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::after_all_runners(ucell);
 }
 
+std::string ESolver_DFPT_PW::diag_policy(const int) const
+{
+    // Only the ground state uses the KS SCF loop.
+    return "ksdft";
+}
+
 void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
 {
     ModuleBase::TITLE("ESolver_DFPT_PW", "run_gs");
