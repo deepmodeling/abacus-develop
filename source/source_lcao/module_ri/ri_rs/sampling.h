@@ -6,7 +6,7 @@
 #include <map>
 #include "sampling_points.h"
 #include "distribution.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/matrix.h"
 #include "source_base/matrix3.h"
 #include <algorithm>

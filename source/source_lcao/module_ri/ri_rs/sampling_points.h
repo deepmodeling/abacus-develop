@@ -2,7 +2,7 @@
 #define ABACUS_RIRS_SAMPLING_POINTS_H
 
 #include "distribution.h"
-#include "source_base/math_lebedev_laikov.h"
+#include "source_base/module_math/math_lebedev_laikov.h"
 #include "source_base/vector3.h"
 #include <algorithm>
 #include <array>

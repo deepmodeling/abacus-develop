@@ -7,6 +7,17 @@ namespace
 {
 using namespace rirs::bands;
 
+TEST(VirtualSpectrum, OnlyAugmentedFitsRequireSingleRank)
+{
+    EXPECT_NO_THROW(check_virtual_fit(4, false, false));
+    EXPECT_NO_THROW(check_virtual_fit(1, true, false));
+    EXPECT_NO_THROW(check_virtual_fit(1, true, true));
+    EXPECT_THROW(check_virtual_fit(1, false, true), std::invalid_argument);
+    EXPECT_THROW(check_virtual_fit(2, true, false), std::invalid_argument);
+    EXPECT_THROW(check_virtual_fit(2, true, true), std::invalid_argument);
+    EXPECT_THROW(check_virtual_fit(2, false, true), std::invalid_argument);
+}
+
 TEST(VirtualSpectrum, GammaFullWavefunctionStorage)
 {
     const psi::Psi<double> wf(1, 304, 304, 304, true);

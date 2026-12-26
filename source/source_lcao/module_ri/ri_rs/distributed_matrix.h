@@ -13,8 +13,10 @@
 #include <cusolverDn.h>
 #include <algorithm>
 #include <complex>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <sstream>
@@ -77,6 +79,48 @@ class LocalSolver
         cusolverDnDestroyParams(params);
 #endif
         cusolverDnDestroy(handle);
+    }
+
+    // The nearest PSD matrix in Frobenius norm is obtained by dropping
+    // the negative spectrum. Leave physical densities bitwise unchanged,
+    // including roundoff in the nominally empty subspace.
+    void project_density(int n, Row& density, GPU& gpu)
+    {
+        Buffer vectors;
+        vectors.load(density);
+        Buffer eig;
+        eig.reserve(n);
+        const cusolverEigMode_t mode = CUSOLVER_EIG_MODE_VECTOR;
+        const cublasFillMode_t lower = CUBLAS_FILL_MODE_LOWER;
+        int length = 0;
+        check(cusolverDnDsyevd_bufferSize(handle, mode, lower, n, vectors.data, n, eig.data, &length),
+              "RI-RS density eigensolver workspace");
+        if (length < 0) throw std::overflow_error("RI-RS density workspace overflow");
+        work.reserve(length);
+        verify(cusolverDnDsyevd(handle, mode, lower, n, vectors.data, n, eig.data, work.data, length, info.data),
+               "RI-RS density eigensolver");
+        Row occupations(n);
+        const size_t bytes = sizeof(double) * n;
+        if (cudaMemcpy(occupations.data(), eig.data, bytes, cudaMemcpyDeviceToHost) != cudaSuccess)
+            throw std::runtime_error("RI-RS density eigenvalues");
+        const double radius = std::max(std::abs(occupations.front()), std::abs(occupations.back()));
+        const double roundoff = std::numeric_limits<double>::epsilon() * n * radius;
+        if (occupations.front() >= -roundoff) return;
+        const int first = std::upper_bound(occupations.begin(), occupations.end(), 0.) - occupations.begin();
+        if (first == n) throw std::runtime_error("RI-RS density has no positive occupations");
+        const int count = n - first;
+        Row factors(size_t(n) * count);
+        const size_t extent = factors.size() * sizeof(double);
+        const double* positive = vectors.data + size_t(n) * first;
+        if (cudaMemcpy(factors.data(), positive, extent, cudaMemcpyDeviceToHost) != cudaSuccess)
+            throw std::runtime_error("RI-RS density eigenvectors");
+        for (int j = 0; j < count; ++j)
+        {
+            const double weight = std::sqrt(occupations[first + j]);
+            for (int i = 0; i < n; ++i) factors[i + size_t(n) * j] *= weight;
+        }
+        density = gpu.multiply(n, n, count, factors, factors, true);
+        gpu.clear();
     }
 
     // Factor the selected triangle in place, preserving the caller's convention.

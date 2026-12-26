@@ -1,5 +1,22 @@
 #include "../ri_rs/gpu.h"
+#include "../ri_rs/distributed_matrix.h"
 #include <gtest/gtest.h>
+
+TEST(LocalSolver, SignedDensityHistoryPreservesOnlyPositiveOccupations)
+{
+    rirs::LocalSolver solver;
+    rirs::GPU gpu;
+    const rirs::Row physical{0.5, 0.5, 0.5, 0.5};
+    rirs::Row d = physical;
+    solver.project_density(2, d, gpu);
+    EXPECT_EQ(physical, d);
+
+    // 1.1 |+><+| - 0.1 |-><-| has positive diagonal but its Hadamard
+    // square is indefinite, even after the 1e-8 diagonal regularizer.
+    d = {0.5, 0.6, 0.6, 0.5};
+    solver.project_density(2, d, gpu);
+    for (double element : d) EXPECT_NEAR(0.55, element, 1.e-14);
+}
 
 TEST(DeviceBuffer, ReusesCapacityAndMultipliesTransposedPanels)
 {

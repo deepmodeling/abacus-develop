@@ -245,7 +245,7 @@ inline double fit_gamma(Kernel& k, GPU& gpu, const Row& d, Row* gradient, IonicB
 
 /// Assemble Gamma exchange on the same distributed atom pairs as the density.
 template<class D>
-void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex)
+void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex, bool separate_loop)
 {
     if (ds.size()!=1 && ds.size()!=2)
         throw std::invalid_argument("RI-RS requires one or two spin densities");
@@ -287,6 +287,11 @@ void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex)
                         d[k.ao[a]+i+size_t(m)*(k.ao[b]+j)]+=right.second(i,j);
             }
         sum_matrix(d.data(),d.size(),k.comm);
+        if (!separate_loop)
+        {
+            LocalSolver solver;
+            solver.project_density(m, d, gpu);
+        }
         Row h;
         const double value = fit_gamma(k, gpu, d, &h, nullptr);
         if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
@@ -316,7 +321,7 @@ void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex)
     }
 }
 template<class D>
-void update_gamma(Kernel&,const D&,Exx_LRI<std::complex<double>>&)
+void update_gamma(Kernel&,const D&,Exx_LRI<std::complex<double>>&,bool)
 {
     throw std::logic_error("complex density on the real Gamma path");
 }

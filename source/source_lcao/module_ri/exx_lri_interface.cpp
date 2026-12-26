@@ -175,7 +175,7 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
         {
             Exx_LRI<Tdata>& ex=*this->exx_ptr;
             if (ri_rs->bloch) ri_rs->bloch->update(ex.exx_objs.begin()->second.cv,ex.lcaos,Ds,ex);
-            else rirs::update_gamma(*ri_rs,Ds,ex);
+            else rirs::update_gamma(*ri_rs, Ds, ex, info_global.separate_loop);
         }
         catch (const std::exception& error)
         {
@@ -299,7 +299,8 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     const bool mix_density)
 {
 #ifdef __CUDA
-    if (ri_rs && ri_rs->bloch) return rirs::occupied_density<Tdata>(*ri_rs->bloch,ucell,kv,dmk,pv,nspin);
+    if (ri_rs && (ri_rs->bloch || (ri_rs->linear && !info_global.separate_loop)))
+        return rirs::occupied_density<Tdata>(ri_rs->bloch.get(), ucell, kv, dmk, pv, nspin);
 #endif
     std::vector<std::vector<T>> restored_storage;
     const std::vector<std::vector<T>>* restored = &dmk;
@@ -427,8 +428,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
             this->mix_common_density_.set_mixing(chgmix.get_mixing());
         }
 
-        // remember chgmix so exx_eachiterinit can re-borrow its mixing pointer after
-        // mixing_restart's init_mixing() has reallocated it (else use-after-free -> SIGSEGV)
+        // Re-borrow the mixer after mixing_restart reallocates it.
         this->p_chgmix_ = &chgmix;
 
         // for exx two_level scf

@@ -140,6 +140,13 @@ if(ENABLE_LCAO)
   target_link_options(MODULE_RI_ewald_vq PRIVATE -Wl,--gc-sections)
 
   addtest(
+    TARGET MODULE_RI_exx_lri_scf
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_lri_scf.cpp ../exx_lri_scf.cpp)
+  target_compile_options(MODULE_RI_exx_lri_scf PRIVATE -ffunction-sections
+                                                       -fdata-sections)
+  target_link_options(MODULE_RI_exx_lri_scf PRIVATE -Wl,--gc-sections)
+  addtest(
     TARGET MODULE_RI_exx_lri
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_exx_lri.cpp

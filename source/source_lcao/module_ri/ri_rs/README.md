@@ -156,6 +156,9 @@ The implementation computes explicit pair integrals, so this diagnostic
 costs more than direct RI-V projection alone.
 For real Gamma exchange, `RIRS_VIRTUAL_ALPHA=10` rebuilds the local atomic
 sampling grid for these fits without changing the SCF `alpha` setting.
+It requires `RIRS_VIRTUAL_FIT`. Set the same projection options on every
+rank. A multi-rank request for either fit option exits with an error
+before projection. B and B+ remain available on multiple ranks.
 
 For real Gamma orbitals with a screened kernel, `RIRS_VIRTUAL_RESIDUAL="56 8 16"`
 also prints `B+`. This samples the first 16 empty bands (including partners)

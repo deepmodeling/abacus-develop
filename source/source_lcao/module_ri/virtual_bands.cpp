@@ -5,6 +5,7 @@
 #include "ri_rs/virtual_fit.h"
 #include "ri_rs/virtual_residual.h"
 #include "source_base/module_parallel/para_mpi_func.h"
+#include "source_base/tool_quit.h"
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -14,6 +15,21 @@ namespace rirs
 {
 namespace bands
 {
+// Environment variables may differ across ranks. Reject any disagreement
+// before a rank can skip a collective or start another projection.
+const char* collective_option(const char* name, const Parallel::ParaWorld& world)
+{
+    const char* value = std::getenv(name);
+    const std::string local = value ? std::string("=") + value : std::string();
+    std::string root = local;
+    Parallel::bcast_string(root, world);
+    int mismatch = root != local;
+    Parallel::reduce_max(mismatch, world);
+    if (mismatch)
+        throw std::invalid_argument(std::string(name) + " must agree across MPI ranks");
+    return value;
+}
+
 struct Options
 {
     std::vector<int> windows;
@@ -40,7 +56,7 @@ struct Options
                 throw std::invalid_argument("RIRS_VIRTUAL_FIT expects eta and training window pairs");
             fits.push_back({eta, count, 0., std::vector<Block>(nk)});
         }
-        if (!list.eof()) throw std::invalid_argument("invalid RIRS_VIRTUAL_FIT");
+        if (!list.eof() || fits.empty()) throw std::invalid_argument("invalid RIRS_VIRTUAL_FIT");
         const char* density = std::getenv("RIRS_VIRTUAL_ALPHA");
         if (!density) return;
         std::istringstream points(density);
@@ -376,8 +392,8 @@ void Exx_LRI_Interface<T, D>::virtual_bands(const K_Vectors& kv, const Parallel_
                                             const std::string& request) const
 {
     using namespace rirs;
-    if (!ri_rs || ri_rs->linear || !two_level_step || !info_global.separate_loop
-        || size_t(two_level_step) >= hybrid_step_)
+    // The caller checks SCF convergence, including success on the last update.
+    if (!ri_rs || ri_rs->linear || !two_level_step || !info_global.separate_loop)
         throw std::invalid_argument("virtual bands require converged separate-loop RI-RS");
     const Kernel& kernel = *ri_rs;
     const MPI_Comm comm = kernel.bloch ? kernel.bloch->fit.comm : kernel.comm;
@@ -388,15 +404,13 @@ void Exx_LRI_Interface<T, D>::virtual_bands(const K_Vectors& kv, const Parallel_
     const Point gamma;
     const Mesh single(one, gamma);
     const Mesh& mesh = kernel.bloch ? kernel.bloch->mesh : single;
-    const double start = bands::projection_seconds();
-    if (!world.rank())
-        std::printf("RIRS_VIRTUAL_BEGIN,%.17g,%.17g,%.17g\n", state.f_en.etot, state.f_en.exx, start);
     const bands::Options settings(request, mesh.count);
-    if (world.size() > 1 && !settings.fits.empty())
-        throw std::invalid_argument("augmented virtual fits require one rank, use B or B+ on multiple ranks");
     const int requested = *std::max_element(settings.windows.begin(), settings.windows.end());
     for (const bands::Augmentation& fit : settings.fits)
         if (fit.bands > requested) throw std::invalid_argument("training window exceeds projection window");
+    const double start = bands::projection_seconds();
+    if (!world.rank())
+        std::printf("RIRS_VIRTUAL_BEGIN,%.17g,%.17g,%.17g\n", state.f_en.etot, state.f_en.exx, start);
     std::vector<bands::Orbitals> channels;
     for (int s = 0; s < spins; ++s)
     {
@@ -429,17 +443,26 @@ template <typename T>
 void write_virtual_bands(const Exx_NAO<T>& exchange, const Exx_Info& info, const K_Vectors& kv,
                          const Parallel_Orbitals& pv, const elecstate::ElecState& state, const psi::Psi<T>* wf)
 {
-    const char* request = std::getenv("RIRS_VIRTUAL_BANDS");
-    if (!request || std::string(request) == "0" || !info.info_global.cal_exx) return;
+    if (!info.info_global.cal_exx) return;
+    const MPI_Comm comm = pv.para_2d().comm();
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("virtual bands", comm);
     try
     {
+        const char* request = bands::collective_option("RIRS_VIRTUAL_BANDS", world);
+        if (!request || std::string(request) == "0") return;
+        const bool fit = bands::collective_option("RIRS_VIRTUAL_FIT", world) != nullptr;
+        const bool alpha = bands::collective_option("RIRS_VIRTUAL_ALPHA", world) != nullptr;
+        const int ranks = world.size();
+        bands::check_virtual_fit(ranks, fit, alpha);
+        bands::collective_option("RIRS_VIRTUAL_RESIDUAL", world);
         if (!wf) throw std::invalid_argument("virtual bands require converged wavefunctions");
         if (info.info_ri.real_number) exchange.exd->virtual_bands(kv, pv, state, *wf, request);
         else exchange.exc->virtual_bands(kv, pv, state, *wf, request);
     }
     catch (const std::exception& error)
     {
-        std::fprintf(stderr, "RI-RS virtual band output unavailable: %s\n", error.what());
+        const std::string diagnostic = std::string("RI-RS virtual band output unavailable: ") + error.what();
+        ModuleBase::WARNING_QUIT("write_virtual_bands", diagnostic);
     }
 }
 

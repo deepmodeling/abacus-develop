@@ -18,6 +18,15 @@ using Scalar = std::complex<double>;
 using Block = std::vector<Scalar>;
 using Levels = std::vector<double>;
 
+inline void check_virtual_fit(int ranks, bool fit, bool alpha)
+{
+    if (ranks > 1 && (fit || alpha))
+        throw std::invalid_argument("RIRS_VIRTUAL_FIT and RIRS_VIRTUAL_ALPHA require one rank. "
+                                    "Use B or B+ on multiple ranks.");
+    if (alpha && !fit)
+        throw std::invalid_argument("RIRS_VIRTUAL_ALPHA requires RIRS_VIRTUAL_FIT");
+}
+
 // Gamma direct solvers can store NLOCAL columns even when only NBANDS
 // eigenvalues and occupations were requested.
 inline int physical_bands(const ModuleBase::matrix& ekb, const ModuleBase::matrix& wg, int nk, int columns)

@@ -1,7 +1,7 @@
 #include "../ri_rs/quadrature.h"
 #include "source_base/constants.h"
 #include "source_base/element_name.h"
-#include "source_base/math_lebedev_laikov.h"
+#include "source_base/module_math/math_lebedev_laikov.h"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <cstddef>

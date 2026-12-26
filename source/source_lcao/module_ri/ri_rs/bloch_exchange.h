@@ -293,11 +293,13 @@ struct BlochExchange
     }
 };
 
-// Broyden charge extrapolation can have negative occupations and make the
-// occupied-product Gram indefinite. Build it from the current SCF orbitals.
+// The occupied-product Gram requires D = C f C^H with f >= 0. In a single
+// loop Broyden still mixes charge, but its signed history cannot be used
+// as occupations. Use current orbitals on the local and Bloch paths to
+// avoid a dense eigendecomposition of the global AO matrix.
 template<class Tdata,class T>
 std::vector<std::map<int,std::map<Image,RI::Tensor<Tdata>>>>
-occupied_density(const BlochExchange& ex,const UnitCell& cell,const K_Vectors& kv,
+occupied_density(const BlochExchange* ex,const UnitCell& cell,const K_Vectors& kv,
                  const std::vector<std::vector<T>>& dmk,const Parallel_Orbitals& pv,int nspin)
 {
     std::vector<const std::vector<T>*> matrices;
@@ -305,12 +307,12 @@ occupied_density(const BlochExchange& ex,const UnitCell& cell,const K_Vectors& k
     // Explicit Direct lists do not populate nmp. Only R=0 is needed on
     // a one-cell mesh, where its complex coefficient has no Fourier phase.
     const Parallel_Blkcyclic& distribution=pv.para_2d();
-    if (ex.mesh.count==1)
+    if (!ex || ex->mesh.count==1)
         return RI_2D_Comm::split_m2D_ktoR_gamma<Tdata>(cell,matrices,distribution,nspin);
     if (kv.get_is_mp()) return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,kv,matrices,distribution,nspin,false);
     K_Vectors full;
     full=kv;
-    for (int j=0; j<3; ++j) full.nmp[j]=ex.mesh.period[j];
+    for (int j=0; j<3; ++j) full.nmp[j]=ex->mesh.period[j];
     return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,full,matrices,distribution,nspin,false);
 }
 template<class CV,class Basis,class Input,class Settings>
