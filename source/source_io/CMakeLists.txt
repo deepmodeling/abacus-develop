@@ -146,6 +146,7 @@ add_library(
   module_parameter/read_input_tddft_efield.cpp
   module_parameter/read_input_tddft_waveform.cpp
   module_parameter/read_input_lr_tddft.cpp
+  module_parameter/nacv_input.cpp
   module_parameter/read_input_bse.cpp
   module_parameter/read_input_dfpt.cpp
   module_parameter/read_input_deepks.cpp

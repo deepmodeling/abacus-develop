@@ -27,6 +27,7 @@ add_library(
   ../module_parameter/read_input_tddft_efield.cpp
   ../module_parameter/read_input_tddft_waveform.cpp
   ../module_parameter/read_input_lr_tddft.cpp
+  ../module_parameter/nacv_input.cpp
   ../module_parameter/read_input_bse.cpp
   ../module_parameter/read_input_dfpt.cpp
   ../module_parameter/read_input_deepks.cpp
@@ -89,6 +90,7 @@ addtest(
   LIBS parameter base device io_input_serial
   SOURCES ../unittests/test_read_input_item.cpp
           ../unittests/test_read_input_sccs_check.cpp
+          ../unittests/test_nacv_input.cpp
           ../module_parameter/unittests/test_read_input_estruc.cpp)
 
 addtest(

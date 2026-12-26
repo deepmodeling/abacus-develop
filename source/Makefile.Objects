@@ -897,6 +897,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_input_tddft_efield.o\
     module_parameter/read_input_tddft_waveform.o\
     module_parameter/read_input_lr_tddft.o\
+    module_parameter/nacv_input.o\
     module_parameter/read_input_bse.o\
     module_parameter/read_input_dfpt.o\
     module_parameter/read_input_deepks.o\
@@ -1273,6 +1274,7 @@ OBJS_TENSOR=tensor.o\
     refcount.o
 
     OBJS_LR=lr_util.o\
+    lr_xc.o\
     utils/lr_io.o\
     utils/lr_sparse.o\
     utils/exciton_plotter.o\
@@ -1306,6 +1308,7 @@ OBJS_TENSOR=tensor.o\
     lr_zeq.o\
     lr_sforce.o\
     lr_core.o\
+    lr_state_io.o\
     lr_gs_pot.o\
     esolver_lr.o\
 
@@ -1319,6 +1322,12 @@ OBJS_LR_GRAD=lr_force.o\
     grad_jt.o\
     gradient_output.o\
     lr_grad_cs.o\
+    nacv.o\
+    nacv_ao.o\
+    nacv_response.o\
+    nacv_solver.o\
+    nacv_factor.o\
+    nacv_tools.o\
     window_response.o\
     window_response_math.o\
     lr_grad_os.o\

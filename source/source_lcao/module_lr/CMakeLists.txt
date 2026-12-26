@@ -11,6 +11,7 @@ if(ENABLE_LCAO)
     APPEND
     objects
     utils/lr_util.cpp
+    utils/lr_xc.cpp
     utils/lr_sparse.cpp
     utils/lr_io.cpp
     utils/exciton_plotter.cpp
@@ -34,6 +35,7 @@ if(ENABLE_LCAO)
     lr_zeq.cpp
     lr_sforce.cpp
     lr_core.cpp
+    lr_state_io.cpp
     init_helpers.cpp
     hsolver_lrtd.cpp
     zeq_solver.cpp
@@ -49,6 +51,12 @@ if(ENABLE_LCAO)
     hamilt_casida.cpp
     potentials/xc_kernel.cpp
     potentials/xc_kxc.cpp
+    nacv.cpp
+    nacv_ao.cpp
+    nacv_response.cpp
+    nacv_solver.cpp
+    nacv_factor.cpp
+    nacv_tools.cpp
     gradient_output.cpp
     window_response.cpp
     window_response_math.cpp
