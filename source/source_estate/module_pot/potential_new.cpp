@@ -384,13 +384,13 @@ double Potential::isolated_energy_rydberg() const
     return correction ? correction->get_energy() : 0.0;
 }
 
-const std::vector<double>* Potential::isolated_potential() const
+const std::vector<double>* Potential::isolated_electron_potential() const
 {
     const PotBase* correction = this->isolated_component();
     return correction ? correction->isolated_potential() : nullptr;
 }
 
-void Potential::add_force(const UnitCell& cell, ModuleBase::matrix& force) const
+void Potential::add_isolated_force(const UnitCell& cell, ModuleBase::matrix& force) const
 {
     const PotBase* correction = this->isolated_component();
     if (correction)
@@ -399,7 +399,7 @@ void Potential::add_force(const UnitCell& cell, ModuleBase::matrix& force) const
     }
 }
 
-void Potential::correct_stress(ModuleBase::matrix& stress) const
+void Potential::correct_isolated_stress(ModuleBase::matrix& stress) const
 {
     const PotBase* correction = this->isolated_component();
     if (correction)

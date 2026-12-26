@@ -154,7 +154,7 @@ void Forces<FPTYPE, Device>::cal_force(
     ModuleBase::matrix &forcesol = result->solvent;
     ModuleBase::matrix &forcepcc = result->pcc;
     forcepcc.create(nat, 3);
-    elec.pot->add_force(ucell, forcepcc);
+    elec.pot->add_isolated_force(ucell, forcepcc);
     if (solvation_model != 0)
     {
         forcesol.create(this->nat, 3);

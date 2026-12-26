@@ -249,11 +249,12 @@ class Potential : public PotBase
     /// @return E_ML-EXX
     double get_ml_exx_energy() const;
 
-    /// One self-consistent isolation correction at a time (PCC or MT).
+    /// Aggregate one isolation correction (PCC or MT). Only the registered
+    /// components override the corresponding PotBase hooks.
     double isolated_energy_rydberg() const;
-    const std::vector<double>* isolated_potential() const override;
-    void add_force(const UnitCell& cell, ModuleBase::matrix& force) const override;
-    void correct_stress(ModuleBase::matrix& stress) const override;
+    const std::vector<double>* isolated_electron_potential() const;
+    void add_isolated_force(const UnitCell& cell, ModuleBase::matrix& force) const;
+    void correct_isolated_stress(ModuleBase::matrix& stress) const;
 
   private:
     void cal_v_eff(const Charge* const chg, const UnitCell* const ucell, ModuleBase::matrix& v_eff) override;
