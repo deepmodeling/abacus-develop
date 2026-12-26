@@ -14,6 +14,7 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_gint/gint_grid.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/force_stress_lcao.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -175,21 +176,20 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ESolver_KS::before_scf(ucell, output_step);
 
     //! 2) find search radius
+    const Input_para &inp = *this->inp_;
+    std::ofstream &log = GlobalV::ofs_running;
+    const bool gamma_only = PARAM.globalv.gamma_only_local;
     double search_radius = atom_arrange::set_sr_NL(
-        GlobalV::ofs_running, this->inp_->out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(),
-        PARAM.globalv.gamma_only_local);
+        log, inp.out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(), gamma_only);
 
     //! 3) use search_radius to search adj atoms
-    atom_arrange::search(
-        PARAM.globalv.search_pbc, GlobalV::ofs_running, this->gd, ucell, search_radius, this->inp_->test_atom_input);
+    atom_arrange::search(PARAM.globalv.search_pbc, log, this->gd, ucell, search_radius, inp.test_atom_input);
 
     //! 4) initialize grid-integration information
-    // The unique pointer owns the grid-integration information.
+    const ModuleGint::FFTGridView grid = ModuleGint::make_gint_grid(*this->pw_big);
     gint_info_.reset(new ModuleGint::GintInfo(
-        this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbz, this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz,
-        0, 0, this->pw_big->nbzp_start, this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbzp, orb_.Phi, ucell,
-        this->gd, this->inp_->nspin, PARAM.globalv.gamma_only_local, PARAM.globalv.domag, this->inp_->device == "gpu",
-        this->inp_->nstream));
+        grid, log, orb_.Phi, ucell, this->gd, inp.nspin, gamma_only, PARAM.globalv.domag,
+        inp.device == "gpu", inp.nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 
     // 5) For each atom, record the adjacent atoms in different cells
