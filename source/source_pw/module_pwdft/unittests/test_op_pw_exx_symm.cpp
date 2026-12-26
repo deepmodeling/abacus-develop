@@ -79,7 +79,8 @@ void init_test_wfc_basis(
     basis->initparameters(false, ecutwfc, kv->get_nks(), kv->kvec_d.data());
     basis->setuptransform();
     basis->collect_local_pw();
-    kv->ngk.assign(basis->npwk, basis->npwk + kv->get_nks());
+    int* const npwk_end = basis->npwk + kv->get_nks();
+    kv->ngk.assign(basis->npwk, npwk_end);
 }
 
 General_Exx_Info make_erfc_exx_info(const bool use_ace, const double ecut_exx, const bool user_set)
@@ -459,7 +460,8 @@ TEST(EXXPWSymm, ReducedEcutexxAvoidsAliasingAndTrOnlySkipsSpaceGroupStress)
     const ModuleBase::matrix s_tr = op_tr.cal_exx_stress(red_psi, red_wg);
 
     EXPECT_NEAR(e_tr, e_full, 1.0e-11);
-    EXPECT_GT(std::abs(s_full(0, 0) - s_full(1, 1)), 1.0e-6);
+    const double stress_aniso = std::abs(s_full(0, 0) - s_full(1, 1));
+    EXPECT_GT(stress_aniso, 1.0e-6);
     for (int a = 0; a < 3; ++a)
     {
         for (int b = 0; b < 3; ++b)

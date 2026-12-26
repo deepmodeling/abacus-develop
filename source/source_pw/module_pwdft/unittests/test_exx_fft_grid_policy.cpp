@@ -26,19 +26,23 @@ TEST(ExxFftGridPolicyTest, AutoBatchSizeFitsSmallAndChunksLarge)
     const std::size_t dp_bytes = 16u;
     const bool on_gpu = true;
     const bool on_cpu = false;
+    const int grid_32 = 32 * 32 * 32;
+    const int grid_48 = 48 * 48 * 48;
+    const int grid_72 = 72 * 72 * 72;
+    const int grid_256 = 256 * 256 * 256;
     // Si8 48^3 single precision (8 B/complex): 32 bands = 27 MiB <= 32 MiB -> keep all 32.
-    EXPECT_EQ(hamilt::exx_auto_batch(32, 48 * 48 * 48, sp_bytes, on_gpu), 32);
+    EXPECT_EQ(hamilt::exx_auto_batch(32, grid_48, sp_bytes, on_gpu), 32);
     // GaAs 32^3 double precision (16 B/complex): 10 bands = 5 MiB <= 32 MiB -> keep all 10.
-    EXPECT_EQ(hamilt::exx_auto_batch(10, 32 * 32 * 32, dp_bytes, on_gpu), 10);
+    EXPECT_EQ(hamilt::exx_auto_batch(10, grid_32, dp_bytes, on_gpu), 10);
     // MgO64 72^3 single precision (2.85 MiB/band): 32 MiB / 2.85 MiB = 11 -> power-of-2 chunk 8.
-    EXPECT_EQ(hamilt::exx_auto_batch(320, 72 * 72 * 72, sp_bytes, on_gpu), 8);
+    EXPECT_EQ(hamilt::exx_auto_batch(320, grid_72, sp_bytes, on_gpu), 8);
     // MgO64 72^3 double precision (5.70 MiB/band): 32 MiB / 5.70 MiB = 5 -> power-of-2 chunk 4.
-    EXPECT_EQ(hamilt::exx_auto_batch(320, 72 * 72 * 72, dp_bytes, on_gpu), 4);
+    EXPECT_EQ(hamilt::exx_auto_batch(320, grid_72, dp_bytes, on_gpu), 4);
     // CPU target is 64 MiB: MgO64 SP -> 64 / 2.85 = 22 -> power-of-2 chunk 16.
-    EXPECT_EQ(hamilt::exx_auto_batch(320, 72 * 72 * 72, sp_bytes, on_cpu), 16);
+    EXPECT_EQ(hamilt::exx_auto_batch(320, grid_72, sp_bytes, on_cpu), 16);
     // Very large grid clamps safely to 1 without overflow.
-    EXPECT_EQ(hamilt::exx_auto_batch(64, 256 * 256 * 256, dp_bytes, on_gpu), 1);
-    EXPECT_EQ(hamilt::exx_auto_batch(1, 72 * 72 * 72, sp_bytes, on_gpu), 1);
+    EXPECT_EQ(hamilt::exx_auto_batch(64, grid_256, dp_bytes, on_gpu), 1);
+    EXPECT_EQ(hamilt::exx_auto_batch(1, grid_72, sp_bytes, on_gpu), 1);
 }
 
 TEST(ExxFftGridPolicyTest, HexagonalWurtziteEnlargesIncompatibleGrid)

@@ -1,6 +1,10 @@
 #ifndef EXX_ROTATE_OP_H
 #define EXX_ROTATE_OP_H
 
+//! @file exx_rotate_op.h
+//! @brief CPU and CUDA kernels for real-space complex conjugation and crystal-symmetry
+//!        rotation of PW EXX source orbitals from IBZ representatives to full-BZ k-points.
+
 #include "source_base/matrix3.h"
 #include "source_base/vector3.h"
 

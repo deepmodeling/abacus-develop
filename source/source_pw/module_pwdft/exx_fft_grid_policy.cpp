@@ -29,15 +29,8 @@ bool is_integral(const double scaled_val)
 
 int grid_dim(const ExxFftGrid& grid, const int axis)
 {
-    if (axis == 0)
-    {
-        return grid.nx;
-    }
-    if (axis == 1)
-    {
-        return grid.ny;
-    }
-    return grid.nz;
+    const int dims[3] = {grid.nx, grid.ny, grid.nz};
+    return dims[axis];
 }
 
 double rot_coeff(const ModuleBase::Matrix3& rot, const int src, const int dst)
@@ -51,15 +44,8 @@ double rot_coeff(const ModuleBase::Matrix3& rot, const int src, const int dst)
 
 double trans_comp(const ModuleBase::Vector3<double>& trans, const int axis)
 {
-    if (axis == 0)
-    {
-        return trans.x;
-    }
-    if (axis == 1)
-    {
-        return trans.y;
-    }
-    return trans.z;
+    const double comps[3] = {trans.x, trans.y, trans.z};
+    return comps[axis];
 }
 
 void push_fail(
@@ -90,29 +76,18 @@ std::vector<int> fft_smooth_dims(const int min_dim, const int max_dim)
     {
         return dims;
     }
-    for (long long f2 = 1; f2 <= max_dim; f2 *= 2)
+    const long long limit = static_cast<long long>(max_dim);
+    for (long long f2 = 1; f2 <= limit; f2 *= 2)
     {
-        for (long long f3 = f2; f3 <= max_dim; f3 *= 3)
+        for (long long f3 = f2; f3 <= limit; f3 *= 3)
         {
-            for (long long f5 = f3; f5 <= max_dim; f5 *= 5)
+            for (long long f5 = f3; f5 <= limit; f5 *= 5)
             {
                 if (f5 >= min_dim)
                 {
                     dims.push_back(static_cast<int>(f5));
                 }
-                if (f5 > max_dim / 5)
-                {
-                    break;
-                }
             }
-            if (f3 > max_dim / 3)
-            {
-                break;
-            }
-        }
-        if (f2 > max_dim / 2)
-        {
-            break;
         }
     }
     std::sort(dims.begin(), dims.end());
@@ -122,30 +97,19 @@ std::vector<int> fft_smooth_dims(const int min_dim, const int max_dim)
 
 struct GridCand
 {
-    std::size_t ix = 0;
-    std::size_t iy = 0;
-    std::size_t iz = 0;
+    std::size_t ix;
+    std::size_t iy;
+    std::size_t iz;
     ExxFftGrid grid;
-    std::size_t npts = 0;
+    std::size_t npts;
 };
 
 struct GridCandLater
 {
     bool operator()(const GridCand& lhs, const GridCand& rhs) const
     {
-        if (rhs.npts != lhs.npts)
-        {
-            return rhs.npts < lhs.npts;
-        }
-        if (rhs.grid.nx != lhs.grid.nx)
-        {
-            return rhs.grid.nx < lhs.grid.nx;
-        }
-        if (rhs.grid.ny != lhs.grid.ny)
-        {
-            return rhs.grid.ny < lhs.grid.ny;
-        }
-        return rhs.grid.nz < lhs.grid.nz;
+        return std::tie(rhs.npts, rhs.grid.nx, rhs.grid.ny, rhs.grid.nz)
+               < std::tie(lhs.npts, lhs.grid.nx, lhs.grid.ny, lhs.grid.nz);
     }
 };
 
@@ -171,11 +135,7 @@ void push_cand(
     {
         return;
     }
-    GridCand cand;
-    cand.ix = xi;
-    cand.iy = yi;
-    cand.iz = zi;
-    cand.grid = ExxFftGrid(xs[xi], ys[yi], zs[zi]);
+    GridCand cand{xi, yi, zi, ExxFftGrid(xs[xi], ys[yi], zs[zi]), 0u};
     if (exx_grid_npts(cand.grid, cand.npts))
     {
         cands.push(cand);
@@ -191,23 +151,19 @@ const char* axis_label(const int axis)
 
 const char* stop_msg(const ExxGridStop reason)
 {
-    if (reason == ExxGridStop::invalid_init)
+    switch (reason)
     {
+    case ExxGridStop::invalid_init:
         return "the initial FFT dimensions are invalid or overflow the grid size";
-    }
-    if (reason == ExxGridStop::memory_limit)
-    {
+    case ExxGridStop::memory_limit:
         return "the next enlarged FFT grid exceeds the defensive memory search limit";
-    }
-    if (reason == ExxGridStop::trial_limit)
-    {
+    case ExxGridStop::trial_limit:
         return "the candidate-trial limit was reached";
-    }
-    if (reason == ExxGridStop::exhausted)
-    {
+    case ExxGridStop::exhausted:
         return "no further FFT-friendly candidate exists within the search limits";
+    default:
+        return "the search ended without a compatible grid";
     }
-    return "the search ended without a compatible grid";
 }
 } // namespace
 

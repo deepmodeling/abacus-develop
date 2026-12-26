@@ -105,8 +105,10 @@ void OperatorEXXPW<T, Device>::init_full_q() const
     }
     else
     {
-        rep_kvec_d.assign(kv.kvec_d.begin(), kv.kvec_d.begin() + nq_ibz);
-        rep_wk.assign(kv.wk.begin(), kv.wk.begin() + nq_ibz);
+        const std::vector<ModuleBase::Vector3<double>>::const_iterator kvec_end = kv.kvec_d.begin() + nq_ibz;
+        const std::vector<double>::const_iterator wk_end = kv.wk.begin() + nq_ibz;
+        rep_kvec_d.assign(kv.kvec_d.begin(), kvec_end);
+        rep_wk.assign(kv.wk.begin(), wk_end);
     }
 
     const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;

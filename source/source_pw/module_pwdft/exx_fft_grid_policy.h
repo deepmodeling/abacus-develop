@@ -1,6 +1,10 @@
 #ifndef EXX_FFT_GRID_POLICY_H
 #define EXX_FFT_GRID_POLICY_H
 
+//! @file exx_fft_grid_policy.h
+//! @brief Pure policies for PW EXX batched FFT chunk sizing and symmetry-compatible
+//!        FFT grid validation, minimal 2/3/5-smooth enlargement, and diagnostics.
+
 #include "source_base/matrix3.h"
 #include "source_base/vector3.h"
 
