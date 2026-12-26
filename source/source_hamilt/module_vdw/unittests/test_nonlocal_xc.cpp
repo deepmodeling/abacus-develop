@@ -68,8 +68,7 @@ TEST_F(NonlocalXCTest, PassesTotalDensityAndParametersToNativeKernel)
     // a lower bound that shows the energy depends on the parameters
     const double distinct_energy = 1.0e-8;
     XCFunctionalParameters other = rvv10_parameters(true);
-    other.rvv10_b = other_b;
-    other.rvv10_c = other_c;
+    other.rvv10_params = {other_b, other_c};
     const ChargeOnGrid charge(serial, {valence}, core);
     double other_etxc = 0.0;
     double other_vtxc = 0.0;
@@ -240,14 +239,11 @@ TEST_F(NonlocalXCTest, ScopedTypeRestoresTheRvv10Parameters)
     {
         const XC_Functional::ScopedType scoped("pbe");
         XCFunctionalParameters changed = XC_Functional::get_runtime_parameters();
-        changed.rvv10 = false;
-        changed.rvv10_b = 15.7;
-        changed.rvv10_c = 0.0;
+        changed.rvv10_params = {15.7, 0.0};
         XC_Functional::set_runtime_parameters(changed);
     }
     const XCFunctionalParameters restored = XC_Functional::get_runtime_parameters();
-    EXPECT_TRUE(restored.rvv10);
-    EXPECT_EQ(restored.rvv10_b, rvv10_b_rpw86);
-    EXPECT_EQ(restored.rvv10_c, rvv10_c_rpw86);
+    const std::vector<double> expected = {rvv10_b_rpw86, rvv10_c_rpw86};
+    EXPECT_EQ(restored.rvv10_params, expected);
 }
 } // namespace nonlocal_xc_test

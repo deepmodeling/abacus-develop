@@ -11,13 +11,13 @@ class matrix;
 namespace vdw
 {
 
-// rVV10 nonlocal correlation of vdw_method rvv10. Both functions do nothing unless parameters.rvv10 is set.
+// rVV10 nonlocal correlation of vdw_method rvv10. Both functions do nothing when parameters.rvv10_params is empty.
 // They use the total density of chr (valence plus core) and are collective over the pool communicator of
 // chr.rhopw.
 
 /**
  * @brief Add the rVV10 energy and potential to the result of an XC evaluation.
- * @param parameters  rVV10 switch and the parameters b and C
+ * @param parameters  rvv10_params holds the rVV10 parameters b and C
  * @param chr         density; the valence density plus rho_core is used, distributed over chr.rhopw
  * @param[in,out] etxc  XC energy (Ry), already reduced over the pool
  * @param[in,out] vtxc  integral of v_xc n (Ry), already reduced over the pool
@@ -32,7 +32,7 @@ void add_rvv10(
 
 /**
  * @brief Add the rVV10 stress (Ry/Bohr^3) that the XC diagonal and potential terms do not contain.
- * @param parameters  rVV10 switch and the parameters b and C
+ * @param parameters  rvv10_params holds the rVV10 parameters b and C
  * @param chr         density, as in add_rvv10
  * @param[in,out] sigma  3 x 3 stress tensor
  */

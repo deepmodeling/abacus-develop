@@ -142,13 +142,15 @@ inline void setup_grid(
     basis.collect_local_pw();
 }
 
-/// XC runtime parameters with the rVV10 switch set as given and the parameters of the rPW86-PBE pairing.
+/// XC runtime parameters with rVV10 on or off as given, on with the parameters of the rPW86-PBE pairing.
 inline XCFunctionalParameters rvv10_parameters(const bool rvv10)
 {
     XCFunctionalParameters parameters = XC_Functional::get_runtime_parameters();
-    parameters.rvv10 = rvv10;
-    parameters.rvv10_b = rvv10_b_rpw86;
-    parameters.rvv10_c = rvv10_c_rpw86;
+    parameters.rvv10_params.clear();
+    if (rvv10)
+    {
+        parameters.rvv10_params = {rvv10_b_rpw86, rvv10_c_rpw86};
+    }
     return parameters;
 }
 

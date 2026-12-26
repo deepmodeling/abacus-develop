@@ -186,21 +186,18 @@ void forward_channels(
     ModuleBase::timer::end("vdw", "forward_channels");
 }
 
-struct ShellSum
-{
-    double quadratic = 0.0;
-    Tensor metric{};
-};
-
 // Formulas 3.1, 2.6: on one shell every channel coefficient is multiplied by the same
 // symmetric kernel matrix, a real product on the (Re, Im) rows of the block. The
-// response replaces the coefficients in place. Sums are weighted by the multiplicity.
-ShellSum apply_shell(
+// response replaces the coefficients in place. Sums are weighted by the multiplicity: quadratic gets the
+// energy sum of this shell, metric (9 components) its strain sum when stress is set.
+void apply_shell(
     const ModulePW::PW_Basis &pw,
     const KernelTable &table,
     const int shell,
     const bool stress,
-    Channels &channels)
+    Channels &channels,
+    double &quadratic,
+    double *metric)
 {
     const int nq = channels.nq;
     const int first = channels.shells[shell];
@@ -215,7 +212,8 @@ ShellSum apply_shell(
     table.matrix(k, kernel.data(), slope_out);
     double *block = reinterpret_cast<double *>(channels.spectrum.data()) + 2 * first;
     std::vector<double> product(static_cast<std::size_t>(rows) * nq);
-    ShellSum result;
+    quadratic = 0.0;
+    std::fill(metric, metric + 9, 0.0);
     if (radial)
     {
         BlasConnector::gemm_cm('N', 'N', rows, nq, nq, 1.0, block, ld, slope.data(), nq, 0.0, product.data(), rows);
@@ -234,7 +232,7 @@ ShellSum apply_shell(
             {
                 for (int b = 0; b < 3; ++b)
                 {
-                    result.metric[3 * a + b] += factor * gv[a] * gv[b];
+                    metric[3 * a + b] += factor * gv[a] * gv[b];
                 }
             }
         }
@@ -246,40 +244,46 @@ ShellSum apply_shell(
         const double *response = product.data() + static_cast<std::size_t>(i) * rows;
         for (int row = 0; row < rows; ++row)
         {
-            result.quadratic += channels.weight[first + row / 2] * column[row] * response[row];
+            quadratic += channels.weight[first + row / 2] * column[row] * response[row];
             column[row] = response[row];
         }
     }
-    return result;
 }
 
-ShellSum convolve_channels(
+// Applies the kernel on every shell; quadratic and metric (9 components) get the sums over the shells.
+void convolve_channels(
     const ModulePW::PW_Basis &pw,
     const KernelTable &table,
     const bool stress,
-    Channels &channels)
+    Channels &channels,
+    double &quadratic,
+    Tensor &metric)
 {
     ModuleBase::timer::start("vdw", "convolve_channels");
     const int nshell = static_cast<int>(channels.shells.size()) - 1;
-    std::vector<ShellSum> sums(std::max(nshell, 0));
+    const int nshell_used = std::max(nshell, 0);
+    std::vector<double> shell_quadratic(nshell_used, 0.0);
+    std::vector<double> shell_metric(9 * static_cast<std::size_t>(nshell_used), 0.0);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
     for (int s = 0; s < nshell; ++s)
     {
-        sums[s] = apply_shell(pw, table, s, stress, channels);
+        double *metric_of_shell = shell_metric.data() + 9 * static_cast<std::size_t>(s);
+        apply_shell(pw, table, s, stress, channels, shell_quadratic[s], metric_of_shell);
     }
-    ShellSum total;
-    for (const ShellSum &shell : sums)
+    // summed in shell order, so the result does not depend on the thread count
+    quadratic = 0.0;
+    metric.fill(0.0);
+    for (int s = 0; s < nshell; ++s)
     {
-        total.quadratic += shell.quadratic;
+        quadratic += shell_quadratic[s];
         for (int ab = 0; ab < 9; ++ab)
         {
-            total.metric[ab] += shell.metric[ab];
+            metric[ab] += shell_metric[9 * static_cast<std::size_t>(s) + ab];
         }
     }
     ModuleBase::timer::end("vdw", "convolve_channels");
-    return total;
 }
 
 // Formulas 2.5 and 3.1: the inverse transform has no additional volume or grid factor.
@@ -347,7 +351,9 @@ double rvv10_energy(
     Channels channels(basis, table.size());
     forward_channels(basis, table, points, channels);
     const bool need_stress = stress != nullptr;
-    const ShellSum sum = convolve_channels(basis, table, need_stress, channels);
+    double quadratic = 0.0;
+    Tensor metric{};
+    convolve_channels(basis, table, need_stress, channels, quadratic, metric);
 
     // Formulas 1.5 and 3.1. Use the same density above the floor for the beta shift and its variation.
     const double beta = uniform_shift(b);
@@ -365,7 +371,7 @@ double rvv10_energy(
     inverse_channels(basis, table, points, channels, dedn, dedsigma);
 
     const double half_volume = 0.5 * pw.omega;
-    double energy = half_volume * sum.quadratic + beta * (pw.omega / pw.nxyz) * electrons;
+    double energy = half_volume * quadratic + beta * (pw.omega / pw.nxyz) * electrons;
 #ifdef __MPI
     Parallel_Common::reduce_data(&energy, 1, pw.pool_world);
 #endif
@@ -373,7 +379,7 @@ double rvv10_energy(
     {
         for (int ab = 0; ab < 9; ++ab)
         {
-            stress[ab] = half_volume * sum.metric[ab];
+            stress[ab] = half_volume * metric[ab];
         }
 #ifdef __MPI
         Parallel_Common::reduce_data(stress, 9, pw.pool_world);

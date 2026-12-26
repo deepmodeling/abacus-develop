@@ -36,6 +36,23 @@ std::vector<double> widen(
     return out;
 }
 
+// Numerical choices (formulas 2.3, 3.3, 4.1). Only qc has a published dimensioned value.
+// Self-consistent densities put nearly all their weight at 0.007 < q < 0.15 (graphite and
+// MoS2 with b = 6.3; q scales as 1/b, so b = 15.7 moves it down by 2.5). The interpolation
+// error is set by the node spacing there, so the uniform core [qa, qb] covers that range.
+TableGrid production_grid()
+{
+    TableGrid grid;
+    grid.qmin = 1e-3;
+    grid.qa = 5e-3;
+    grid.qb = 0.3;
+    grid.ncore = 28; // node ratio (qb/qa)^(1/28) = 1.157
+    grid.growth = 1.5;
+    grid.qc = 3.0; // Obata et al., J. Phys. Soc. Jpn. 84, 024715 (2015), Table I
+    grid.nk = 321;
+    return grid;
+}
+
 std::vector<double> q_nodes(const TableGrid &grid)
 {
     const double step = std::log(grid.qb / grid.qa) / grid.ncore;
@@ -159,29 +176,29 @@ KernelTable::KernelTable(const TableGrid &grid) : nq_(0), transform_(2, 0.0, 1.0
 // Kernel matrix phi_ij(k) and, if slope is given, d phi_ij / dk (formulas 3.1, 4.1).
 void KernelTable::matrix(const double k, double *value, double *slope) const
 {
-    std::vector<double> v(nq_);
-    std::vector<double> dv(nq_);
+    std::vector<double> transform_value(nq_);
+    std::vector<double> transform_slope(nq_);
     for (int hi = 0; hi < nq_; ++hi)
     {
         const double z = k * length_[hi];
         if (z >= zmax_)
         {
-            std::fill(v.begin(), v.begin() + hi + 1, 0.0);
-            std::fill(dv.begin(), dv.begin() + hi + 1, 0.0);
+            std::fill(transform_value.begin(), transform_value.begin() + hi + 1, 0.0);
+            std::fill(transform_slope.begin(), transform_slope.begin() + hi + 1, 0.0);
         }
         else
         {
             const int count = hi + 1;
             const int *pair = pairs_.data() + hi * count / 2;
-            double *dv_out = slope ? dv.data() : nullptr;
-            transform_.multi_eval(count, pair, z, v.data(), dv_out);
+            double *slope_out = slope ? transform_slope.data() : nullptr;
+            transform_.multi_eval(count, pair, z, transform_value.data(), slope_out);
         }
         for (int lo = 0; lo <= hi; ++lo)
         {
-            value[hi * nq_ + lo] = value[lo * nq_ + hi] = v[lo] * volume_[hi];
+            value[hi * nq_ + lo] = value[lo * nq_ + hi] = transform_value[lo] * volume_[hi];
             if (slope)
             {
-                slope[hi * nq_ + lo] = slope[lo * nq_ + hi] = dv[lo] * volume_[hi] * length_[hi];
+                slope[hi * nq_ + lo] = slope[lo * nq_ + hi] = transform_slope[lo] * volume_[hi] * length_[hi];
             }
         }
     }
@@ -200,7 +217,8 @@ std::vector<double> KernelTable::radial_grid(const int nk)
 
 const KernelTable &kernel_table()
 {
-    static const KernelTable table{TableGrid()};
+    static const TableGrid grid = production_grid();
+    static const KernelTable table(grid);
     return table;
 }
 

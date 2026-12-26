@@ -69,7 +69,9 @@ double evaluate_total_density(
         dedn->resize(nrxx);
     }
     dedsigma.resize(nrxx);
-    return rvv10_energy(pw, parameters.rvv10_b, parameters.rvv10_c, rho, sigma, dedn, dedsigma, stress);
+    const double b = parameters.rvv10_params[0];
+    const double c = parameters.rvv10_params[1];
+    return rvv10_energy(pw, b, c, rho, sigma, dedn, dedsigma, stress);
 }
 } // namespace
 
@@ -80,7 +82,7 @@ void add_rvv10(
     double &vtxc,
     ModuleBase::matrix &v)
 {
-    if (!parameters.rvv10)
+    if (parameters.rvv10_params.empty())
     {
         return;
     }
@@ -125,7 +127,7 @@ void add_rvv10(
 
 void add_rvv10_stress(const XCFunctionalParameters &parameters, const Charge &chr, ModuleBase::matrix &sigma)
 {
-    if (!parameters.rvv10)
+    if (parameters.rvv10_params.empty())
     {
         return;
     }

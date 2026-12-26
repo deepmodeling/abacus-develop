@@ -11,20 +11,17 @@ namespace vdw
 namespace rvv10
 {
 
-// Numerical choices (formulas 2.3, 3.3, 4.1). Only q_c has a published dimensioned value.
-// Self-consistent densities put nearly all their weight at 0.007 < q < 0.15 (graphite and
-// MoS2 with b = 6.3; q scales as 1/b, so b = 15.7 moves it down by 2.5). The interpolation
-// error is set by the node spacing there, so the nodes are geometric with a fixed ratio on
-// [qa, qb] and widen outwards, each step by a constant factor, up to qmin and q_c.
+// The q lattice and the radial samples of a KernelTable; kernel_table() sets the values. The nodes are
+// geometric with a fixed ratio on [qa, qb] and widen outwards, each step by the factor growth, up to qmin and qc.
 struct TableGrid
 {
-    double qmin = 1e-3; // bohr^-2
-    double qa = 5e-3;   // bohr^-2, start of the uniform core
-    double qb = 0.3;    // bohr^-2, end of the uniform core
-    int ncore = 28;     // core intervals: node ratio (qb/qa)^(1/28) = 1.157
-    double growth = 1.5;
-    double qc = 3.0; // bohr^-2; Obata et al., J. Phys. Soc. Jpn. 84, 024715 (2015), Table I.
-    int nk = 321;    // radial samples, more closely spaced near zero where the transform varies fastest
+    double qmin;   // bohr^-2, first node
+    double qa;     // bohr^-2, start of the uniform core
+    double qb;     // bohr^-2, end of the uniform core
+    int ncore;     // number of core intervals
+    double growth; // ratio of successive steps outside the core
+    double qc;     // bohr^-2, last node, where q saturates
+    int nk;        // number of radial samples, more closely spaced near zero where the transform varies fastest
 };
 
 // Position of one density point on the q lattice, found once per evaluation and

@@ -38,9 +38,7 @@ struct XCFunctionalParameters
     std::vector<std::string> exx_erfc_alpha = {"default"};
     std::vector<double> xc_exch_ext;
     std::vector<double> xc_corr_ext;
-    bool rvv10 = false;   ///< add the rVV10 nonlocal correlation (vdw_method rvv10) to the functional
-    double rvv10_b = 0.0; ///< rVV10 parameter b
-    double rvv10_c = 0.0; ///< rVV10 parameter C
+    std::vector<double> rvv10_params; ///< b and C of rVV10 (vdw_method rvv10); empty when rVV10 is not used
 };
 
 class XC_Functional
