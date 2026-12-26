@@ -76,4 +76,11 @@ target_link_libraries(${MODULE_NAME} PUBLIC base cell psi elecstate
 
 if(BUILD_TESTING)
   add_subdirectory(unittests)
+
+  if(ENABLE_MPI)
+    addtest(
+      TARGET MODULE_DFPT_hamilt_shift_test
+      LIBS module_dfpt device planewave
+      SOURCES unittests/test_dfpt_hamilt_shift.cpp)
+  endif()
 endif()
