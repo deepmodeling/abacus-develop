@@ -32,6 +32,42 @@ For example, the first k point of a spin-polarized binary calculation uses `wfk1
 
 For `get_wf` and `get_pchg`, set `read_file_dir` to the directory containing the unindexed files. The reader takes the first frame. Select `init_wfc file txt` or `init_wfc file binary` to match the SCF format. These calculations normally default to `symmetry 0`, while SCF normally defaults to `symmetry 1`. Explicitly match the SCF `symmetry` (including `-1` when used), `KPT`, k-point order, basis and spin settings. A Cartesian k-vector mismatch stops these calculations and real-time TDDFT restarts. For an initial guess it produces a warning.
 
+### LCAO real-time propagation
+
+CPU MPI calculations use per-band normalization by default. To orthonormalize
+the occupied columns at each k point, set
+
+```
+td_orthonormal lowdin
+td_occ_thr     1e-12
+```
+
+For propagated columns $C$ and the endpoint overlap $S$, the corrected
+columns $Q$ minimize $\sum_i f_i \|Q_i-C_i\|_S^2$ subject to $Q^\dagger S Q=I$.
+Here $f_i$ are the positive frozen occupations. Equal weights give symmetric
+Löwdin orthonormalization. The matrix grid distributes the overlap products and orbital update.
+For at most 256 occupied columns the grid root factors the Gram matrix.
+Larger matrices use distributed eigendecomposition and, for unequal weights,
+SVD. To avoid a broadcast issue observed with oneMKL 2022.1, a grid that
+contains MPI world rank zero away from its origin also uses the grid root
+for this factorization. Other grids remain independent.
+
+The solver propagates only the occupied columns at each k point. Original
+band numbers are preserved. Entries for excluded bands in `eig_occ` have
+zero energy placeholders. Requesting full wavefunction output (including
+restart snapshots), Eij output, or band-resolved postprocessing restores
+full propagation. In this case excluded columns are normalized individually
+and need not be orthogonal to the occupied set. The log reports which path
+was used. PW keeps its existing full-band orthonormalization methods.
+
+The initial SCF is unchanged. At entry to real-time propagation, automatic
+occupation fractions at or below `td_occ_thr` are zeroed in the density and
+energy weights. The log reports the discarded electron count. Zero keeps
+all positive weights. Explicit `ocp_set` weights bypass this cutoff. Negative
+weights are unsupported. Keep the same method, cutoff and occupation
+settings on restart. Lowering the cutoff cannot recover weights already
+zeroed in a saved wavefunction.
+
 ## Wave Function in Real Space
 
 One can also choose to output real-space wave functions with the keyword [`out_wfc_norm`](https://abacus-rtd.readthedocs.io/en/latest/advanced/input_files/input-main.html#out-wfc-norm) or [`out_wfc_re_im`](https://abacus-rtd.readthedocs.io/en/latest/advanced/input_files/input-main.html#out-wfc-re-im).

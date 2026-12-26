@@ -12,6 +12,7 @@ struct Input_para;
 namespace module_rt
 {
 bool needs_full_bands(const Input_para& input);
+void check_occupied_mode(const Input_para& input, std::ostream& log);
 
 #ifdef __MPI
 // Reuse storage across k points. A width of zero skips the solve on the

@@ -1,4 +1,5 @@
 #include "esolver_ks_lcao_tddft.h"
+#include "source_lcao/module_rt/selected_bands.h"
 
 #include "source_base/constants.h"
 #include "source_lcao/module_rt/boundary_fix.h"
@@ -64,6 +65,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &ucell = static_cast<UnitCell &>(basecell);
     const std::string &output_dir = PARAM.globalv.global_out_dir;
+    std::ofstream &running_log = GlobalV::ofs_running;
 
     // If the device is GPU, enable use_tensor; also enable use_lapack unless ks_solver is cuSOLVERMp.
     ct::DeviceType ct_device_type = ct::DeviceTypeToEnum<Device>::value;
@@ -93,7 +95,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     const bool is_root = GlobalV::MY_RANK == 0;
     if (inp.out_efield && is_root)
     {
-        ModuleIO::init_efield_out(output_dir, *td_field_manager_, inp.mdp.md_restart, &GlobalV::ofs_running);
+        ModuleIO::init_efield_out(output_dir, *td_field_manager_, inp.mdp.md_restart, &running_log);
     }
     if (inp.out_vecpot && is_root)
     {
@@ -102,13 +104,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
             // Reject output that aliases the input file before truncating it.
             ModuleIO::check_td_vecpot_paths("", output_dir);
         }
-        ModuleIO::prep_td_vecpot_out(output_dir, inp.mdp.md_restart, &GlobalV::ofs_running);
+        ModuleIO::prep_td_vecpot_out(output_dir, inp.mdp.md_restart, &running_log);
     }
 
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
     occupations_ = module_rt::FixedOccupiedSet();
+    module_rt::check_occupied_mode(inp, running_log);
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, *(this->basis_index_), this->pv.para_2d(), this->orb_, *td_field_manager_);
     totstep += restart_step_;
@@ -358,17 +361,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
     std::vector<module_rt::EijOutputInfo> eij_output(this->kv.get_nks());
     for (int ik = 0; ik < this->kv.get_nks(); ++ik)
     {
-        module_rt::EijOutputInfo &info = eij_output[ik];
-        info.threshold = this->inp_->td_print_eij;
-        info.electronic_step = istep + 1;
-        info.scf_iteration = iter;
-        info.kpoint = this->kv.ik2iktot[ik] + 1;
-        info.nspin = this->inp_->nspin;
-        info.spin = this->kv.isk[ik] + 1;
-        if (info.nspin == 2)
-        {
-            info.kpoint -= this->kv.isk[ik] * (this->kv.get_nkstot() / 2);
-        }
+        const int spin = this->kv.isk[ik];
+        const int nspin = this->inp_->nspin;
+        const int offset = nspin == 2 ? spin * (this->kv.get_nkstot() / 2) : 0;
+        const int kpoint = this->kv.ik2iktot[ik] + 1 - offset;
+        eij_output[ik] = {this->inp_->td_print_eij, istep + 1, iter, kpoint, nspin, spin + 1};
     }
 
     // Rebuild the moving spatial gauge derivatives for the current overlap topology.
@@ -382,6 +379,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
     }
 
     const bool from_file = this->inp_->init_wfc == "file";
+    std::ofstream &running_log = GlobalV::ofs_running;
     if (from_file || istep >= 1)
     {
         if (this->inp_->ocp == 1)
@@ -390,13 +388,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
                 this->inp_->ocp_kb, this->inp_->nbands, this->inp_->nelec, this->pelec->klist, this->pelec->wg,
                 this->pelec->skip_weights);
         }
+        if (this->inp_->td_orthonormal == "lowdin")
+        {
+            const double cutoff = this->inp_->ocp == 1 ? 0.0 : this->inp_->td_occ_thr;
+            occupations_.prepare(this->pelec->wg, this->kv.wk, cutoff, this->pv.mo_repr_layout(), running_log);
+        }
         if (!from_file || istep > restart_step_)
         {
             module_rt::Evolve_elec<Device>::solve_psi(
-                eij_output, occupations_, *this->inp_, PARAM.globalv.nlocal, this->kv.get_nks(),
+                eij_output, occupations_, lowdin_workspace_, *this->inp_, this->kv.get_nks(),
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
                 this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
-                this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor,
+                this->Sk_laststep, this->pelec->ekb, running_log, use_tensor,
                 use_lapack, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
         }
         this->weight_dm_rho(ucell);
@@ -455,13 +458,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
     int &iter,
     bool &conv_esolver)
 {
-    // Print the occupation of each band at the first iteration of the first three electronic steps
     if (iter == 1 && istep <= 2)
     {
-        GlobalV::ofs_running << " k-point  State   Occupations" << std::endl;
-        GlobalV::ofs_running << std::setiosflags(std::ios::showpoint);
-        GlobalV::ofs_running << std::left;
-        GlobalV::ofs_running << std::setprecision(6);
+        GlobalV::ofs_running << " k-point  State   Occupations" << std::endl
+                             << std::setiosflags(std::ios::showpoint) << std::left << std::setprecision(6);
         for (int ik = 0; ik < this->kv.get_nks(); ik++)
         {
             for (int ib = 0; ib < this->inp_->nbands; ib++)

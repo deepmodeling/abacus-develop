@@ -57,3 +57,37 @@ add_test(
           $<TARGET_FILE:MODULE_LCAO_tddft_selected_bands> ${MPIEXEC_POSTFLAGS})
 set_tests_properties(MODULE_LCAO_tddft_selected_bands_parallel
                      PROPERTIES PROCESSORS 4 TIMEOUT 120)
+
+set(OCCUPIED_SOURCES
+    ../occupied_lowdin.cpp ../selected_bands.cpp
+    ../../../source_hsolver/module_linalg/orthonormal_small.cpp
+    ../../../source_hsolver/module_linalg/overlap_spectrum.cpp)
+
+addtest(
+  TARGET MODULE_LCAO_tddft_evolve_psi_test
+  LIBS parameter base device tddft_test_lib
+  SOURCES test_evolve_psi.cpp
+          ../evolve_psi.cpp
+          ../middle_hamilt.cpp
+          ../norm_psi.cpp
+          ${OCCUPIED_SOURCES}
+          ../band_energy.cpp
+          ../upsi.cpp
+          ../solve_propagation.cpp
+          ../propagator.cpp
+          ../propagator_cn2.cpp
+          ../propagator_taylor.cpp
+          ../propagator_etrs.cpp
+          ../../../source_basis/module_ao/parallel_orbitals.cpp
+          ../../../source_io/module_energy/td_eij_io.cpp)
+
+addtest(
+  TARGET MODULE_LCAO_tddft_occupied_lowdin
+  LIBS parameter base device container
+  SOURCES test_occupied_lowdin.cpp ${OCCUPIED_SOURCES})
+add_test(
+  NAME MODULE_LCAO_tddft_occupied_lowdin_parallel
+  COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:MODULE_LCAO_tddft_occupied_lowdin> ${MPIEXEC_POSTFLAGS})
+set_tests_properties(MODULE_LCAO_tddft_occupied_lowdin_parallel
+                     PROPERTIES PROCESSORS 4 TIMEOUT 120)

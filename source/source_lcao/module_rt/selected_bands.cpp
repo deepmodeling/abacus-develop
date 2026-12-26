@@ -4,6 +4,7 @@
 #include "source_io/module_parameter/input_parameter.h"
 
 #include <algorithm>
+#include <ostream>
 #include <stdexcept>
 
 namespace module_rt
@@ -13,6 +14,23 @@ bool needs_full_bands(const Input_para& input)
     return input.out_wfc_lcao != 0 || input.td_print_eij >= 0.0 || input.out_band[0] != 0
            || input.out_dos[0] != 0 || input.out_proj_band || input.out_bandgap || input.towannier90
            || !input.out_wfc_norm.empty() || !input.out_wfc_re_im.empty() || !input.out_pchg.empty();
+}
+
+void check_occupied_mode(const Input_para& input, std::ostream& log)
+{
+    if (input.td_orthonormal != "lowdin") { return; }
+#ifndef __MPI
+    throw std::invalid_argument("LCAO Lowdin requires an MPI build");
+#else
+    if (needs_full_bands(input))
+    {
+        log << " RT propagation: all bands for requested output, occupied Lowdin only." << std::endl;
+    }
+    else
+    {
+        log << " RT propagation: occupied bands only. Excluded energies in eig_occ are zero placeholders." << std::endl;
+    }
+#endif
 }
 
 #ifdef __MPI

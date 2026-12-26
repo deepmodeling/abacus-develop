@@ -9,6 +9,22 @@
 #include <limits>
 #include <stdexcept>
 
+extern "C" void zgesvd_(const char* jobu,
+                         const char* jobvt,
+                         const int* m,
+                         const int* n,
+                         std::complex<double>* a,
+                         const int* lda,
+                         double* s,
+                         std::complex<double>* u,
+                         const int* ldu,
+                         std::complex<double>* vt,
+                         const int* ldvt,
+                         std::complex<double>* work,
+                         const int* lwork,
+                         double* rwork,
+                         int* info);
+
 namespace hsolver
 {
 namespace
@@ -55,7 +71,7 @@ bool cholesky(const std::vector<Wide>& g, int n, std::vector<Wide>* c)
     return info == 0;
 }
 
-bool lowdin(const std::vector<Wide>& g, int n, std::vector<Wide>* c)
+bool lowdin(const std::vector<Wide>& g, int n, double floor, std::vector<Wide>* c)
 {
     ModuleBase::timer::start("Orthonormal", "lowdin");
     std::vector<Wide> u(g);
@@ -83,7 +99,7 @@ bool lowdin(const std::vector<Wide>& g, int n, std::vector<Wide>* c)
                                liwork,
                                info);
     std::vector<double> weights;
-    const bool valid = info == 0 && overlap_inverse_sqrt(values, 0.0, weights);
+    const bool valid = info == 0 && overlap_inverse_sqrt(values, 0.0, weights) && values.front() > floor;
     if (valid)
     {
         std::vector<Wide> scaled(u);
@@ -162,6 +178,80 @@ bool newton_schulz(const std::vector<Wide>& g, int n, std::vector<Wide>* c)
 }
 } // namespace
 
+bool weighted_lowdin(const std::vector<Wide>& gram,
+                     const std::vector<double>& occupations,
+                     std::vector<Wide>& transform)
+{
+    const std::size_t count = occupations.size();
+    // ZHEEVD uses a signed integer for 1 + 5*n + 2*n*n real workspace entries.
+    if (count == 0 || count > 32766 || gram.size() != count * count)
+    {
+        return false;
+    }
+    const int n = count;
+    double largest = 0.0;
+    double smallest = std::numeric_limits<double>::max();
+    for (const double weight : occupations)
+    {
+        if (!std::isfinite(weight) || weight <= 0.0)
+        {
+            return false;
+        }
+        largest = std::max(largest, weight);
+        smallest = std::min(smallest, weight);
+    }
+    constexpr double eigenvalue_floor = 1e-12;
+    if (!std::isfinite(orth_error(gram, n)) || !lowdin(gram, n, eigenvalue_floor, &transform))
+    {
+        return false;
+    }
+    if (largest - smallest <= 16.0 * std::numeric_limits<double>::epsilon() * largest)
+    {
+        return true;
+    }
+
+    // Minimize sum_i f_i ||Q_i - C_i||_S^2 with Q = C G^(-1/2) U V^H.
+    // Take the polar factor of G^(1/2) F directly. Forming F G F instead
+    // would square the condition number for small fractional occupations.
+    const int size = n * n;
+    std::vector<Wide> polar(size);
+    multiply(gram, transform, n, &polar);
+    for (int j = 0; j < n; ++j)
+    {
+        const double scale = occupations[j] / largest;
+        for (int i = 0; i < n; ++i)
+        {
+            polar[i + j * n] *= scale;
+        }
+    }
+    const char all = 'A';
+    std::vector<Wide> u(size);
+    std::vector<Wide> vh(size);
+    std::vector<double> sigma(n);
+    std::vector<double> rwork(5 * n);
+    Wide query;
+    int lwork = -1;
+    int info = 0;
+    zgesvd_(&all, &all, &n, &n, polar.data(), &n, sigma.data(), u.data(), &n, vh.data(), &n,
+            &query, &lwork, rwork.data(), &info);
+    if (info != 0 || !(query.real() >= 1.0 && query.real() <= std::numeric_limits<int>::max()))
+    {
+        return false;
+    }
+    lwork = static_cast<int>(query.real());
+    std::vector<Wide> work(lwork);
+    zgesvd_(&all, &all, &n, &n, polar.data(), &n, sigma.data(), u.data(), &n, vh.data(), &n,
+            work.data(), &lwork, rwork.data(), &info);
+    if (info != 0 || !(sigma.back() > 0.0) || !std::isfinite(sigma.front()))
+    {
+        return false;
+    }
+    multiply(u, vh, n, &polar);
+    multiply(transform, polar, n, &u);
+    transform.swap(u);
+    return std::isfinite(orth_error(transform, n));
+}
+
 const char* orth_method_name(OrthMethod method)
 {
     switch (method)
@@ -222,7 +312,7 @@ bool orth_transform(const std::vector<Wide>& g, int n, OrthMethod method, std::v
         valid = cholesky(g, n, c);
         break;
     case OrthMethod::lowdin:
-        valid = lowdin(g, n, c);
+        valid = lowdin(g, n, 0.0, c);
         break;
     case OrthMethod::newton_schulz:
         valid = newton_schulz(g, n, c);

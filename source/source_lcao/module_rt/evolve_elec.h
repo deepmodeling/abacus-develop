@@ -9,6 +9,7 @@
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
 #include "source_lcao/module_rt/fixed_occupied_set.h"
+#include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
 #include "source_hsolver/kernels/cublasmp_context.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
@@ -156,8 +157,8 @@ class Evolve_elec
   private:
     static void solve_psi(const std::vector<EijOutputInfo>& eij_output,
                           const FixedOccupiedSet& occupations,
+                          OccupiedLowdinWorkspace& workspace,
                           const Input_para& input,
-                          const int nlocal,
                           const int& nks,
                           hamilt::Hamilt<std::complex<double>>* phm,
                           const Parallel_Blkcyclic& matrix_layout,
@@ -169,7 +170,6 @@ class Evolve_elec
                           ct::Tensor& Sk_laststep,
                           ModuleBase::matrix& ekb,
                           std::ofstream& ofs_running,
-                          const int propagator,
                           const bool use_tensor,
                           const bool use_lapack,
                           module_rt::TD_MovingGauge* td_mg,

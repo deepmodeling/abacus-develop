@@ -328,7 +328,8 @@ struct Input_para
     int td_scf_nmax = 100;                       ///< SCF limit per real-time propagation attempt, independent of initial-state SCF.
     int estep_per_md = 1;                        ///< number of electronic steps per MD step
     std::string lin_solver = "gmres";            ///< linear solver for real-time propagation
-    std::string td_orthonormal = "cholesky";     ///< Orthonormalization for PW real-time propagation.
+    std::string td_orthonormal = "cholesky";     ///< Orthonormalization during real-time propagation.
+    double td_occ_thr = 1e-12;                   ///< Cutoff for automatic LCAO RT occupation fractions.
     bool td_out_stat = false;                    ///< Output PW real-time conservation diagnostics.
     std::string td_out_mag = "voronoi";          ///< RT-TDDFT spinor magnetic moment partition.
     bool td_out_torque = false;                  ///< Output XC and SOC spin angular momentum torques.
@@ -343,7 +344,6 @@ struct Input_para
     bool td_vext = false;                        ///< add extern potential or not
     int td_vg_nl = 2;                            ///< Nonlocal electromagnetic coupling in PW velocity gauge.
     bool td_nl_motion = true;                    ///< Include atomic velocity phases in PW nonlocal projectors.
-    // std::string td_vext_dire = "1";   ///< vext direction
     std::vector<int> td_vext_dire = {1}; ///< vector of vext direction
 
     bool init_vecpot = false;              ///< initialize the vector potential, though file or integral

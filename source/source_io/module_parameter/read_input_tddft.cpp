@@ -14,21 +14,60 @@ void ReadInput::item_rt_tddft()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("td_orthonormal");
-        item.domain.set_choices({"cholesky", "lowdin", "newton_schulz", "none"});
-        item.annotation = "orthonormalization method for PW real-time propagation";
-        item.category = "Real-Time TDDFT (PW)";
+        item.domain.set_choices({"cholesky", "lowdin", "newton_schulz", "none", "normalize"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw",
+                                    "td_orthonormal in [cholesky, lowdin, newton_schulz, none]");
+        item.domain.add_requirement("esolver_type==tddft and basis_type==lcao",
+                                    "td_orthonormal in [normalize, lowdin]");
+        item.domain.add_requirement("basis_type==lcao and td_orthonormal==lowdin",
+                                    "esolver_type==tddft and device==cpu");
+        item.annotation = "orthonormalization method for real-time propagation";
+        item.category = "Real-Time TDDFT (Common)";
         item.type = "String";
-        item.description = R"(Orthonormalize each propagated wavefunction before constructing its density. With the wavefunctions as columns of $\boldsymbol{\Psi}$, define the Gram matrix $\boldsymbol{S}=\boldsymbol{\Psi}^{\dagger}\boldsymbol{\Psi}$ and apply $\boldsymbol{\Psi}\leftarrow\boldsymbol{\Psi}\boldsymbol{C}$.
+        item.description = R"(LCAO propagation:
+* `normalize` (default) normalizes each band separately in the endpoint overlap metric.
+* `lowdin` (CPU, MPI) orthonormalizes the fixed occupied set at each k point in that metric, minimizing the occupation-weighted squared change. Equal occupations give symmetric Löwdin orthonormalization. Only occupied columns propagate unless full wavefunctions, band-resolved results or Eij are requested. In that case the remaining columns propagate and are normalized individually. In occupied-only mode excluded bands have zero energy placeholders in the eigenvalue output. Negative occupations are unsupported.
+
+PW propagation (default `cholesky`): Orthonormalize each propagated wavefunction before constructing its density. With the wavefunctions as columns of $\boldsymbol{\Psi}$, define the Gram matrix $\boldsymbol{S}=\boldsymbol{\Psi}^{\dagger}\boldsymbol{\Psi}$ and apply $\boldsymbol{\Psi}\leftarrow\boldsymbol{\Psi}\boldsymbol{C}$.
 * `cholesky`: Cholesky orthonormalization. Factor $\boldsymbol{S}=\boldsymbol{R}^{\dagger}\boldsymbol{R}$ with upper-triangular $\boldsymbol{R}$ and use $\boldsymbol{C}=\boldsymbol{R}^{-1}$.
 * `lowdin`: Löwdin symmetric orthonormalization. Compute $\boldsymbol{C}=\boldsymbol{S}^{-1/2}$ by eigendecomposition.
 * `newton_schulz`: Newton-Schulz iteration for a Gram matrix close to the identity. Starting from $\boldsymbol{C}_0=\boldsymbol{I}$, approximate $\boldsymbol{S}^{-1/2}$ using $\boldsymbol{C}_{j+1}=\boldsymbol{C}_j(3\boldsymbol{I}-\boldsymbol{S}\boldsymbol{C}_j^2)/2$.
 * `none`: Disable orthonormalization.
 
-[NOTE] Orthonormalization is applied after each wavefunction propagation. With orthonormalization enabled, the propagated Gram matrix must differ from the identity by at most `1e-6` (single precision) or `1e-12` (double precision) per element; unsuccessful corrections stop the calculation. Wavefunctions within this tolerance are left unchanged. Nonfinite or nonpositive orbital norms are rejected even with `none`.)";
-        item.default_value = "cholesky";
+[NOTE] In PW calculations, orthonormalization is applied after each wavefunction propagation. With orthonormalization enabled, the propagated Gram matrix must differ from the identity by at most `1e-6` (single precision) or `1e-12` (double precision) per element; unsuccessful corrections stop the calculation. Wavefunctions within this tolerance are left unchanged. Nonfinite or nonpositive orbital norms are rejected even with `none`.)";
+        item.default_value = "cholesky (PW), normalize (LCAO)";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw");
+        item.set_availability("esolver_type==tddft");
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (!item.is_read() && para.input.esolver_type == "tddft" && para.input.basis_type == "lcao")
+            {
+                para.input.td_orthonormal = "normalize";
+            }
+        };
         read_sync_string(input.td_orthonormal);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_occ_thr");
+        item.domain.set_rule("value>=0 and value<1");
+        item.annotation = "occupation fraction cutoff for weighted LCAO orthonormalization";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Real";
+        item.description = "At the start of RT propagation, set automatic occupations at or below this fraction "
+                           "of the k-point weight to zero, without rescaling. Zero keeps all positive occupations. "
+                           "Explicit ocp weights are preserved. Use the same setting when restarting.";
+        item.default_value = "1e-12";
+        item.unit = "";
+        item.set_availability("esolver_type==tddft and basis_type==lcao and td_orthonormal==lowdin");
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            // INPUT.info includes inactive defaults and must remain readable.
+            if (item.is_read() && para.input.td_occ_thr != 1e-12
+                && (para.input.basis_type != "lcao" || para.input.td_orthonormal != "lowdin"))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "td_occ_thr requires LCAO and td_orthonormal lowdin");
+            }
+        };
+        read_sync_double(input.td_occ_thr);
         this->add_item(item);
     }
     {

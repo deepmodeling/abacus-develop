@@ -25,8 +25,8 @@ ct::DeviceType Evolve_elec<Device>::ct_device_type = ct::DeviceTypeToEnum<Device
 template <typename Device>
 void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output,
                                     const FixedOccupiedSet& occupations,
+                                    OccupiedLowdinWorkspace& workspace,
                                     const Input_para& input,
-                                    const int nlocal,
                                     const int& nks,
                                     hamilt::Hamilt<std::complex<double>>* phm,
                                     const Parallel_Blkcyclic& matrix_layout,
@@ -38,7 +38,6 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                                     ct::Tensor& Sk_laststep,
                                     ModuleBase::matrix& ekb,
                                     std::ofstream& ofs_running,
-                                    const int propagator,
                                     const bool use_tensor,
                                     const bool use_lapack,
                                     module_rt::TD_MovingGauge* td_mg,
@@ -50,6 +49,8 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     ModuleBase::timer::start("Evolve_elec", "solve_psi");
 
     const int nband = input.nbands;
+    const int nlocal = matrix_layout.nrglb();
+    const int propagator = input.propagator;
 #ifdef __MPI
     const bool full_output = needs_full_bands(input);
     SelectedBands selected;
@@ -121,11 +122,11 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
                 std::complex<double>* left = pack ? selected.left.data() : previous;
                 std::complex<double>* right = pack ? selected.right.data() : current;
                 double* values = pack ? selected.energies.data() : energies;
-                evolve_psi(width, nlocal, matrix_layout, wfc, mo, phm, right, left,
+                evolve_psi(matrix_layout, wfc, mo, phm, right, left,
                            Hk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
                            Sk_laststep.data<std::complex<double>>() + ik * len_HS_laststep,
                            P_k_local.data(), use_td_moving_gauge, values, propagator, ofs_running,
-                           print_matrix, eij_output[ik]);
+                           print_matrix, eij_output[ik], bands, workspace);
             }
             if (pack)
             {

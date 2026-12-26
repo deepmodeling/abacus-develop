@@ -21,9 +21,7 @@
 
 namespace module_rt
 {
-void evolve_psi(const int nband,
-                const int nlocal,
-                const Parallel_Blkcyclic& matrix_layout,
+void evolve_psi(const Parallel_Blkcyclic& matrix_layout,
                 const Parallel_Blkcyclic& wfc_layout,
                 const Parallel_Blkcyclic& mo_repr_layout,
                 hamilt::Hamilt<std::complex<double>>* p_hamilt,
@@ -37,13 +35,17 @@ void evolve_psi(const int nband,
                 int propagator,
                 std::ofstream& ofs_running,
                 const int print_matrix,
-                const EijOutputInfo& output_info)
+                const EijOutputInfo& output_info,
+                const OccupiedBands* occupied,
+                OccupiedLowdinWorkspace& workspace)
 {
     ModuleBase::TITLE("module_rt", "evolve_psi");
     time_t time_start = time(nullptr);
 
 #ifdef __MPI
 
+    const int nlocal = matrix_layout.nrglb();
+    const int nband = wfc_layout.ncglb();
     hamilt::MatrixBlock<std::complex<double>> h_mat;
     hamilt::MatrixBlock<std::complex<double>> s_mat;
     p_hamilt->matrix(h_mat, s_mat);
@@ -136,15 +138,15 @@ void evolve_psi(const int nband,
     /// @brief normalize psi_k
     /// @input S(t+dt), psi_not_norm, psi_k, print_matrix
     /// @output psi_k
-    norm_psi(matrix_layout,
-             wfc_layout,
-             mo_repr_layout,
-             nband,
-             nlocal,
-             s_mat.p,
-             psi_k,
-             ofs_running,
-             print_matrix);
+    if (occupied)
+    {
+        workspace.correct(matrix_layout, wfc_layout, *occupied, s_mat.p, psi_k);
+    }
+    if (!occupied || occupied->indices.size() < static_cast<std::size_t>(nband))
+    {
+        // A full-band output also needs unit norms for the excluded columns.
+        norm_psi(matrix_layout, wfc_layout, mo_repr_layout, nband, nlocal, s_mat.p, psi_k, ofs_running, print_matrix);
+    }
 
     // (5)->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 

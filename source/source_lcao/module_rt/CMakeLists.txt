@@ -8,6 +8,7 @@ if(ENABLE_LCAO)
     middle_hamilt.cpp
     fixed_occupied_set.cpp
     selected_bands.cpp
+    occupied_lowdin.cpp
     norm_psi.cpp
     propagator.cpp
     propagator_cn2.cpp
