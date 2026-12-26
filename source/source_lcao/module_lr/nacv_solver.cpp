@@ -1,175 +1,186 @@
 /** @file nacv_solver.cpp
- * @brief Solve the NAC response by CG and certify the residual.
+ * @brief Solve NAC orbital responses with the shared CG optimizer.
  */
 #include "nacv_solver.h"
 #include "nacv_tools.h"
 #include "source_base/opt_cg.h"
-#include "source_base/parallel_cell.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/tool_title.h"
 #include "utils/lr_util.h"
+#include "utils/lr_util_print.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
-#include <limits>
 #include <sstream>
 #include <stdexcept>
-#include <string>
-#include <utility>
-
-// The diagnostic printer requires the stream/container/layout definitions above.
-#include "utils/lr_util_print.h"
 
 namespace LR
 {
 namespace
 {
-/**
- * @brief Form the correction RHS from the explicitly reapplied linear operator.
- * @param[in] product Local LZ values for the accumulated solution.
- * @param[in] rhs Original local right-hand side, unchanged throughout the solve.
- * @param[out] correction Local R-LZ values, with the same distributed layout.
- * @param[in] size Number of local elements; zero-storage ranks still participate.
- * @return Global Euclidean norm of R-LZ in the response equation's Ry units.
- */
-double response_residual(
-    const double *product,
-    const double *rhs,
-    double *correction,
-    int size)
+double residual_norm(const std::vector<double> &residual)
 {
-    double squared = 0.0;
-    for (int index = 0; index < size; ++index)
+    double norm_sq = 0.0;
+    for (const double value : residual)
     {
-        correction[index] = rhs[index] - product[index];
-        squared += correction[index] * correction[index];
+        norm_sq += value * value;
     }
-    Parallel_Reduce::reduce_all(squared);
-    return std::sqrt(squared);
+    Parallel_Reduce::reduce_all(norm_sq);
+    return std::sqrt(norm_sq);
 }
 
-/// Restart PCG from the independently recomputed residual after a failed certificate.
-double restart_direction(
-    const std::vector<double> &residual,
-    const std::vector<double> &inverse_diagonal,
-    std::vector<double> &direction,
-    int local_size)
+/// Reapply the unscaled orbital Hessian before accepting or restarting a solution.
+double true_residual(
+    const double *z_vec,
+    const double *z_rhs,
+    int nloc,
+    const std::function<void(const double *, double *)> &apply_hess,
+    std::vector<double> &residual)
 {
-    double rz = 0.0;
-    for (int i = 0; i < local_size; ++i)
+    apply_hess(z_vec, residual.data());
+    for (int i = 0; i < nloc; ++i)
     {
-        direction[i] = inverse_diagonal[i] * residual[i];
-        rz += residual[i] * direction[i];
+        residual[i] = z_rhs[i] - residual[i];
     }
-    Parallel_Reduce::reduce_all(rz);
-    return rz;
+    return residual_norm(residual);
+}
+
+/// Solve S H S y = S b with standard CG, accumulating the physical Z-vector S y.
+/// An empty scale selects ordinary CG on the combined right-hand sides.
+void solve_z_system(
+    double *z_vec,
+    const double *z_rhs,
+    int nloc,
+    const std::function<void(const double *, double *)> &apply_hess,
+    const std::vector<double> &scale,
+    int state,
+    double tolerance,
+    int max_iterations)
+{
+    const bool scaled = !scale.empty();
+    const int storage = std::max(1, nloc);
+    std::vector<double> direction(storage);
+    std::vector<double> hess_dir(storage);
+    std::vector<double> residual(storage);
+    for (int i = 0; i < nloc; ++i)
+    {
+        z_vec[i] = 0.0;
+        residual[i] = z_rhs[i];
+        hess_dir[i] = scaled ? scale[i] * z_rhs[i] : z_rhs[i];
+    }
+
+    ModuleBase::Opt_CG cg;
+    cg.allocate(nloc);
+    cg.init_b(hess_dir.data());
+    int iterations = 0;
+    double norm = 0.0;
+    while (true)
+    {
+        cg.next_direct(hess_dir.data(), 0, direction.data());
+        // Opt_CG measures ||S r||. The INPUT threshold applies to ||r|| in Ry.
+        const double cg_norm = cg.get_residual();
+        norm = scaled ? residual_norm(residual) : cg_norm;
+        if (!std::isfinite(norm) || !std::isfinite(cg_norm))
+        {
+            throw std::runtime_error("Nonfinite Z-vector CG residual");
+        }
+        if (norm < tolerance || iterations == max_iterations || cg_norm == 0.0)
+        {
+            norm = true_residual(z_vec, z_rhs, nloc, apply_hess, residual);
+            if (norm < tolerance)
+            {
+                break;
+            }
+            if (!std::isfinite(norm) || iterations == max_iterations)
+            {
+                std::ostringstream message;
+                message << "Z-vector CG did not converge after " << iterations << " iterations (true residual=" << norm
+                        << ", tolerance=" << tolerance << ").";
+                throw std::runtime_error(message.str());
+            }
+            // Use the remaining update budget for a correction. Take one step
+            // before checking again so rounding at the threshold cannot stall CG.
+            for (int i = 0; i < nloc; ++i)
+            {
+                hess_dir[i] = scaled ? scale[i] * residual[i] : residual[i];
+            }
+            cg.refresh(0, hess_dir.data());
+            cg.next_direct(hess_dir.data(), 0, direction.data());
+        }
+
+        // Opt_CG retains its own scaled direction. The physical direction S p
+        // gives the same curvature (S p)^T H (S p) without scaling H twice.
+        if (scaled)
+        {
+            for (int i = 0; i < nloc; ++i)
+            {
+                direction[i] *= scale[i];
+            }
+        }
+        apply_hess(direction.data(), hess_dir.data());
+        int curvature_flag = 0;
+        const double step = cg.step_length(hess_dir.data(), direction.data(), curvature_flag);
+        if (step == 0.0 || !std::isfinite(step))
+        {
+            norm = true_residual(z_vec, z_rhs, nloc, apply_hess, residual);
+            if (norm < tolerance)
+            {
+                break;
+            }
+            throw std::runtime_error("Zero or nonfinite Z-vector CG step");
+        }
+        for (int i = 0; i < nloc; ++i)
+        {
+            z_vec[i] += step * direction[i];
+            if (scaled)
+            {
+                residual[i] -= step * hess_dir[i];
+                hess_dir[i] *= scale[i];
+            }
+        }
+        ++iterations;
+    }
+    if (scaled)
+    {
+        std::cout << "Z-vector PCG state=" << state << " iters=" << iterations;
+    }
+    else
+    {
+        std::cout << "Z-vector CG";
+    }
+    std::cout << " true residual=" << norm << " tolerance=" << tolerance << std::endl;
 }
 } // namespace
 
 void solve_nac_cg(
-    double *const Z,
-    double *R,
+    double *const z_vec,
+    const double *z_rhs,
     const int &ld,
     const int &nstates,
-    std::function<void(const double *const, double *const)> f_LZ,
+    std::function<void(const double *const, double *const)> apply_hess,
     const bool test_force,
     const double tolerance,
     const int max_iterations)
 {
     ModuleBase::TITLE("Z_vector", "solve_nac_cg");
     const NacvTimerScope timer("Z_vector", "solve_nac_cg");
-    const int maxiter = max_iterations;
-    const double tol = tolerance;
     const int size = nstates * ld;
-    container::Tensor P = LR_Util::newTensor<double>({nstates, ld});
-    container::Tensor LP = LR_Util::newTensor<double>({nstates, ld});
-    std::vector<double> correction(size);
-    std::fill_n(Z, size, 0.0);
-    ModuleBase::Opt_CG cg;
-    cg.allocate(size);
-    cg.init_b(R);
-    std::cout << "Start solving Z-vector equaiton with CG method ..." << std::endl;
-    int iterations = 0;
-    int replacements = 0;
-    bool correction_update_pending = false;
-    bool true_residual_ready = false;
-    double residual = std::numeric_limits<double>::infinity();
-    while (iterations < maxiter)
-    {
-        cg.next_direct(LP.data<double>(), 0, P.data<double>());
-        residual = cg.get_residual();
-        std::cout << "iter=" << iterations << " residual=" << residual << std::endl;
-        if (!std::isfinite(residual))
-        {
-            throw std::runtime_error("Z-vector CG produced a nonfinite recursive residual");
-        }
-        if (residual < tol && !correction_update_pending)
-        {
-            f_LZ(Z, LP.data<double>());
-            residual = response_residual(LP.data<double>(), R, correction.data(), size);
-            if (residual < tol)
-            {
-                true_residual_ready = true;
-                break;
-            }
-            if (!std::isfinite(residual))
-            {
-                throw std::runtime_error("Z-vector CG produced a nonfinite true residual");
-            }
-            // Keep the accumulated Z and solve L(delta Z)=R-LZ. Refreshing the
-            // recurrence replaces its drifted residual without accepting it or
-            // discarding previous updates. The original global update limit holds.
-            ++replacements;
-            std::cout << "Z-vector CG residual replacement=" << replacements << " true residual=" << residual
-                      << std::endl;
-            cg.refresh(0, correction.data());
-            std::fill_n(LP.data<double>(), size, 0.0);
-            // The BLAS recurrence norm can round below tol while the explicit
-            // norm equals it. Apply this correction direction before testing
-            // the recurrence again, so a replacement cannot restart forever
-            // without spending an update from the configured budget.
-            correction_update_pending = true;
-            continue;
-        }
-        f_LZ(P.data<double>(), LP.data<double>());
-        int ifPD = 0;
-        const double step = cg.step_length(LP.data<double>(), P.data<double>(), ifPD);
-        const double *direction = P.data<double>();
-        for (int i = 0; i < size; ++i)
-        {
-            Z[i] += step * direction[i];
-        }
-        ++iterations;
-        correction_update_pending = false;
-    }
-    // A successful break already certified this unchanged Z. The update-limit
-    // path still needs its own explicit operator application.
-    if (!true_residual_ready)
-    {
-        f_LZ(Z, LP.data<double>());
-        residual = response_residual(LP.data<double>(), R, correction.data(), size);
-    }
-    std::cout << "Z-vector CG true residual=" << residual << " tolerance=" << tol << std::endl;
-    if (!(residual < tol))
-    {
-        std::ostringstream message;
-        message << "Z-vector CG did not converge after " << iterations << " iterations (true residual=" << residual
-                << ", tolerance=" << tol << "). Excited-state forces are not valid.";
-        throw std::runtime_error(message.str());
-    }
+    const std::vector<double> no_scaling;
+    solve_z_system(z_vec, z_rhs, size, apply_hess, no_scaling, 0, tolerance, max_iterations);
     if (test_force)
     {
         std::cout << "Final Z-vector:" << std::endl;
-        LR_Util::print_value(Z, nstates, ld);
+        LR_Util::print_value(z_vec, nstates, ld);
     }
 }
 
 void solve_nac_cg(
-    double *const Z,
-    double *R,
-    const double *diagonal,
+    double *const z_vec,
+    const double *z_rhs,
+    const double *orb_gaps,
     const int &ld,
     const int &nstates,
-    std::function<void(const double *const, double *const)> f_LZ,
+    std::function<void(const double *const, double *const)> apply_hess,
     const bool test_force,
     const double tolerance,
     const int max_iterations)
@@ -180,163 +191,41 @@ void solve_nac_cg(
     {
         return;
     }
-    const double state_count = static_cast<double>(nstates);
-    const double state_tol = tolerance / std::sqrt(state_count);
-    const std::size_t storage = std::max<std::size_t>(1, static_cast<std::size_t>(ld));
-    const double diagonal_floor = 1e-4;
-    std::vector<double> inv_diagonal(storage, 1.0);
-    if (diagonal != nullptr)
+
+    const double state_tol = tolerance / std::sqrt(static_cast<double>(nstates));
+    // Ranks without local transitions still participate in the same reductions.
+    const int storage = std::max(1, ld);
+    std::vector<double> scale(storage, 1.0);
+    const double gap_floor = 1e-4;
+    for (int i = 0; i < ld; ++i)
     {
-        for (int i = 0; i < ld; ++i)
+        if (orb_gaps != nullptr && std::isfinite(orb_gaps[i]))
         {
-            const double entry = diagonal[i];
-            if (std::isfinite(entry))
-            {
-                const double magnitude = std::abs(entry);
-                const double clamped = magnitude > diagonal_floor ? magnitude : diagonal_floor;
-                inv_diagonal[i] = 1.0 / clamped;
-            }
+            const double gap = std::max(std::abs(orb_gaps[i]), gap_floor);
+            scale[i] = 1.0 / std::sqrt(gap);
         }
     }
-    std::vector<double> residual(storage, 0.0);
-    std::vector<double> preconditioned(storage, 0.0);
-    std::vector<double> direction(storage, 0.0);
-    std::vector<double> product(storage, 0.0);
-    std::cout << "Start solving Z-vector equation with preconditioned CG method ..." << std::endl;
     for (int state = 0; state < nstates; ++state)
     {
-        const std::size_t offset = static_cast<std::size_t>(state) * static_cast<std::size_t>(ld);
+        const std::size_t offset = static_cast<std::size_t>(state) * ld;
         double empty = 0.0;
-        double *const z_state = ld > 0 ? Z + offset : &empty;
-        const double *const r_state = ld > 0 ? R + offset : &empty;
-        std::fill_n(z_state, ld, 0.0);
-        double initial_dots[2] = {0.0, 0.0};
-        for (int i = 0; i < ld; ++i)
-        {
-            const double r_val = r_state[i];
-            const double m_val = inv_diagonal[i] * r_val;
-            residual[i] = r_val;
-            preconditioned[i] = m_val;
-            direction[i] = m_val;
-            initial_dots[0] += r_val * r_val;
-            initial_dots[1] += r_val * m_val;
-        }
-        Parallel_Reduce::reduce_all(initial_dots, 2);
-        double rnorm = std::sqrt(initial_dots[0]);
-        double rz = initial_dots[1];
-        if (!std::isfinite(rnorm) || !std::isfinite(rz))
-        {
-            throw std::runtime_error("Z-vector PCG encountered a nonfinite initial residual");
-        }
-        int iterations = 0;
-        int replacements = 0;
-        bool certified = false;
-        if (rnorm < state_tol)
-        {
-            f_LZ(z_state, product.data());
-            rnorm = response_residual(product.data(), r_state, residual.data(), ld);
-            certified = rnorm < state_tol;
-            if (!certified)
-            {
-                rz = restart_direction(residual, inv_diagonal, direction, ld);
-            }
-        }
-        while (!certified && iterations < max_iterations)
-        {
-            f_LZ(direction.data(), product.data());
-            double pAp = 0.0;
-            for (int i = 0; i < ld; ++i)
-            {
-                pAp += direction[i] * product[i];
-            }
-            Parallel_Reduce::reduce_all(pAp);
-            if (!std::isfinite(pAp) || pAp == 0.0)
-            {
-                f_LZ(z_state, product.data());
-                rnorm = response_residual(product.data(), r_state, residual.data(), ld);
-                if (rnorm < state_tol)
-                {
-                    certified = true;
-                    break;
-                }
-                throw std::runtime_error("Z-vector PCG encountered zero curvature");
-            }
-            const double alpha = rz / pAp;
-            double next_dots[2] = {0.0, 0.0};
-            for (int i = 0; i < ld; ++i)
-            {
-                z_state[i] += alpha * direction[i];
-                const double r_val = residual[i] - alpha * product[i];
-                const double m_val = inv_diagonal[i] * r_val;
-                residual[i] = r_val;
-                preconditioned[i] = m_val;
-                next_dots[0] += r_val * r_val;
-                next_dots[1] += r_val * m_val;
-            }
-            Parallel_Reduce::reduce_all(next_dots, 2);
-            rnorm = std::sqrt(next_dots[0]);
-            const double rz_new = next_dots[1];
-            ++iterations;
-            std::cout << "state=" << state << " iter=" << iterations << " residual=" << rnorm << std::endl;
-            if (!std::isfinite(rnorm) || !std::isfinite(rz_new))
-            {
-                throw std::runtime_error("Z-vector PCG produced a nonfinite residual");
-            }
-            if (rnorm < state_tol)
-            {
-                f_LZ(z_state, product.data());
-                rnorm = response_residual(product.data(), r_state, residual.data(), ld);
-                if (rnorm < state_tol)
-                {
-                    certified = true;
-                    break;
-                }
-                if (!std::isfinite(rnorm))
-                {
-                    throw std::runtime_error("Z-vector PCG produced a nonfinite true residual");
-                }
-                ++replacements;
-                std::cout << "Z-vector PCG state=" << state << " residual replacement=" << replacements
-                          << " true residual=" << rnorm << std::endl;
-                rz = restart_direction(residual, inv_diagonal, direction, ld);
-                continue;
-            }
-            const double beta = rz_new / rz;
-            for (int i = 0; i < ld; ++i)
-            {
-                direction[i] = preconditioned[i] + beta * direction[i];
-            }
-            rz = rz_new;
-        }
-        if (!certified)
-        {
-            f_LZ(z_state, product.data());
-            rnorm = response_residual(product.data(), r_state, residual.data(), ld);
-        }
-        std::cout << "Z-vector PCG state=" << state << " iters=" << iterations << " true residual=" << rnorm
-                  << " tolerance=" << state_tol << std::endl;
-        if (!(rnorm < state_tol))
-        {
-            std::ostringstream message;
-            message << "Z-vector PCG did not converge for state " << state << " after " << iterations
-                    << " iterations (true residual=" << rnorm << ", tolerance=" << state_tol
-                    << "). Excited-state forces are not valid.";
-            throw std::runtime_error(message.str());
-        }
+        double *const state_z = ld > 0 ? z_vec + offset : &empty;
+        const double *const state_rhs = ld > 0 ? z_rhs + offset : &empty;
+        solve_z_system(state_z, state_rhs, ld, apply_hess, scale, state, state_tol, max_iterations);
     }
     if (test_force)
     {
         std::cout << "Final Z-vector:" << std::endl;
-        LR_Util::print_value(Z, nstates, ld);
+        LR_Util::print_value(z_vec, nstates, ld);
     }
 }
 
 void solve_nac_cg(
-    std::complex<double> *const Z,
-    std::complex<double> *R,
+    std::complex<double> *const z_vec,
+    const std::complex<double> *z_rhs,
     const int &ld,
     const int &nstates,
-    std::function<void(const std::complex<double> *const, std::complex<double> *const)> f_LZ,
+    std::function<void(const std::complex<double> *const, std::complex<double> *const)> apply_hess,
     const bool test_force,
     const double tolerance,
     const int max_iterations)

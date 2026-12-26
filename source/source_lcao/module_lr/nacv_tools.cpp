@@ -8,7 +8,6 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <complex>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -22,11 +21,12 @@
 
 namespace LR
 {
-NacvTimerScope::NacvTimerScope(const char *category, const char *name) : category_(category), name_(name)
+NacvTimerScope::NacvTimerScope(const char *module_label, const char *function_label)
+    : module_label_(module_label), function_label_(function_label)
 {
-    ModuleBase::timer::start(category_, name_);
+    ModuleBase::timer::start(module_label_, function_label_);
 }
-NacvTimerScope::~NacvTimerScope() { ModuleBase::timer::end(category_, name_); }
+NacvTimerScope::~NacvTimerScope() { ModuleBase::timer::end(module_label_, function_label_); }
 } // namespace LR
 
 namespace LR
@@ -142,7 +142,7 @@ double nacv_gap_resolution(
 
 /**
  * @brief Form raw/ETF numerators and divide only electronically resolved gaps.
- * @param[in,out] result Pair gap in Ry and AO connection;output matrices are reset.
+ * @param[in,out] pair_nac Pair gap in Ry and AO connection; output matrices are reset.
  * @param[in] force_correction Pair force contraction, atom-major nat-by-3 in Ry/bohr.
  * @param[in] resolution Nonnegative gap-resolution bound in Ry.
  * @throw std::runtime_error For a nonfinite numerator.
@@ -150,33 +150,33 @@ double nacv_gap_resolution(
  * @details Numerators retain Ry/bohr; resolved vectors have units bohr^-1.
  * Unresolved divided vectors remain zero and their finite numerators are retained.
  */
-void assemble_nacv_result(NacvResult &result, const ModuleBase::matrix &force_correction, double resolution)
+void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_correction, double resolution)
 {
-    const double gap = result.gap_rydberg;
+    const double gap = pair_nac.gap_rydberg;
     const int atoms = force_correction.nr;
-    result.raw.create(atoms, 3);
-    result.etf.create(atoms, 3);
-    result.numerator_raw.create(atoms, 3);
-    result.numerator_etf.create(atoms, 3);
-    result.gap_resolved = std::abs(gap) > resolution;
+    pair_nac.raw.create(atoms, 3);
+    pair_nac.etf.create(atoms, 3);
+    pair_nac.numerator_raw.create(atoms, 3);
+    pair_nac.numerator_etf.create(atoms, 3);
+    pair_nac.gap_resolved = std::abs(gap) > resolution;
     for (int atom = 0; atom < force_correction.nr; ++atom)
     {
         for (int axis = 0; axis < 3; ++axis)
         {
             const double etf_numerator = -force_correction(atom, axis);
-            const double connection = result.ao_connection(atom, axis);
+            const double connection = pair_nac.ao_connection(atom, axis);
             const double raw_numerator = etf_numerator + gap * connection;
             if (!std::isfinite(connection) || !std::isfinite(etf_numerator) || !std::isfinite(raw_numerator))
             {
                 throw std::runtime_error("Analytic auxiliary TDA NAC produced a nonfinite numerator");
             }
-            result.numerator_etf(atom, axis) = etf_numerator;
-            result.numerator_raw(atom, axis) = raw_numerator;
-            if (result.gap_resolved)
+            pair_nac.numerator_etf(atom, axis) = etf_numerator;
+            pair_nac.numerator_raw(atom, axis) = raw_numerator;
+            if (pair_nac.gap_resolved)
             {
-                result.etf(atom, axis) = etf_numerator / gap;
-                result.raw(atom, axis) = raw_numerator / gap;
-                if (!std::isfinite(result.etf(atom, axis)) || !std::isfinite(result.raw(atom, axis)))
+                pair_nac.etf(atom, axis) = etf_numerator / gap;
+                pair_nac.raw(atom, axis) = raw_numerator / gap;
+                if (!std::isfinite(pair_nac.etf(atom, axis)) || !std::isfinite(pair_nac.raw(atom, axis)))
                 {
                     throw std::overflow_error("Resolved analytic NAC division produced a nonfinite vector");
                 }
@@ -208,17 +208,17 @@ void print_nac_eigenpairs(
     }
 }
 
-void reverse_nac_pair(NacvResult &result)
+void reverse_nac_pair(NacvResult &pair_nac)
 {
-    result.gap_rydberg = -result.gap_rydberg;
-    result.raw *= -1.0;
-    result.etf *= -1.0;
-    result.ao_connection *= -1.0;
+    pair_nac.gap_rydberg = -pair_nac.gap_rydberg;
+    pair_nac.raw *= -1.0;
+    pair_nac.etf *= -1.0;
+    pair_nac.ao_connection *= -1.0;
 }
 
 void print_nac_result(
     std::ostream &output,
-    const NacvResult &result,
+    const NacvResult &pair_nac,
     int ionic_step,
     int bra_state,
     int ket_state,
@@ -227,17 +227,18 @@ void print_nac_result(
     const std::streamsize precision = output.precision();
     const std::ios::fmtflags flags = output.flags();
     output << std::scientific << std::setprecision(17);
-    const double gap_hartree = 0.5 * result.gap_rydberg;
+    const double gap_hartree = 0.5 * pair_nac.gap_rydberg;
     output << "NACV_BEGIN " << ionic_step << ' ' << bra_state << ' ' << ket_state << ' ' << spin_name << ' '
-           << result.gap_resolved << ' ' << gap_hartree << '\n';
+           << pair_nac.gap_resolved << ' ' << gap_hartree << '\n';
     output << "NACV_DEFINITION auxiliary_TDA_determinant raw_and_ETF\n";
-    for (int atom = 0; atom < result.raw.nr; ++atom)
+    for (int atom = 0; atom < pair_nac.raw.nr; ++atom)
     {
         for (int axis = 0; axis < 3; ++axis)
         {
-            output << "NACV_COMPONENT " << atom << ' ' << axis << ' ' << result.raw(atom, axis) << ' '
-                   << result.etf(atom, axis) << ' ' << result.ao_connection(atom, axis) << ' '
-                   << 0.5 * result.numerator_raw(atom, axis) << ' ' << 0.5 * result.numerator_etf(atom, axis) << '\n';
+            output << "NACV_COMPONENT " << atom << ' ' << axis << ' ' << pair_nac.raw(atom, axis) << ' '
+                   << pair_nac.etf(atom, axis) << ' ' << pair_nac.ao_connection(atom, axis) << ' '
+                   << 0.5 * pair_nac.numerator_raw(atom, axis) << ' ' << 0.5 * pair_nac.numerator_etf(atom, axis)
+                   << '\n';
         }
     }
     output << "NACV_END\n";

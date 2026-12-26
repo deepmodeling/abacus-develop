@@ -5,7 +5,6 @@
 #include "nacv_tools.h"
 #include "source_base/module_container/base/third_party/lapack.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "source_base/module_external/scalapack_lu.h"
 #include "source_base/parallel_blkcyc.h"
 #include <algorithm>
 #include <stdexcept>
@@ -71,7 +70,7 @@ NacvFactorization::NacvFactorization(std::vector<double> matrix, const Parallel_
         const int pivot_count = layout.nrloc() + layout.nb();
         pivots_.resize(pivot_count);
         int info = 0;
-        ScalapackLU::getrf(dimension_, dimension_, factors_.data(), 1, 1, layout.desc(), pivots_.data(), &info);
+        ScalapackConnector::getrf(dimension_, dimension_, factors_.data(), 1, 1, layout.desc(), pivots_.data(), &info);
         require_success(info, "pdgetrf");
     }
 }
@@ -87,7 +86,7 @@ void NacvFactorization::solve(std::vector<double> &rhs, const Parallel_Blkcyclic
     }
     else
     {
-        ScalapackLU::getrs(
+        ScalapackConnector::getrs(
             'N', dimension_, count, factors_.data(), 1, 1, layout_->desc(), pivots_.data(), rhs.data(), 1, 1,
             layout.desc(), &info);
     }

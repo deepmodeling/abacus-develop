@@ -34,6 +34,13 @@ TEST(ZeqCgPrecision, RequestedThresholdChangesSmallResponseResolution)
     EXPECT_DOUBLE_EQ(loose[1], 0.0);
     EXPECT_NEAR(tight[0], rhs[0] / 2.0, 1e-14);
     EXPECT_NEAR(tight[1], rhs[1] / 5.0, 1e-14);
+
+    // The scaled RHS is below 1e-8, but the physical RHS is still above it.
+    const double gaps[] = {1e4, 1e6};
+    double z_vec[] = {0.0, 0.0};
+    LR::solve_nac_cg(z_vec, rhs, gaps, 2, 1, diagonal_operator, false, 1e-8, 10);
+    EXPECT_NEAR(z_vec[0], rhs[0] / 2.0, 1e-14);
+    EXPECT_NEAR(z_vec[1], rhs[1] / 5.0, 1e-14);
 }
 
 /** @brief Require bounded update progress when valid norm reductions round differently. */

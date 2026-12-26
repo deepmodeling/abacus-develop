@@ -100,18 +100,18 @@ NacvResult evaluate_aux_tda_nac(
     NacvResponse &z_resp)
 {
     const NacvTimerScope timer("LR", "evaluate_aux_tda_nac");
-    NacvResult result;
-    result.gap_rydberg = ket_energy_ry - bra_energy_ry;
-    result.raw.create(lr_grad.ucell.nat, 3);
-    result.etf.create(lr_grad.ucell.nat, 3);
-    result.ao_connection.create(lr_grad.ucell.nat, 3);
-    result.numerator_raw.create(lr_grad.ucell.nat, 3);
-    result.numerator_etf.create(lr_grad.ucell.nat, 3);
+    NacvResult pair_nac;
+    pair_nac.gap_rydberg = ket_energy_ry - bra_energy_ry;
+    pair_nac.raw.create(lr_grad.ucell.nat, 3);
+    pair_nac.etf.create(lr_grad.ucell.nat, 3);
+    pair_nac.ao_connection.create(lr_grad.ucell.nat, 3);
+    pair_nac.numerator_raw.create(lr_grad.ucell.nat, 3);
+    pair_nac.numerator_etf.create(lr_grad.ucell.nat, 3);
     const bool open_shell = lr_grad.spin_types.size() == 1 && lr_grad.spin_types[0] == "updown";
     if (bra_ground && !open_shell && lr_grad.spin_types[spin_channel] == "triplet")
     {
-        result.gap_resolved = std::abs(result.gap_rydberg) > gap_resolution_ry;
-        return result;
+        pair_nac.gap_resolved = std::abs(pair_nac.gap_rydberg) > gap_resolution_ry;
+        return pair_nac;
     }
     // NACV requires the complete orbital window, so there is no excluded-space correction.
     const WindowResponse<double> full_window{};
@@ -184,9 +184,9 @@ NacvResult evaluate_aux_tda_nac(
         pair_force = (forces[0] - forces[1]) * 0.5;
     }
     const std::vector<hamilt::HContainer<double>> &overlap_derivatives = force_terms.batch_overlap_derivatives();
-    result.ao_connection = antisymmetric_ao_connection(lr_grad, density, overlap_derivatives);
-    assemble_nacv_result(result, pair_force, gap_resolution_ry);
-    return result;
+    pair_nac.ao_connection = antisymmetric_ao_connection(lr_grad, density, overlap_derivatives);
+    assemble_nacv_result(pair_nac, pair_force, gap_resolution_ry);
+    return pair_nac;
 }
 
 namespace
@@ -308,14 +308,14 @@ NacvResult evaluate_nac_pair(
         LR::nacv_gap_resolution(bra_energy, ket_energy, bra_residual, residuals.at(ket_index));
     const LR::GradientInputs<double> &lr_grad = nac_batch.lr_grad;
     const module_dm::DensityMatrix<double, double> &ground_density = nac_batch.ground_density;
-    LR::NacvResult result = LR::evaluate_aux_tda_nac(
+    LR::NacvResult pair_nac = LR::evaluate_aux_tda_nac(
         lr_grad, force_terms, ground_density, spin_channel, ground_bra, bra_pointer, ket.data<double>(), bra_energy,
         ket_energy, gap_resolution, z_resp);
     if (reverse)
     {
-        LR::reverse_nac_pair(result);
+        LR::reverse_nac_pair(pair_nac);
     }
-    return result;
+    return pair_nac;
 }
 
 /**

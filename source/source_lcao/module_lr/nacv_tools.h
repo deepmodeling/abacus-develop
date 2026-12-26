@@ -5,7 +5,6 @@
 #define ABACUS_LR_NACV_TOOLS_H
 
 #include "source_base/matrix.h"
-#include <complex>
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -102,7 +101,7 @@ double nacv_gap_resolution(
 
 /**
  * @brief Assemble raw/ETF numerators and divide only an electronically resolved gap.
- * @param[in,out] result Gap in Ry and AO connection in bohr^-1;owns returned matrices.
+ * @param[in,out] pair_nac Gap in Ry and AO connection in bohr^-1; owns returned matrices.
  * @param[in] force_correction Pair force in Ry/bohr,atom-major nat-by-3.
  * @param[in] resolution Nonnegative residual-based gap resolution in Ry.
  * @pre Matrices use the prepared nat-by-3 layout and a certified nonnegative resolution.
@@ -110,7 +109,7 @@ double nacv_gap_resolution(
  * @throw std::overflow_error For a nonfinite divided coupling.
  * @details Reinitializes output vectors;unresolved gaps retain numerators without division.
  */
-void assemble_nacv_result(NacvResult &result, const ModuleBase::matrix &force_correction, double resolution);
+void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_correction, double resolution);
 
 /**
  * @brief Log operator-reapplied LR residuals for coupling and overlap validation.
@@ -130,14 +129,14 @@ void print_nac_eigenpairs(
 
 /**
  * @brief Reverse a real NAC pair without changing its gap-weighted numerators.
- * @param[in,out] result Owned coupling result; raw, ETF and AO vectors change sign.
+ * @param[in,out] pair_nac Owned coupling result; raw, ETF and AO vectors change sign.
  */
-void reverse_nac_pair(NacvResult &result);
+void reverse_nac_pair(NacvResult &pair_nac);
 
 /**
  * @brief Write one self-describing NAC record to an already-open output stream.
  * @param[in,out] output Caller-owned running log; precision and flags are restored.
- * @param[in] result Couplings and resolution diagnostics for this geometry.
+ * @param[in] pair_nac Couplings and resolution diagnostics for this geometry.
  * @param[in] ionic_step One-based geometry index used in user-facing output.
  * @param[in] bra_state Surface index with zero representing S0.
  * @param[in] ket_state Distinct surface index in the same spin manifold.
@@ -147,7 +146,7 @@ void reverse_nac_pair(NacvResult &result);
  */
 void print_nac_result(
     std::ostream &output,
-    const NacvResult &result,
+    const NacvResult &pair_nac,
     int ionic_step,
     int bra_state,
     int ket_state,
@@ -192,17 +191,17 @@ class NacvTimerScope
 {
   public:
     /**
-     * @param[in] category Owning class or module label, valid for this scope.
-     * @param[in] name Enclosing function name, valid for this scope.
+     * @param[in] module_label Owning class or module label, valid for this scope.
+     * @param[in] function_label Enclosing function name, valid for this scope.
      */
-    NacvTimerScope(const char *category, const char *name);
+    NacvTimerScope(const char *module_label, const char *function_label);
     ~NacvTimerScope();
     NacvTimerScope(const NacvTimerScope &) = delete;
     NacvTimerScope &operator=(const NacvTimerScope &) = delete;
 
   private:
-    const char *const category_;
-    const char *const name_;
+    const char *const module_label_;
+    const char *const function_label_;
 };
 } // namespace LR
 
