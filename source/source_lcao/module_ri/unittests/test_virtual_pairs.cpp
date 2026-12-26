@@ -43,6 +43,65 @@ TEST(VirtualPairs, ComplexGammaPolarization)
     EXPECT_EQ(expected, g[0]);
 }
 
+TEST(VirtualPairs, RankLocalProjectionErrorReachesAllRanks)
+{
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("test", MPI_COMM_WORLD);
+    const int last = world.size() - 1;
+    try
+    {
+        local_projection(world, [&]() {
+            if (world.rank() == last) throw std::invalid_argument("pair integration failed");
+        });
+        FAIL() << "missing peer error";
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_STREQ(e.what(), "pair integration failed");
+    }
+}
+
+TEST(VirtualPairs, DistributedSelectedPairsAndAdjoint)
+{
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("test", MPI_COMM_WORLD);
+    const int rank = world.rank();
+    const int ranks = world.size();
+    int devices = 0;
+    ASSERT_EQ(cudaSuccess, cudaGetDeviceCount(&devices));
+    ASSERT_GT(devices, 0);
+    const int device = rank % devices;
+    ASSERT_EQ(cudaSuccess, cudaSetDevice(device));
+    const distributed::ProcessGrid shape = distributed::fit_layout(rank, ranks, 2, 2);
+    distributed::Grid grid(shape);
+    const CellIndex period = {1, 1, 1};
+    const Point origin;
+    const Mesh mesh(period, origin);
+    Orbitals mo;
+    mo.no = 1;
+    mo.nv = 2;
+    mo.m = 1;
+    mo.indices = {0};
+    mo.c = {{2., 3., 5.}};
+    const std::vector<Pair> pairs = mo.pairs(mesh, 0, false);
+    const std::function<Block(const Row&, int)> quadrature = [](const Row& c, int count) {
+        Block out(2 * count);
+        for (int j = 0; j < count; ++j)
+        {
+            out[j] = c[j] * c[j];
+            out[j + count] = 2. * out[j];
+        }
+        return out;
+    };
+    Block panel = pair_panel(mo, pairs, mesh, 0, 2, quadrature, grid);
+    const Block expected = {6., 10., 12., 20.};
+    EXPECT_EQ(expected, panel);
+    Block packed;
+    if (!rank) packed = {2., Scalar(0., 1.), 1.};
+    transform_pairs(grid, panel, packed, 2, CUBLAS_OP_N);
+    transform_pairs(grid, panel, packed, 2, CUBLAS_OP_C);
+    const Block transformed = {Scalar(30., -12.), Scalar(50., -20.), Scalar(12., 6.), Scalar(20., 10.)};
+    EXPECT_EQ(transformed, panel);
+}
+
 TEST(VirtualPairs, MomentumConservationAndWeight)
 {
     const CellIndex period = {3, 1, 1};

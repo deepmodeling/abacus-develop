@@ -120,13 +120,19 @@ spectra using one post-SCF RI-V projection on the larger window. Unset or
 `0` disables the projection. Each upper boundary includes adjacent bands
 within 10 meV if available. Supply enough unoccupied bands and check window
 convergence. The last computed band cannot reveal a missing partner.
-Only converged, separate-loop, closed-shell RI-RS CUDA runs with a single
-rank and a complete Gamma-centered mesh are supported. The Gamma split is
-required for Bloch meshes. The calculation uses the original AO exchange
+Use converged, separate-loop RI-RS CUDA runs with a complete Gamma-centered
+mesh per spin and one or two collinear spin channels. The Gamma split is
+required for Bloch meshes. Fixed occupations and small smearing tails are
+supported when each occupation is within 1e-6 of zero or one after dividing
+by its full weight, and occupied and empty states have a positive gap.
+Each spin has its own occupied count and virtual window. MPI ranks exchange
+only selected wavefunction columns and project their local AO exchange
+blocks. Pair integrals are split over ranks, using the distributed metric.
+The optional residual FFT runs on rank zero. The calculation uses the original AO exchange
 and the generalized eigenvectors, then diagonalizes only the empty block.
 The SCF spectrum, density, wavefunctions, energy, forces and stress are kept.
 
-An optional `RIRS_VIRTUAL_FIT="0.01 8 1 16"` adds two fits to that same
+On one rank, an optional `RIRS_VIRTUAL_FIT="0.01 8 1 16"` adds two fits to that same
 projection. Each pair specifies a nonnegative weight and a training window.
 The training pairs augment the occupied products and their right-hand side.
 The robust exchange subtracts the error norm from the RI-V Coulomb product.
@@ -150,7 +156,8 @@ The separate stdout records have these comma-delimited columns
 
     RIRS_VIRTUAL,method,eta,training,requested,used,k,band,SCF_eV,output_eV
 
-`B` denotes RI-V and `A` the augmented fit. Both indices are one-based.
+`RIRS_VIRTUAL_SPIN,spin,occupied,projected` starts each spin channel.
+`B` denotes RI-V and `A` the augmented fit. Spin, k and band indices are one-based.
 Use the occupied entries in the original `eig_occ.txt` for either spectrum.
 `RIRS_VIRTUAL_BEGIN` and `RIRS_VIRTUAL_END` record total and exchange energies
 in Ry with a monotonic start time and elapsed seconds, respectively.

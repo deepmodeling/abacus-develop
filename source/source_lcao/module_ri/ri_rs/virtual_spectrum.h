@@ -29,12 +29,16 @@ inline int physical_bands(const ModuleBase::matrix& ekb, const ModuleBase::matri
 
 inline int occupied(const Levels& weights, double full)
 {
+    constexpr double tail = 1.e-6;
     int count = 0;
     for (size_t i = 0; i < weights.size(); ++i)
     {
-        if (weights[i] == 0.) continue;
-        if (i != size_t(count) || std::abs(weights[i] / full - 1.) > 1.e-8)
-            throw std::invalid_argument("virtual bands require closed shells and fixed occupations");
+        const double fraction = weights[i] / full;
+        if (std::abs(fraction) <= tail) continue;
+        if (!std::isfinite(fraction) || std::abs(fraction - 1.) > tail)
+            throw std::invalid_argument("partially occupied bands (metal or excessive smearing): "
+                                        "virtual projection requires occupations within 1e-6 of empty or full");
+        if (i != size_t(count)) throw std::invalid_argument("noncontiguous occupied bands");
         ++count;
     }
     if (!count || size_t(count) == weights.size())

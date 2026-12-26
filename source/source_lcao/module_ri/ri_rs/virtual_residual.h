@@ -141,18 +141,19 @@ inline Block residual_exchange(distributed::Grid& grid, const Kernel& kernel, co
     Block low(size_t(rows) * p);
     for (int j = 0; j < p; ++j)
         std::copy_n(v.data() + size_t(j) * total, rows, low.data() + size_t(j) * rows);
+    transform_pairs(grid, low, t, p, CUBLAS_OP_C);
+    if (grid.rank) return {};
+    distributed::ProcessGrid shape(0, 1, rows, p);
+    shape.comm = MPI_COMM_SELF;
+    distributed::Grid single(shape);
     Block residual;
     {
-        distributed::Tile<Scalar> chi(grid, p, ng);
+        distributed::Tile<Scalar> chi(single, p, ng);
         const Block aux = mesh.auxiliaries(g, kernel, bare);
         chi.load(aux);
-        distributed::Tile<Scalar> op(grid, p, p);
-        distributed::load_whitening(op, t);
-        distributed::Tile<Scalar> pair(grid, rows, p);
-        pair.load(low);
-        distributed::Tile<Scalar> c(grid, rows, p);
-        distributed::product(c, pair, op, CUBLAS_OP_N, CUBLAS_OP_C, 1., 0.);
-        distributed::Tile<Scalar> r(grid, rows, ng);
+        distributed::Tile<Scalar> c(single, rows, p);
+        c.load(low);
+        distributed::Tile<Scalar> r(single, rows, ng);
         distributed::product(r, c, chi, CUBLAS_OP_N, CUBLAS_OP_N, 1., 0.);
         r.save(residual);
     }

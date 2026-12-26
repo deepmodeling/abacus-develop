@@ -1,6 +1,7 @@
 #include "../ri_rs/virtual_spectrum.h"
 #include "source_psi/psi.h"
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace
 {
@@ -41,6 +42,18 @@ TEST(VirtualSpectrum, ClosedShell)
     const Levels hole = {.25, 0., .25};
     EXPECT_THROW(occupied(fractional, .25), std::invalid_argument);
     EXPECT_THROW(occupied(hole, .25), std::invalid_argument);
+}
+
+TEST(VirtualSpectrum, SmearingIsRelativeToTheSpinAndMeshWeight)
+{
+    const Levels up = {.25, .2499999, 1.e-7};
+    const Levels down = {.25, 1.e-8, 0.};
+    EXPECT_EQ(2, occupied(up, .25));
+    EXPECT_EQ(1, occupied(down, .25));
+    const Levels partial = {.25, 3.e-7, 0.};
+    const Levels invalid = {.25, std::numeric_limits<double>::quiet_NaN()};
+    EXPECT_THROW(occupied(partial, .25), std::invalid_argument);
+    EXPECT_THROW(occupied(invalid, .25), std::invalid_argument);
 }
 
 TEST(VirtualSpectrum, CompleteSplitCluster)

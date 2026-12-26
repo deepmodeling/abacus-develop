@@ -3,6 +3,7 @@
 
 #include "bloch_exchange.h"
 #include "virtual_spectrum.h"
+#include "source_base/module_parallel/para_mpi_func.h"
 
 namespace rirs
 {
@@ -28,6 +29,7 @@ struct Orbitals
     std::vector<Block> c;
     std::vector<Block> sampled;
     std::vector<int> indices;
+    std::vector<int> spin_k;
     std::vector<Levels> empty;
     std::vector<Levels> occupied_levels;
     std::vector<Levels> occupations;
@@ -152,16 +154,73 @@ inline Block integrals(const Orbitals& mo, const std::vector<Pair>& pairs, const
     return g;
 }
 
-inline void whiten_pairs(distributed::Grid& grid, Block& g, const Block& t, int p)
+// No collectives inside the callback. A rank-local error must reach peers
+// before they enter the next reduction, even when they own no pairs.
+template<class Projection>
+void local_projection(const Parallel::ParaWorld& world, Projection project)
+{
+    int failed = -1;
+    std::string message;
+    try
+    {
+        project();
+    }
+    catch (const std::exception& e)
+    {
+        failed = world.rank();
+        message = e.what();
+    }
+    Parallel::reduce_max(failed, world);
+    if (failed >= 0)
+    {
+        Parallel::bcast_string(message, world, failed);
+        throw std::runtime_error(message);
+    }
+}
+
+// Integrate disjoint pair ranges, retaining the original global pair order.
+inline Block pair_panel(const Orbitals& mo, const std::vector<Pair>& pairs, const Mesh& mesh, int q,
+                        int p, const std::function<Block(const Row&, int)>& project,
+                        const distributed::Grid& grid)
+{
+    if (grid.size == 1) return integrals(mo, pairs, mesh, q, p, project);
+    const size_t first = pairs.size() * grid.rank / grid.size;
+    const size_t end = pairs.size() * (grid.rank + 1) / grid.size;
+    const std::vector<Pair> local(pairs.begin() + first, pairs.begin() + end);
+    Block values;
+    local_projection(grid.domain, [&]() { values = integrals(mo, local, mesh, q, p, project); });
+    Block panel(pairs.size() * p);
+    for (int j = 0; j < p && !local.empty(); ++j)
+    {
+        const Scalar* src = values.data() + local.size() * j;
+        Scalar* dst = panel.data() + pairs.size() * j + first;
+        std::copy_n(src, local.size(), dst);
+    }
+    sum_matrix(panel.data(), panel.size(), grid.comm);
+    return panel;
+}
+
+// The SCF whitening triangle stays block cyclic. Only the requested pair
+// panel is replicated for exchange contraction and the optional FFT.
+inline void transform_pairs(distributed::Grid& grid, Block& g, const Block& t, int p, cublasOperation_t op)
 {
     const int rows = dimension(g.size() / p);
     distributed::Tile<Scalar> b(grid, rows, p);
     distributed::Tile<Scalar> v(grid, p, p);
     distributed::Tile<Scalar> w(grid, rows, p);
-    b.load(g);
+    Block local(b.elements);
+    for (int j = 0; j < b.cols; ++j)
+        for (int i = 0; i < b.rows; ++i)
+            local[i + size_t(j) * b.rows] = g[b.row(i) + size_t(b.col(j)) * rows];
+    b.load(local);
     distributed::load_whitening(v, t);
-    distributed::product(w, b, v, CUBLAS_OP_N, CUBLAS_OP_N, 1., 0.);
-    w.save(g);
+    distributed::product(w, b, v, CUBLAS_OP_N, op, 1., 0.);
+    w.save(local);
+    std::fill(g.begin(), g.end(), Scalar());
+    for (int j = 0; j < w.cols; ++j)
+        for (int i = 0; i < w.rows; ++i)
+            g[w.row(i) + size_t(w.col(j)) * rows] = local[i + size_t(j) * w.rows];
+    if (grid.size > 1) sum_matrix(g.data(), g.size(), grid.comm);
 }
 
 template<class CV>
