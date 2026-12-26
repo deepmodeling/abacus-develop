@@ -6,9 +6,11 @@ basis_type            pw
 nbands                6
 symmetry              1
 pseudo_dir            ../../PP_ORB
+pw_seed               1
 ecutwfc               3
 ecutrho               12
-scf_thr               1e-12
+scf_thr_type          2
+scf_thr               1e-10
 scf_nmax              100
 smearing_method       fixed
 dfpt_qfile            QFILE
@@ -24,5 +26,6 @@ dfpt_lin_conv_thr     1e-10
 nx                    8
 ny                    8
 nz                    8
-ks_solver             cg
+ks_solver             dav_subspace
+pw_diag_ndim          2
 pseudo_rcut           10

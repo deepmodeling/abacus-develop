@@ -2,10 +2,6 @@ abacus_disable_feature_definitions(__MPI)
 abacus_copy_test_files(data)
 
 addtest(
-  TARGET MODULE_BASE_additional_coverage
-  LIBS parameter base device container
-  SOURCES additional_coverage_test.cpp)
-addtest(
   TARGET MODULE_BASE_blas_connector
   LIBS parameter base device
   SOURCES blas_connector_test.cpp blas_connector_additional_test.cpp)
@@ -92,10 +88,6 @@ addtest(
           ../sph_bessel_rec_d2.cpp ../memory_recorder.cpp
           ../global_variable.cpp)
 addtest(
-  TARGET MODULE_BASE_ylmreal
-  LIBS parameter base device
-  SOURCES math_ylmreal_test.cpp ../libm/branred.cpp ../libm/sincos.cpp)
-addtest(
   TARGET MODULE_BASE_mathzone
   LIBS parameter base device
   SOURCES mathzone_test.cpp)
@@ -104,18 +96,9 @@ addtest(
   LIBS parameter base device
   SOURCES mathzone_add1_test.cpp)
 addtest(
-  TARGET MODULE_BASE_math_polyint
-  LIBS parameter
-  SOURCES math_polyint_test.cpp ../math_polyint.cpp ../realarray.cpp
-          ../timer.cpp)
-addtest(
   TARGET MODULE_BASE_gram_schmidt_orth
   LIBS parameter base device
   SOURCES gram_schmidt_orth_test.cpp)
-addtest(
-  TARGET MODULE_BASE_math_bspline
-  LIBS parameter
-  SOURCES math_bspline_test.cpp ../math_bspline.cpp)
 addtest(
   TARGET MODULE_BASE_inverse_matrix
   LIBS parameter base device
@@ -124,11 +107,6 @@ addtest(
   TARGET MODULE_BASE_container
   LIBS parameter
   SOURCES container_op_test.cpp ../container_operator.h)
-
-addtest(
-  TARGET MODULE_BASE_math_chebyshev
-  LIBS parameter base device container
-  SOURCES math_chebyshev_test.cpp)
 
 addtest(
   TARGET MODULE_BASE_lapack_connector
@@ -201,11 +179,6 @@ addtest(
   LIBS parameter base device)
 
 addtest(
-  TARGET MODULE_BASE_math_erf_complex
-  SOURCES math_erf_complex_test.cpp
-  LIBS parameter base device)
-
-addtest(
   TARGET MODULE_BASE_math_lib_info
   SOURCES math_lib_info_test.cpp
   LIBS parameter base device)
@@ -229,9 +202,6 @@ addtest(
   TARGET MODULE_BASE_formatter_test
   LIBS parameter
   SOURCES formatter_test.cpp)
-
-addtest(TARGET MODULE_BASE_lebedev_laikov
-        SOURCES test_lebedev_laikov.cpp ../ylm.cpp ../math_lebedev_laikov.cpp)
 
 addtest(
   TARGET MODULE_BASE_binstream

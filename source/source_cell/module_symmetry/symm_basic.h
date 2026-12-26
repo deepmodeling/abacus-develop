@@ -7,7 +7,6 @@
 #ifndef SYMM_BASIC_H
 #define SYMM_BASIC_H
 #include "symm_other.h"
-#include "source_base/mymath.h"
 #include "source_base/ylm.h"
 #include "source_base/matrix3.h"
 namespace ModuleSymmetry
