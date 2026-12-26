@@ -15,6 +15,7 @@ Interfaces to Other Softwares
    phonopy
    Wannier90
    ase
+   ipi
    pyatb
    ShengBTE
    candela

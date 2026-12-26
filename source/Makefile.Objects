@@ -291,6 +291,8 @@ OBJS_DEEPKS=lcao_deepks.o\
 
 
 OBJS_ELECSTAT=elecstate.o\
+    electronic_control.o\
+    electronic_occupations.o\
     init_scf.o\
     param_update.o\
     estate_e_terms.o\
@@ -314,6 +316,7 @@ OBJS_ELECSTAT=elecstate.o\
     efield.o\
     gatefield.o\
     potential_new.o\
+    elpot.o\
     potential_types.o\
     pot_surchem.o\
     pot_sep.o\
@@ -352,6 +355,7 @@ OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
 
 OBJS_ESOLVER=esolver_factory.o\
     esolver_ks.o\
+    esolver_ks_electronic.o\
     esolver_fp.o\
     esolver_ks_pw.o\
     esolver_ks_pw_tddft.o\
@@ -368,6 +372,7 @@ OBJS_ESOLVER=esolver_factory.o\
     pw_others.o\
 
 OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
+      esolver_ks_lcao_electronic.o\
       esolver_ks_lcao_tddft.o\
       esolver_gets.o\
       lcao_others.o\
@@ -698,6 +703,7 @@ OBJS_RELAXATION=relax_data.o\
     socket_driver.o\
     socket_utils.o\
     socket_handlers.o\
+    socket_cp.o\
     cg_base.o\
     bfgs_basic.o\
     relax_driver.o\

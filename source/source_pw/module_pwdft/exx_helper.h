@@ -24,6 +24,7 @@ class Exx_Helper
 
     //! Update the exchange source and return true if SCF must restart at iteration one.
     //! The old exchange energy is in Ry before scaling by the hybrid fraction.
+    //! Strict frames need a fresh exchange update and must fail on outer-loop exhaustion.
     bool iter_finish(
         const psi::Psi<T, Device> &psi,
         const ModuleBase::matrix &wg,
@@ -34,6 +35,7 @@ class Exx_Helper
         const std::string &thr_type,
         const double ene_thr,
         const int hybrid_step,
+        const bool strict_exx,
         hamilt::OperatorEXXPW<T, Device> *op_exx);
 
   private:

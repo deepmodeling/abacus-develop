@@ -310,9 +310,20 @@ void ESolver_KS_PW<T, Device>::iter_finish(
         this->ppcell.cal_effective_D(veff, this->pw_rhod, ucell);
     }
 
-    if (pw_exx && exx_helper_.iter_finish(
-                      *this->stp.template get_psi_t<T, Device>(), this->pelec->wg, exx, iter, conv_esolver,
-                      inp.exx_separate_loop, inp.exx_thr_type, inp.exx_ene_thr, inp.exx_hybrid_step, op_exx))
+    bool restart_exx = false;
+    if (pw_exx)
+    {
+        bool strict_exx = false;
+        if (this->electronic_step_ != nullptr && inp.exx_separate_loop && conv_esolver)
+        {
+            strict_exx = true;
+        }
+        const psi::Psi<T, Device> &psi = *this->stp.template get_psi_t<T, Device>();
+        restart_exx = exx_helper_.iter_finish(
+            psi, this->pelec->wg, exx, iter, conv_esolver, inp.exx_separate_loop, inp.exx_thr_type, inp.exx_ene_thr,
+            inp.exx_hybrid_step, strict_exx, op_exx);
+    }
+    if (restart_exx)
     {
         // Refresh the potential before restarting the inner SCF at iteration one.
         conv_esolver = false;
