@@ -4,6 +4,12 @@ addtest(
   SOURCES test_smoothgen.cpp ../smoothgen.cpp)
 
 if(ENABLE_LCAO)
+  addtest(
+    TARGET MODULE_NAO_radial_set
+    LIBS parameter device base
+    SOURCES test_radial_set.cpp ../radial_set.cpp ../numerical_radial.cpp
+            ../../module_ao/orb_atomic.cpp ../../module_ao/orb_atomic_lm.cpp)
+
   abacus_copy_test_files(support/padded_projectors.orb)
   addtest(
     TARGET MODULE_NAO_two_center_bundle_projectors
