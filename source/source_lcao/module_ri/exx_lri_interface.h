@@ -184,16 +184,15 @@ public:
                          const double& scf_ene_thr,
                          int& iter,
                          const int istep,
-                         bool& conv_esolver,
-                         bool& iteration_limit);
-    /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
+                         bool& conv_esolver);
+    /// Decide whether another SCF cycle is needed and prepare its exchange operator.
     ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
                             hamilt::Hamilt<T>& hamilt,
                             const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
                             const K_Vectors& kv,
                             const Parallel_Orbitals& pv,
                             const int& nspin,
-                            int& iter,
+                            int iter,
                             const int& istep,
                             const double& etot,
                             const double& scf_ene_thr,

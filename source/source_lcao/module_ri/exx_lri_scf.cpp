@@ -1,5 +1,8 @@
+#include "exx_lri_scf.h"
 #include "exx_lri_interface.h"
 #include "source_base/formatter.h"
+#include "source_base/timer_wrapper.h"
+#include "source_base/tool_quit.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/module_pot/td_field_manager.h"
@@ -8,16 +11,35 @@
 #include "source_io/module_parameter/parameter.h"
 
 #include <cmath>
-#include <sys/time.h>
+#include <iomanip>
+#include <iostream>
+#include <string>
 
 ExxLriScf::Step ExxLriScf::outer_step(std::size_t updates, std::size_t limit, int inner_iterations,
                                        double delta_ev, double energy_threshold_ev)
 {
+    // Only a completed exchange update can satisfy an outer criterion, even at the limit.
     if (updates > 0 && (inner_iterations == 1 || delta_ev < energy_threshold_ev))
     {
         return Step::Converged;
     }
     return updates >= limit ? Step::Limit : Step::Repeat;
+}
+
+bool ExxLriScf::finish_step(Step step, int scf_nmax, int& iter)
+{
+    // Both LCAO solvers have already recorded the inner iteration. On failure
+    // scf_loop increments iter before checking the bound, so 0 restarts at 1
+    // and scf_nmax exits without another density or exchange update.
+    if (step == Step::Repeat)
+    {
+        iter = 0;
+    }
+    else if (step == Step::Limit)
+    {
+        iter = scf_nmax;
+    }
+    return step == Step::Converged;
 }
 
 template<typename T, typename Tdata>
@@ -31,21 +53,21 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
         const double& scf_ene_thr,
         int& iter,
         const int istep,
-        bool& conv_esolver,
-        bool& iteration_limit)
+        bool& conv_esolver)
 {
     ModuleBase::TITLE("Exx_LRI_Interface","exx_iter_finish");
 
     // Legacy restart timing: write Hexx(R) at the first electronic iteration of
     // every outer EXX step (not only at the end of the SCF), so a restart
     // snapshot is available while the calculation is running.
+    const Input_para& inp = PARAM.inp;
     const bool separate_loop = this->info_global.separate_loop;
     const bool hexx_timing = (this->two_level_step > 0 || istep > 0) && (!separate_loop || iter == 1);
-    const bool hexx_freq = (PARAM.inp.out_freq_ion <= 0) || (istep % PARAM.inp.out_freq_ion == 0);
-    if (PARAM.inp.out_mat_exx[0] && this->info_global.cal_exx && hexx_timing && hexx_freq)
+    const bool hexx_freq = (inp.out_freq_ion <= 0) || (istep % inp.out_freq_ion == 0);
+    if (inp.out_mat_exx[0] && this->info_global.cal_exx && hexx_timing && hexx_freq)
     {
         ModuleIO::write_Hexxs_csr(PARAM.globalv.global_out_dir, ucell, this->get_Hexxs(), elec.f_en.exx,
-                                  PARAM.inp.out_mat_exx[1], istep, PARAM.inp.out_app_flag, pv);
+                                  inp.out_mat_exx[1], istep, inp.out_app_flag, pv);
     }
 
     if (this->info_global.cal_exx && conv_esolver)
@@ -67,18 +89,21 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
             *dm,
             kv,
             pv,
-            PARAM.inp.nspin,
+            inp.nspin,
             iter,
             istep,
             elec.f_en.etot,
             scf_ene_thr, elec.pot->td_field_manager());
-        conv_esolver = step == ExxLriScf::Step::Converged;
         if (step == ExxLriScf::Step::Limit)
         {
-            iteration_limit = true;
-            std::cout << " EXX outer loop reached exx_hybrid_step = " << this->hybrid_step_
-                      << " without convergence." << std::endl;
+            const std::string warning = FmtCore::format(
+                "EXX outer loop reached exx_hybrid_step = %zu without convergence. Last inner iterations = %d.",
+                this->hybrid_step_, iter);
+            std::cout << " " << warning << std::endl;
+            ModuleBase::WARNING("Exx_LRI_Interface::exx_iter_finish", warning);
         }
+        const int scf_nmax = chgmix.get_mixing_config().scf_nmax;
+        conv_esolver = ExxLriScf::finish_step(step, scf_nmax, iter);
 
         // On the 0->1 transition, exx_after_converge switches the XC functional (PBE->hybrid),
         // but v_eff was already set for this (converged) iteration under the OLD functional.
@@ -89,7 +114,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
         // the polluted H is the final one -- it gets diagonalized and written out by out_mat_hs.
         // cal_converged() is used rather than a bare update_from_charge() so that vnew (used
         // by force_scc) and descf stay consistent with the refreshed v_eff.
-        if (!conv_esolver && two_level_step_before == 0 && this->two_level_step == 1)
+        if (step == ExxLriScf::Step::Repeat && two_level_step_before == 0 && this->two_level_step == 1)
         {
             elec.cal_converged();
         }
@@ -104,7 +129,7 @@ ExxLriScf::Step Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     const K_Vectors& kv,
     const Parallel_Orbitals& pv,
     const int& nspin,
-    int& iter,
+    const int iter,
     const int& istep,
     const double& etot,
     const double& scf_ene_thr,
@@ -130,7 +155,6 @@ ExxLriScf::Step Exx_LRI_Interface<T, Tdata>::exx_after_converge(
         {
             // update exx and redo scf
             XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
-            iter = 0;
             std::cout << " Entering 2nd SCF, where EXX is updated" << std::endl;
             this->two_level_step++;
             return ExxLriScf::Step::Repeat;
@@ -155,10 +179,10 @@ ExxLriScf::Step Exx_LRI_Interface<T, Tdata>::exx_after_converge(
                 { XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func); }
 
             std::cout << " Updating EXX " << std::flush;
-            timeval t_start;       gettimeofday(&t_start, nullptr);
+            const ModuleBase::TimePoint start = ModuleBase::get_time();
 
             // if init_wfc == "file", DM is calculated in the 1st iter of the 1st two-level step, so we mix it here
-            const bool flag_restart = (this->two_level_step == 0 && PARAM.inp.init_wfc != "file") ? true : false;
+            const bool flag_restart = this->two_level_step == 0 && PARAM.inp.init_wfc != "file";
 
             const ModuleBase::Vector3<double>* source_A = nullptr;
             if (field != nullptr && field->gauge() == 2)
@@ -173,13 +197,12 @@ ExxLriScf::Step Exx_LRI_Interface<T, Tdata>::exx_after_converge(
             else
                 { this->cal_exx_elec(Ds, ucell, pv); }    // restore DM but not Hexx
 
-            iter = 0;
             this->two_level_step++;
 
-            timeval t_end;       gettimeofday(&t_end, nullptr);
+            const ModuleBase::TimePoint end = ModuleBase::get_time();
             std::cout << "and rerun SCF\t"
                 << std::setprecision(3) << std::scientific
-                << (double)(t_end.tv_sec-t_start.tv_sec) + (double)(t_end.tv_usec-t_start.tv_usec)/1000000.0
+                << ModuleBase::get_duration(start, end)
                 << std::defaultfloat << " (s)" << std::endl;
             return ExxLriScf::Step::Repeat;
         }
@@ -189,32 +212,32 @@ ExxLriScf::Step Exx_LRI_Interface<T, Tdata>::exx_after_converge(
 template void Exx_LRI_Interface<double, double>::exx_iter_finish(
     const K_Vectors&, const UnitCell&, hamilt::Hamilt<double>&, elecstate::ElecState&,
     module_dm::DensityMatrix<double, double>*, const Parallel_Orbitals&, Charge_Mixing&,
-    const double&, int&, int, bool&, bool&);
+    const double&, int&, int, bool&);
 template ExxLriScf::Step Exx_LRI_Interface<double, double>::exx_after_converge(
     const UnitCell&, hamilt::Hamilt<double>&, const module_dm::DensityMatrix<double, double>&,
-    const K_Vectors&, const Parallel_Orbitals&, const int&, int&, const int&, const double&,
+    const K_Vectors&, const Parallel_Orbitals&, const int&, int, const int&, const double&,
     const double&, const elecstate::TDFieldManager*);
 template void Exx_LRI_Interface<std::complex<double>, double>::exx_iter_finish(
     const K_Vectors&, const UnitCell&, hamilt::Hamilt<std::complex<double>>&, elecstate::ElecState&,
     module_dm::DensityMatrix<std::complex<double>, double>*, const Parallel_Orbitals&, Charge_Mixing&,
-    const double&, int&, int, bool&, bool&);
+    const double&, int&, int, bool&);
 template ExxLriScf::Step Exx_LRI_Interface<std::complex<double>, double>::exx_after_converge(
     const UnitCell&, hamilt::Hamilt<std::complex<double>>&, const module_dm::DensityMatrix<std::complex<double>, double>&,
-    const K_Vectors&, const Parallel_Orbitals&, const int&, int&, const int&, const double&,
+    const K_Vectors&, const Parallel_Orbitals&, const int&, int, const int&, const double&,
     const double&, const elecstate::TDFieldManager*);
 template void Exx_LRI_Interface<std::complex<double>, std::complex<double>>::exx_iter_finish(
     const K_Vectors&, const UnitCell&, hamilt::Hamilt<std::complex<double>>&, elecstate::ElecState&,
     module_dm::DensityMatrix<std::complex<double>, double>*, const Parallel_Orbitals&, Charge_Mixing&,
-    const double&, int&, int, bool&, bool&);
+    const double&, int&, int, bool&);
 template ExxLriScf::Step Exx_LRI_Interface<std::complex<double>, std::complex<double>>::exx_after_converge(
     const UnitCell&, hamilt::Hamilt<std::complex<double>>&, const module_dm::DensityMatrix<std::complex<double>, double>&,
-    const K_Vectors&, const Parallel_Orbitals&, const int&, int&, const int&, const double&,
+    const K_Vectors&, const Parallel_Orbitals&, const int&, int, const int&, const double&,
     const double&, const elecstate::TDFieldManager*);
 template void Exx_LRI_Interface<double, std::complex<double>>::exx_iter_finish(
     const K_Vectors&, const UnitCell&, hamilt::Hamilt<double>&, elecstate::ElecState&,
     module_dm::DensityMatrix<double, double>*, const Parallel_Orbitals&, Charge_Mixing&,
-    const double&, int&, int, bool&, bool&);
+    const double&, int&, int, bool&);
 template ExxLriScf::Step Exx_LRI_Interface<double, std::complex<double>>::exx_after_converge(
     const UnitCell&, hamilt::Hamilt<double>&, const module_dm::DensityMatrix<double, double>&,
-    const K_Vectors&, const Parallel_Orbitals&, const int&, int&, const int&, const double&,
+    const K_Vectors&, const Parallel_Orbitals&, const int&, int, const int&, const double&,
     const double&, const elecstate::TDFieldManager*);

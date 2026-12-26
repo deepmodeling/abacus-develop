@@ -368,7 +368,6 @@ OBJS_ESOLVER=esolver_factory.o\
     pw_others.o\
 
 OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
-      esolver_ks_lcao_iter.o\
       esolver_ks_lcao_tddft.o\
       esolver_gets.o\
       lcao_others.o\

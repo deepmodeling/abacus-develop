@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+using ExxLriScf::finish_step;
 using ExxLriScf::outer_step;
 using ExxLriScf::Step;
 
@@ -22,4 +23,25 @@ TEST(ExxLriScf, ConvergenceTakesPrecedenceOnLastUpdate)
 {
     EXPECT_EQ(Step::Converged, outer_step(2, 2, 1, 1.0, -1.0));
     EXPECT_EQ(Step::Converged, outer_step(2, 2, 4, 1e-7, 1e-6));
+}
+
+TEST(ExxLriScf, ExhaustionStopsBeforeAnotherInnerIteration)
+{
+    const int scf_nmax = 100;
+    int iter = 8;
+    EXPECT_FALSE(finish_step(Step::Limit, scf_nmax, iter));
+    EXPECT_EQ(scf_nmax, iter);
+    EXPECT_FALSE(finish_step(Step::Limit, scf_nmax, iter));
+    EXPECT_EQ(scf_nmax, iter);
+}
+
+TEST(ExxLriScf, OnlyRepeatRestartsTheCounter)
+{
+    const int scf_nmax = 4;
+    int iter = scf_nmax;
+    EXPECT_FALSE(finish_step(Step::Repeat, scf_nmax, iter));
+    EXPECT_EQ(0, iter);
+    ++iter;
+    EXPECT_TRUE(finish_step(Step::Converged, scf_nmax, iter));
+    EXPECT_EQ(1, iter);
 }
