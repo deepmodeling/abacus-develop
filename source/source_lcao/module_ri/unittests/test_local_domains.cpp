@@ -180,6 +180,28 @@ TEST(LocalDomains, ShellReducesSquaredNormsAcrossSpinsAndOwnersIncludingEmptyRan
     EXPECT_DOUBLE_EQ(layout.shell_fraction(coefficients, MPI_COMM_WORLD), .25);
 }
 
+TEST(LocalDomains, BoundaryWeightSeparatesHealthyAndShortCutoffs)
+{
+    const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("boundary", MPI_COMM_WORLD);
+    const double coefficient = 1.;
+    const std::array<const double*, 2> coefficients = {{&coefficient, nullptr}};
+    for (int percent : {12, 14, 15, 17})
+    {
+        rirs::LinearLayout layout;
+        layout.rank = world.rank();
+        layout.ranks = world.size();
+        layout.nat = 100;
+        layout.blocks.resize(1);
+        layout.c_offsets = {0, 1};
+        layout.blocks[0].domains = layout.nat;
+        layout.blocks[0].shell_domains = percent;
+        // On multiple ranks the logging rank owns no coefficient here.
+        if (layout.rank == layout.ranks - 1) layout.local_blocks.push_back(0);
+        const bool expected = layout.rank == 0 && percent >= 15;
+        EXPECT_EQ(layout.check_shell(coefficients, MPI_COMM_WORLD), expected);
+    }
+}
+
 TEST(LocalDomains, ParsesConfigOptionsAndRejectsInvalid)
 {
     const rirs::LinearConfig off(nullptr);

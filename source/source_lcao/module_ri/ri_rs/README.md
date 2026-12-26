@@ -115,7 +115,7 @@ at most once per geometry. They leave the fit and SCF settings unchanged.
 * After the first converged fit across all spins, the code checks centres
   that exclude at least one block. Each retained centre-block pair contributes
   the squared Frobenius norm of its coefficient block. A warning appears
-  when at least 20% of that sum comes from blocks whose nearest periodic
+  when at least 15% of that sum comes from blocks whose nearest periodic
   image lies in the outer 15% of `ro`. This fraction measures boundary
   weight. Check the energy with larger `rq` and `ro` or a dense fit to
   estimate the truncation error.

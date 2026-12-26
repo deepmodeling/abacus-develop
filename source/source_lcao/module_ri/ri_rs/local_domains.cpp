@@ -45,8 +45,9 @@ constexpr double dense_domain_fraction = 0.70;
 constexpr double occupation_margin = 0.01;
 // Measure the outer 15% of ro by the closest periodic image of each block.
 constexpr double shell_start = 0.85;
-// Fraction of the squared coefficient norm over truncated domains.
-constexpr double shell_threshold = 0.20;
+// Squared norm in truncated domains. BTO-135 at ro=18 gave 11.76%,
+// while water-24 at ro=8 gave 17.03% with the same rq=18.
+constexpr double shell_threshold = 0.15;
 
 using AtomIterator = std::vector<int>::iterator;
 
