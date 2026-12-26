@@ -41,7 +41,9 @@ if(ENABLE_MPI)
   addtest(
     TARGET MODULE_ESTATE_pot_pcc
     LIBS parameter base device planewave_serial
-    SOURCES test_pot_pcc.cpp ${pcc_test_sources})
+    SOURCES test_pot_pcc.cpp test_mt_kernel.cpp test_pot_mt.cpp
+            ../module_pot/mt_kernel.cpp ../module_pot/pot_mt.cpp
+            ${pcc_test_sources})
 
   abacus_copy_test_files(support)
 
@@ -141,6 +143,8 @@ if(ENABLE_MPI)
             ../module_pot/sccs_pcc_2d.cpp
             ../module_pot/sccs_output.cpp
             ../module_pot/pot_pcc.cpp
+            ../module_pot/mt_kernel.cpp
+            ../module_pot/pot_mt.cpp
             ../pcc_0d.cpp
             ../pcc_2d.cpp
             ../charge_moments.cpp

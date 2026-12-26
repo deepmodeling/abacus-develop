@@ -148,6 +148,7 @@ void Stress_PW<FPTYPE, Device>::cal_stress(
     {
         p_symm->symmetrize_mat3(sigmatot, ucell.lat);
     }
+    this->pelec->pot->correct_stress(sigmatot);
 
     const bool ry = false;
     const bool screen = PARAM.inp.test_stress && PARAM.inp.calculation != "md";

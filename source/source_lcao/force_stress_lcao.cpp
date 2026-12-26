@@ -218,7 +218,7 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     }
     if (isstress)
     {
-        LCAO_domain::assemble_stress(ucell, vdw_result, exx_info, symm, sparts, scs, raw_stress);
+        LCAO_domain::assemble_stress(ucell, vdw_result, exx_info, symm, sparts, *pelec->pot, scs, raw_stress);
     }
 
     ModuleBase::timer::end("Force_Stress_LCAO", "getForceStress");

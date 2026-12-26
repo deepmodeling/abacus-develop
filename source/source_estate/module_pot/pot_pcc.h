@@ -9,6 +9,12 @@
 namespace elecstate
 {
 
+void register_isolated(std::vector<std::string>& components,
+                       const std::string& method,
+                       int open_axis,
+                       const std::vector<ModuleBase::Vector3<double>>& points,
+                       int count);
+
 /**
  * @brief Self-consistent vacuum point-counter-charge (PCC) correction.
  *

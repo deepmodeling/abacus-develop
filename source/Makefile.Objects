@@ -302,6 +302,8 @@ OBJS_ELECSTAT=elecstate.o\
     pcc_0d.o\
     pcc_2d.o\
     pot_pcc.o\
+    mt_kernel.o\
+    pot_mt.o\
     pot_sccs.o\
     potential_sccs.o\
     sccs_fixed_src.o\
