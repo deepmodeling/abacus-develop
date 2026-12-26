@@ -1,8 +1,9 @@
 #include "../exx_proj.h"
 
 #include <gtest/gtest.h>
-#include <vector>
+#include <complex>
 #include <stdexcept>
+#include <vector>
 #ifdef __CUDA
 #include "source_base/module_external/blas_connector.h"
 #endif
@@ -327,32 +328,80 @@ TEST(ExxProjection, TransposedResponseMatchesSwappedCxcOProbe)
     EXPECT_GT(difference, 1e-6);
 }
 
+void check_exx_accumulation(const bool use_gpu, const double tolerance)
+{
+    LR::ExxProjectionWorkspace<double> workspace(use_gpu, naos, nocc, nvirt);
+    const std::vector<double> c_occ = coefficients(nocc, 0.3);
+    const std::vector<double> c_virt = coefficients(nvirt, -0.2);
+    std::vector<double> exx_ao(naos * naos);
+    std::vector<double> exx_vo(nocc * nvirt);
+    for (int geometry = 0; geometry < 2; ++geometry)
+    {
+        for (std::size_t i = 0; i < exx_ao.size(); ++i)
+        {
+            exx_ao[i] = 0.17 * i + geometry * 0.3;
+        }
+        workspace.prepare(exx_ao.data());
+        workspace.accumulate(c_occ.data(), c_virt.data(), 1.7);
+        workspace.accumulate(c_occ.data(), c_virt.data(), -0.4);
+        workspace.download(exx_vo.data());
+        const std::vector<double> expected_exx = reference(exx_ao, c_occ, c_virt, nvirt, 1.3);
+        for (std::size_t i = 0; i < exx_vo.size(); ++i)
+        {
+            EXPECT_NEAR(exx_vo[i], expected_exx[i], tolerance);
+        }
+    }
+}
+
+// Check the Bloch projection C_virt^H K(k) C_occ by direct contraction.
+void check_bloch_exx_projection(const bool use_gpu, const double tolerance)
+{
+    LR::ExxProjectionWorkspace<std::complex<double>> workspace(use_gpu, naos, nocc, nvirt);
+    std::vector<std::complex<double>> exx_ao_k(naos * naos);
+    std::vector<std::complex<double>> c_occ(naos * nocc);
+    std::vector<std::complex<double>> c_virt(naos * nvirt);
+    std::vector<std::complex<double>> exx_vo_k(nvirt * nocc);
+    for (std::size_t i = 0; i < exx_ao_k.size(); ++i)
+    {
+        exx_ao_k[i] = {0.1 * i, 0.2 - 0.03 * i};
+    }
+    for (std::size_t i = 0; i < c_occ.size(); ++i)
+    {
+        c_occ[i] = {0.3 - 0.01 * i, 0.07 * i};
+    }
+    for (std::size_t i = 0; i < c_virt.size(); ++i)
+    {
+        c_virt[i] = {0.02 * i, 0.4 - 0.01 * i};
+    }
+
+    const double factor = 1.2;
+    workspace.prepare(exx_ao_k.data());
+    workspace.accumulate(c_occ.data(), c_virt.data(), factor);
+    workspace.download(exx_vo_k.data());
+    for (int io = 0; io < nocc; ++io)
+    {
+        for (int iv = 0; iv < nvirt; ++iv)
+        {
+            std::complex<double> expected_exx(0.0, 0.0);
+            for (int mu = 0; mu < naos; ++mu)
+            {
+                for (int nu = 0; nu < naos; ++nu)
+                {
+                    expected_exx += factor * std::conj(c_virt[iv * naos + mu])
+                                    * exx_ao_k[nu * naos + mu] * c_occ[io * naos + nu];
+                }
+            }
+            const double error = std::abs(exx_vo_k[io * nvirt + iv] - expected_exx);
+            EXPECT_NEAR(error, 0.0, tolerance) << "io=" << io << " iv=" << iv;
+        }
+    }
+}
+
 }
 
 TEST(ExxProjection, WorkspaceAccumulationAndRefresh)
 {
-    const bool use_gpu = false;
-    LR::ExxProjectionWorkspace<double> workspace(use_gpu, naos, nocc, nvirt);
-    const std::vector<double> left = coefficients(nocc, 0.3);
-    const std::vector<double> right = coefficients(nvirt, -0.2);
-    std::vector<double> h(naos * naos);
-    std::vector<double> result(nocc * nvirt);
-    for (int geometry = 0; geometry < 2; ++geometry)
-    {
-        for (int i = 0; i < naos * naos; ++i)
-        {
-            h[i] = 0.17 * i + geometry * 0.3;
-        }
-        workspace.prepare(h.data());
-        workspace.accumulate(left.data(), right.data(), 1.7);
-        workspace.accumulate(left.data(), right.data(), -0.4);
-        workspace.download(result.data());
-        const std::vector<double> expected = reference(h, left, right, nvirt, 1.3);
-        for (std::size_t i = 0; i < result.size(); ++i)
-        {
-            EXPECT_NEAR(result[i], expected[i], 1e-12);
-        }
-    }
+    check_exx_accumulation(false, 1e-12);
 }
 
 #ifndef __CUDA
@@ -365,35 +414,7 @@ TEST(ExxProjection, WorkspaceRejectsUnavailableGpu)
 
 TEST(ExxProjection, ComplexWorkspacePreservesConjugation)
 {
-    typedef std::complex<double> Complex;
-    const bool use_gpu = false;
-    LR::ExxProjectionWorkspace<Complex> workspace(use_gpu, naos, nocc, nvirt);
-    std::vector<Complex> h(naos * naos);
-    std::vector<Complex> left(naos * nocc);
-    std::vector<Complex> right(naos * nvirt);
-    std::vector<Complex> result(nocc * nvirt);
-    for (std::size_t i = 0; i < h.size(); ++i) { h[i] = Complex(0.1 * i, 0.2 - 0.03 * i); }
-    for (std::size_t i = 0; i < left.size(); ++i) { left[i] = Complex(0.3 - 0.01 * i, 0.07 * i); }
-    for (std::size_t i = 0; i < right.size(); ++i) { right[i] = Complex(0.02 * i, 0.4 - 0.01 * i); }
-    workspace.prepare(h.data());
-    workspace.accumulate(left.data(), right.data(), 1.2);
-    workspace.download(result.data());
-    for (int io = 0; io < nocc; ++io)
-    {
-        for (int iv = 0; iv < nvirt; ++iv)
-        {
-            Complex expected(0.0, 0.0);
-            for (int mu = 0; mu < naos; ++mu)
-            {
-                for (int nu = 0; nu < naos; ++nu)
-                {
-                    expected += 1.2 * std::conj(right[iv * naos + mu])
-                              * h[nu * naos + mu] * left[io * naos + nu];
-                }
-            }
-            EXPECT_NEAR(std::abs(result[io * nvirt + iv] - expected), 0.0, 1e-12);
-        }
-    }
+    check_bloch_exx_projection(false, 1e-12);
 }
 
 #ifdef __CUDA
@@ -403,58 +424,8 @@ TEST(ExxProjection, GpuWorkspaceAccumulationAndRefresh)
     const cudaError_t status = cudaGetDeviceCount(&devices);
     if (status != cudaSuccess || devices == 0) { GTEST_SKIP() << "CUDA device unavailable"; }
     BlasUtils::createGpuBlasHandle();
-    {
-        const bool use_gpu = true;
-        LR::ExxProjectionWorkspace<double> workspace(use_gpu, naos, nocc, nvirt);
-        const std::vector<double> left = coefficients(nocc, 0.3);
-        const std::vector<double> right = coefficients(nvirt, -0.2);
-        std::vector<double> h(naos * naos);
-        std::vector<double> result(nocc * nvirt);
-        for (int geometry = 0; geometry < 2; ++geometry)
-        {
-            for (std::size_t i = 0; i < h.size(); ++i) { h[i] = 0.17 * i + 0.3 * geometry; }
-            workspace.prepare(h.data());
-            workspace.accumulate(left.data(), right.data(), 1.7);
-            workspace.accumulate(left.data(), right.data(), -0.4);
-            workspace.download(result.data());
-            const std::vector<double> expected = reference(h, left, right, nvirt, 1.3);
-            for (std::size_t i = 0; i < result.size(); ++i)
-            {
-                EXPECT_NEAR(result[i], expected[i], 1e-11);
-            }
-        }
-    }
-    {
-        typedef std::complex<double> Complex;
-        const bool use_gpu = true;
-        LR::ExxProjectionWorkspace<Complex> workspace(use_gpu, naos, nocc, nvirt);
-        std::vector<Complex> h(naos * naos);
-        std::vector<Complex> left(naos * nocc);
-        std::vector<Complex> right(naos * nvirt);
-        std::vector<Complex> result(nocc * nvirt);
-        for (std::size_t i = 0; i < h.size(); ++i) { h[i] = Complex(0.1 * i, 0.2 - 0.03 * i); }
-        for (std::size_t i = 0; i < left.size(); ++i) { left[i] = Complex(0.3 - 0.01 * i, 0.07 * i); }
-        for (std::size_t i = 0; i < right.size(); ++i) { right[i] = Complex(0.02 * i, 0.4 - 0.01 * i); }
-        workspace.prepare(h.data());
-        workspace.accumulate(left.data(), right.data(), 1.2);
-        workspace.download(result.data());
-        for (int io = 0; io < nocc; ++io)
-        {
-            for (int iv = 0; iv < nvirt; ++iv)
-            {
-                Complex expected(0.0, 0.0);
-                for (int mu = 0; mu < naos; ++mu)
-                {
-                    for (int nu = 0; nu < naos; ++nu)
-                    {
-                        expected += 1.2 * std::conj(right[iv * naos + mu])
-                                  * h[nu * naos + mu] * left[io * naos + nu];
-                    }
-                }
-                EXPECT_NEAR(std::abs(result[io * nvirt + iv] - expected), 0.0, 1e-11);
-            }
-        }
-    }
+    check_exx_accumulation(true, 1e-11);
+    check_bloch_exx_projection(true, 1e-11);
     BlasUtils::destoryBLAShandle();
 }
 #endif

@@ -52,10 +52,13 @@ template <typename T>
 class DeviceHamiltonian final : public hsolver::HSOperator<T, GPU>
 {
   public:
-    DeviceHamiltonian(const hsolver::HSOperator<T>& host, const std::size_t capacity) : host_(host)
+    DeviceHamiltonian(const hsolver::HSOperator<T>& host_operator,
+                      std::vector<T>& host_trial_amplitudes,
+                      std::vector<T>& host_h_times_amplitudes)
+        : host_operator_(host_operator),
+          host_trial_amplitudes_(host_trial_amplitudes),
+          host_h_times_amplitudes_(host_h_times_amplitudes)
     {
-        input_.resize(capacity);
-        output_.resize(capacity);
     }
 
     // LR's Hamiltonian acts on the complete excitation space, including all k points.
@@ -64,18 +67,20 @@ class DeviceHamiltonian final : public hsolver::HSOperator<T, GPU>
     void hpsi(const T* x, T* hx, const int ld, const int columns) const override
     {
         const std::size_t count = static_cast<std::size_t>(ld) * columns;
-        if (count > input_.size())
+        if (count > host_trial_amplitudes_.size() || count > host_h_times_amplitudes_.size())
         {
             throw std::invalid_argument("LR Davidson Hamiltonian block exceeds its staging workspace");
         }
+        T* const trial_amplitudes = host_trial_amplitudes_.data();
+        T* const h_times_amplitudes = host_h_times_amplitudes_.data();
         if (count > 0)
         {
-            base_device::memory::synchronize_memory_op<T, CPU, GPU>()(input_.data(), x, count);
+            base_device::memory::synchronize_memory_op<T, CPU, GPU>()(trial_amplitudes, x, count);
         }
-        host_.hpsi(input_.data(), output_.data(), ld, columns);
+        host_operator_.hpsi(trial_amplitudes, h_times_amplitudes, ld, columns);
         if (count > 0)
         {
-            base_device::memory::synchronize_memory_op<T, GPU, CPU>()(hx, output_.data(), count);
+            base_device::memory::synchronize_memory_op<T, GPU, CPU>()(hx, h_times_amplitudes, count);
         }
     }
 
@@ -89,9 +94,9 @@ class DeviceHamiltonian final : public hsolver::HSOperator<T, GPU>
     }
 
   private:
-    const hsolver::HSOperator<T>& host_;
-    mutable std::vector<T> input_;
-    mutable std::vector<T> output_;
+    const hsolver::HSOperator<T>& host_operator_;
+    std::vector<T>& host_trial_amplitudes_;
+    std::vector<T>& host_h_times_amplitudes_;
 };
 
 template <typename T>
@@ -116,8 +121,10 @@ int diagonalize_on_device(const hsolver::HSOperator<T>& host_operator,
         base_device::memory::synchronize_memory_op<T, GPU, CPU>()(vectors, amplitudes, count);
     }
 
-    // The legacy Davidson solver applies H to at most one block of roots at a time.
-    const DeviceHamiltonian<T> device_operator(host_operator, capacity);
+    // One solve reuses the host blocks X and H X for at most settings.roots trial vectors at a time.
+    std::vector<T> host_trial_amplitudes(capacity);
+    std::vector<T> host_h_times_amplitudes(capacity);
+    const DeviceHamiltonian<T> device_operator(host_operator, host_trial_amplitudes, host_h_times_amplitudes);
     const int iterations = diagonalize(device_operator, vectors, eigenvalues, precondition, settings, comm);
     if (count > 0)
     {

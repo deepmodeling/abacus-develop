@@ -199,28 +199,28 @@ void check_workspace()
 }
 
 #ifdef __GPU_RI
-using Complex = std::complex<double>;
+using ExxScalar = std::complex<double>;
 constexpr int num_atoms = 2;
 const Cell period{1, 1, 1};
 using PositionMap = std::map<int, std::array<double, 3>>;
 const PositionMap positions{{0, {0.0, 0.0, 0.0}}, {1, {0.3, 0.2, 0.1}}};
 const std::array<std::array<double, 3>, 3> lattice{{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
 
-TensorMap<Complex> sample_blocks(const RI::Shape_Vector& shape, const double real_scale, const double imag_scale)
+TensorMap<ExxScalar> sample_blocks(const RI::Shape_Vector& shape, const double real_scale, const double imag_scale)
 {
-    TensorMap<Complex> blocks;
+    TensorMap<ExxScalar> blocks;
     const std::size_t size = shape.get_shape_all();
     for (int atom = 0; atom < num_atoms; ++atom)
     {
         for (int neighbor = 0; neighbor < num_atoms; ++neighbor)
         {
             const Pair key{neighbor, {0, 0, 0}};
-            RI::Tensor<Complex> block(shape);
+            RI::Tensor<ExxScalar> block(shape);
             for (std::size_t index = 0; index < size; ++index)
             {
                 const double re = real_scale * (1.0 + atom + 2.0 * neighbor + index);
                 const double im = imag_scale * (1.0 + 2.0 * atom - neighbor + index);
-                block.ptr()[index] = Complex(re, im);
+                block.ptr()[index] = ExxScalar(re, im);
             }
             blocks[atom].emplace(key, std::move(block));
         }
@@ -243,7 +243,7 @@ TEST(ExxLRWorkspace, ComplexGeometryAndElectronicIsolation)
 class ExxLRWorkspaceTest : public ::testing::Test
 {
   protected:
-    static void init_ground_state(Exx_LRI<Complex>& ground_state)
+    static void init_ground_state(Exx_LRI<ExxScalar>& ground_state)
     {
         // Match the packed C blocks (one s auxiliary function and two AOs per atom)
         // so the LR workspace can reproduce the ground-state distribution.
@@ -286,21 +286,21 @@ TEST_F(ExxLRWorkspaceTest, ComplexGpuHamiltonianAndForceMatchCpu)
     std::copy(period.begin(), period.end(), kv.nmp);
 
     const Exx_Info_RI info{};
-    Exx_LRI<Complex> ground_state(info);
+    Exx_LRI<ExxScalar> ground_state(info);
     init_ground_state(ground_state);
-    RI::Exx<int, int, 3, Complex>& ks = ground_state.get();
+    RI::Exx<int, int, 3, ExxScalar>& ks = ground_state.get();
     const RI::Shape_Vector c_shape{1, 2, 2};
     const RI::Shape_Vector v_shape{1, 1};
     const RI::Shape_Vector density_shape{2, 2};
-    const TensorMap<Complex> cs = sample_blocks(c_shape, 0.13, 0.0);
-    const TensorMap<Complex> vs = sample_blocks(v_shape, 0.42, 0.0);
-    const std::array<TensorMap<Complex>, 3> dcs{{sample_blocks(c_shape, 0.02, 0.0),
-                                               sample_blocks(c_shape, -0.03, 0.0),
-                                               sample_blocks(c_shape, 0.06, 0.0)}};
-    const std::array<TensorMap<Complex>, 3> dvs{{sample_blocks(v_shape, 0.05, 0.0),
-                                               sample_blocks(v_shape, 0.08, 0.0),
-                                               sample_blocks(v_shape, -0.11, 0.0)}};
-    const TensorMap<Complex> ground_density = sample_blocks(density_shape, 0.09, 0.0);
+    const TensorMap<ExxScalar> cs = sample_blocks(c_shape, 0.13, 0.0);
+    const TensorMap<ExxScalar> vs = sample_blocks(v_shape, 0.42, 0.0);
+    const std::array<TensorMap<ExxScalar>, 3> dcs{{sample_blocks(c_shape, 0.02, 0.0),
+                                                 sample_blocks(c_shape, -0.03, 0.0),
+                                                 sample_blocks(c_shape, 0.06, 0.0)}};
+    const std::array<TensorMap<ExxScalar>, 3> dvs{{sample_blocks(v_shape, 0.05, 0.0),
+                                                 sample_blocks(v_shape, 0.08, 0.0),
+                                                 sample_blocks(v_shape, -0.11, 0.0)}};
+    const TensorMap<ExxScalar> ground_density = sample_blocks(density_shape, 0.09, 0.0);
     ks.set_Cs(cs, 0.0);
     ks.set_Vs(vs, 0.0);
     ks.set_dCs(dcs, 0.0);
@@ -310,26 +310,26 @@ TEST_F(ExxLRWorkspaceTest, ComplexGpuHamiltonianAndForceMatchCpu)
     const std::array<std::string, 5> force_names{{"", "", "ks", "", ""}};
     ks.cal_Hs(hs_names);
     ks.cal_force(force_names);
-    const TensorPacks<Complex> gs_packs = copy_packs(ks);
+    const TensorPacks<ExxScalar> gs_packs = copy_packs(ks);
     const LabelBindings gs_bindings = ks.lri.data_ab_name;
-    const TensorMap<Complex> gs_density = copy_blocks(ks.post_2D.saves.at("Ds_ks"));
-    const TensorMap<Complex> gs_hs = copy_blocks(ks.Hs);
-    const std::array<std::map<int, Complex>, 3> gs_force = ks.force;
-    const Complex gs_energy = ks.energy;
+    const TensorMap<ExxScalar> gs_density = copy_blocks(ks.post_2D.saves.at("Ds_ks"));
+    const TensorMap<ExxScalar> gs_hs = copy_blocks(ks.Hs);
+    const std::array<std::map<int, ExxScalar>, 3> gs_force = ks.force;
+    const ExxScalar gs_energy = ks.energy;
 
     const bool use_cpu = false;
     const bool use_gpu = true;
-    const std::shared_ptr<Exx_LRI<Complex>> cpu_workspace = ground_state.make_lr_workspace(ucell, kv, use_cpu);
-    const std::shared_ptr<Exx_LRI<Complex>> gpu_workspace = ground_state.make_lr_workspace(ucell, kv, use_gpu);
-    RI::Exx<int, int, 3, Complex>& cpu = cpu_workspace->get();
-    RI::Exx<int, int, 3, Complex>& gpu = gpu_workspace->get();
+    const std::shared_ptr<Exx_LRI<ExxScalar>> cpu_workspace = ground_state.make_lr_workspace(ucell, kv, use_cpu);
+    const std::shared_ptr<Exx_LRI<ExxScalar>> gpu_workspace = ground_state.make_lr_workspace(ucell, kv, use_gpu);
+    RI::Exx<int, int, 3, ExxScalar>& cpu = cpu_workspace->get();
+    RI::Exx<int, int, 3, ExxScalar>& gpu = gpu_workspace->get();
     ASSERT_EQ(cpu.lri.cal_mode, RI::LRI_Cal_Mode::CPU);
     ASSERT_EQ(gpu.lri.cal_mode, RI::LRI_Cal_Mode::GPU);
     EXPECT_EQ(gpu.lri.data_pool.count("Ds_ks"), 0);
     EXPECT_TRUE(gpu.Hs.empty());
 
     // Unequal atom-pair blocks and imaginary entries distinguish D from its transpose and adjoint.
-    const TensorMap<Complex> response = sample_blocks(density_shape, -0.12, 0.07);
+    const TensorMap<ExxScalar> response = sample_blocks(density_shape, -0.12, 0.07);
     cpu.set_Ds(response, 0.0);
     gpu.set_Ds(response, 0.0);
     cpu.cal_Hs();
@@ -347,7 +347,7 @@ TEST_F(ExxLRWorkspaceTest, ComplexGpuHamiltonianAndForceMatchCpu)
     {
         ASSERT_EQ(cpu.force[axis].size(), num_atoms);
         ASSERT_EQ(gpu.force[axis].size(), cpu.force[axis].size());
-        for (const std::pair<const int, Complex>& atom : cpu.force[axis])
+        for (const std::pair<const int, ExxScalar>& atom : cpu.force[axis])
         {
             const double error = std::abs(gpu.force[axis].at(atom.first) - atom.second);
             EXPECT_NEAR(error, 0.0, tolerance) << "axis " << axis << " atom " << atom.first;
