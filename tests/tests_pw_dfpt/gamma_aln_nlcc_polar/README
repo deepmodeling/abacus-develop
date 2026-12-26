@@ -1,1 +1,1 @@
-Cubic AlN with Al NLCC, one representative of three X points, dielectric response, Born charges and LO-TO splitting.
+Cubic AlN with Al NLCC, one representative of three X points, dielectric response, Born charges and LO-TO splitting. The frequency references use all three X points with symmetry -1. The reduced run also checks the raw force constants and both polar tensors.

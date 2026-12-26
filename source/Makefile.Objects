@@ -22,6 +22,7 @@ VPATH=./src_global:\
 ./source_cell/kernels:\
 ./source_base:\
 ./source_base/kernels:\
+./source_base/module_math:\
 ./source_base/module_external:\
 ./source_base/module_parallel:\
 ./source_base/module_container/base/core:\
@@ -173,6 +174,7 @@ OBJS_BASE=assoc_laguerre.o\
     math_lebedev_laikov.o\
     math_polyint.o\
     math_sphbes.o\
+    math_sort.o\
     math_erf_complex.o\
     math_ylmreal.o\
     math_bspline.o\
@@ -185,7 +187,6 @@ OBJS_BASE=assoc_laguerre.o\
     matrix3.o\
     memory_budget.o\
     memory_recorder.o\
-    mymath.o\
     para_gemm.o\
     realarray.o\
     sph_bessel_rec_d1.o\
@@ -297,6 +298,7 @@ OBJS_ELECSTAT=elecstate.o\
     elecstate_exx.o\
     elecstate_print.o\
     elecstate_tools.o\
+    band_window.o\
     makov_payne.o\
     charge_moments.o\
     pcc_0d.o\
@@ -431,6 +433,7 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_exx_ace.o\
     op_pw_exx_fft.o\
     op_pw_exx_pot.o\
+    op_pw_exx_vel.o\
     exx_slab.o\
     hpsi_norm_op.o\
     op_pw_veff.o\
@@ -1039,10 +1042,12 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       exx_lri_interface.o\
       virtual_bands.o\
       exx_lri_scf.o\
+      exx_lri_ions.o\
       exx_distribution.o\
       symm_rotation.o\
       symm_rot_out.o\
       gaussian_abfs.o\
+      gaussian_abfs_strain.o\
       exx_lri_detail.o\
       exx_workspace.o\
       ri_util.o\

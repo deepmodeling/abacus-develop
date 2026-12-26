@@ -461,9 +461,14 @@ void ESolver_KS_PW<T, Device>::after_all_runners(BaseCell &basecell)
 
     ESolver_KS::after_all_runners(ucell);
 
+    const hamilt::OperatorEXXPW<T, Device> *op_exx = nullptr;
+    if (this->p_hamilt != nullptr && !exx_helper_.is_preconverging())
+    {
+        op_exx = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();
+    }
     ModuleIO::ctrl_runner_pw<T, Device>(
         ucell, this->pelec, this->pw_wfc, this->pw_rho, this->chr, this->kv, this->stp, this->sf, this->ppcell,
-        this->Pgrid, this->istep_, *this->inp_, GlobalV::ofs_running);
+        this->Pgrid, this->istep_, op_exx, *this->inp_, GlobalV::ofs_running);
 
     elecstate::teardown_estate_pw(this->pelec, this->vsep_cell);
 }

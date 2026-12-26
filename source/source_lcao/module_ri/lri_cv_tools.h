@@ -143,10 +143,15 @@ template <typename TA, typename Tcell, typename Tdata>
 extern std::map<int, std::map<int, std::map<Abfs::Vector3_Order<double>, std::array<RI::Tensor<Tdata>, 3>>>> get_dCVws(
     const UnitCell& ucell,
     const std::map<TA, std::map<std::pair<TA, std::array<Tcell, 3>>, std::array<RI::Tensor<Tdata>, 3>>>& dCVs);
+
+/// Weight each gradient by its original image displacement and fold periodic
+/// equivalents during assembly to reduce peak temporary tensor storage.
+/// @param period LibRI's repeat lengths in unit cells along the three lattice vectors.
 template <typename TA, typename TC, typename Tdata>
 extern std::array<std::array<std::map<TA, std::map<std::pair<TA, TC>, RI::Tensor<Tdata>>>, 3>, 3> cal_dMRs(
     const UnitCell& ucell,
-    const std::array<std::map<TA, std::map<std::pair<TA, TC>, RI::Tensor<Tdata>>>, 3>& dMs);
+    const std::array<std::map<TA, std::map<std::pair<TA, TC>, RI::Tensor<Tdata>>>, 3>& dMs,
+    const TC& period);
 
 using TC = std::array<int, 3>;
 using TAC = std::pair<int, TC>;
