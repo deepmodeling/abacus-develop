@@ -12,18 +12,26 @@ time-reversal-only and trivial space-group sampling. Use `symmetry -1` as the
 full-mesh reference. For non-Gamma calculations, use
 the per-q response paths described below.
 
-Non-Gamma `symmetry 1` now uses a per-q unitary little-group response list
-on an original uniform Monkhorst-Pack mesh. `symmetry 0` uses the same new
-NSCF/FFT response pipeline on the full list and is its direct numerical
-reference. If the selected operations cannot act on the k mesh, FFT grid
-or harmonic support, the response list is rebuilt as the actual full mesh
-before NSCF. A supplied IBZ list without its original uniform mesh remains
-rejected. Antiunitary k reduction and q-star response rotation are follow-ups.
+## Finite-q response
 
-`symmetry -1` retains the historical solver, state source and truncated
-rho basis. At low cutoff this need not match the new complete FFT response
-basis because some q-shifted harmonics can fall outside the GS sphere.
-Use `symmetry 0` for a full-list check with the same response support.
+All finite-q calculations use the complete response FFT basis on the existing
+real-space grid. The ground-state density sphere can omit shifted harmonics.
+Both k and k+q states are diagonalized in the final effective potential with
+the same NSCF tolerance, `min(1e-10, 0.1 * dfpt_lin_conv_thr)`. Both spectra
+must pass the insulating-gap check before any displacement is solved.
+This can change previous finite-q results for `symmetry -1`.
+
+- On a uniform Monkhorst-Pack mesh the displacements share one response
+  history. With `symmetry 1` the unitary little group can reduce the list
+  of k pairs. Incompatible k meshes, FFT grids or harmonic support trigger
+  a full-list fallback. Both `symmetry 0` and `symmetry -1` use all pairs.
+- An explicit `symmetry -1` list retains its original k coordinates, order
+  and weights. Each displacement converges separately. An IBZ list alone
+  cannot supply the original mesh required for `symmetry 0` or `1`.
+
+The driver restores the ground-state basis, wavefunctions, occupations and
+energies after each finite q, including a failed response. Gamma continues
+to use the original ground-state projectors.
 
 ## Gamma response
 

@@ -51,14 +51,9 @@ void ReadInput::item_output_basic()
         item.type = "Integer";
         item.description = "Output the charge density (only binary format, controlled by out_chg), wavefunction (controlled by out_wfc_pw) per out_freq_elec electronic iterations. Note that they are always output when converged or reach the maximum iterations scf_nmax."
                           "\n\nIn DFT+U calculations with out_freq_ion > 0 and out_occ_mat = 1, this parameter also selects the electronic iterations recorded as separate sections inside occ_matg{geom_step}.txt (the converged or final electronic step is recorded regardless of this parameter).";
-        item.default_value = "scf_nmax";
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "scf_nmax");
+        item.default_rule.automatic = InputDefault::Automatic::NonPositive;
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.out_freq_elec <= 0)
-            {
-                para.input.out_freq_elec = para.input.scf_nmax;
-            }
-        };
         read_sync_int(input.out_freq_elec);
         this->add_item(item);
     }

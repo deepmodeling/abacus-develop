@@ -9,18 +9,37 @@ if(ENABLE_LCAO)
   # interface target instead.
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
-  addtest(TARGET MODULE_RI_exx_spin_pair LIBS module_ri_libri_usage
-          SOURCES test_exx_spin_pair.cpp)
-  addtest(TARGET MODULE_RI_exx_distribution
-          LIBS base parameter device module_ri_libri_usage
-          SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
-                  ../../../source_base/test/mpi_test_main.cpp)
+  addtest(
+    TARGET MODULE_RI_exx_spin_pair
+    LIBS module_ri_libri_usage
+    SOURCES test_exx_spin_pair.cpp)
+  addtest(
+    TARGET MODULE_RI_exx_distribution
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
+            ../../../source_base/test/mpi_test_main.cpp)
   if(MPIEXEC_EXECUTABLE)
-    add_test(NAME MODULE_RI_exx_distribution_mpi
-             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4
-                     ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
+    add_test(
+      NAME MODULE_RI_exx_distribution_mpi
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
     set_tests_properties(MODULE_RI_exx_distribution_mpi PROPERTIES PROCESSORS 4)
   endif()
+  addtest(
+    TARGET MODULE_RI_lri_cv_tools
+    LIBS base
+         parameter
+         device
+         cell
+         domain_decomposition
+         neighbor
+         symmetry
+         module_ri_libri_usage
+    SOURCES test_lri_cv_tools.cpp
+            ../../../source_cell/module_neighlist/neighbor_search.cpp
+            ../../../source_cell/module_neighlist/bin_manager.cpp
+            ../../../source_cell/module_neighlist/page_allocator.cpp)
   addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage
@@ -33,8 +52,8 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_workspace
     LIBS base parameter device module_ri_libri_usage ${math_libs}
-    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp ../lri_cv.cpp
-            ../../../source_basis/module_ao/orb_atomic_lm.cpp)
+    SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp
+            ../lri_cv.cpp ../../../source_basis/module_ao/orb_atomic_lm.cpp)
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out
   # of this focused geometry-sharing test.
   target_compile_options(MODULE_RI_exx_workspace PRIVATE -ffunction-sections
@@ -49,6 +68,8 @@ if(ENABLE_LCAO)
             ../ewald_mpi_utils.cpp
             ../ewald_vq_tail_multipole.cpp
             ../gaussian_abfs.cpp
+            ../gaussian_abfs_strain.cpp
+            ../singular_value.cpp
             ../lri_cv.cpp
             ../lri_cv_tools.cpp
             ../matrix_orbs11.cpp
@@ -72,13 +93,17 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_exx_lri
     LIBS base parameter device module_ri_libri_usage
-    SOURCES test_exx_lri.cpp ../exx_lri_detail.cpp ../lri_cv.cpp
+    SOURCES test_exx_lri.cpp
+            ../exx_lri_detail.cpp
+            ../lri_cv.cpp
             ../../../source_basis/module_ao/orb_atomic_lm.cpp
             ../../../source_cell/test/support/mock_unitcell.cpp
-            ../../../source_cell/magnetism.cpp ../../../source_cell/atom_spec.cpp
-            ../../../source_cell/atom_pseudo.cpp ../../../source_cell/pseudo.cpp)
+            ../../../source_cell/magnetism.cpp
+            ../../../source_cell/atom_spec.cpp
+            ../../../source_cell/atom_pseudo.cpp
+            ../../../source_cell/pseudo.cpp)
   target_compile_options(MODULE_RI_exx_lri PRIVATE -ffunction-sections
-                                                    -fdata-sections)
+                                                   -fdata-sections)
   target_link_options(MODULE_RI_exx_lri PRIVATE -Wl,--gc-sections)
   addtest(
     TARGET MODULE_RI_ri_util

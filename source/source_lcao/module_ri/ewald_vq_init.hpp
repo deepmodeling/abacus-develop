@@ -20,7 +20,7 @@
 #include "singular_value.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_base/element_basis_index.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -196,7 +196,8 @@ template<typename Tdata>
 Ewald_Vq<Tdata>::~Ewald_Vq(){}
 
 template <typename Tdata>
-double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list, const double& qdiv)
+double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list,
+                                        const double& qdiv, Gaussian_Abfs::Strain* dchi)
 {
     ModuleBase::TITLE("Ewald_Vq", "get_singular_chi");
     ModuleBase::timer::start("Ewald_Vq", "get_singular_chi");
@@ -206,11 +207,11 @@ double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vecto
     {
         if(param.at("singularity_correction") == "carrier")
         {
-            chi = Singular_Value::cal_carrier(ucell, this->kvec_c, qdiv, 100, 30, 1e-6, 3);
+            chi = Singular_Value::cal_carrier(ucell, this->kvec_c, qdiv, 100, 30, 1e-6, 3, dchi);
         }
         else if(param.at("singularity_correction") == "massidda")
         {
-            chi = Singular_Value::cal_massidda(ucell, this->nmp, qdiv, 1, 5, 1e-4);
+            chi = Singular_Value::cal_massidda(ucell, this->nmp, qdiv, 1, 5, 1e-4, dchi);
         }
         else
         {            

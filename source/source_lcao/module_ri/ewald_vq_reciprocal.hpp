@@ -220,6 +220,15 @@ auto Ewald_Vq<Tdata>::cal_dVq(const UnitCell& ucell,
                                     this->list_A0,
                                     this->list_A1,
                                     dVs_in); //{ia0, {ia1, R}}
+    GradientWaves waves = gradient_waves(ucell, chi, dVs_minus_gauss);
+    ModuleBase::timer::end("Ewald_Vq", "cal_dVq");
+    return waves;
+}
+
+template <typename Tdata>
+typename Ewald_Vq<Tdata>::GradientWaves Ewald_Vq<Tdata>::gradient_waves(
+    const UnitCell& ucell, double chi, Gradients& dVs_minus_gauss)
+{
     const T_func_DPcal_Vq_dVq_minus_gauss<std::array<RI::Tensor<std::complex<double>>, Ndim>,
                                           std::array<RI::Tensor<Tdata>, Ndim>>
         func_cal_dVq_minus_gauss = std::bind(&Ewald_Vq<Tdata>::cal_dVq_minus_gauss,
@@ -237,15 +246,8 @@ auto Ewald_Vq<Tdata>::cal_dVq(const UnitCell& ucell,
                     chi,
                     std::placeholders::_1);
 
-    auto dVq = this->set_Vq_dVq(ucell,
-                                this->list_A0_pair_k,
-                                this->list_A1_pair_k,
-                                dVs_minus_gauss,
-                                func_cal_dVq_minus_gauss,
-                                func_cal_dVq_gauss); //{ia0, ia1}
-
-    ModuleBase::timer::end("Ewald_Vq", "cal_dVq");
-    return dVq;
+    return set_Vq_dVq(ucell, list_A0_pair_k, list_A1_pair_k, dVs_minus_gauss,
+                      func_cal_dVq_minus_gauss, func_cal_dVq_gauss);
 }
 
 template <typename Tdata>

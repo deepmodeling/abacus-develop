@@ -432,6 +432,13 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "bndpar > 1 requires esolver_type=sdft or ks_solver=bpcg");
             }
+            if (para.input.bndpar > 1 && para.input.cal_cond && para.input.esolver_type == "ksdft"
+                && para.input.basis_type == "pw")
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput",
+                    "cal_cond with esolver_type=ksdft does not support bndpar > 1; please set bndpar = 1");
+            }
             if (GlobalV::NPROC % para.input.bndpar != 0)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "The number of processors can not be divided by bndpar");

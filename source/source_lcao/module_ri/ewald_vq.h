@@ -66,7 +66,9 @@ class Ewald_Vq
 
     void init_ions(const UnitCell& ucell, const TC& period_Vs_NAO, const ExxDistribution::Lists& partition);
 
-    double get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list, const double& qdiv);
+    /// Optionally differentiate the singularity correction at fixed fractional k.
+    double get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list,
+                            const double& qdiv, Gaussian_Abfs::Strain* dchi);
 
     inline std::map<TA, std::map<TAK, RI::Tensor<std::complex<double>>>> cal_Vq(
         const UnitCell& ucell,
@@ -85,7 +87,18 @@ class Ewald_Vq
         const double& chi,
         std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>& dVs_in);
 
+    using Gradients = std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>;
+    using StrainColumns = std::array<Gradients, Ndim>;
+    /// Compute force and optional strain derivatives from a single short-range subtraction.
+    Gradients derivatives(const UnitCell& ucell, double chi, Gradients& bare,
+                          const Gaussian_Abfs::Strain& dchi, StrainColumns* strain);
+
   private:
+    using GradientWaves = std::map<TA, std::map<TAK, std::array<RI::Tensor<std::complex<double>>, Ndim>>>;
+    GradientWaves gradient_waves(const UnitCell& ucell, double chi, Gradients& residual);
+    Gradients strain_column(const UnitCell& ucell, double chi, const Gaussian_Abfs::Strain& dchi,
+                            size_t b, const Gradients& residual);
+
     // The derivative of the bare blocks is only available inside the range of
     // the bare products, so the adaptive modes cannot be used for derivatives.
     void require_fixed_realspace_range_for_derivatives(const std::string& name) const

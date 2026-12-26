@@ -15,7 +15,7 @@
 
 #include "lri_cv_tools.h"
 #include "source_base/global_variable.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_io/module_parameter/parameter.h"
@@ -173,6 +173,28 @@ auto Gaussian_Abfs::get_dVq(const int& lp_max,
 
     ModuleBase::timer::end("Gaussian_Abfs", "get_dVq");
     return res;
+}
+
+std::array<RI::Tensor<std::complex<double>>, 3> Gaussian_Abfs::strain_Vq(
+    int lp, int lq, size_t ik, double chi, const Strain& dchi, size_t b,
+    const ModuleBase::Vector3<double>& tau, const ModuleBase::realArray& gaunt)
+{
+    using Column = std::array<RI::Tensor<std::complex<double>>, 3>;
+    const T_func_DPcal_lattice_sum<ComplexGradient> strain =
+        [&](double power, double exponent, bool exclude_gamma, int lmax) {
+            std::vector<ComplexGradient> sum = strain_sum(ik, b, power, exponent, exclude_gamma, lmax, tau);
+            if (exclude_gamma)
+            {
+                const double y00 = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
+                for (size_t a = 0; a < 3; ++a)
+                {
+                    sum[0][a] += y00 * dchi[a][b];
+                }
+                sum[0][b] -= y00 * (chi - exponent);
+            }
+            return sum;
+        };
+    return DPcal_Vq_dVq<Column>(omega, lp, lq, ik, chi, tau, gaunt, strain);
 }
 
 template <typename Tout, typename Tin>
