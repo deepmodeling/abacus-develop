@@ -1,5 +1,8 @@
 # PW DFPT symmetry
 
+Build with `-DENABLE_LIBXC=ON` for analytic LDA and GGA response at Gamma
+and finite q. A build without Libxc rejects PW DFPT before ground-state setup.
+
 The response implementation currently supports single-rank, nonmagnetic,
 insulating NC-pseudopotential calculations. It rejects an unconverged GS SCF
 endpoint and an occupied/empty degeneracy or inversion, including a degenerate
@@ -117,8 +120,7 @@ the analytic GGA kernel accepts that basis explicitly while retaining its
 GS kernel fields. Gamma continues to use the original GS basis and band
 ordering. The `si_q_unitary` regression at the Si L point compares the
 four representative response pairs with an independent eight-pair solve
-using `symmetry 0`. Analytic GGA requires Libxc. The existing amplitude
-finite-difference fallback supports LDA.
+using `symmetry 0`.
 
 Each finite-q NSCF solve retains up to the requested ground-state band
 count within the actual basis capacity. All occupied states must fit.

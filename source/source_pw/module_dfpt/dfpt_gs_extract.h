@@ -6,6 +6,7 @@
 #include "source_estate/module_charge/charge.h"
 #include "source_pw/module_dfpt/dfpt_rho.h"
 
+#include <memory>
 #include <vector>
 
 namespace ModuleDFPT
@@ -20,23 +21,8 @@ std::vector<double> extract_veff_smooth(const ModuleBase::matrix &veff_smooth, i
 /// type when the response channels are not implemented.
 void validate_xc_functional(const UnitCell &ucell);
 
-/// Build the first-order XC kernel around the converged ground-state
-/// density. With libxc this is the analytic kernel (second derivatives
-/// in the dgradcorr form); the linearization point is valence plus the
-/// nonlinear core correction density (the same density PotXC_FDM adds
-/// the core to). Returns null without libxc: the ESolver layer then
-/// constructs its finite-difference kernel directly. The caller owns
-/// the returned pointer.
-XC_First_Order *build_xc_first_order(
-    const UnitCell &ucell,
-    const Charge &charge,
-    ModulePW::PW_Basis &rho_basis,
-    int nspin,
-    bool domag,
-    bool domag_z,
-    int gga_grad,
-    bool out_elf,
-    double test_charge);
+/// Linearize the XC potential at the converged valence plus core density.
+std::unique_ptr<XC_First_Order> build_xc_kernel(const Charge &charge, ModulePW::PW_Basis &rho_basis);
 
 /// Evaluate the ground-state XC potential on the rho grid (the same
 /// density the first-order kernel linearizes around) when some species
