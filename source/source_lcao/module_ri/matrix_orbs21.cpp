@@ -20,6 +20,7 @@ void Matrix_Orbs21::init(
     ModuleBase::TITLE("Matrix_Orbs21", "init");
     ModuleBase::timer::start("Matrix_Orbs21", "init");
     this->lat0 = &ucell.lat0;
+    center2_orb21_s.clear();
 
     const int Lmax = std::max({
         Exx_Abfs::Construct_Orbs::get_Lmax(orb_A1) + Exx_Abfs::Construct_Orbs::get_Lmax(orb_A2),
@@ -42,15 +43,7 @@ void Matrix_Orbs21::init(
     const double rmax
         = std::min({Exx_Abfs::Construct_Orbs::get_Rmax(orb_A1), Exx_Abfs::Construct_Orbs::get_Rmax(orb_A2)})
         + Exx_Abfs::Construct_Orbs::get_Rmax(orb_B);
-   // The radial tables of the orbital pairs are read up to
-   // Center2_Orb::get_rmesh, so the Bessel table must have that length.
-   const int Rmesh = Center2_Orb::get_bessel_table_length(rmax, dr);
-    Center2_Orb::init_Table_Spherical_Bessel(Lmax_used,
-                                             dr,
-                                             dk,
-                                             kmesh,
-                                             Rmesh,
-                                             psb_);
+    bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
 
     assert(orb_A1.size() == orb_A2.size());
     for (size_t TA = 0; TA != orb_A1.size(); ++TA) {
@@ -68,54 +61,11 @@ void Matrix_Orbs21::init(
                                                 orb_A1[TA][LA1][NA1],
                                                 orb_A2[TA][LA2][NA2],
                                                 orb_B[TB][LB][NB],
-                                                psb_,
+                                                bessel_table_,
                                                 *this->MGT)));
     }}}}}}}}
     ModuleBase::timer::end("Matrix_Orbs21", "init");
 }
-
-/*
-void Matrix_Orbs21::init_radial(const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& orb_A1,
-                                const LCAO_Orbitals& orb_A2,
-                                const LCAO_Orbitals& orb_B)
-{
-    ModuleBase::TITLE("Matrix_Orbs21", "init_radial");
-    ModuleBase::timer::start("Matrix_Orbs21", "init_radial");
-    assert(orb_A1.size() == orb_A2.get_ntype());
-    for (size_t TA = 0; TA != orb_A1.size(); ++TA)
-    {
-        for (size_t TB = 0; TB != orb_B.get_ntype(); ++TB)
-        {
-            for (int LA1 = 0; LA1 != orb_A1[TA].size(); ++LA1)
-            {
-                for (size_t NA1 = 0; NA1 != orb_A1[TA][LA1].size(); ++NA1)
-                {
-                    for (int LA2 = 0; LA2 <= orb_A2.Phi[TA].getLmax(); ++LA2)
-                    {
-                        for (size_t NA2 = 0; NA2 != orb_A2.Phi[TA].getNchi(LA2); ++NA2)
-                        {
-                            for (int LB = 0; LB <= orb_B.Phi[TB].getLmax(); ++LB)
-                            {
-                                for (size_t NB = 0; NB != orb_B.Phi[TB].getNchi(LB); ++NB)
-                                {
-                                    center2_orb21_s[TA][TB][LA1][NA1][LA2][NA2][LB].insert(
-                                        std::make_pair(NB,
-                                                       Center2_Orb::Orb21(orb_A1[TA][LA1][NA1],
-                                                                          orb_A2.Phi[TA].PhiLN(LA2, NA2),
-                                                                          orb_B.Phi[TB].PhiLN(LB, NB),
-                                                                          psb_,
-                                                                          *this->MGT)));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    ModuleBase::timer::end("Matrix_Orbs21", "init_radial");
-}
-*/
 
 void Matrix_Orbs21::init_radial_table() { this->init_radial_table(false); }
 
@@ -177,7 +127,7 @@ void Matrix_Orbs21::init_radial_table(const std::map<size_t, std::map<size_t, st
                 std::set<size_t> radials;
                 for (const double& R: RsB.second)
                 {
-                    const double position = R * lat0 / lcao_dr_;
+                    const double position = R * lat0 / bessel_table_.dr;
                     const size_t iq = static_cast<size_t>(position);
                     for (size_t i = 0; i != 4; ++i)
                     {
