@@ -315,24 +315,6 @@ TYPED_TEST(HegvdOutputTest, StandardHeevdAndHeevxMatchProblem)
                                          - static_cast<double>(host_w_heevd.data<Real>()[i]));
             EXPECT_LT(diff, tolerance * (norm_a + 1.0));
         }
-
-#ifdef __ROCM
-        // ROCm stages into n-sized buffers internally so compact neig outputs cannot overflow.
-        if (std::is_same<Device, DEVICE_GPU>::value)
-        {
-            Tensor compact_w(DataTypeToEnum<Real>::value, TensorShape({neig}));
-            compact_w.zero();
-            Tensor dev_compact_w = compact_w.to_device<Device>();
-            Tensor compact_v(DataTypeToEnum<T>::value, TensorShape({lda * neig}));
-            compact_v.zero();
-            Tensor dev_compact_v = compact_v.to_device<Device>();
-            heevx_solve(n, lda, a_heevx.data<T>(), neig, dev_compact_w.data<Real>(), dev_compact_v.data<T>());
-            const Tensor host_compact_w = dev_compact_w.to_device<DEVICE_CPU>();
-            const Tensor host_compact_v = dev_compact_v.to_device<DEVICE_CPU>();
-            check_standard_eigenpairs(
-                original_a, n, lda, neig, host_compact_w.data<Real>(), host_compact_v.data<T>(), norm_a, tolerance);
-        }
-#endif
     }
 }
 } // namespace

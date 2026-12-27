@@ -3,7 +3,6 @@
 
 #include <base/macros/rocm.h>
 
-#include <cstddef>
 #include <hip/hip_runtime.h>
 #include <hipblas/hipblas.h>
 #include <hipsolver/hipsolver.h>
@@ -14,69 +13,12 @@
 namespace container {
 namespace hipSolverConnector {
 
-struct HipDeleter
-{
-    void operator()(void* ptr) const noexcept
-    {
-        if (ptr != nullptr)
-        {
-            hipFree(ptr);
-        }
-    }
+struct HipDeleter {
+    void operator()(void* ptr) const { hipFree(ptr); }
 };
 
 template <typename T>
 using unique_hip_ptr = std::unique_ptr<T, HipDeleter>;
-
-static inline hipsolverEigRange_t hipsolver_eig_range(const char& range)
-{
-    if (range == 'A' || range == 'a')
-    {
-        return HIPSOLVER_EIG_RANGE_ALL;
-    }
-    if (range == 'V' || range == 'v')
-    {
-        return HIPSOLVER_EIG_RANGE_V;
-    }
-    if (range == 'I' || range == 'i')
-    {
-        return HIPSOLVER_EIG_RANGE_I;
-    }
-    throw std::runtime_error("hipsolver_eig_range: unknown range");
-}
-
-template <typename WorkT, typename BufferFn, typename SolveFn>
-static inline void run_solver_with_workspace(BufferFn buffer_fn, SolveFn solve_fn, const char* label)
-{
-    int lwork = 0;
-    int h_info = 0;
-    int* raw_d_info = nullptr;
-    const hipError_t info_alloc = hipMalloc(reinterpret_cast<void**>(&raw_d_info), sizeof(int));
-    hipErrcheck(info_alloc);
-    const unique_hip_ptr<int> d_info(raw_d_info);
-
-    const hipsolverStatus_t buf_status = buffer_fn(&lwork);
-    hipsolverErrcheck(buf_status);
-
-    WorkT* raw_d_work = nullptr;
-    if (lwork > 0)
-    {
-        const size_t work_bytes = sizeof(WorkT) * static_cast<size_t>(lwork);
-        const hipError_t work_alloc = hipMalloc(reinterpret_cast<void**>(&raw_d_work), work_bytes);
-        hipErrcheck(work_alloc);
-    }
-    const unique_hip_ptr<WorkT> d_work(raw_d_work);
-
-    const hipsolverStatus_t solve_status = solve_fn(d_work.get(), lwork, d_info.get());
-    hipsolverErrcheck(solve_status);
-
-    const hipError_t copy_status = hipMemcpy(&h_info, d_info.get(), sizeof(int), hipMemcpyDeviceToHost);
-    hipErrcheck(copy_status);
-    if (h_info != 0)
-    {
-        throw std::runtime_error(std::string(label) + " failed with info = " + std::to_string(h_info));
-    }
-}
 
 template <typename T>
 static inline
@@ -198,104 +140,232 @@ void potrf (hipsolverHandle_t& hipsolver_handle, const char& uplo, const int& n,
 }
 
 
-static inline void heevd(hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo,
-                         const int& n, float* A, const int& lda, float* W)
+static inline
+void heevd (hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo, const int& n, float* A, const int& lda, float * W)
 {
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
-    run_solver_with_workspace<float>(
-        [&](int* lwork) { return hipsolverDnSsyevd_bufferSize(hipsolver_handle, jobz_mode, uplo_mode, n, A, lda, W, lwork); },
-        [&](float* d_work, int lwork, int* d_info) { return hipsolverDnSsyevd(hipsolver_handle, jobz_mode, uplo_mode, n, A, lda, W, d_work, lwork, d_info); },
-        "heevd (float)");
+    // prepare some values for hipsolverDnZhegvd_bufferSize
+    int lwork  = 0; 
+    int h_info = 0; 
+    int*   d_info = nullptr;
+    float* d_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&d_info, sizeof(int)));
+
+    // calculate the sizes needed for pre-allocated buffer.
+    hipsolverErrcheck(hipsolverDnSsyevd_bufferSize(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo), 
+                                n, A, lda, W, &lwork));
+    // allocate memery
+    hipErrcheck(hipMalloc((void**)&d_work, sizeof(float) * lwork));
+    // compute eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnSsyevd(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo),
+                                n, A, lda, W, d_work, lwork, d_info));
+
+    hipErrcheck(hipMemcpy(&h_info, d_info, sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevd: failed to invert matrix");
+    }
+    hipErrcheck(hipFree(d_info));
+    hipErrcheck(hipFree(d_work));
+}
+static inline
+void heevd (hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo, const int& n, double* A, const int& lda, double * W)
+{
+    // prepare some values for hipsolverDnZhegvd_bufferSize
+    int lwork  = 0; 
+    int h_info = 0; 
+    int*    d_info = nullptr;
+    double* d_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&d_info, sizeof(int)));
+
+    // calculate the sizes needed for pre-allocated buffer.
+    hipsolverErrcheck(hipsolverDnDsyevd_bufferSize(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo), 
+                                n, A, lda, W, &lwork));
+    // allocate memery
+    hipErrcheck(hipMalloc((void**)&d_work, sizeof(double) * lwork));
+    // compute eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnDsyevd(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo),
+                                n, A, lda, W, d_work, lwork, d_info));
+
+    hipErrcheck(hipMemcpy(&h_info, d_info, sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevd: failed to invert matrix");
+    }
+    hipErrcheck(hipFree(d_info));
+    hipErrcheck(hipFree(d_work));
+}
+static inline
+void heevd (hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo, const int& n, std::complex<float>* A, const int& lda, float * W)
+{
+    // prepare some values for hipsolverDnZhegvd_bufferSize
+    int lwork  = 0; 
+    int h_info = 0; 
+    int*    d_info = nullptr;
+    hipFloatComplex* d_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&d_info, sizeof(int)));
+
+    // calculate the sizes needed for pre-allocated buffer.
+    hipsolverErrcheck(hipsolverDnCheevd_bufferSize(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo), 
+                                n, reinterpret_cast<hipFloatComplex*>(A), lda, W, &lwork));
+    // allocate memery
+    hipErrcheck(hipMalloc((void**)&d_work, sizeof(hipFloatComplex) * lwork));
+    // compute eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnCheevd(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo),
+                                n, reinterpret_cast<hipFloatComplex*>(A), lda, W, d_work, lwork, d_info));
+
+    hipErrcheck(hipMemcpy(&h_info, d_info, sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevd: failed to invert matrix");
+    }
+    hipErrcheck(hipFree(d_info));
+    hipErrcheck(hipFree(d_work));
+}
+static inline
+void heevd (hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo, const int& n, std::complex<double>* A, const int& lda, double* W)
+{
+    // prepare some values for hipsolverDnZhegvd_bufferSize
+    int lwork  = 0; 
+    int h_info = 0; 
+    int*    d_info = nullptr;
+    hipDoubleComplex* d_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&d_info, sizeof(int)));
+
+    // calculate the sizes needed for pre-allocated buffer.
+    hipsolverErrcheck(hipsolverDnZheevd_bufferSize(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo), 
+                                n, reinterpret_cast<hipDoubleComplex*>(A), lda, W, &lwork));
+    // allocate memery
+    hipErrcheck(hipMalloc((void**)&d_work, sizeof(hipDoubleComplex) * lwork));
+    // compute eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnZheevd(hipsolver_handle, hipblas_eig_mode(jobz), hipsolver_fill_mode(uplo),
+                                n, reinterpret_cast<hipDoubleComplex*>(A), lda, W, d_work, lwork, d_info));
+
+    hipErrcheck(hipMemcpy(&h_info, d_info, sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevd: failed to invert matrix");
+    }
+    hipErrcheck(hipFree(d_info));
+    hipErrcheck(hipFree(d_work));
 }
 
-static inline void heevd(hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo,
-                         const int& n, double* A, const int& lda, double* W)
+static inline
+void heevdx (hipsolverHandle_t& hipsolver_handle, const int n, const int lda, float* d_A,
+             const char jobz, const char uplo, const char range, const int il, const int iu,
+             const float vl, const float vu, float* d_eigen_val, int* h_meig)
 {
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
-    run_solver_with_workspace<double>(
-        [&](int* lwork) { return hipsolverDnDsyevd_bufferSize(hipsolver_handle, jobz_mode, uplo_mode, n, A, lda, W, lwork); },
-        [&](double* d_work, int lwork, int* d_info) { return hipsolverDnDsyevd(hipsolver_handle, jobz_mode, uplo_mode, n, A, lda, W, d_work, lwork, d_info); },
-        "heevd (double)");
-}
+    const hipsolverEigMode_t jobz_t = hipblas_eig_mode(jobz);
+    const hipsolverEigRange_t range_t = hipsolver_eig_range(range);
+    const hipsolverFillMode_t uplo_t = hipsolver_fill_mode(uplo);
 
-static inline void heevd(hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo,
-                         const int& n, std::complex<float>* A, const int& lda, float* W)
-{
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
-    hipFloatComplex* a_dev = reinterpret_cast<hipFloatComplex*>(A);
-    run_solver_with_workspace<hipFloatComplex>(
-        [&](int* lwork) { return hipsolverDnCheevd_bufferSize(hipsolver_handle, jobz_mode, uplo_mode, n, a_dev, lda, W, lwork); },
-        [&](hipFloatComplex* d_work, int lwork, int* d_info) { return hipsolverDnCheevd(hipsolver_handle, jobz_mode, uplo_mode, n, a_dev, lda, W, d_work, lwork, d_info); },
-        "heevd (complex<float>)");
-}
+    // calculate the size of the workspace.
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnSsyevdx_bufferSize(hipsolver_handle, jobz_t, range_t, uplo_t, n, d_A, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, &lwork));
+    // allocate memory
+    int* raw_info = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_info, sizeof(int)));
+    const unique_hip_ptr<int> d_info(raw_info);
+    float* raw_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_work, sizeof(float) * lwork));
+    const unique_hip_ptr<float> d_work(raw_work);
+    // compute the selected eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnSsyevdx(hipsolver_handle, jobz_t, range_t, uplo_t, n, d_A, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, d_work.get(), lwork, d_info.get()));
 
-static inline void heevd(hipsolverHandle_t& hipsolver_handle, const char& jobz, const char& uplo,
-                         const int& n, std::complex<double>* A, const int& lda, double* W)
-{
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
-    hipDoubleComplex* a_dev = reinterpret_cast<hipDoubleComplex*>(A);
-    run_solver_with_workspace<hipDoubleComplex>(
-        [&](int* lwork) { return hipsolverDnZheevd_bufferSize(hipsolver_handle, jobz_mode, uplo_mode, n, a_dev, lda, W, lwork); },
-        [&](hipDoubleComplex* d_work, int lwork, int* d_info) { return hipsolverDnZheevd(hipsolver_handle, jobz_mode, uplo_mode, n, a_dev, lda, W, d_work, lwork, d_info); },
-        "heevd (complex<double>)");
+    int h_info = 0;
+    hipErrcheck(hipMemcpy(&h_info, d_info.get(), sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevdx (float) failed with info = " + std::to_string(h_info));
+    }
 }
-
-static inline void heevdx(hipsolverHandle_t& hipsolver_handle, const int n, const int lda, float* d_A,
-                          const char jobz, const char uplo, const char range, const int il, const int iu,
-                          const float vl, const float vu, float* d_eigen_val, int* h_meig)
+static inline
+void heevdx (hipsolverHandle_t& hipsolver_handle, const int n, const int lda, double* d_A,
+             const char jobz, const char uplo, const char range, const int il, const int iu,
+             const double vl, const double vu, double* d_eigen_val, int* h_meig)
 {
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverEigRange_t range_mode = hipsolver_eig_range(range);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
-    run_solver_with_workspace<float>(
-        [&](int* lwork) { return hipsolverDnSsyevdx_bufferSize(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, d_A, lda, vl, vu, il, iu, h_meig, d_eigen_val, lwork); },
-        [&](float* d_work, int lwork, int* d_info) { return hipsolverDnSsyevdx(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, d_A, lda, vl, vu, il, iu, h_meig, d_eigen_val, d_work, lwork, d_info); },
-        "heevdx (float)");
+    const hipsolverEigMode_t jobz_t = hipblas_eig_mode(jobz);
+    const hipsolverEigRange_t range_t = hipsolver_eig_range(range);
+    const hipsolverFillMode_t uplo_t = hipsolver_fill_mode(uplo);
+
+    // calculate the size of the workspace.
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnDsyevdx_bufferSize(hipsolver_handle, jobz_t, range_t, uplo_t, n, d_A, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, &lwork));
+    // allocate memory
+    int* raw_info = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_info, sizeof(int)));
+    const unique_hip_ptr<int> d_info(raw_info);
+    double* raw_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_work, sizeof(double) * lwork));
+    const unique_hip_ptr<double> d_work(raw_work);
+    // compute the selected eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnDsyevdx(hipsolver_handle, jobz_t, range_t, uplo_t, n, d_A, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, d_work.get(), lwork, d_info.get()));
+
+    int h_info = 0;
+    hipErrcheck(hipMemcpy(&h_info, d_info.get(), sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevdx (double) failed with info = " + std::to_string(h_info));
+    }
 }
-
-static inline void heevdx(hipsolverHandle_t& hipsolver_handle, const int n, const int lda, double* d_A,
-                          const char jobz, const char uplo, const char range, const int il, const int iu,
-                          const double vl, const double vu, double* d_eigen_val, int* h_meig)
+static inline
+void heevdx (hipsolverHandle_t& hipsolver_handle, const int n, const int lda, std::complex<float>* d_A,
+             const char jobz, const char uplo, const char range, const int il, const int iu,
+             const float vl, const float vu, float* d_eigen_val, int* h_meig)
 {
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverEigRange_t range_mode = hipsolver_eig_range(range);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
-    run_solver_with_workspace<double>(
-        [&](int* lwork) { return hipsolverDnDsyevdx_bufferSize(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, d_A, lda, vl, vu, il, iu, h_meig, d_eigen_val, lwork); },
-        [&](double* d_work, int lwork, int* d_info) { return hipsolverDnDsyevdx(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, d_A, lda, vl, vu, il, iu, h_meig, d_eigen_val, d_work, lwork, d_info); },
-        "heevdx (double)");
-}
-
-static inline void heevdx(hipsolverHandle_t& hipsolver_handle, const int n, const int lda, std::complex<float>* d_A,
-                          const char jobz, const char uplo, const char range, const int il, const int iu,
-                          const float vl, const float vu, float* d_eigen_val, int* h_meig)
-{
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverEigRange_t range_mode = hipsolver_eig_range(range);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
+    const hipsolverEigMode_t jobz_t = hipblas_eig_mode(jobz);
+    const hipsolverEigRange_t range_t = hipsolver_eig_range(range);
+    const hipsolverFillMode_t uplo_t = hipsolver_fill_mode(uplo);
     hipFloatComplex* a_dev = reinterpret_cast<hipFloatComplex*>(d_A);
-    run_solver_with_workspace<hipFloatComplex>(
-        [&](int* lwork) { return hipsolverDnCheevdx_bufferSize(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, a_dev, lda, vl, vu, il, iu, h_meig, d_eigen_val, lwork); },
-        [&](hipFloatComplex* d_work, int lwork, int* d_info) { return hipsolverDnCheevdx(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, a_dev, lda, vl, vu, il, iu, h_meig, d_eigen_val, d_work, lwork, d_info); },
-        "heevdx (complex<float>)");
-}
 
-static inline void heevdx(hipsolverHandle_t& hipsolver_handle, const int n, const int lda, std::complex<double>* d_A,
-                          const char jobz, const char uplo, const char range, const int il, const int iu,
-                          const double vl, const double vu, double* d_eigen_val, int* h_meig)
+    // calculate the size of the workspace.
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnCheevdx_bufferSize(hipsolver_handle, jobz_t, range_t, uplo_t, n, a_dev, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, &lwork));
+    // allocate memory
+    int* raw_info = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_info, sizeof(int)));
+    const unique_hip_ptr<int> d_info(raw_info);
+    hipFloatComplex* raw_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_work, sizeof(hipFloatComplex) * lwork));
+    const unique_hip_ptr<hipFloatComplex> d_work(raw_work);
+    // compute the selected eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnCheevdx(hipsolver_handle, jobz_t, range_t, uplo_t, n, a_dev, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, d_work.get(), lwork, d_info.get()));
+
+    int h_info = 0;
+    hipErrcheck(hipMemcpy(&h_info, d_info.get(), sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevdx (complex<float>) failed with info = " + std::to_string(h_info));
+    }
+}
+static inline
+void heevdx (hipsolverHandle_t& hipsolver_handle, const int n, const int lda, std::complex<double>* d_A,
+             const char jobz, const char uplo, const char range, const int il, const int iu,
+             const double vl, const double vu, double* d_eigen_val, int* h_meig)
 {
-    const hipsolverEigMode_t jobz_mode = hipblas_eig_mode(jobz);
-    const hipsolverEigRange_t range_mode = hipsolver_eig_range(range);
-    const hipsolverFillMode_t uplo_mode = hipsolver_fill_mode(uplo);
+    const hipsolverEigMode_t jobz_t = hipblas_eig_mode(jobz);
+    const hipsolverEigRange_t range_t = hipsolver_eig_range(range);
+    const hipsolverFillMode_t uplo_t = hipsolver_fill_mode(uplo);
     hipDoubleComplex* a_dev = reinterpret_cast<hipDoubleComplex*>(d_A);
-    run_solver_with_workspace<hipDoubleComplex>(
-        [&](int* lwork) { return hipsolverDnZheevdx_bufferSize(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, a_dev, lda, vl, vu, il, iu, h_meig, d_eigen_val, lwork); },
-        [&](hipDoubleComplex* d_work, int lwork, int* d_info) { return hipsolverDnZheevdx(hipsolver_handle, jobz_mode, range_mode, uplo_mode, n, a_dev, lda, vl, vu, il, iu, h_meig, d_eigen_val, d_work, lwork, d_info); },
-        "heevdx (complex<double>)");
+
+    // calculate the size of the workspace.
+    int lwork = 0;
+    hipsolverErrcheck(hipsolverDnZheevdx_bufferSize(hipsolver_handle, jobz_t, range_t, uplo_t, n, a_dev, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, &lwork));
+    // allocate memory
+    int* raw_info = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_info, sizeof(int)));
+    const unique_hip_ptr<int> d_info(raw_info);
+    hipDoubleComplex* raw_work = nullptr;
+    hipErrcheck(hipMalloc((void**)&raw_work, sizeof(hipDoubleComplex) * lwork));
+    const unique_hip_ptr<hipDoubleComplex> d_work(raw_work);
+    // compute the selected eigenvalues and eigenvectors.
+    hipsolverErrcheck(hipsolverDnZheevdx(hipsolver_handle, jobz_t, range_t, uplo_t, n, a_dev, lda,
+                                vl, vu, il, iu, h_meig, d_eigen_val, d_work.get(), lwork, d_info.get()));
+
+    int h_info = 0;
+    hipErrcheck(hipMemcpy(&h_info, d_info.get(), sizeof(int), hipMemcpyDeviceToHost));
+    if (h_info != 0) {
+        throw std::runtime_error("heevdx (complex<double>) failed with info = " + std::to_string(h_info));
+    }
 }
 
 static inline
