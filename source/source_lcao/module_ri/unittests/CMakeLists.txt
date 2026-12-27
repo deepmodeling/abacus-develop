@@ -65,6 +65,8 @@ if(ENABLE_LCAO)
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_ewald_vq.cpp
             ../gaussian_abfs.cpp
+            ../gaussian_abfs_strain.cpp
+            ../singular_value.cpp
             ../lri_cv.cpp
             ../lri_cv_tools.cpp
             ../matrix_orbs11.cpp

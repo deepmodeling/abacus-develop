@@ -128,5 +128,6 @@ scf_sccs_sa
 scf_sccs_sa_pcc_2d_lowpass
 dfpt_si_g
 dfpt_si_g_symm
+scf_band_warn
 scf_ppcg_si
 scf_ppcg_uspp_fe_20bands
