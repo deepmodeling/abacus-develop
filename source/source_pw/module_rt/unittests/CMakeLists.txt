@@ -8,8 +8,12 @@ addtest(
   TARGET MODULE_PW_cn_solver
   LIBS parameter base device container psi planewave
   SOURCES test_cn_solver_pw.cpp
+          test_pt_cn_solver.cpp
           ../cn_batch_pw.cpp
           ../pt_common.cpp
+          ../pt_cn_solver.cpp
+          ../pt_precond.cpp
+          ../kernels/pt_op.cpp
           ../cn_solver_pw.cpp
           ../td_orbital_ops.cpp
           ${LINALG_DIR}/hsolver_linear.cpp
