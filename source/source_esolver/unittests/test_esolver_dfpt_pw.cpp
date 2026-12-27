@@ -10,7 +10,7 @@
 #include <fstream>
 #include <iostream>
 #ifdef __MPI
-#include <mpi.h>
+#include "source_base/parallel_global.h"
 #endif
 #endif
 
@@ -51,10 +51,22 @@ void start_dfpt(const std::string &suffix)
 {
 #ifdef __MPI
     // The production entry queries the world rank. Only the child uses MPI.
-    MPI_Init(nullptr, nullptr);
-    std::atexit([]() { MPI_Finalize(); });
+    const int argc = 0;
+    int world_size = 1;
+    int threads = 1;
+    int world_rank = 0;
+    Parallel_Global::read_pal_param(argc, nullptr, world_size, threads, world_rank);
+    // Initialization stops before the driver creates any subcommunicators.
+    POOL_WORLD = MPI_COMM_NULL;
+    KP_WORLD = MPI_COMM_NULL;
+    INT_BGROUP = MPI_COMM_NULL;
+    BP_WORLD = MPI_COMM_NULL;
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    std::atexit(Parallel_Global::finalize_mpi);
 #endif
-    std::cout.rdbuf(std::cerr.rdbuf());
+    std::streambuf *diagnostics = std::cerr.rdbuf();
+    std::cout.rdbuf(diagnostics);
     UnitCell cell;
     Input_para scf_params;
     scf_params.suffix = suffix;
@@ -67,19 +79,25 @@ TEST(DfptGroundState, RequiresLibxc)
     char scratch[] = "OUT.dfpt-xc-XXXXXX";
     ASSERT_NE(nullptr, mkdtemp(scratch));
     const std::string output_dir = scratch;
-    const std::string suffix = output_dir.substr(4);
+    const std::string prefix = "OUT.";
+    const std::string suffix = output_dir.substr(prefix.size());
     ::testing::FLAGS_gtest_death_test_style = "fast";
     EXPECT_EXIT(start_dfpt(suffix), ::testing::ExitedWithCode(1), "PW-DFPT requires Libxc.*-DENABLE_LIBXC=ON");
 
     const std::string status_path = output_dir + "/dfpt.status";
     std::ifstream status(status_path);
     std::string header;
-    std::string key;
+    std::string run_key;
+    std::string state_key;
+    std::string count_key;
     std::string run_id;
     std::string state;
     int products = -1;
     std::getline(status, header);
-    status >> key >> run_id >> key >> state >> key >> products;
+    status >> run_key >> run_id >> state_key >> state >> count_key >> products;
+    EXPECT_EQ("run_id", run_key);
+    EXPECT_EQ("state", state_key);
+    EXPECT_EQ("product_count", count_key);
     EXPECT_EQ("Failed", state);
     EXPECT_EQ(0, products);
     status.close();
