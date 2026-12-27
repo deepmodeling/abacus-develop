@@ -1,4 +1,5 @@
 #include <cassert>
+#include <memory>
 #include <vector>
 #include <ATen/kernels/lapack.h>
 #include <base/third_party/lapack.h>
@@ -164,11 +165,12 @@ struct lapack_hegvd<T, DEVICE_GPU> {
             hipErrcheck(copy_a);
         }
 
-        // hipSOLVER overwrites B during Cholesky factorization.
+        // hipSOLVER overwrites B during Cholesky factorization. The backup is freed
+        // even if hegvd throws, because Diago_DavSubspace catches that and retries.
         T* b_work = nullptr;
         const hipError_t allocation = hipMalloc(&b_work, matrix_bytes);
         hipErrcheck(allocation);
-        const hipSolverConnector::unique_hip_ptr<T> b_backup(b_work);
+        const std::unique_ptr<T, hipError_t (*)(void*)> b_backup(b_work, hipFree);
         const hipError_t copy_b = hipMemcpy(b_work, Mat_B, matrix_bytes, hipMemcpyDeviceToDevice);
         hipErrcheck(copy_b);
         hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, eigen_vec, lda, b_work, lda, eigen_val);
