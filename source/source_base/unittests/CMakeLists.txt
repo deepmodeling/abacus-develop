@@ -1,8 +1,13 @@
 abacus_disable_feature_definitions(__MPI)
-abacus_copy_test_files(support data)
+abacus_copy_test_files(support)
 
 # Retain the existing MPI-build scope of unrelated unit-test targets.
 if(ENABLE_MPI)
+  addtest(
+    TARGET MODULE_BASE_additional_coverage
+    LIBS parameter base device container
+    SOURCES test_additional_coverage.cpp)
+
   addtest(
     TARGET MODULE_BASE_csr_reader
     LIBS parameter base device
@@ -12,11 +17,6 @@ if(ENABLE_MPI)
     TARGET MODULE_BASE_filename
     LIBS parameter base device
     SOURCES test_filename.cpp)
-
-  addtest(
-    TARGET MODULE_BASE_integral
-    LIBS parameter base device
-    SOURCES test_math_integral.cpp test_math_integral_quadrature.cpp)
 
   addtest(
     TARGET MODULE_BASE_net_force
@@ -117,24 +117,5 @@ endif()
 
 addtest(TARGET MODULE_BASE_omp_thread_guard SOURCES test_omp_thread_guard.cpp)
 
-addtest(
-  TARGET MODULE_BASE_math_sphbes
-  LIBS parameter
-  SOURCES test_math_sphbes.cpp ../math_sphbes.cpp)
-
-addtest(
-  TARGET MODULE_BASE_mymath
-  LIBS parameter
-  SOURCES test_mymath.cpp ../mymath.cpp ../timer.cpp)
-
-addtest(
-  TARGET MODULE_BASE_math_ylmreal
-  LIBS parameter base device
-  SOURCES test_math_ylmreal.cpp)
-
-if(ENABLE_GOOGLEBENCH)
-  addtest(
-    TARGET MODULE_BASE_perf_sphbes
-    LIBS parameter
-    SOURCES test_perf_sphbes.cpp ../math_sphbes.cpp)
-endif()
+addtest(TARGET MODULE_BASE_opt_dcsrch SOURCES test_opt_dcsrch.cpp
+                                              ../opt_dcsrch.cpp)

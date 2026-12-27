@@ -7,7 +7,7 @@
 
 #include "center2orb.h"
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/mathzone_add1.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
@@ -18,7 +18,7 @@
 #include <ATen/core/tensor.h>
 #include <ATen/kernels/blas.h>
 #endif
-#include "source_base/math_polyint.h"
+#include "source_base/module_math/math_polyint.h"
 #include "source_base/sph_bessel_recursive.h"
 #include "source_base/ylm.h"
 

@@ -22,6 +22,14 @@ if(ENABLE_LCAO)
     set_tests_properties(MODULE_RI_exx_distribution_mpi PROPERTIES PROCESSORS 4)
   endif()
   addtest(
+    TARGET MODULE_RI_lri_cv_tools
+    LIBS base parameter device cell domain_decomposition neighbor symmetry
+         module_ri_libri_usage
+    SOURCES test_lri_cv_tools.cpp
+            ../../../source_cell/module_neighlist/neighbor_search.cpp
+            ../../../source_cell/module_neighlist/bin_manager.cpp
+            ../../../source_cell/module_neighlist/page_allocator.cpp)
+  addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_lri_cv.cpp ../lri_cv.cpp

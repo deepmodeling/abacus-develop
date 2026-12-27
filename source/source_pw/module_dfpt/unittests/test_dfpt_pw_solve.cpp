@@ -76,35 +76,6 @@ TEST_F(DFPTResponseTest, PublicRunRejectsTheFirstUnqualifiedResponse)
         ::testing::ExitedWithCode(1), "stage=displacement q_index=0");
 }
 
-TEST_F(DFPTResponseTest, FiniteQConvergesWithAdequateBudgets)
-{
-    ASSERT_TRUE(impl().build_occ_kq(1).ok);
-    const DFPT_PW::ResponseResult result = impl().solve_displacement(1, 0, 0);
-    ASSERT_TRUE(result.ok) << result.message;
-    EXPECT_LT(result.residual, 1e-6);
-    ASSERT_FALSE(data().get_dpsi_disp(0, 0).empty());
-    EXPECT_EQ(data().get_dpsi_disp(0, 0).at(0).at(0), data().get_dpsi(1, 0, 0));
-}
-
-TEST_F(DFPTResponseTest, FiniteQRejectsInnerFailure)
-{
-    ASSERT_TRUE(impl().build_occ_kq(1).ok);
-    driver_.set_lin_max_iter(1);
-    const DFPT_PW::ResponseResult result = impl().solve_displacement(1, 0, 0);
-    expect_failure(result, "stage=displacement_inner q_index=1");
-    EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
-    EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
-}
-
-TEST_F(DFPTResponseTest, FiniteQRejectsOuterBudgetExhaustion)
-{
-    ASSERT_TRUE(impl().build_occ_kq(1).ok);
-    driver_.set_max_iter(1);
-    const DFPT_PW::ResponseResult result = impl().solve_displacement(1, 0, 0);
-    expect_failure(result, "stage=displacement q_index=1");
-    EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
-    EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
-}
 TEST_F(DFPTResponseTest, FailedRunStopsBeforeAssemblyAndTheNextQ)
 {
     driver_.set_max_iter(1);

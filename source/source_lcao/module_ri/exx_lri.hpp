@@ -360,7 +360,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_lri.set_dVs(std::move(dVs_order), this->info.V_grad_threshold);
         if(calculate_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dVRs = LRI_CV_Tools::cal_dMRs(ucell,dVs_order);
+            std::array<std::array<LRI_CV_Tools::TLRI<Tdata>, 3>, 3> dVRs = LRI_CV_Tools::cal_dMRs(ucell, dVs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
         }
     }
@@ -419,6 +419,11 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_lri.set_Vs(Vs, this->info.V_threshold);
         Vs.clear();
     }
+    // All integral lookups are complete. Drop cache aliases before weighting dC.
+    for (std::pair<const Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>>& object : this->exx_objs)
+    {
+        object.second.cv.clear_cache();
+    }
     this->exx_lri.set_Cs(Cs, this->info.C_threshold);
 
     if (cal_dCV)
@@ -428,15 +433,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
         if(calculate_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
+            std::array<std::array<LRI_CV_Tools::TLRI<Tdata>, 3>, 3> dCRs = LRI_CV_Tools::cal_dMRs(ucell, dCs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
         }
-    }
-    // Electronic, force and stress contractions use LibRI's distributed tensors.
-    // The original integral lookup caches are no longer needed for this ionic step.
-    for (std::pair<const Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>>& object : this->exx_objs)
-    {
-        object.second.cv.clear_cache();
     }
     ModuleBase::timer::end("Exx_LRI", "cal_exx_ions");
 }
@@ -563,7 +562,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         if(PARAM.inp.cal_stress)
         {
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dVRs
-                = LRI_CV_Tools::cal_dMRs(ucell,dVs_order);
+                = LRI_CV_Tools::cal_dMRs(ucell, dVs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
         }
     }
@@ -598,7 +597,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell, const bool write_cv,
         if(PARAM.inp.cal_stress)
         {
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs
-                = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
+                = LRI_CV_Tools::cal_dMRs(ucell, dCs_order, this->exx_lri.lri.period);
             this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
         }
     }

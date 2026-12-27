@@ -75,7 +75,7 @@ class ReadInputStageTest : public testing::Test
     void install_legacy_writer(ReadInput& reader)
     {
         const InputDomain target = item(reader, "md_plast").domain;
-        item(reader, "ecutwfc").reset_value = [target](const Input_Item&, Parameter& param) {
+        item(reader, "nx").reset_value = [target](const Input_Item&, Parameter& param) {
             const InputValue replacement(42.0);
             target.assign(param, replacement);
         };
@@ -196,12 +196,12 @@ TEST_F(ReadInputStageTest, IncompatibleRequirementsCannotPickTheLastOwner)
 
 TEST_F(ReadInputStageTest, MissingAndUnmigratedDependenciesAreDiagnosed)
 {
-    for (const std::string& dependency : {std::string("missing_parameter"), std::string("ecutwfc")})
+    for (const std::string& dependency : {std::string("missing_parameter"), std::string("nx")})
     {
         ReadInput reader(0);
-        item(reader, "md_plast").default_rule = InputDefault::from_parameter(InputStage::Numerical, dependency);
+        item(reader, "md_plast").default_rule = InputDefault::formula(InputStage::Numerical, dependency);
         ASSERT_NO_THROW(initialize_metadata(reader));
-        item(reader, "md_plast").default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_pfirst");
+        item(reader, "md_plast").default_rule = InputDefault::formula(InputStage::Numerical, "md_pfirst");
         write("");
         const std::string error = reject(reader);
         EXPECT_NE(error.find("Missing or unmigrated INPUT dependency: md_plast -> " + dependency), std::string::npos);
@@ -211,7 +211,7 @@ TEST_F(ReadInputStageTest, MissingAndUnmigratedDependenciesAreDiagnosed)
 TEST_F(ReadInputStageTest, SameStageCycleIsDiagnosedEvenWithExplicitValues)
 {
     ReadInput reader(0);
-    item(reader, "md_pfirst").default_rule = InputDefault::from_parameter(InputStage::Numerical, "md_plast");
+    item(reader, "md_pfirst").default_rule = InputDefault::formula(InputStage::Numerical, "md_plast");
     write("md_pfirst 0\nmd_plast 0\n");
     const std::string error = reject(reader);
     EXPECT_NE(error.find("Cyclic INPUT default dependency"), std::string::npos);
@@ -223,7 +223,7 @@ TEST_F(ReadInputStageTest, ReverseStageReferenceAndRequirementAreDiagnosed)
     {
         ReadInput reader(0);
         if (requirement) { item(reader, "md_plast").add_requirement("md_pfirst>0", "device==cpu"); }
-        else { item(reader, "md_pmode").default_rule = InputDefault::from_parameter(InputStage::Environment, "md_type"); }
+        else { item(reader, "md_pmode").default_rule = InputDefault::formula(InputStage::Environment, "md_type"); }
         write("");
         const std::string error = reject(reader);
         EXPECT_NE(error.find("Reverse-stage INPUT dependency"), std::string::npos);
@@ -236,7 +236,7 @@ TEST_F(ReadInputStageTest, TypeMismatchAndMigratedResetAreDiagnosed)
     {
         ReadInput reader(0);
         if (reset) { item(reader, "md_plast").reset_value = [](const Input_Item&, Parameter&) {}; }
-        else { item(reader, "md_plast").default_rule = InputDefault::from_parameter(InputStage::Numerical, "calculation"); }
+        else { item(reader, "md_plast").default_rule = InputDefault::formula(InputStage::Numerical, "calculation"); }
         write("");
         const std::string error = reject(reader);
         const std::string expected = reset ? "no legacy reset" : "INPUT default type mismatch";
@@ -250,7 +250,7 @@ TEST_F(ReadInputStageTest, LegacyWritesCannotBypassFinalizedValues)
     install_legacy_writer(reader);
     write("md_pfirst -2\n");
     const std::string error = reject(reader);
-    EXPECT_NE(error.find("Legacy writer 'ecutwfc' changed finalized INPUT 'md_plast'"), std::string::npos);
+    EXPECT_NE(error.find("Legacy writer 'nx' changed finalized INPUT 'md_plast'"), std::string::npos);
 }
 
 TEST_F(ReadInputStageTest, ContextKeepsCompilationAndVisibilitySeparate)
@@ -475,10 +475,10 @@ TEST_F(ReadInputStageTest, DeclarationsCoverExactlyTheDocumentedSlice)
     EXPECT_EQ(counts[InputStage::Environment], 1);
     EXPECT_EQ(counts[InputStage::Calculation], 2);
     EXPECT_EQ(counts[InputStage::Algorithm], 3);
-    EXPECT_EQ(counts[InputStage::Numerical], 6);
+    EXPECT_EQ(counts[InputStage::Numerical], 13);
     std::ostringstream yaml;
     ParameterHelp::generate_yaml(yaml);
-    EXPECT_EQ(ParameterHelp::get_metadata("md_plast").default_value, "resolved md_pfirst");
+    EXPECT_EQ(ParameterHelp::get_metadata("md_plast").default_value, "md_pfirst");
     EXPECT_NE(yaml.str().find("resolution_stage: numerical"), std::string::npos);
     EXPECT_NE(yaml.str().find("requires md_pcouple==xyz when md_pmode==iso"), std::string::npos);
 }

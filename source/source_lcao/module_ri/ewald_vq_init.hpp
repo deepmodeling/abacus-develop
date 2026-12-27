@@ -20,7 +20,7 @@
 #include "singular_value.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_base/element_basis_index.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 
 #include <algorithm>
 #include <cstddef>

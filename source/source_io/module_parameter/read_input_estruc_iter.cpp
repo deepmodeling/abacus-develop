@@ -123,15 +123,10 @@ void ReadInput::item_elec_stru_iter()
         item.category = "Electronic structure";
         item.type = "Integer";
         item.description = "To determine the number of old iterations' drho used in slope calculations.";
-        item.default_value = "mixing_ndim";
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "mixing_ndim");
+        item.default_rule.automatic = InputDefault::Automatic::NonPositive;
         item.unit = "";
         read_sync_int(input.scf_os_ndim);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.scf_os_ndim <= 0) // default value
-            {
-                para.input.scf_os_ndim = para.input.mixing_ndim;
-            }
-        };
         this->add_item(item);
     }
     {

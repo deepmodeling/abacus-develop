@@ -3,8 +3,8 @@
 #include "radial_interpolation.h"
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
-#include "source_base/math_integral.h"
-#include "source_base/math_lebedev_laikov.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_lebedev_laikov.h"
 #include "source_base/timer.h"
 #include "source_base/ylm.h"
 
