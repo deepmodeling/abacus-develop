@@ -33,6 +33,65 @@ std::complex<double> scalar(const std::complex<double>& value)
     return value;
 }
 
+// Check A*v = w*B*v and v^H*B*v = I for the first neig pairs. b is the identity for a standard problem.
+template <typename T, typename Real>
+void check_eigenpairs(const std::vector<std::complex<double>>& a,
+                      const std::vector<std::complex<double>>& b,
+                      const int n,
+                      const int lda,
+                      const int neig,
+                      const Real* w,
+                      const T* v,
+                      const double tolerance)
+{
+    using Complex = std::complex<double>;
+    double norm_a = 0;
+    double norm_b = 0;
+    for (int i = 0; i < n * n; ++i)
+    {
+        norm_a += std::norm(a[i]);
+        norm_b += std::norm(b[i]);
+    }
+    norm_a = std::sqrt(norm_a);
+    norm_b = std::sqrt(norm_b);
+    for (int col = 0; col < neig; ++col)
+    {
+        const double eigenvalue = w[col];
+        if (col > 0)
+        {
+            EXPECT_LE(w[col - 1], w[col]);
+        }
+        double residual_squared = 0;
+        double vector_squared = 0;
+        std::vector<Complex> overlap(neig);
+        for (int row = 0; row < n; ++row)
+        {
+            Complex av = 0;
+            Complex bv = 0;
+            for (int k = 0; k < n; ++k)
+            {
+                const Complex vk = static_cast<Complex>(v[col * lda + k]);
+                av += a[k * n + row] * vk;
+                bv += b[k * n + row] * vk;
+            }
+            residual_squared += std::norm(av - eigenvalue * bv);
+            vector_squared += std::norm(static_cast<Complex>(v[col * lda + row]));
+            for (int other = 0; other < neig; ++other)
+            {
+                overlap[other] += std::conj(static_cast<Complex>(v[other * lda + row])) * bv;
+            }
+        }
+        const double scale = (norm_a + std::abs(eigenvalue) * norm_b) * std::sqrt(vector_squared);
+        ASSERT_GT(scale, 0);
+        EXPECT_LT(std::sqrt(residual_squared) / scale, tolerance);
+        for (int other = 0; other < neig; ++other)
+        {
+            const Complex expected = col == other ? Complex(1) : Complex(0);
+            EXPECT_LT(std::abs(overlap[other] - expected), tolerance);
+        }
+    }
+}
+
 template <typename T>
 class HegvdOutputTest : public testing::Test
 {
@@ -84,8 +143,6 @@ TYPED_TEST(HegvdOutputTest, ReturnedVectorsSatisfyGeneralizedProblem)
             std::fill(b_data, b_end, padding);
             std::vector<Complex> original_a(matrix_size);
             std::vector<Complex> original_b(matrix_size);
-            double norm_a_squared = 0;
-            double norm_b_squared = 0;
             for (int col = 0; col < n; ++col)
             {
                 for (int row = 0; row < n; ++row)
@@ -100,10 +157,6 @@ TYPED_TEST(HegvdOutputTest, ReturnedVectorsSatisfyGeneralizedProblem)
                     b_data[col * lda + row] = scalar<T>(b_value);
                     original_a[index] = static_cast<Complex>(a_data[col * lda + row]);
                     original_b[index] = static_cast<Complex>(b_data[col * lda + row]);
-                    const Complex saved_a = original_a[index];
-                    const Complex saved_b = original_b[index];
-                    norm_a_squared += std::norm(saved_a);
-                    norm_b_squared += std::norm(saved_b);
                 }
             }
             const std::vector<T> saved_a(a_data, a_end);
@@ -133,108 +186,7 @@ TYPED_TEST(HegvdOutputTest, ReturnedVectorsSatisfyGeneralizedProblem)
             EXPECT_TRUE(std::equal(saved_b.begin(), saved_b.end(), actual_b)) << "hegvd modified B";
             const Tensor returned = alias ? a.to_device<DEVICE_CPU>() : device_vectors.to_device<DEVICE_CPU>();
             const Tensor values = device_eigenvalues.to_device<DEVICE_CPU>();
-            const T* v = returned.data<T>();
-            const Real* w = values.data<Real>();
-            const double norm_a = std::sqrt(norm_a_squared);
-            const double norm_b = std::sqrt(norm_b_squared);
-            for (int col = 0; col < n; ++col)
-            {
-                const double eigenvalue = w[col];
-                double residual_squared = 0;
-                double vector_squared = 0;
-                for (int row = 0; row < n; ++row)
-                {
-                    Complex av = 0;
-                    Complex bv = 0;
-                    for (int k = 0; k < n; ++k)
-                    {
-                        const Complex vk = static_cast<Complex>(v[col * lda + k]);
-                        av += original_a[k * n + row] * vk;
-                        bv += original_b[k * n + row] * vk;
-                    }
-                    const Complex residual = av - eigenvalue * bv;
-                    residual_squared += std::norm(residual);
-                    const Complex vr = static_cast<Complex>(v[col * lda + row]);
-                    vector_squared += std::norm(vr);
-                }
-                const double scale = (norm_a + std::abs(eigenvalue) * norm_b) * std::sqrt(vector_squared);
-                ASSERT_GT(scale, 0);
-                const double relative_residual = std::sqrt(residual_squared) / scale;
-                EXPECT_LT(relative_residual, tolerance);
-                for (int other = 0; other < n; ++other)
-                {
-                    Complex overlap = 0;
-                    for (int row = 0; row < n; ++row)
-                    {
-                        Complex bv = 0;
-                        for (int k = 0; k < n; ++k)
-                        {
-                            const Complex vk = static_cast<Complex>(v[other * lda + k]);
-                            bv += original_b[k * n + row] * vk;
-                        }
-                        const Complex vr = static_cast<Complex>(v[col * lda + row]);
-                        overlap += std::conj(vr) * bv;
-                    }
-                    const Complex expected = col == other ? Complex(1) : Complex(0);
-                    const Complex difference = overlap - expected;
-                    const double orthogonality_error = std::abs(difference);
-                    EXPECT_LT(orthogonality_error, tolerance);
-                }
-            }
-        }
-    }
-}
-
-template <typename T, typename Real>
-void check_standard_eigenpairs(const std::vector<std::complex<double>>& original_a,
-                               const int n,
-                               const int lda,
-                               const int neig,
-                               const Real* eigenvalues,
-                               const T* eigenvectors,
-                               const double norm_a,
-                               const double tolerance)
-{
-    using Complex = std::complex<double>;
-    for (int col = 0; col < neig; ++col)
-    {
-        const double eigenvalue = eigenvalues[col];
-        if (col > 0)
-        {
-            EXPECT_LE(eigenvalues[col - 1], eigenvalue);
-        }
-        double residual_squared = 0;
-        double vector_squared = 0;
-        for (int row = 0; row < n; ++row)
-        {
-            Complex av = 0;
-            for (int k = 0; k < n; ++k)
-            {
-                const Complex vk = static_cast<Complex>(eigenvectors[col * lda + k]);
-                av += original_a[k * n + row] * vk;
-            }
-            const Complex vr = static_cast<Complex>(eigenvectors[col * lda + row]);
-            const Complex residual = av - eigenvalue * vr;
-            residual_squared += std::norm(residual);
-            vector_squared += std::norm(vr);
-        }
-        const double scale = (norm_a + std::abs(eigenvalue)) * std::sqrt(vector_squared);
-        ASSERT_GT(scale, 0);
-        const double relative_residual = std::sqrt(residual_squared) / scale;
-        EXPECT_LT(relative_residual, tolerance);
-        for (int other = 0; other < neig; ++other)
-        {
-            Complex overlap = 0;
-            for (int row = 0; row < n; ++row)
-            {
-                const Complex vc = static_cast<Complex>(eigenvectors[col * lda + row]);
-                const Complex vo = static_cast<Complex>(eigenvectors[other * lda + row]);
-                overlap += std::conj(vc) * vo;
-            }
-            const Complex expected = col == other ? Complex(1) : Complex(0);
-            const Complex difference = overlap - expected;
-            const double orthogonality_error = std::abs(difference);
-            EXPECT_LT(orthogonality_error, tolerance);
+            check_eigenpairs(original_a, original_b, n, lda, n, values.data<Real>(), returned.data<T>(), tolerance);
         }
     }
 }
@@ -266,6 +218,7 @@ TYPED_TEST(HegvdOutputTest, StandardHeevdAndHeevxMatchProblem)
         const T padding = T(23);
         std::fill(a_data, a_end, padding);
         std::vector<Complex> original_a(matrix_size);
+        std::vector<Complex> identity(matrix_size);
         double norm_a_squared = 0;
         for (int col = 0; col < n; ++col)
         {
@@ -275,6 +228,7 @@ TYPED_TEST(HegvdOutputTest, StandardHeevdAndHeevxMatchProblem)
                 const Complex& a_value = a_values[index];
                 a_data[col * lda + row] = scalar<T>(a_value);
                 original_a[index] = static_cast<Complex>(a_data[col * lda + row]);
+                identity[index] = row == col ? 1 : 0;
                 norm_a_squared += std::norm(original_a[index]);
             }
         }
@@ -290,8 +244,8 @@ TYPED_TEST(HegvdOutputTest, StandardHeevdAndHeevxMatchProblem)
         heevd_solve(n, a_heevd.data<T>(), lda, dev_w_heevd.data<Real>());
         const Tensor host_v_heevd = a_heevd.to_device<DEVICE_CPU>();
         const Tensor host_w_heevd = dev_w_heevd.to_device<DEVICE_CPU>();
-        check_standard_eigenpairs(
-            original_a, n, lda, n, host_w_heevd.data<Real>(), host_v_heevd.data<T>(), norm_a, tolerance);
+        check_eigenpairs(
+            original_a, identity, n, lda, n, host_w_heevd.data<Real>(), host_v_heevd.data<T>(), tolerance);
 
         // Partial heevx solve (preserves input A).
         Tensor a_heevx = host_a.to_device<Device>();
@@ -307,8 +261,8 @@ TYPED_TEST(HegvdOutputTest, StandardHeevdAndHeevxMatchProblem)
         EXPECT_TRUE(std::equal(saved_a.begin(), saved_a.end(), after_a.data<T>())) << "heevx modified A";
         const Tensor host_v_heevx = dev_v_heevx.to_device<DEVICE_CPU>();
         const Tensor host_w_heevx = dev_w_heevx.to_device<DEVICE_CPU>();
-        check_standard_eigenpairs(
-            original_a, n, lda, neig, host_w_heevx.data<Real>(), host_v_heevx.data<T>(), norm_a, tolerance);
+        check_eigenpairs(
+            original_a, identity, n, lda, neig, host_w_heevx.data<Real>(), host_v_heevx.data<T>(), tolerance);
         for (int i = 0; i < neig; ++i)
         {
             const double diff = std::abs(static_cast<double>(host_w_heevx.data<Real>()[i])

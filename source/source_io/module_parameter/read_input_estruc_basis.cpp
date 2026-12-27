@@ -64,7 +64,7 @@ For plane-wave basis,
 For numerical atomic orbitals basis,
 
 * lapack: Use LAPACK to diagonalize the Hamiltonian, only used for serial version
-* genelpa: Use the CPU-only GEN-ELPA interface to diagonalize the Hamiltonian. For multi-threaded CPU ELPA2, avoid ELPA 2026.02.001 because of its OpenMP performance regression; use ELPA 2026.02.002 or later.
+* genelpa: Use the CPU-only GEN-ELPA interface to diagonalize the Hamiltonian. For multi-threaded CPU ELPA2, use ELPA 2026.02.002 or later.
 * scalapack_gvx: Use Scalapack to diagonalize the Hamiltonian.
 * cusolver: Use CUSOLVER to diagonalize the Hamiltonian, at least one GPU is needed.
 * cusolvermp: Use CUSOLVER to diagonalize the Hamiltonian, supporting multi-GPU devices. Note that you should set the number of MPI processes equal to the number of GPUs.

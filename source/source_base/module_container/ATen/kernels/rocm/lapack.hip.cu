@@ -155,24 +155,20 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         const int itype = 1;
         const char jobz = 'V';
         const char uplo = 'U';
-        const size_t matrix_elements = static_cast<size_t>(dim) * lda;
-        const size_t matrix_bytes = sizeof(T) * matrix_elements;
+        const size_t matrix_bytes = sizeof(T) * dim * lda;
 
         // Davidson reuses the leading block of A when expanding the subspace.
         if (eigen_vec != Mat_A)
         {
-            const hipError_t copy_a = hipMemcpy(eigen_vec, Mat_A, matrix_bytes, hipMemcpyDeviceToDevice);
-            hipErrcheck(copy_a);
+            hipErrcheck(hipMemcpy(eigen_vec, Mat_A, matrix_bytes, hipMemcpyDeviceToDevice));
         }
 
         // hipSOLVER overwrites B during Cholesky factorization. The backup is freed
         // even if hegvd throws, because Diago_DavSubspace catches that and retries.
         T* b_work = nullptr;
-        const hipError_t allocation = hipMalloc(&b_work, matrix_bytes);
-        hipErrcheck(allocation);
+        hipErrcheck(hipMalloc(&b_work, matrix_bytes));
         const std::unique_ptr<T, hipError_t (*)(void*)> b_backup(b_work, hipFree);
-        const hipError_t copy_b = hipMemcpy(b_work, Mat_B, matrix_bytes, hipMemcpyDeviceToDevice);
-        hipErrcheck(copy_b);
+        hipErrcheck(hipMemcpy(b_work, Mat_B, matrix_bytes, hipMemcpyDeviceToDevice));
         hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, eigen_vec, lda, b_work, lda, eigen_val);
     }
 };
