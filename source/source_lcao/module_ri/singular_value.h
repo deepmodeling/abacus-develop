@@ -22,43 +22,36 @@ namespace Singular_Value
         massidda, // Phys. Rev. B 48, 5058. August 1993.
     */
 
-using T_cal_fq_type = std::function<double(const ModuleBase::Vector3<double>& gk)>;
+using T_cal_fq_type = std::function<double(const ModuleBase::Vector3<double>& gk, Gaussian_Abfs::Strain*)>;
 using T_cal_fq_type_no = std::function<double()>;
 
+/// Optionally return the fixed-fractional-coordinate strain derivative of chi.
 double cal_carrier(const UnitCell& ucell,
                   const std::vector<ModuleBase::Vector3<double>>& kvec_c,
                   const int& qdiv,
                   const double& qdense,
                   const int& niter,
                   const double& eps,
-                  const int& a_rate);
+                  const int& a_rate,
+                  Gaussian_Abfs::Strain* dchi);
+/// Use the same lambda extrapolation for chi and its optional strain derivative.
 double cal_massidda(const UnitCell& ucell,
                   const std::array<int, 3>& nmp,
                   const int& qdiv,
                   const double& start_lambda,
                   const int& niter,
-                  const double& eps);
+                  const double& eps,
+                  Gaussian_Abfs::Strain* dchi);
 
-double solve_chi(const ModuleBase::Matrix3& G,
-                 const std::vector<ModuleBase::Vector3<double>>& kvec_c,
-                 const T_cal_fq_type& func_cal_fq,
-                 const std::array<int, 3>& nq_arr,
-                 const int& niter,
-                 const double& eps,
-                 const int& a_rate);
-double solve_chi(const std::vector<ModuleBase::Vector3<double>>& kvec_c,
-                 const T_cal_fq_type& func_cal_fq,
-                 const double& fq_int);
 double solve_chi(const int& nks, const T_cal_fq_type_no& func_cal_fq, const double& fq_int);
-double sum_for_solve_chi(const std::vector<ModuleBase::Vector3<double>>& kvec_c,
-                         const T_cal_fq_type& func_cal_fq,
-                         const double& fq_int);
+
 double Iter_Integral(const ModuleBase::Matrix3& G,
                      const T_cal_fq_type& func_cal_fq,
                      const std::array<int, 3>& nq_arr,
                      const int& niter,
                      const double& eps,
-                     const int& a_rate);
+                     const int& a_rate,
+                  Gaussian_Abfs::Strain* dchi);
 
 // TODO: lower dimension please see PHYSICAL REVIEW B 87, 165122 (2013)
 
@@ -68,7 +61,8 @@ double fq_carrier(const double& tpiba,
                  const ModuleBase::Vector3<double>& qvec,
                  const int& qdiv,
                  std::vector<ModuleBase::Vector3<double>>& avec,
-                 std::vector<ModuleBase::Vector3<double>>& bvec);
+                 std::vector<ModuleBase::Vector3<double>>& bvec,
+                 Gaussian_Abfs::Strain* strain);
 // gamma: chosen as the radius of sphere which has the same volume as the Brillouin zone.
 double fq_massidda(const double& tpiba,
                  Gaussian_Abfs& gaussian_abfs,

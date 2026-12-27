@@ -904,17 +904,6 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
     {
         const int nks = kv.get_nks();
         const int selection = inp.deepks_v_delta;
-        // The full derivative kernel uses exp(-ikR), whereas folding_HR uses
-        // exp(+ikR). Only that kernel needs -k; prepare_phialpha already gives
-        // the correct phase when contracted as phi_x * conj(phi_y).
-        std::vector<ModuleBase::Vector3<double>> kernel_kvec = kv.kvec_d;
-        for (ModuleBase::Vector3<double> &k : kernel_kvec)
-        {
-            k.x = -k.x;
-            k.y = -k.y;
-            k.z = -k.z;
-        }
-
         Parallel_Orbitals serial_pv;
         serial_pv.para_2d().set_serial(nlocal, nlocal);
         serial_pv.set_atomic_trace(ucell.get_iat2iwt(), ucell.nat, nlocal);
@@ -974,7 +963,7 @@ void LCAO_Deepks_Interface<TK, TR>::out_deepks_pair_labels(
         else if (selection == 1)
         {
             DeePKS_domain::cal_v_delta_precalc<TK>(
-                nlocal, ucell.nat, nks, ld->deepks_param, kernel_kvec, ld->phialpha, state.gevdm, ucell, orb, pv, grid,
+                nlocal, ucell.nat, nks, ld->deepks_param, kv.kvec_d, ld->phialpha, state.gevdm, ucell, orb, pv, grid,
                 precalc);
             const std::string filename = get_filename("vdpre", output_dir, 1, iter, unfinished, step.exx_outer_step);
             LCAO_deepks_io::save_tensor2npy<TK>(filename, precalc, rank, ofs_running);

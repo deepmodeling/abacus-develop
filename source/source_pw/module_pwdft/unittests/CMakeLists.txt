@@ -149,10 +149,12 @@ addtest(
        container
   SOURCES test_op_pw_exx.cpp
           test_op_pw_exx_ace.cpp
+          test_op_pw_exx_vel.cpp
           ../op_pw_exx.cpp
           ../op_pw_exx_ace.cpp
           ../op_pw_exx_fft.cpp
           ../op_pw_exx_pot.cpp
+          ../op_pw_exx_vel.cpp
           ../exx_slab.cpp
           ../op_pw.cpp
           ../kernels/exx_batch_op.cpp
@@ -206,3 +208,53 @@ else()
 endif()
 set_tests_properties(MODULE_PW_stress_exx PROPERTIES ENVIRONMENT
                                                      "OMP_NUM_THREADS=1")
+
+addtest(
+  TARGET MODULE_PW_op_pw_vel
+  LIBS parameter
+       base
+       device
+       planewave
+       cell_info
+       symmetry
+       container
+  SOURCES test_op_pw_vel.cpp
+          ../op_pw_vel.cpp
+          ../op_pw_ekin.cpp
+          ../op_pw_meta.cpp
+          ../op_pw_nl.cpp
+          ../op_pw.cpp
+          ../proj_derivs_pw.cpp
+          ../velocity_workspace.cpp
+          ../nonlocal_workspace.cpp
+          ../nl_proj_pw.cpp
+          ../nl_orb_data.cpp
+          ../vnl_pw.cpp
+          ../vnl_pw_deeq.cpp
+          ../vnl_pw_getvnl.cpp
+          ../vnl_pw_grad.cpp
+          ../vnl_pw_init_vnl.cpp
+          ../vnl_pw_qrad.cpp
+          ../vnl_pw_table.cpp
+          ../kernels/ekinetic_op.cpp
+          ../kernels/meta_op.cpp
+          ../kernels/nonlocal_op.cpp
+          ../kernels/projector_gradient_op.cpp
+          ../kernels/vnl_op.cpp
+          ../../../source_hamilt/operator.cpp
+          ../../../source_psi/psi.cpp
+          ../../../source_cell/stru_fac.cpp
+          ../../../source_cell/stru_fac_k.cpp
+          ../../../source_cell/atom_phase.cpp
+          ../../../source_cell/ionic_state.cpp
+          ../../../source_cell/magnetism.cpp
+          ../../../source_cell/soc.cpp)
+set_tests_properties(MODULE_PW_op_pw_vel PROPERTIES ENVIRONMENT
+                                                    "OMP_NUM_THREADS=1")
+
+addtest(
+  TARGET MODULE_PW_elecond
+  LIBS base device
+  SOURCES test_elecond.cpp)
+set_tests_properties(MODULE_PW_elecond PROPERTIES ENVIRONMENT
+                                                  "OMP_NUM_THREADS=1")

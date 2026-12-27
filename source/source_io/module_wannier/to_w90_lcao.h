@@ -112,7 +112,7 @@ class toW90_LCAO : public toW90
     // Use default element orbital information
     int orb_r_ntype = 0;
 
-    ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
+    Center2_Orb::RadialBesselTable bessel_table_{};
     ORB_gaunt_table mgt_;
     double kmesh_times = 1;
 
