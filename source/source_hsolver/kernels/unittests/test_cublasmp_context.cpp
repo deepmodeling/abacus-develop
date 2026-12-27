@@ -133,6 +133,21 @@ TEST_F(CublasmpLifecycle, RebuildsForDeviceChangeAndRestoresDeviceOnRelease)
     EXPECT_EQ(live_handles, 0);
 }
 
+TEST_F(CublasmpLifecycle, InitializesWithinTheBlacsDomain)
+{
+    const Parallel::ParaWorld domain = Parallel::ParaWorld::make_mpi("local", MPI_COMM_SELF);
+    Parallel_Blkcyclic local_layout;
+    const int status = local_layout.init(64, 64, 32, domain.comm(), false);
+    ASSERT_EQ(status, 0);
+    CublasMpResources resources;
+    const int* descriptor = local_layout.desc();
+    init_cublasmp_resources(resources, device, descriptor, log, domain);
+    int ranks = 0;
+    EXPECT_EQ(ncclCommCount(resources.nccl_comm, &ranks), ncclSuccess);
+    EXPECT_EQ(ranks, domain.size());
+    finalize_cublasmp_resources(resources);
+}
+
 TEST_F(CublasmpLifecycle, LocalResourcesHaveCallLocalLifetime)
 {
     const int* descriptor = layout.desc();

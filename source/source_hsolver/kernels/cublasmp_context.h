@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 #endif
 #ifdef __CUBLASMP
+#include "source_base/module_parallel/para_world.h"
 #include <cublasmp.h>
 #include <cusolverMp.h>
 #include <nccl.h>
@@ -29,7 +30,9 @@ struct CublasMpResources
 };
 
 #ifdef __CUBLASMP
-// These distributed algebra resources are collective on MPI_COMM_WORLD.
+// The domain must have the same row-major rank order as the BLACS grid.
+void init_cublasmp_resources(CublasMpResources& resources, int device, const int* desc,
+                             std::ostream& log, const Parallel::ParaWorld& domain);
 void init_cublasmp_resources(CublasMpResources& resources, int device, const int* desc, std::ostream& log);
 void finalize_cublasmp_resources(CublasMpResources& resources);
 

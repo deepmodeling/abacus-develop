@@ -216,6 +216,14 @@ private:
     Mix_DMk_2D<std::complex<double>> mix_common_density_;
     RI_2D_Comm::HybridDensityLayout common_density_layout_;
 
+    void update_exx_from_density(const module_dm::DensityMatrix<T, double>& dm,
+                                 const UnitCell& ucell,
+                                 const K_Vectors& kv,
+                                 const Parallel_Orbitals& pv,
+                                 int nspin,
+                                 bool restart,
+                                 const ModuleBase::Vector3<double>* source_A);
+
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> prepare_exx_density(
         const std::vector<std::vector<T>> &dmk,
         const UnitCell &ucell,
