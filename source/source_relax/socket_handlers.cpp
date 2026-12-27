@@ -3,6 +3,7 @@
 #include "source_base/global_function.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver.h"
+#include "source_estate/elecstate.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
@@ -186,7 +187,6 @@ void check_posdata_geometry(SocketSession &session, const PosdataPayload &payloa
 void run_esolver_for_positions(
     SocketSession &session,
     const std::vector<double> &positions,
-    elecstate::ElectronicStep *step,
     double &electronic_energy_ry,
     ModuleBase::matrix &electronic_force)
 {
@@ -208,13 +208,13 @@ void run_esolver_for_positions(
         {
             session.charge_pending = false;
             const int functional_type = XC_Functional::get_func_type();
-            if (session.electronic_evaluator == nullptr)
+            if (session.electrons == nullptr)
             {
-                throw std::runtime_error("constant-potential socket requires an electronic-step evaluator");
+                throw std::runtime_error("constant-potential socket requires an electronic state");
             }
             SocketCP::run_electronic_step(
-                *session.electronic_evaluator, *session.ucell, *step, *session.inp, *session.system, functional_type,
-                session.istep, electronic_energy_ry, electronic_force);
+                *session.esolver, *session.electrons, *session.ucell, session.electrons->electronic_step, *session.inp,
+                *session.system, functional_type, session.istep, electronic_energy_ry, electronic_force);
         }
         else
         {
@@ -349,16 +349,16 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     PosdataPayload payload = read_posdata(socket, session);
     bcast_posdata(payload);
     check_posdata_geometry(session, payload);
-    elecstate::ElectronicStep step;
-    elecstate::ElectronicStep *active_step = nullptr;
+    elecstate::ElectronicStep *step = nullptr;
     if (session.cp.enabled)
     {
-        step.requested_nelect = session.pending_nelect;
-        step.axis = session.cp.axis;
-        step.minimum_A = session.cp.minimum_A;
-        step.maximum_A = session.cp.maximum_A;
-        step.two_fermi = session.system->two_fermi;
-        active_step = &step;
+        step = &session.electrons->electronic_step;
+        *step = elecstate::ElectronicStep();
+        step->requested_nelect = session.pending_nelect;
+        step->axis = session.cp.axis;
+        step->minimum_A = session.cp.minimum_A;
+        step->maximum_A = session.cp.maximum_A;
+        step->two_fermi = session.system->two_fermi;
     }
     double electronic_energy_ry = 0.0;
     ModuleBase::matrix electronic_force;
@@ -366,7 +366,7 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     // Each POSDATA frame is one electronic-structure output step.
     Json::init_output_array_obj();
 #endif
-    run_esolver_for_positions(session, payload.positions, active_step, electronic_energy_ry, electronic_force);
+    run_esolver_for_positions(session, payload.positions, electronic_energy_ry, electronic_force);
 
     ComputedFrame computed;
     computed.scf_converged = all_ranks_converged(session.esolver->conv_esolver);
@@ -412,7 +412,7 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     {
         try
         {
-            computed.electronic = SocketCP::collect_observables(session.cp, step);
+            computed.electronic = SocketCP::collect_observables(session.cp, *step);
         }
         catch (const std::exception &exc)
         {
@@ -423,6 +423,7 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
             fail_during_collective_stage("electronic_observables", "unknown electronic observables failure");
         }
         computed.electronic_present = true;
+        *step = elecstate::ElectronicStep();
     }
     computed.valid = true;
     session.published = computed;

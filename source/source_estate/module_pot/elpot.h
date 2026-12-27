@@ -5,8 +5,8 @@
 #include <vector>
 class UnitCell;
 class Charge;
-class surchem;
 struct Input_para;
+class surchem;
 namespace ModulePW
 {
 class PW_Basis;
@@ -20,7 +20,6 @@ double electrostatic_reference(
     ModulePW::PW_Basis &basis,
     const Charge &charge,
     const Potential &pot,
-    const surchem &solvent,
     const Input_para &input,
     int axis,
     double minimum_A,
@@ -32,7 +31,7 @@ std::vector<double> electrostatic_potential(
     ModulePW::PW_Basis &basis,
     const Charge &charge,
     const double *fixed,
-    const surchem &solvent,
+    const surchem *solvent,
     const Input_para &input,
     const std::vector<double> *pcc_potential,
     const std::vector<double> *solvent_potential);

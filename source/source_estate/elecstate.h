@@ -2,6 +2,7 @@
 #define ELECSTATE_H
 
 #include "fp_energy.h"
+#include "electronic_control.h"
 #include "source_cell/klist.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_io/module_parameter/parameter.h"
@@ -137,6 +138,8 @@ class ElecState
     // for NSPIN=2, it will record number of spin up and number of spin down
     // for NSPIN=4, it will record total number, magnetization for x, y, z direction
     std::vector<double> nelec_spin;
+
+    ElectronicStep electronic_step; ///< transient state for one socket electronic evaluation
 
     virtual void print_psi(const psi::Psi<double>& psi_in, const int istep = -1)
     {

@@ -2,11 +2,16 @@
 #define ABACUS_SOCKET_CP_H
 
 #include "source_estate/electronic_control.h"
+#include "source_base/matrix.h"
 #include <string>
 
 class UnitCell;
 struct Input_para;
 struct System_para;
+namespace ModuleESolver
+{
+class ESolver;
+}
 namespace SocketCP
 {
 struct Configuration
@@ -28,7 +33,8 @@ struct Observables
 
 // Apply one external electron-number request and evaluate the current geometry.
 void run_electronic_step(
-    elecstate::ElectronicStepEvaluator &solver,
+    ModuleESolver::ESolver &solver,
+    elecstate::ElecState &electrons,
     UnitCell &cell,
     elecstate::ElectronicStep &step,
     const Input_para &input,

@@ -5,6 +5,7 @@
 #include "source_base/timer.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver.h"
+#include "source_esolver/esolver_fp.h"
 #include "source_estate/module_pot/elpot.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_relax/socket_handlers.h"
@@ -177,9 +178,9 @@ void handle_init(IpiSocket &socket, SocketSession &session, std::ofstream &ofs_r
     try
     {
         session.cp = SocketCP::parse_init(params);
-        if (session.cp.enabled && session.electronic_evaluator == nullptr)
+        if (session.cp.enabled && session.electrons == nullptr)
         {
-            throw std::runtime_error("constant-potential socket requires an electronic-step evaluator");
+            throw std::runtime_error("constant-potential socket requires an electronic state");
         }
         const Input_para &inp = *session.inp;
         const bool symmetry_ok = inp.symmetry == "0" || inp.symmetry == "-1";
@@ -247,7 +248,7 @@ bool run_socket_driver(
     UnitCell &ucell,
     const Input_para &inp,
     const System_para *system,
-    elecstate::ElectronicStepEvaluator *electronic_evaluator,
+    elecstate::ElecState *electrons,
     std::ofstream &ofs_running)
 {
     ModuleBase::TITLE("Socket_Driver", "run_socket_driver");
@@ -268,7 +269,7 @@ bool run_socket_driver(
         session.ucell = &ucell;
         session.inp = &inp;
         session.system = system;
-        session.electronic_evaluator = electronic_evaluator;
+        session.electrons = electrons;
         session.nat_return = ucell.nat;
         session.reference_cell = ipi_cell_bohr_from_unitcell(ucell);
 
@@ -344,6 +345,7 @@ bool Socket_Driver::socket_driver(
     const System_para &system,
     std::ofstream &log)
 {
-    elecstate::ElectronicStepEvaluator *evaluator = dynamic_cast<elecstate::ElectronicStepEvaluator *>(solver);
-    return run_socket_driver(solver, cell, input, &system, evaluator, log);
+    ModuleESolver::ESolver_FP *fp_solver = dynamic_cast<ModuleESolver::ESolver_FP *>(solver);
+    elecstate::ElecState *electrons = fp_solver == nullptr ? nullptr : fp_solver->get_elecstate();
+    return run_socket_driver(solver, cell, input, &system, electrons, log);
 }

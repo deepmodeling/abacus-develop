@@ -40,7 +40,6 @@ double electrostatic_reference(
     ModulePW::PW_Basis &basis,
     const Charge &charge,
     const Potential &pot,
-    const surchem &solvent,
     const Input_para &input,
     int axis,
     double minimum_A,
@@ -49,6 +48,7 @@ double electrostatic_reference(
     const double *fixed = basis.nrxx > 0 ? pot.get_fixed_v() : nullptr;
     const std::vector<double> *pcc_potential = pot.pcc_electron_potential();
     const std::vector<double> *solvent_potential = pot.find_sol_pot();
+    const surchem *solvent = pot.solvent();
     const std::vector<double> potential =
         electrostatic_potential(cell, basis, charge, fixed, solvent, input, pcc_potential, solvent_potential);
     return planar_potential_average(cell, basis, potential, axis, minimum_A, maximum_A);
@@ -59,12 +59,12 @@ std::vector<double> electrostatic_potential(
     ModulePW::PW_Basis &basis,
     const Charge &charge,
     const double *fixed,
-    const surchem &solvent,
+    const surchem *solvent,
     const Input_para &input,
     const std::vector<double> *pcc_potential,
     const std::vector<double> *solvent_potential)
 {
-    if (basis.nrxx > 0 && (!fixed || (input.imp_sol == 1 && !solvent.delta_phi)))
+    if (basis.nrxx > 0 && (!fixed || (input.imp_sol == 1 && (!solvent || !solvent->delta_phi))))
     {
         throw std::runtime_error("electrostatic reference requires initialized fixed and solvent potentials");
     }
@@ -77,7 +77,11 @@ std::vector<double> electrostatic_potential(
     const bool add_dipole = input.efield_flag && input.dip_cor_flag;
     if (add_dipole)
     {
-        dipole = Efield::add_efield(cell, &basis, input.nspin, charge.rho, solvent);
+        if (!solvent)
+        {
+            throw std::runtime_error("dipole potential requires the registered solvent state");
+        }
+        dipole = Efield::add_efield(cell, &basis, input.nspin, charge.rho, *solvent);
     }
     std::vector<double> potential(basis.nrxx);
     for (int ir = 0; ir < basis.nrxx; ++ir)
@@ -95,9 +99,9 @@ std::vector<double> electrostatic_potential(
         {
             potential[ir] += (*solvent_potential)[ir];
         }
-        if (input.imp_sol == 1)
+        if (input.imp_sol == 1 && solvent && solvent->delta_phi)
         {
-            potential[ir] += solvent.delta_phi[ir];
+            potential[ir] += solvent->delta_phi[ir];
         }
     }
     return potential;

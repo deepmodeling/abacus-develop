@@ -103,6 +103,7 @@ class Potential : public PotBase
     void sum_sol_energy(double& electrostatic, double& non_electrostatic) const;
     void sum_sol_force(const UnitCell& cell, ModuleBase::matrix& force) const;
     const std::vector<double>* find_sol_pot() const;
+    const surchem *solvent() const { return solvent_; }
     /// Implicit-solvent fields of the registered components, for out_sol.
     std::vector<SolventGridField> sol_out_fields() const;
 

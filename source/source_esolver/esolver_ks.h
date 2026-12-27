@@ -5,7 +5,6 @@
 #include "source_basis/module_pw/pw_basis_k.h"        // use plane wave
 #include "source_cell/klist.h"                        // use k-points in Brillouin zone
 #include "source_estate/module_charge/chg_mix.h"      // use charge mixing
-#include "source_estate/electronic_control.h"          // explicit electronic-step interface
 #include "source_hamilt/hamilt.h"                     // use Hamiltonian
 #include "source_hamilt/hamilt_base.h"                // use Hamiltonian base class
 #include "source_hamilt/module_xc/general_exx_info.h" // ESolver owns General_Exx_Info value
@@ -17,7 +16,7 @@
 namespace ModuleESolver
 {
 
-class ESolver_KS : public ESolver_FP, public elecstate::ElectronicStepEvaluator
+class ESolver_KS : public ESolver_FP
 {
   public:
     //! Constructor
@@ -29,13 +28,6 @@ class ESolver_KS : public ESolver_FP, public elecstate::ElectronicStepEvaluator
     virtual void before_all_runners(BaseCell &basecell, const Input_para &inp) override;
 
     virtual void runner(BaseCell &basecell, const int istep) override;
-
-    bool runner(
-        UnitCell &cell,
-        int istep,
-        elecstate::ElectronicStep &step,
-        double &energy_ry,
-        ModuleBase::matrix &force) override;
 
     virtual void after_all_runners(BaseCell &basecell) override;
 

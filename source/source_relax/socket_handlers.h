@@ -25,7 +25,7 @@ struct SocketSession
     UnitCell *ucell = nullptr;
     const Input_para *inp = nullptr;
     const System_para *system = nullptr;
-    elecstate::ElectronicStepEvaluator *electronic_evaluator = nullptr;
+    elecstate::ElecState *electrons = nullptr;
     SocketUtils::DriverState phase = SocketUtils::DriverState::NeedInit;
     int istep = 0;
     int nat_return = 0;

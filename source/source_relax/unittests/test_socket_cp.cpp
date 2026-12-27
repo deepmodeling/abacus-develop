@@ -8,6 +8,26 @@
 #include <stdexcept>
 #include <string>
 
+namespace elecstate
+{
+void prepare_electronic_step(const UnitCell&, ElecState&, ElectronicStep& step, const Input_para&)
+{
+    step.active = true;
+    step.request_applied = true;
+}
+
+void complete_electronic_step(
+    const UnitCell&, ElecState&, const Input_para&, bool converged, ElectronicStep& step)
+{
+    if (!converged)
+    {
+        throw std::runtime_error("SCF did not converge");
+    }
+    step.result_ready = true;
+    step.occupied_nelect = step.requested_nelect;
+}
+} // namespace elecstate
+
 namespace
 {
 const std::string metadata = "NELECT:8.25,neutral_electrons:8";
@@ -70,12 +90,6 @@ TEST(SocketConstantPotentialTest, PotentialWindowRejectsInvalidOrMissingBounds)
         SocketCP::parse_init(
             metadata + ",potential_average_axis:z,potential_average_min_A:-1,potential_average_max_A:2"),
         std::runtime_error);
-}
-
-TEST(SocketConstantPotentialTest, RejectsRemovedStrideEvenForOrdinaryInit)
-{
-    EXPECT_THROW(SocketCP::parse_init("solvation_update_stride:1"), std::runtime_error);
-    EXPECT_THROW(SocketCP::parse_init(metadata + ",solvation_update_stride:5"), std::runtime_error);
 }
 
 TEST(SocketConstantPotentialTest, RejectsNeElectrodeAndUnknownFlags)

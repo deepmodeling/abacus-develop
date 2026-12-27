@@ -1,6 +1,8 @@
 #include "socket_cp.h"
 #include "source_base/constants.h"
 #include "source_base/tool_quit.h"
+#include "source_esolver/esolver.h"
+#include "source_estate/elecstate.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
 
@@ -53,7 +55,8 @@ double parse_init_number(const std::map<std::string, std::string> &tokens, const
 namespace SocketCP
 {
 void run_electronic_step(
-    elecstate::ElectronicStepEvaluator &solver,
+    ModuleESolver::ESolver &solver,
+    elecstate::ElecState &electrons,
     UnitCell &cell,
     elecstate::ElectronicStep &step,
     const Input_para &inp,
@@ -63,7 +66,7 @@ void run_electronic_step(
     double &energy_ry,
     ModuleBase::matrix &force)
 {
-    if (step.request_applied || step.result_ready)
+    if (step.active || step.request_applied || step.result_ready)
     {
         throw std::runtime_error("electron control requires a fresh bound electronic step");
     }
@@ -151,14 +154,15 @@ void run_electronic_step(
                 "fractional electron populations per occupied band require a smearing occupation method");
         }
     }
-    if (!solver.runner(cell, istep, step, energy_ry, force))
+    elecstate::prepare_electronic_step(cell, electrons, step, inp);
+    solver.runner(cell, istep);
+    if (!solver.conv_esolver)
     {
         throw std::runtime_error("SCF did not converge; refusing to return constant-potential results");
     }
-    if (!step.request_applied)
-    {
-        throw std::runtime_error("did not apply the constant-potential electron request");
-    }
+    energy_ry = solver.cal_energy();
+    solver.cal_force(cell, force);
+    elecstate::complete_electronic_step(cell, electrons, inp, solver.conv_esolver, step);
     if (!std::isfinite(energy_ry))
     {
         throw std::runtime_error("socket energy is not finite");
@@ -178,10 +182,6 @@ Configuration parse_init(const std::string &metadata)
         const std::string::size_type colon = token.find(':');
         const std::string field_text = token.substr(0, colon);
         const std::string field = trim(field_text);
-        if (field == "solvation_update_stride")
-        {
-            throw std::runtime_error("INIT solvation_update_stride has been removed");
-        }
         for (const std::string &known : init_fields)
         {
             if (field != known)

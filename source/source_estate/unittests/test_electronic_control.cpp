@@ -43,7 +43,6 @@ double electrostatic_reference(
     ModulePW::PW_Basis &,
     const Charge &,
     const Potential &,
-    const surchem &,
     const Input_para &,
     int axis,
     double minimum_A,
@@ -103,7 +102,7 @@ class ElectronicControlTest : public ::testing::Test
 
     void collect(elecstate::ElectronicStep &step, bool scf_converged)
     {
-        elecstate::complete_electronic_step(cell, &electrons, &basis, solvent, input, scf_converged, step);
+        elecstate::complete_electronic_step(cell, electrons, input, scf_converged, step);
     }
 };
 
@@ -143,22 +142,22 @@ TEST_F(ElectronicControlTest, ElectronicStepChecksInitializationBeforeUpdatingPa
     elecstate::ElectronicStep step;
     step.requested_nelect = 8.25;
     step.two_fermi = true;
-    EXPECT_THROW(elecstate::prepare_electronic_step(cell, &electrons, step, input), std::runtime_error);
+    EXPECT_THROW(elecstate::prepare_electronic_step(cell, electrons, step, input), std::runtime_error);
     EXPECT_DOUBLE_EQ(neutral, scf_nelect);
     EXPECT_FALSE(step.request_applied);
 
     electrons.charge = &charge;
     electrons.pot = new elecstate::Potential;
     step.axis = 2;
-    EXPECT_THROW(elecstate::prepare_electronic_step(cell, &electrons, step, input), std::runtime_error);
+    EXPECT_THROW(elecstate::prepare_electronic_step(cell, electrons, step, input), std::runtime_error);
     charge.rhopw = &basis;
-    EXPECT_THROW(elecstate::prepare_electronic_step(cell, &electrons, step, input), std::runtime_error);
+    EXPECT_THROW(elecstate::prepare_electronic_step(cell, electrons, step, input), std::runtime_error);
     EXPECT_DOUBLE_EQ(neutral, scf_nelect);
     EXPECT_FALSE(step.request_applied);
     EXPECT_FALSE(step.result_ready);
     EXPECT_TRUE(electrons.nelec_spin.empty());
     step.axis = -1;
-    elecstate::prepare_electronic_step(cell, &electrons, step, input);
+    elecstate::prepare_electronic_step(cell, electrons, step, input);
     EXPECT_DOUBLE_EQ(8.25, scf_nelect);
     EXPECT_TRUE(step.request_applied);
     EXPECT_TRUE(electrons.eferm.two_efermi);
@@ -166,7 +165,7 @@ TEST_F(ElectronicControlTest, ElectronicStepChecksInitializationBeforeUpdatingPa
     EXPECT_DOUBLE_EQ(4.375, electrons.nelec_spin[0]);
     EXPECT_DOUBLE_EQ(3.875, electrons.nelec_spin[1]);
     step.requested_nelect = 7.75;
-    EXPECT_THROW(elecstate::prepare_electronic_step(cell, &electrons, step, input), std::runtime_error);
+    EXPECT_THROW(elecstate::prepare_electronic_step(cell, electrons, step, input), std::runtime_error);
     EXPECT_DOUBLE_EQ(8.25, scf_nelect);
 }
 
@@ -211,7 +210,7 @@ TEST_F(ElectronicControlTest, ElectronicResultForwardsPotentialWindow)
         step.axis = axis;
         step.minimum_A = 3.5 + axis;
         step.maximum_A = 6.25 + axis;
-        elecstate::prepare_electronic_step(cell, &electrons, step, input);
+        elecstate::prepare_electronic_step(cell, electrons, step, input);
         EXPECT_EQ(axis, ref_calls);
         collect(step, converged);
 

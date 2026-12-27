@@ -126,7 +126,7 @@ TEST_F(ElectrostaticPotentialTest, SccsAndPccAreAddedOnce)
     // SCCS does not initialize the legacy delta_phi array.
     ASSERT_EQ(solvent.delta_phi, nullptr);
     const std::vector<double> result =
-        elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), solvent, input, &pcc, &sccs);
+        elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), &solvent, input, &pcc, &sccs);
     ASSERT_EQ(result.size(), static_cast<std::size_t>(basis.nrxx));
     for (const double value : result)
     {
@@ -148,7 +148,7 @@ TEST_F(ElectrostaticPotentialTest, LegacySolventAndVacuumRemainUnchanged)
     {
         input.imp_sol = model;
         const std::vector<double> result =
-            elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), solvent, input, nullptr, nullptr);
+            elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), &solvent, input, nullptr, nullptr);
         const double expected = model == 0 ? 5.0 : 5.75;
         for (const double value : result)
         {
@@ -168,7 +168,7 @@ TEST_F(ElectrostaticPotentialTest, SolventGridMismatchIsRejected)
     const std::vector<double> fixed(basis.nrxx, 3.0);
     const std::vector<double> wrong_grid(basis.nrxx + 1, 0.5);
     EXPECT_THROW(
-        elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), solvent, input, nullptr, &wrong_grid),
+        elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), &solvent, input, nullptr, &wrong_grid),
         std::runtime_error);
 }
 
