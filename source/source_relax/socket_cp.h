@@ -36,7 +36,6 @@ void run_electronic_step(
     ModuleESolver::ESolver &solver,
     elecstate::ElecState &electrons,
     UnitCell &cell,
-    elecstate::ElectronicStep &step,
     const Input_para &input,
     const System_para &system,
     int functional_type,

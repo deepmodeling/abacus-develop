@@ -25,20 +25,21 @@ int XC_Functional::func_type = 2;
 
 namespace elecstate
 {
-void prepare_electronic_step(const UnitCell&, ElecState&, ElectronicStep& step, const Input_para&)
+void prepare_electronic_step(const UnitCell &, ElecState &electrons, const Input_para &)
 {
-    step.request_applied = true;
+    electrons.electronic_step.request_applied = true;
 }
 
-void complete_electronic_step(
-    const UnitCell&, ElecState&, const Input_para&, bool converged, ElectronicStep& step)
+void complete_electronic_step(const UnitCell &, ElecState &electrons, const Input_para &, bool converged)
 {
-    if (!converged)
-    {
-        throw std::runtime_error("SCF did not converge");
-    }
-    step.result_ready = true;
+    ElectronicStep &step = electrons.electronic_step;
     step.occupied_nelect = step.requested_nelect;
+    step.fermi_ry = electrons.eferm.ef;
+    if (step.axis == 2 && step.minimum_A == 0.125 && step.maximum_A == 0.375)
+    {
+        step.reference_ry = 0.25;
+    }
+    step.result_ready = converged;
 }
 } // namespace elecstate
 
@@ -155,10 +156,6 @@ class ControlledESolver : public ModuleESolver::ESolver_FP
     explicit ControlledESolver(const ElectronicFailure failure) : failure_(failure)
     {
         this->pelec = new elecstate::ElecState;
-        this->pelec->charge = &charge_;
-        this->pelec->charge->rhopw = &basis_;
-        this->pelec->pot = new elecstate::Potential;
-        this->pelec->wg.create(1, 8);
     }
 
     ~ControlledESolver() override
@@ -182,11 +179,7 @@ class ControlledESolver : public ModuleESolver::ESolver_FP
         }
         ++control_count;
         nelect = this->pelec->electronic_step.requested_nelect;
-        for (int ib = 0; ib < this->pelec->wg.nc; ++ib)
-        {
-            this->pelec->wg(0, ib) = nelect / this->pelec->wg.nc;
-        }
-        this->pelec->eferm.ef = -0.125;
+        this->pelec->eferm.ef = position_ - 0.25;
     }
 
     void after_all_runners(BaseCell &) override {}
@@ -211,8 +204,6 @@ class ControlledESolver : public ModuleESolver::ESolver_FP
   private:
     ElectronicFailure failure_;
     double position_ = 0.0;
-    Charge charge_;
-    ModulePW::PW_Basis basis_;
 };
 
 void init_cp_input(Input_para &input)
@@ -315,7 +306,7 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
                 double energy = 0.0;
                 ModuleBase::matrix force;
                 SocketCP::run_electronic_step(
-                    solver, solver.electrons(), cell, request, input, system, functional, kFirstStep, energy, force);
+                    solver, solver.electrons(), cell, input, system, functional, kFirstStep, energy, force);
             },
             testing::ExitedWithCode(1), reason);
     };
@@ -327,6 +318,19 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     input.dft_plus_u = 0;
     input.nbands = 4;
     reject("exceeds band capacity");
+    request.requested_nelect = 8.0;
+    reject("smearing requires spare band capacity");
+    system.two_fermi = true;
+    input.nspin = 2;
+    request.requested_nelect = 7.5;
+    for (double nupdown : {0.5, -0.5})
+    {
+        input.nupdown = nupdown;
+        reject("smearing requires spare band capacity");
+    }
+    system.two_fermi = false;
+    input.nspin = 1;
+    input.nupdown = 0.0;
     input.nbands = 8;
     input.smearing_method = "fixed";
     for (double invalid : {8.25, 7.0, 8.000000001, 7.999999999})
@@ -377,7 +381,7 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     double energy = 0.0;
     ModuleBase::matrix force;
     SocketCP::run_electronic_step(
-        solver, solver.electrons(), cell, request, input, system, kGga, kFirstStep, energy, force);
+        solver, solver.electrons(), cell, input, system, kGga, kFirstStep, energy, force);
     EXPECT_EQ(1, solver.control_count);
     EXPECT_EQ(1, solver.runner_count);
     EXPECT_DOUBLE_EQ(8.25, solver.nelect);
@@ -386,7 +390,7 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     EXPECT_TRUE(request.result_ready);
     EXPECT_THROW(
         SocketCP::run_electronic_step(
-            solver, solver.electrons(), cell, request, input, system, kGga, next_step, energy, force),
+            solver, solver.electrons(), cell, input, system, kGga, next_step, energy, force),
         std::runtime_error);
     EXPECT_EQ(1, solver.runner_count);
 }
@@ -412,7 +416,7 @@ TEST(SocketDriverTest, FixedOccupationsAcceptFullBandsInEachRequestedChannel)
         double energy = 0.0;
         ModuleBase::matrix force;
         EXPECT_NO_THROW(SocketCP::run_electronic_step(
-            solver, solver.electrons(), cell, request, input, system, kGga, kFirstStep, energy, force));
+            solver, solver.electrons(), cell, input, system, kGga, kFirstStep, energy, force));
         EXPECT_EQ(1, solver.runner_count);
         EXPECT_DOUBLE_EQ(request.requested_nelect, solver.nelect);
         EXPECT_EQ(separate_fermi, request.two_fermi);
@@ -441,7 +445,13 @@ TEST(SocketDriverTest, PublicDriverBindsRequestAndReturnsWindowFeedback)
                 EXPECT_DOUBLE_EQ((4.0 + positions[frame] + counts[frame]) * 0.5, response.energy_hartree);
                 ASSERT_EQ(3u, response.forces_ha_bohr.size());
                 EXPECT_DOUBLE_EQ(2.0 + positions[frame], response.forces_ha_bohr[0]);
-                EXPECT_THAT(response.extra, testing::HasSubstr("\"nelect\":"));
+                const double fermi_eV = (positions[frame] - 0.25) * ModuleBase::Ry_to_eV;
+                const double reference_eV = 0.25 * ModuleBase::Ry_to_eV;
+                const double workfunction_eV = reference_eV - fermi_eV;
+                EXPECT_DOUBLE_EQ(counts[frame], extra_number(response.extra, "nelect"));
+                EXPECT_DOUBLE_EQ(fermi_eV, extra_number(response.extra, "fermi_level_eV"));
+                EXPECT_DOUBLE_EQ(reference_eV, extra_number(response.extra, "electrostatic_reference_eV"));
+                EXPECT_DOUBLE_EQ(workfunction_eV, extra_number(response.extra, "workfunction_eV"));
                 EXPECT_THAT(response.extra, testing::HasSubstr("\"scf_converged\":true"));
             }
             EXPECT_EQ("READY", query_status(fd));
@@ -449,7 +459,7 @@ TEST(SocketDriverTest, PublicDriverBindsRequestAndReturnsWindowFeedback)
             EXPECT_EQ("", read_header(fd));
         },
         ElectronicFailure::None,
-        "");
+        ",potential_average_axis:z,potential_average_min_A:0.125,potential_average_max_A:0.375");
     EXPECT_EQ(0, session.exit_code);
     EXPECT_THAT(session.diagnostic, testing::HasSubstr("CP calls: 2 runners"));
 }
@@ -462,25 +472,21 @@ TEST(SocketDriverTest, PublicDriverRejectsConstantPotentialInitForOrdinarySolver
     EXPECT_THAT(session.diagnostic, testing::HasSubstr("constant-potential socket requires an electronic state"));
 }
 
-TEST(SocketDriverTest, ConvergedSolverMustApplyRequestAndCompleteFeedback)
+TEST(SocketDriverTest, ConvergedSolverMustApplyRequest)
 {
-    const ElectronicFailure failures[] = {ElectronicFailure::IgnoreRequest};
-    for (const ElectronicFailure failure : failures)
-    {
-        const DriverResult session = run_cp_session(
-            [](const int fd)
-            {
-                send_charge(fd, 8.25);
-                send_positions(fd, 0.0);
-                EXPECT_EQ("", read_header(fd));
-            },
-            failure, "");
-        EXPECT_NE(0, session.exit_code);
-        EXPECT_THAT(session.diagnostic, testing::HasSubstr("did not complete this frame's electronic observables"));
+    const DriverResult session = run_cp_session(
+        [](const int fd)
+        {
+            send_charge(fd, 8.25);
+            send_positions(fd, 0.0);
+            EXPECT_EQ("", read_header(fd));
+        },
+        ElectronicFailure::IgnoreRequest, "");
+    EXPECT_NE(0, session.exit_code);
+    EXPECT_THAT(session.diagnostic, testing::HasSubstr("did not complete this frame's electronic observables"));
 #ifdef __MPI
-        EXPECT_THAT(session.diagnostic, testing::HasSubstr("ABACUS_SOCKET_MPI_FATAL stage=electronic_observables"));
+    EXPECT_THAT(session.diagnostic, testing::HasSubstr("ABACUS_SOCKET_MPI_FATAL stage=electronic_observables"));
 #endif
-    }
 }
 
 } // namespace SocketTest

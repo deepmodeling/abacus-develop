@@ -31,6 +31,11 @@ Use norm-conserving pseudopotentials with either the plane-wave (PW) method or t
 This example sets `calculation scf`, `socket_driver 1`, `cal_force 1`, `cal_stress 0`, and `symmetry 0` in `INPUT`.
 The `<electrons>` block in the i-PI input enables electron number control.
 
+With smearing, choose `nbands` for the largest electron count expected during the run.
+For a shared Fermi level, the electron count must stay below `2 * nbands`. With fixed magnetization, each spin channel must stay below `nbands` electrons.
+The socket driver rejects full bands with smearing because the Fermi level cannot be determined reliably.
+Increase `nbands` until the Fermi level and work function converge over the full charging range.
+
 ## Aluminum electrode at constant work function
 
 The example in `interfaces/iPI_interface/example01/` models a three-layer aluminum electrode with 12 Al atoms per layer.

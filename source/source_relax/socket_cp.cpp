@@ -60,7 +60,6 @@ void run_electronic_step(
     ModuleESolver::ESolver &solver,
     elecstate::ElecState &electrons,
     UnitCell &cell,
-    elecstate::ElectronicStep &step,
     const Input_para &inp,
     const System_para &system,
     int functional_type,
@@ -68,6 +67,7 @@ void run_electronic_step(
     double &energy_ry,
     ModuleBase::matrix &force)
 {
+    elecstate::ElectronicStep &step = electrons.electronic_step;
     if (step.result_ready)
     {
         throw std::runtime_error("electron control requires a new electronic step");
@@ -143,30 +143,32 @@ void run_electronic_step(
     {
         ModuleBase::WARNING_QUIT("run_electronic_step", "two_fermi electron control requires nspin=2");
     }
-    const double up = 0.5 * (nelect + inp.nupdown);
-    const double down = 0.5 * (nelect - inp.nupdown);
+    // A shared Fermi level uses the total capacity of both spin channels.
+    const double nupdown = two_fermi ? inp.nupdown : 0.0;
+    const double up = 0.5 * (nelect + nupdown);
+    const double down = 0.5 * (nelect - nupdown);
     const bool valid_spin = up > 0.0 && down > 0.0 && up <= inp.nbands && down <= inp.nbands;
-    if ((two_fermi && !valid_spin) || nelect > 2.0 * inp.nbands)
+    if (!valid_spin)
     {
         ModuleBase::WARNING_QUIT(
             "run_electronic_step",
             "electron number exceeds band capacity or gives invalid spin populations; increase nbands");
     }
-    if (inp.smearing_method == "fixed")
+    const bool fixed = inp.smearing_method == "fixed";
+    if (!fixed && (up == inp.nbands || down == inp.nbands))
     {
-        // Native iweights fills paired bands for a shared Fermi level and single bands per spin otherwise.
-        const double paired = 0.5 * nelect;
-        const bool full_bands =
-            two_fermi ? up == std::floor(up) && down == std::floor(down) : paired == std::floor(paired);
-        if (!full_bands)
-        {
-            ModuleBase::WARNING_QUIT(
-                "run_electronic_step",
-                "fractional electron populations per occupied band require a smearing occupation method");
-        }
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step",
+            "smearing requires spare band capacity to determine the Fermi level; increase nbands");
+    }
+    if (fixed && (up != std::floor(up) || down != std::floor(down)))
+    {
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step",
+            "fractional electron populations per occupied band require a smearing occupation method");
     }
     step.two_fermi = two_fermi;
-    elecstate::prepare_electronic_step(cell, electrons, step, inp);
+    elecstate::prepare_electronic_step(cell, electrons, inp);
     solver.runner(cell, istep);
     if (!solver.conv_esolver)
     {
@@ -174,7 +176,7 @@ void run_electronic_step(
     }
     energy_ry = solver.cal_energy();
     solver.cal_force(cell, force);
-    elecstate::complete_electronic_step(cell, electrons, inp, solver.conv_esolver, step);
+    elecstate::complete_electronic_step(cell, electrons, inp, solver.conv_esolver);
     if (!std::isfinite(energy_ry))
     {
         throw std::runtime_error("socket energy is not finite");

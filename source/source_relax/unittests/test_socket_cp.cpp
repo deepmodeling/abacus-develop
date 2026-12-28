@@ -10,21 +10,9 @@
 
 namespace elecstate
 {
-void prepare_electronic_step(const UnitCell&, ElecState&, ElectronicStep& step, const Input_para&)
-{
-    step.request_applied = true;
-}
-
-void complete_electronic_step(
-    const UnitCell&, ElecState&, const Input_para&, bool converged, ElectronicStep& step)
-{
-    if (!converged)
-    {
-        throw std::runtime_error("SCF did not converge");
-    }
-    step.result_ready = true;
-    step.occupied_nelect = step.requested_nelect;
-}
+// The protocol tests link socket_cp.cpp without the SCF implementation.
+void prepare_electronic_step(const UnitCell &, ElecState &, const Input_para &) {}
+void complete_electronic_step(const UnitCell &, ElecState &, const Input_para &, bool) {}
 } // namespace elecstate
 
 namespace

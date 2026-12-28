@@ -20,6 +20,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace SocketHandlers
@@ -206,15 +207,16 @@ void run_esolver_for_positions(
     {
         if (session.cp.enabled)
         {
+            elecstate::ElectronicStep &step = session.electrons->electronic_step;
+            step.requested_nelect = session.pending_nelect;
+            step.axis = session.cp.axis;
+            step.minimum_A = session.cp.minimum_A;
+            step.maximum_A = session.cp.maximum_A;
             session.charge_pending = false;
             const int functional_type = XC_Functional::get_func_type();
-            if (session.electrons == nullptr)
-            {
-                throw std::runtime_error("constant-potential socket requires an electronic state");
-            }
             SocketCP::run_electronic_step(
-                *session.esolver, *session.electrons, *session.ucell, session.electrons->electronic_step, *session.inp,
-                *session.system, functional_type, session.istep, electronic_energy_ry, electronic_force);
+                *session.esolver, *session.electrons, *session.ucell, *session.inp, *session.system, functional_type,
+                session.istep, electronic_energy_ry, electronic_force);
         }
         else
         {
@@ -349,16 +351,6 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     PosdataPayload payload = read_posdata(socket, session);
     bcast_posdata(payload);
     check_posdata_geometry(session, payload);
-    elecstate::ElectronicStep *step = nullptr;
-    if (session.cp.enabled)
-    {
-        step = &session.electrons->electronic_step;
-        *step = elecstate::ElectronicStep();
-        step->requested_nelect = session.pending_nelect;
-        step->axis = session.cp.axis;
-        step->minimum_A = session.cp.minimum_A;
-        step->maximum_A = session.cp.maximum_A;
-    }
     double electronic_energy_ry = 0.0;
     ModuleBase::matrix electronic_force;
 #ifdef __JSON
@@ -368,18 +360,10 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     run_esolver_for_positions(session, payload.positions, electronic_energy_ry, electronic_force);
 
     ComputedFrame computed;
-    computed.scf_converged = all_ranks_converged(session.esolver->conv_esolver);
-    if (session.cp.enabled && !computed.scf_converged)
-    {
-        throw std::runtime_error("SCF did not converge; refusing to return constant-potential results");
-    }
-    if (!computed.scf_converged && is_root())
-    {
-        ModuleBase::WARNING(
-            "ABACUS socket", "SCF did not converge; returning the available frame and marking it in i-PI extras.");
-    }
     if (session.cp.enabled)
     {
+        // run_electronic_step rejects unconverged frames before computing forces.
+        computed.scf_converged = session.esolver->conv_esolver;
         computed.energy_hartree = electronic_energy_ry * kRyToHartree;
         if (is_root())
         {
@@ -390,6 +374,12 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     }
     else
     {
+        computed.scf_converged = all_ranks_converged(session.esolver->conv_esolver);
+        if (!computed.scf_converged && is_root())
+        {
+            ModuleBase::WARNING(
+                "ABACUS socket", "SCF did not converge; returning the available frame and marking it in i-PI extras.");
+        }
         compute_energy_hartree(session.esolver, computed, ofs_running);
     }
     if (session.inp->cal_force)
@@ -409,9 +399,10 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     }
     if (session.cp.enabled)
     {
+        elecstate::ElectronicStep &step = session.electrons->electronic_step;
         try
         {
-            computed.electronic = SocketCP::collect_observables(session.cp, *step);
+            computed.electronic = SocketCP::collect_observables(session.cp, step);
         }
         catch (const std::exception &exc)
         {
@@ -422,10 +413,10 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
             fail_during_collective_stage("electronic_observables", "unknown electronic observables failure");
         }
         computed.electronic_present = true;
-        *step = elecstate::ElectronicStep();
+        step = elecstate::ElectronicStep();
     }
     computed.valid = true;
-    session.published = computed;
+    session.published = std::move(computed);
     ++session.istep;
     session.phase = DriverState::HasData;
 }
@@ -445,11 +436,16 @@ void handle_getforce(IpiSocket &socket, SocketSession &session, std::ofstream &o
             socket.write_header("FORCEREADY");
             socket.write_double(session.published.energy_hartree);
             socket.write_int32(session.nat_return);
-            const std::vector<double> forces =
-                session.published.forces_present
-                    ? session.published.forces_hartree_per_bohr
-                    : std::vector<double>(static_cast<std::size_t>(3 * session.nat_return), 0.0);
-            socket.write_doubles(forces);
+            if (session.published.forces_present)
+            {
+                socket.write_doubles(session.published.forces_hartree_per_bohr);
+            }
+            else
+            {
+                const std::size_t components = 3 * session.nat_return;
+                const std::vector<double> zero_forces(components, 0.0);
+                socket.write_doubles(zero_forces);
+            }
             const std::vector<double> virial = vector_from_matrix9(session.published.virial_wire_hartree);
             socket.write_doubles(virial);
             const std::string extra = properties_extra(session.published);

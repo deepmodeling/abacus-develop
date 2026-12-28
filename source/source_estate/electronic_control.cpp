@@ -12,9 +12,9 @@
 
 namespace elecstate
 {
-void prepare_electronic_step(
-    const UnitCell &cell, ElecState &electrons, ElectronicStep &step, const Input_para &input)
+void prepare_electronic_step(const UnitCell &cell, ElecState &electrons, const Input_para &input)
 {
+    ElectronicStep &step = electrons.electronic_step;
     if (step.request_applied)
     {
         throw std::runtime_error("an electronic step is already active");
@@ -34,8 +34,9 @@ void prepare_electronic_step(
 }
 
 void complete_electronic_step(
-    const UnitCell &cell, ElecState &electrons, const Input_para &input, bool converged, ElectronicStep &step)
+    const UnitCell &cell, ElecState &electrons, const Input_para &input, bool converged)
 {
+    ElectronicStep &step = electrons.electronic_step;
     if (step.result_ready)
     {
         throw std::runtime_error("electronic observables have already been collected");

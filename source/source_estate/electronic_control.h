@@ -24,10 +24,9 @@ struct ElectronicStep
     bool result_ready = false;
 };
 
-void prepare_electronic_step(
-    const UnitCell &cell, ElecState &electrons, ElectronicStep &step, const Input_para &input);
+void prepare_electronic_step(const UnitCell &cell, ElecState &electrons, const Input_para &input);
 void complete_electronic_step(
-    const UnitCell &cell, ElecState &electrons, const Input_para &input, bool converged, ElectronicStep &step);
+    const UnitCell &cell, ElecState &electrons, const Input_para &input, bool converged);
 void update_electron_count(
     ElecState &electrons,
     double nelect,

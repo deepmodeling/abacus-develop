@@ -34,7 +34,6 @@ enum class ElectronicFailure
     None,
     SecondFrame,
     IgnoreRequest,
-    MissingResult,
     MissingEvaluator
 };
 
