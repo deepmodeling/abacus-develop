@@ -66,14 +66,4 @@ TEST(MtKernel, RotatedNormalProjection)
     EXPECT_NEAR(stress(1, 1), 2.0, 1.e-14);
     EXPECT_NEAR(stress(0, 0) + stress(0, 2), 0.0, 1.e-14);
 }
-
-TEST(MtKernel, IonicSupportAcrossBoundaries)
-{
-    const Vector3<double> axis(1.0, 0.0, 0.0);
-    std::vector<Vector3<double>> positions = {{0.3, 0, 0}, {9.8, 2, 1}};
-    EXPECT_NEAR(mt::ionic_span(positions, axis, 10.0), 0.5, 1.e-14);
-    positions.push_back({4.0, 0, 0});
-    positions.push_back({7.0, 0, 0});
-    EXPECT_GT(mt::ionic_span(positions, axis, 10.0), 5.0);
-}
 } // namespace

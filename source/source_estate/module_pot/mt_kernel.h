@@ -11,7 +11,16 @@ namespace elecstate
 {
 namespace mt
 {
-/// Reciprocal corrections to the periodic kernel in Ry Bohr^3.
+/// Both screens store K = v_isolated - v_periodic in Ry Bohr^3.
+/// For a future SCCS convolution use the full kernel in Hartree Bohr^3:
+///   W(G != 0) = K(G)/2 + 4*pi/G^2, with G in inverse Bohr.
+///   W(0) = K(0)/2 because the periodic solver omits that mode.
+/// In 0D this is the cell integral of erf(alpha*r)/r plus pi/alpha^2.
+/// In 2D it is -pi*L^2/2 for the source-plane reference.
+/// Multiply W by the cell-averaged Fourier coefficients of signed charge
+/// (ions minus electron number density) and use the unscaled inverse FFT.
+/// This gives a positive test charge's potential. Electrons see its negative.
+/// The ionic Gaussian moment correction in PotMt is separate from W.
 void molecular_screen(const ModulePW::PW_Basis& basis,
                       const unitcell::OrthogonalCell& box,
                       double volume,
@@ -25,13 +34,10 @@ struct SlabScreen
     double strain_factor;
 };
 
+/// Evaluate the slab correction and its in-plane strain coefficient.
 SlabScreen slab_screen(const ModuleBase::Vector3<double>& g, const unitcell::SlabCell& slab);
 
-/// Smallest arc containing all ions, in Bohr.
-double ionic_span(const std::vector<ModuleBase::Vector3<double>>& positions,
-                  const ModuleBase::Vector3<double>& axis,
-                  double length);
-
+/// Weight a stored mode in the full reciprocal sum.
 double multiplicity(const ModulePW::PW_Basis& basis, int ig);
 
 /// Project both indices of a Cartesian stress onto the periodic plane.

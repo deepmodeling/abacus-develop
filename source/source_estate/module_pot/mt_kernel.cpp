@@ -83,30 +83,6 @@ SlabScreen slab_screen(const ModuleBase::Vector3<double>& g, const unitcell::Sla
     return {value, derivative};
 }
 
-double ionic_span(const std::vector<ModuleBase::Vector3<double>>& positions,
-                  const ModuleBase::Vector3<double>& axis,
-                  const double length)
-{
-    std::vector<double> fractions;
-    for (const ModuleBase::Vector3<double>& position : positions)
-    {
-        const double f = (position * axis) / length;
-        fractions.push_back(f - std::floor(f));
-    }
-    if (fractions.empty())
-    {
-        return 0.0;
-    }
-    std::sort(fractions.begin(), fractions.end());
-    double gap = 1.0 + fractions.front() - fractions.back();
-    for (size_t i = 1; i < fractions.size(); ++i)
-    {
-        const double spacing = fractions[i] - fractions[i - 1];
-        gap = std::max(gap, spacing);
-    }
-    return (1.0 - gap) * length;
-}
-
 double multiplicity(const ModulePW::PW_Basis& basis, const int ig)
 {
     if (!basis.gamma_only)

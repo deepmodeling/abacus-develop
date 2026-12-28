@@ -2,6 +2,8 @@
 #include "read_input_tool.h"
 #include "source_base/global_function.h"
 
+#include <iostream>
+
 namespace ModuleIO
 {
 
@@ -47,14 +49,16 @@ Available options are:
 Available options are:
 * none: regular periodic calculation without isolated-system correction.
 * mt_0d: self-consistent Martyna-Tuckerman (MT) electrostatics for a molecule in an orthogonal cell. The three lengths may differ. Use Gamma only and cal_stress=0.
-* mt_2d: MT electrostatics for a slab. The open lattice vector (pcc_2d_axis) must be perpendicular to the periodic plane. Use Gamma sampling along that vector. The two periodic vectors may be oblique. With cal_stress=1 the total stress is projected onto the periodic plane, in units of energy per three-dimensional cell volume.
+* mt_2d: MT electrostatics for a slab. The open lattice vector (isolated_2d_axis) must be perpendicular to the periodic plane. Use Gamma sampling along that vector. The two periodic vectors may be oblique. With cal_stress=1 the total stress is projected onto the periodic plane, in units of energy per three-dimensional cell volume.
 * pcc_0d: self-consistent point-counter-charge (PCC) correction for a molecule in a cubic cell.
-* pcc_2d: self-consistent PCC correction for a slab, open along the lattice vector selected by pcc_2d_axis (default: the third) and periodic along the other two. The open vector must be perpendicular to the periodic plane (rewrite a tilted cell as the equivalent perpendicular one), and the k-point sampling along it must be Gamma only. The monopole term uses the open planar kernel that vanishes on the plane of the charge, -pi*Q*L/(3*A) with L the cell length along the open vector and A the periodic area, so the energy of a charged slab converges with the vacuum size; it is referenced to zero potential on the plane of the charge. ENVIRON uses -pi*Q/(3*L), so charged-slab energies agree with ENVIRON only for A = L^2.
+* pcc_2d: self-consistent PCC correction for a slab, open along the lattice vector selected by isolated_2d_axis (default: the third) and periodic along the other two. The open vector must be perpendicular to the periodic plane (rewrite a tilted cell as the equivalent perpendicular one), and the k-point sampling along it must be Gamma only. The monopole term uses the open planar kernel that vanishes on the plane of the charge, -pi*Q*L/(3*A) with L the cell length along the open vector and A the periodic area, so the energy of a charged slab converges with the vacuum size; it is referenced to zero potential on the plane of the charge. ENVIRON uses -pi*Q/(3*L), so charged-slab energies agree with ENVIRON only for A = L^2.
 * makov-payne, m-p, mp: compute the Makov-Payne correction to the total energy and estimate a corrected vacuum level for eigenvalue alignment. This option is available only for cubic lattices (latname = sc, fcc, or bcc).
 
 Both MT options support PW and LCAO KS-DFT, nspin 1 or 2, SCF and fixed-cell relax in vacuum. E_mt includes the ionic, electronic and mixed image terms. Each open length L must be at least twice the extent of the charge distribution. The minimum-image ionic span is only a lower bound. Increase the vacuum and density cutoff to check convergence. The molecular kernel uses erf(alpha*r)/r with alpha = 7/min(L) in atomic units.
 
 For mt_2d the planar interaction is -2*pi*|z|/A in Hartree atomic units for |z| <= L/2, where A is the periodic area and L is the open length. The potential of a charged plane vanishes on the plane, as in pcc_2d. The reported energy, electron potential, eigenvalues and in-plane stress already use this reference. A charged sheet has a physical electric field in vacuum. A neutral polar sheet can have two different vacuum plateaus.
+
+MT does not support SCCS. For a future coupling, the stored correction K (Ry Bohr^3) gives the full Coulomb kernel W (Hartree Bohr^3) as W(G) = K(G)/2 + 4*pi/|G|^2 for nonzero G in inverse Bohr. At G=0 the periodic term is absent. W(0) = K(0)/2 is the cell integral of erf(alpha*r)/r plus pi/alpha^2 in 0D and -pi*L^2/2 in 2D. Multiply by cell-averaged Fourier coefficients of signed charge (ions minus electron number density) and use the unscaled inverse FFT for the potential of a positive test charge. The electron potential has the opposite sign. The ionic Gaussian moment compensation is separate from W.
 
 The PCC correction folds at the midpoint of the largest gap between periodic ionic projections along each cell axis for pcc_0d or along the open axis for pcc_2d. Tied largest gaps produce a warning because the selected gap may depend on the cell origin. Check energy and force convergence with vacuum size and keep the electron density and any dielectric transition small near the fold planes.
 
@@ -116,15 +120,43 @@ Theory: G. Makov and M. C. Payne, Phys. Rev. B 51, 4014 (1995); PCC: O. Andreuss
         this->add_item(item);
     }
     {
-        Input_Item item("pcc_2d_axis");
+        Input_Item item("isolated_2d_axis");
         item.domain.set_choices({"0", "1", "2"});
         item.annotation = "open lattice vector for pcc_2d and mt_2d";
         item.category = "System variables";
         item.type = "Integer";
-        item.description = "For pcc_2d and mt_2d, choose 0, 1 or 2 for the first, second or third open lattice vector in LATTICE_VECTORS. The selected vector must be perpendicular to the periodic plane. Use Gamma-only sampling along it.";
+        item.description = "For pcc_2d and mt_2d, choose 0, 1 or 2 for the first, second or third open lattice vector in LATTICE_VECTORS. The selected vector must be perpendicular to the periodic plane. Use Gamma-only sampling along it. Symmetry operations must preserve this axis up to a sign. Operations that keep its sign may only translate it by whole periods. The legacy spelling pcc_2d_axis is accepted. If both names are present, isolated_2d_axis takes precedence.";
         item.default_value = "2";
         item.set_availability("assume_isolated in [pcc_2d, mt_2d]");
-        read_sync_int(input.pcc_2d_axis);
+        read_sync_int(input.isolated_2d_axis);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("pcc_2d_axis");
+        item.domain.set_choices({"0", "1", "2"});
+        item.annotation = "legacy alias for isolated_2d_axis";
+        item.category = "System variables";
+        item.type = "Integer";
+        item.description = "Legacy alias for isolated_2d_axis in pcc_2d and mt_2d. The canonical name takes precedence.";
+        item.default_value = "2";
+        item.set_availability("assume_isolated in [pcc_2d, mt_2d]");
+        // Only the canonical item writes and broadcasts the resolved value.
+        item.domain.scalar();
+        item.domain.bind(AvailabilityValueKind::Integer,
+                         [](const Parameter& para) { return InputValue(para.input.isolated_2d_axis); });
+        item.read_value = [this](const Input_Item& item, Parameter& para) {
+            if (!this->is_explicit("isolated_2d_axis"))
+            {
+                para.input.isolated_2d_axis = intvalue;
+            }
+        };
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_read() && intvalue != para.input.isolated_2d_axis)
+            {
+                // The warning log is not open yet during INPUT validation.
+                std::cerr << "Warning: conflicting slab axes. isolated_2d_axis overrides pcc_2d_axis.\n";
+            }
+        };
         this->add_item(item);
     }
     {

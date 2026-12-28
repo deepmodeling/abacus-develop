@@ -46,7 +46,7 @@ TEST_F(SccsPcc2dTest, SolventAddsOnlyReactionAndCavityTermsToThePointIonPcc)
         std::vector<ModuleBase::Vector3<double>> grid;
         ModulePW::grid_positions(basis, cell.latvec, cell.lat0, grid);
         std::unique_ptr<ModuleSccs::CoulombOperator> coulomb;
-        elecstate::pcc_2d_operator(cell, basis, atoms, input.pcc_2d_axis, grid, coulomb);
+        elecstate::pcc_2d_operator(cell, basis, atoms, input.isolated_2d_axis, grid, coulomb);
         std::vector<double> ions;
         ModuleSccs::gauss_ion_rho(atoms, basis, tpiba,
                                   ModuleSccs::gaussian_ion_spread, ions);
@@ -63,7 +63,7 @@ TEST_F(SccsPcc2dTest, SolventAddsOnlyReactionAndCavityTermsToThePointIonPcc)
         ModuleSccs::eval_functional(solute_charge, response, config, SccsTest::no_probe, basis, tpiba,
                                     *coulomb, functional);
         elecstate::PotSccs solvent(&basis, config, solver, 0.6, no_resume);
-        elecstate::PotPcc correction(&basis, elecstate::PotPcc::Dimension::slab, input.pcc_2d_axis, 0.6);
+        elecstate::PotPcc correction(&basis, elecstate::PotPcc::Dimension::slab, input.isolated_2d_axis, 0.6);
         ModuleBase::matrix potential(1, basis.nrxx);
         correction.cal_v_eff(&charge, &cell, potential);
         ModuleBase::matrix point_potential = potential;

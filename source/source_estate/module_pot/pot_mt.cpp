@@ -61,7 +61,7 @@ void PotMt::check_span(const std::vector<ModuleBase::Vector3<double>>& positions
                        const ModuleBase::Vector3<double>& axis,
                        const double length) const
 {
-    const double span = mt::ionic_span(positions, axis, length);
+    const double span = unitcell::ionic_arc(positions, axis, length).span;
     if (2.0 * span > length + 1.0e-10)
     {
         std::ostringstream warning;
@@ -75,6 +75,11 @@ void PotMt::check_span(const std::vector<ModuleBase::Vector3<double>>& positions
 
 void PotMt::prepare_ions(const UnitCell& cell)
 {
+    if (dimension_ == Dimension::slab && !unitcell::slab_symmetry_valid(cell.symm, open_axis_))
+    {
+        ModuleBase::WARNING_QUIT("PotMt::prepare_ions",
+                                 "MT 2D symmetry must preserve the open axis without fractional translations along it");
+    }
     const ModulePW::PW_Basis& basis = *rho_basis_;
     const std::vector<unitcell::AtomData> atoms = unitcell::get_atom_data(cell.atoms, cell.ntype, cell.lat0);
     bool changed = atoms.size() != ions_.size() || ionic_.empty();

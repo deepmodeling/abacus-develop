@@ -98,7 +98,7 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
         if (inp.imp_sol == 1)     { pot_register_in.push_back("surchem"); }
         if (inp.imp_sol == 2) { pot_register_in.push_back("sccs"); }
         const int count = this->kv->get_nks();
-        elecstate::register_isolated(pot_register_in, inp.assume_isolated, inp.pcc_2d_axis, this->kv->kvec_d, count);
+        elecstate::register_isolated(pot_register_in, inp.assume_isolated, inp.isolated_2d_axis, this->kv->kvec_d, count);
         if (inp.efield_flag) { pot_register_in.push_back("efield"); }
         if (inp.gate_flag)   { pot_register_in.push_back("gatefield"); }
         if (inp.esolver_type == "tddft") { pot_register_in.push_back("tddft"); }

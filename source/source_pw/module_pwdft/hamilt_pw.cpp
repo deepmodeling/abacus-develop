@@ -94,7 +94,7 @@ HamiltPW<T, Device>::HamiltPW(
             pot_register_in.push_back("sccs");
         }
         const int count = pkv->get_nks();
-        elecstate::register_isolated(pot_register_in, input.assume_isolated, input.pcc_2d_axis, pkv->kvec_d, count);
+        elecstate::register_isolated(pot_register_in, input.assume_isolated, input.isolated_2d_axis, pkv->kvec_d, count);
         if (input.efield_flag)
         {
             pot_register_in.push_back("efield");

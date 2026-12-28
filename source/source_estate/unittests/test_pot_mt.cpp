@@ -199,6 +199,48 @@ TEST_P(GaussianSheetTest, ChargedPlaneReference)
 
 INSTANTIATE_TEST_SUITE_P(Vacuum, GaussianSheetTest, testing::Values(20.0, 24.0));
 
+TEST_F(PotMtTest, SlabSymmetryPreservesSelectedAxis)
+{
+    const ModuleBase::Matrix3 lattice(16, 0, 0, 0, 16, 0, 0, 0, 16);
+    initialize(lattice, false);
+    ModuleBase::matrix v(1, basis.nrxx);
+    const ModuleBase::Matrix3 rotations[] = {
+        {1, 0, 0, 0, 0, -1, 0, 1, 0},
+        {0, 0, 1, 0, 1, 0, -1, 0, 0},
+        {0, -1, 0, 1, 0, 0, 0, 0, 1}};
+    cell.symm.nrotk = 1;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        PotMt slab(&basis, PotMt::Dimension::slab, axis, PotMt::Density::affine);
+        cell.symm.gmatrix[0] = rotations[axis];
+        slab.cal_v_eff(&charge, &cell, v);
+        cell.symm.gmatrix[0] = rotations[(axis + 1) % 3];
+        EXPECT_EXIT(slab.cal_v_eff(&charge, &cell, v), testing::ExitedWithCode(1), "");
+        cell.symm.gmatrix[0] = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, -1);
+        cell.symm.gtrans[0][axis] = 0.5;
+        EXPECT_TRUE(unitcell::slab_symmetry_valid(cell.symm, axis));
+        cell.symm.gmatrix[0] = rotations[axis];
+        EXPECT_FALSE(unitcell::slab_symmetry_valid(cell.symm, axis));
+        cell.symm.gtrans[0][axis] = 0.0;
+    }
+}
+
+TEST_F(PotMtTest, HexagonalPlaneAndAntiunitarySymmetry)
+{
+    const double height = 5.0 * std::sqrt(3.0);
+    const ModuleBase::Matrix3 lattice(10, 0, 0, -5, height, 0, 0, 0, 20);
+    initialize(lattice, false);
+    cell.symm.nrotk_anti = 1;
+    cell.symm.gmatrix_anti[0] = ModuleBase::Matrix3(0, 1, 0, -1, -1, 0, 0, 0, 1);
+    cell.symm.ptrans = {{0.5, 0.5, 0.0}};
+    EXPECT_TRUE(unitcell::slab_symmetry_valid(cell.symm, 2));
+    cell.symm.ptrans[0].z = 0.5;
+    EXPECT_FALSE(unitcell::slab_symmetry_valid(cell.symm, 2));
+    cell.symm.ptrans.clear();
+    cell.symm.gmatrix_anti[0] = ModuleBase::Matrix3(0, 0, 1, 0, 1, 0, 1, 0, 0);
+    EXPECT_FALSE(unitcell::slab_symmetry_valid(cell.symm, 2));
+}
+
 TEST_F(PotMtTest, RejectInvalidCells)
 {
     const ModuleBase::Matrix3 lattice(16, 0, 0, 0, 18, 0, 1, 0, 20);
