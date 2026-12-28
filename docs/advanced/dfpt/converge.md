@@ -1,5 +1,11 @@
 # Converging DFPT
 
+For `esolver_type dfpt`, configure ABACUS with `-DENABLE_LIBXC=ON`.
+The plane-wave response uses the analytic Libxc kernel for both LDA and
+GGA at all q points. Without Libxc, the calculation exits with status 1
+before ground-state initialization. Ordinary KS calculations can still
+use the built-in PZ and PBE functionals.
+
 A converged ground state is followed by separate response calculations.
 `dfpt_conv_thr` controls the outer density or screening-potential fixed-point
 residual; `dfpt_max_iter` caps that response iteration. The Sternheimer

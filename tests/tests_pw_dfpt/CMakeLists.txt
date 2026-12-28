@@ -1,3 +1,7 @@
+if(NOT ENABLE_LIBXC)
+  return()
+endif()
+
 find_program(BASH bash)
 if(ENABLE_ASAN)
   set(dfpt_asan_args -s true)
