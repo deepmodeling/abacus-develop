@@ -89,30 +89,24 @@ void write_dos_lcao(
     std::string error;
     if (GlobalV::MY_RANK == 0)
     {
-        if (out_dos == 2)
+        try
         {
-            const std::string path = global_out_dir + "pdos.npy";
-            try
+            if (out_dos == 2)
             {
+                const std::string path = global_out_dir + "pdos.npy";
                 write_pdos_npy(ucell, pdos, nspin, emin, dos_edelta_ev, path);
                 ModuleIO::write_notice(ofs_running, "PDOS", path);
             }
-            catch (const std::exception& e)
+            else
             {
-                error = path + ": " + e.what();
+                write_pdos_text(ucell, pdos.data(), nspin, nlocal, pdos.front().nc,
+                                emin, dos_edelta_ev, global_out_dir, istep, out_app_flag, precision, ofs_running);
             }
         }
-        else
-        {
-            write_pdos_text(ucell, pdos.data(), nspin, nlocal, pdos.front().nc,
-                            emin, dos_edelta_ev, global_out_dir, istep, out_app_flag, precision, ofs_running);
-        }
+        catch (const std::exception& e) { error = e.what(); }
     }
-    if (out_dos == 2)
-    {
-        Parallel_Common::bcast_string(error);
-        if (!error.empty()) { ModuleBase::WARNING_QUIT("write_dos_lcao", error); }
-    }
+    Parallel_Common::bcast_string(error);
+    if (!error.empty()) { ModuleBase::WARNING_QUIT("write_dos_lcao", error); }
 
     ofs_running << " #DOS CALCULATION ENDS#" << std::endl;
 

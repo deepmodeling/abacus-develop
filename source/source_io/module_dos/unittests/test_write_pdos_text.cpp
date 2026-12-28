@@ -2,6 +2,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <stdexcept>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -322,4 +323,17 @@ TEST_F(WritePdosTextTest, BasisIndependentLayoutMatchesLcaoForAllSpins)
     const std::string spin2 = directory + "pdoss2.txt";
     std::remove(spin1.c_str());
     std::remove(spin2.c_str());
+}
+
+TEST_F(WritePdosTextTest, ReportsTextOutputFailure)
+{
+    const std::string path = testing::TempDir() + "pdos_non_directory";
+    std::ofstream file(path);
+    file << "This file cannot be used as an output directory";
+    file.close();
+    ModuleBase::matrix pdos(4, 1);
+    const std::string directory = path + "/";
+    EXPECT_THROW(ModuleIO::write_pdos_text(*ucell, &pdos, 1, 4, 1,
+                    0.0, 0.5, directory, -1, 0, 6, log), std::runtime_error);
+    std::remove(path.c_str());
 }

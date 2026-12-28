@@ -96,6 +96,7 @@ void ModuleIO::write_pdos_text(
             mode |= std::ios::app;
         }
         std::ofstream ofs(ss.str().c_str(), mode);
+        if (!ofs) { throw std::runtime_error("Cannot open PDOS file: " + ss.str()); }
 
         // iw2m stores m as 0..2l, mapping to physical m values:
         // 0->0, 1->+1, 2->-1, 3->+2, 4->-2, 5->+3, 6->-3
@@ -127,6 +128,7 @@ void ModuleIO::write_pdos_text(
         }
 
         ofs.close();
+        if (!ofs) { throw std::runtime_error("Cannot write PDOS file: " + ss.str()); }
 
         ModuleIO::write_notice(ofs_running, "PDOS", is, nspin, ss.str());
     }
