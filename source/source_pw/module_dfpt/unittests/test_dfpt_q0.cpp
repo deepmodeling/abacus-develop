@@ -188,6 +188,15 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
         }
     }
 
+    // A zero reference weight must not hide a nonfinite weight in another band.
+    const double nonfinite = std::numeric_limits<double>::quiet_NaN();
+    ModuleBase::matrix bad_weights = wg;
+    bad_weights(0, 0) = 0.0;
+    bad_weights(0, 1) = nonfinite;
+    EXPECT_FALSE(q0_.compute_eps(bad_weights, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
+    ASSERT_TRUE(q0_.compute_eps(wg, data_));
+
     const int field_z = 2;
     std::vector<std::vector<std::vector<std::complex<double>>>> field = data_.get_dpsi_efield(field_z);
     field[0][0].pop_back();
@@ -195,7 +204,6 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
     EXPECT_FALSE(q0_.compute_eps(wg, data_));
     EXPECT_EQ(data_.get_dielectric().nr, 0);
 
-    const double nonfinite = std::numeric_limits<double>::quiet_NaN();
     field[0][0].push_back(nonfinite);
     data_.set_dpsi_efield(field_z, field);
     EXPECT_FALSE(q0_.compute_eps(wg, data_));
@@ -231,6 +239,12 @@ TEST_F(DFPTQ0SerialTest, BornRequiresCompleteOccupiedResponsesOnRetry)
     ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
     const ModuleBase::matrix initial = data_.get_born(atom);
     ASSERT_EQ(initial.nr, 3);
+
+    ModuleBase::matrix bad_weights = wg;
+    bad_weights(ik, last_occ) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(q0_.compute_born(psi, bad_weights, data_));
+    EXPECT_EQ(data_.get_born(atom).nr, 0);
+    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
 
     data_.set_dpsi_disp(atom, z, {});
     EXPECT_FALSE(q0_.compute_born(psi, wg, data_));

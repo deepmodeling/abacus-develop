@@ -109,25 +109,48 @@ bool make_atom_map(
 /// [ik][v][ig] wave-function / response coefficients over the k mesh
 typedef std::vector<std::vector<std::vector<std::complex<double>>>> KMeshCoeffs;
 
-bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const KMeshCoeffs &leg)
+bool valid_polar_gs(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg)
 {
-    const bool k_count_ok = wfc.nks == wg.nr && static_cast<int>(leg.size()) == wg.nr;
-    if (!k_count_ok || !wfc.npwk || !wg.c || wg.nr <= 0 || wg.nc <= 0)
+    const bool has_weights = wg.c != nullptr && wg.nr > 0 && wg.nc > 0;
+    if (!has_weights || !wfc.npwk || wfc.nks != wg.nr)
     {
         return false;
     }
     for (int ik = 0; ik < wg.nr; ++ik)
     {
-        if (wfc.npwk[ik] <= 0 || wfc.npwk[ik] > wfc.npwk_max || static_cast<int>(leg[ik].size()) != wg.nc)
+        if (wfc.npwk[ik] <= 0 || wfc.npwk[ik] > wfc.npwk_max)
+        {
+            return false;
+        }
+        for (int ib = 0; ib < wg.nc; ++ib)
+        {
+            const double weight = wg(ik, ib);
+            if (!std::isfinite(weight))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const KMeshCoeffs &leg)
+{
+    if (static_cast<int>(leg.size()) != wg.nr)
+    {
+        return false;
+    }
+    for (int ik = 0; ik < wg.nr; ++ik)
+    {
+        if (static_cast<int>(leg[ik].size()) != wg.nc)
         {
             return false;
         }
         for (int ib = 0; ib < wg.nc; ++ib)
         {
             const int npw_k = static_cast<int>(leg[ik][ib].size());
-            const double weight = wg(ik, ib);
             const bool occupied = dfpt_band_occupied(wg, ik, ib);
-            if (!std::isfinite(weight) || (occupied && npw_k != wfc.npwk[ik]))
+            if (occupied && npw_k != wfc.npwk[ik])
             {
                 return false;
             }
@@ -142,6 +165,10 @@ bool load_pos_resp(
     const DFPT_PW_Data &response,
     std::vector<KMeshCoeffs> &pos)
 {
+    if (!valid_polar_gs(wfc, wg))
+    {
+        return false;
+    }
     for (int a = 0; a < 3; ++a)
     {
         pos[a] = response.get_pos_resp(a);
