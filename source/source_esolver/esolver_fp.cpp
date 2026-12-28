@@ -4,6 +4,7 @@
 #include "source_basis/module_pw/pw_basis_big.h" // use PW_Basis_Big
 #include "source_cell/cal_ux.h"
 #include "source_cell/read_pp_ucell.h"
+#include "source_estate/band_window.h"
 #include "source_estate/module_charge/chg_atomic.h"
 #include "source_estate/module_charge/chg_rhog_io.h"
 #include "source_estate/module_charge/chg_symm.h"
@@ -142,21 +143,25 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 {
     ModuleBase::TITLE("ESolver_FP", "after_scf");
 
+    std::ofstream& running_log = GlobalV::ofs_running;
+    std::ofstream& warning_log = GlobalV::ofs_warning;
+    elecstate::report_band_window(this->pelec, *this->inp_, running_log, warning_log, std::cout);
+
     //! Output convergence information
-    ModuleIO::output_convergence_after_scf(conv_esolver, this->pelec->f_en.etot, GlobalV::ofs_running);
+    ModuleIO::output_convergence_after_scf(conv_esolver, this->pelec->f_en.etot, running_log);
 
     //! Write Fermi energy
-    ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, GlobalV::ofs_running);
+    ModuleIO::output_efermi(conv_esolver, this->pelec->eferm, running_log);
 
     //! Update delta_rho for charge extrapolation
     const module_charge::AtomicRhoCfg atomic_rho_cfg_after{
-        PARAM.inp.nelec, PARAM.inp.test_charge, PARAM.globalv.domag, PARAM.globalv.domag_z, GlobalV::ofs_warning};
+        PARAM.inp.nelec, PARAM.inp.test_charge, PARAM.globalv.domag, PARAM.globalv.domag_z, warning_log};
     CE.update_delta_rho(ucell, &(this->chr), *this->pw_rhod, &(this->sf), atomic_rho_cfg_after);
 
     //! print out charge density, potential, elf, etc.
     ModuleIO::ctrl_output_fp(
         ucell, *this->inp_, this->pelec, this->pw_big, this->pw_rhod, this->chr, this->solvent, this->Pgrid, istep,
-        GlobalV::ofs_running);
+        running_log);
 }
 
 void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
