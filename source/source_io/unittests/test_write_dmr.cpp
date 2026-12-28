@@ -118,7 +118,7 @@ TEST(WriteDmr, CsrHeaderKeepsCurrentFormat)
     // A raw HContainer is sufficient for charge initialization, but the
     // exchange reconstruction needs the original mesh and spin channel.
     const std::array<int, 3> period = {1, 2, 3};
-    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, period, 2, 1));
+    EXPECT_FALSE(ModuleIO::dmr_matches_kmesh(filename, period, 2, 1));
 
     K_Vectors kv;
     kv.nmp[0] = 1;
@@ -126,24 +126,24 @@ TEST(WriteDmr, CsrHeaderKeepsCurrentFormat)
     kv.nmp[2] = 3;
     const double zero[3] = {};
     kv.Monkhorst_Pack(kv.nmp, zero, 0); // Gamma
-    EXPECT_TRUE(ModuleIO::dmr_gamma_centered(kv));
+    EXPECT_TRUE(ModuleIO::is_gamma_centered_kmesh(kv));
     ModuleIO::write_dmr_csr(filename, &ucell, 4, &matrix, 0, 1, 2, false, &kv);
-    EXPECT_TRUE(ModuleIO::dmr_matches_mesh(filename, period, 2, 1));
-    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, period, 2, 0));
+    EXPECT_TRUE(ModuleIO::dmr_matches_kmesh(filename, period, 2, 1));
+    EXPECT_FALSE(ModuleIO::dmr_matches_kmesh(filename, period, 2, 0));
     const std::array<int, 3> other = {1, 2, 9};
-    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, other, 2, 1));
+    EXPECT_FALSE(ModuleIO::dmr_matches_kmesh(filename, other, 2, 1));
 
     // A single spinor file must not be mistaken for an unpolarized one.
     ModuleIO::write_dmr_csr(filename, &ucell, 4, &matrix, 0, 0, 4, false, &kv);
     const std::string spinor = read_file(filename);
     EXPECT_THAT(spinor, testing::HasSubstr(" | kmesh 1 2 3 0 0 0 4\n"));
     EXPECT_THAT(spinor, testing::HasSubstr(" 1 # number of spin directions\n"));
-    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, period, 1, 0));
+    EXPECT_FALSE(ModuleIO::dmr_matches_kmesh(filename, period, 1, 0));
 
     kv.Monkhorst_Pack(kv.nmp, zero, 1); // Even MP is shifted despite zero input offsets.
-    EXPECT_FALSE(ModuleIO::dmr_gamma_centered(kv));
+    EXPECT_FALSE(ModuleIO::is_gamma_centered_kmesh(kv));
     ModuleIO::write_dmr_csr(filename, &ucell, 4, &matrix, 0, 1, 2, false, &kv);
-    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, period, 2, 1));
+    EXPECT_FALSE(ModuleIO::dmr_matches_kmesh(filename, period, 2, 1));
     std::remove(filename.c_str());
 }
 

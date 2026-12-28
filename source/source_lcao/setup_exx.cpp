@@ -134,7 +134,7 @@ void Exx_NAO<TK>::before_runner(
                 ModuleBase::WARNING_QUIT("Exx_NAO", "EXX NSCF cannot reconstruct spinor exchange from real DM(R) "
                                                      "for nspin=4. Use saved EXX matrices and init_chg file.");
             }
-            if (!kv.is_uniform_mp() || !ModuleIO::dmr_gamma_centered(kv))
+            if (!kv.is_uniform_mp() || !ModuleIO::is_gamma_centered_kmesh(kv))
             {
                 ModuleBase::WARNING_QUIT("Exx_NAO", "EXX NSCF from DM(R) requires a Gamma-centered uniform k mesh. "
                                                      "For band paths use saved EXX matrices and init_chg file.");

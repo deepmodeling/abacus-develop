@@ -35,11 +35,11 @@ std::string dmr_gen_fname(const int out_type, const int ispin, const bool number
 
 namespace
 {
-constexpr char mesh_tag[] = " | kmesh ";
+constexpr char kmesh_tag[] = " | kmesh ";
 
 // Every representative has the same fractional N*k. Raw KPT offsets alone
 // would miss the half-step of an even Monkhorst-Pack mesh.
-ModuleBase::Vector3<double> mesh_shift(const K_Vectors& kv)
+ModuleBase::Vector3<double> kmesh_shift(const K_Vectors& kv)
 {
     ModuleBase::Vector3<double> shift;
     for (int i = 0; i < 3; ++i)
@@ -51,12 +51,12 @@ ModuleBase::Vector3<double> mesh_shift(const K_Vectors& kv)
 }
 } // namespace
 
-bool dmr_gamma_centered(const K_Vectors& kv)
+bool is_gamma_centered_kmesh(const K_Vectors& kv)
 {
-    return !kv.kvec_d.empty() && mesh_shift(kv).norm2() == 0.0;
+    return !kv.kvec_d.empty() && kmesh_shift(kv).norm2() == 0.0;
 }
 
-bool dmr_matches_mesh(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin)
+bool dmr_matches_kmesh(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin)
 {
     std::ifstream input(filename);
     std::string line;
@@ -64,12 +64,12 @@ bool dmr_matches_mesh(const std::string& filename, const std::array<int, 3>& per
     {
         return false;
     }
-    const std::size_t pos = line.find(mesh_tag);
+    const std::size_t pos = line.find(kmesh_tag);
     if (pos == std::string::npos)
     {
         return false;
     }
-    std::istringstream data(line.substr(pos + sizeof(mesh_tag) - 1));
+    std::istringstream data(line.substr(pos + sizeof(kmesh_tag) - 1));
     std::array<int, 3> source;
     ModuleBase::Vector3<double> shift;
     int source_nspin = 0;
@@ -100,7 +100,7 @@ void check_dmr_restart(const std::string& filename, const std::array<int, 3>& pe
     if (rank == 0)
     {
         log << " Read density matrix for EXX from " << filename << std::endl;
-        compatible = dmr_matches_mesh(filename, period, nspin, spin);
+        compatible = dmr_matches_kmesh(filename, period, nspin, spin);
     }
     Parallel_Reduce::reduce_min(compatible);
     if (!compatible)
@@ -119,7 +119,7 @@ void write_dmr_csr(std::string& fname,
                    const int ispin,
                    const int nspin,
                    const bool append,
-                   const K_Vectors* mesh)
+                   const K_Vectors* kv)
 {
     // write the head: ION step number, basis number and R loop number
 
@@ -141,10 +141,10 @@ void write_dmr_csr(std::string& fname,
 
     std::ostringstream description;
     description << " # print density matrix in real space DM(R)";
-    if (mesh && !mesh->kvec_d.empty())
+    if (kv && !kv->kvec_d.empty())
     {
-        const ModuleBase::Vector3<double> shift = mesh_shift(*mesh);
-        description << mesh_tag << mesh->nmp[0] << ' ' << mesh->nmp[1] << ' ' << mesh->nmp[2]
+        const ModuleBase::Vector3<double> shift = kmesh_shift(*kv);
+        description << kmesh_tag << kv->nmp[0] << ' ' << kv->nmp[1] << ' ' << kv->nmp[2]
                     << std::setprecision(17) << ' ' << shift.x << ' ' << shift.y << ' ' << shift.z << ' ' << nspin;
     }
     // A spinor calculation stores one real DM(R) container.
@@ -179,7 +179,7 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
                const int out_app_flag,
                const std::string& dmr_dir,
                const int istep,
-               const K_Vectors* mesh,
+               const K_Vectors* kv,
                const int nspin,
                std::ofstream& ofs_running)
 {
@@ -212,7 +212,7 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
             // out_type = 2, npz format (currently not support)
             const int out_type = 1;
             std::string fname = dmr_dir + dmr_gen_fname(out_type, ispin, numbered, istep);
-            write_dmr_csr(fname, ucell, precision, &dm_serial, istep, ispin, nspin, append, mesh);
+            write_dmr_csr(fname, ucell, precision, &dm_serial, istep, ispin, nspin, append, kv);
             ModuleIO::write_matrix_notice(ofs_running, "DM(R)", ispin, channels, fname);
         }
     }

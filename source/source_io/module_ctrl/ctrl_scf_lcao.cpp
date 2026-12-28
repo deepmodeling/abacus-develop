@@ -210,9 +210,9 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
         const int precision = inp.out_dmr[1];
-        const K_Vectors* mesh = kv.is_uniform_mp() ? &kv : nullptr;
+        const K_Vectors* uniform_kv = kv.is_uniform_mp() ? &kv : nullptr;
         ModuleIO::write_dmr(dm->get_dmr_vec(), &ucell, precision, pv.para_2d(), out_app_flag,
-            global_mat_dir, istep, mesh, nspin, ofs_running);
+            global_mat_dir, istep, uniform_kv, nspin, ofs_running);
     }
 
     //------------------------------------------------------------------

@@ -38,7 +38,7 @@ std::string dmr_gen_fname(const int out_type,
  * @param dm_serial A pointer to the Hamiltonian container.
  * @param istep The current step number.
  * @param nspin Physical spin setting (1, 2 or 4).
- * @param mesh Uniform source mesh for EXX restart, or nullptr if unavailable.
+ * @param kv Uniform source mesh for EXX restart, or nullptr if unavailable.
  * @param append Whether to append to the existing file. The first written step
  *               (istep <= 0) always truncates.
  */
@@ -50,7 +50,7 @@ void write_dmr_csr(std::string& fname,
                    const int ispin,
                    const int nspin,
                    const bool append,
-                   const K_Vectors* mesh);
+                   const K_Vectors* kv);
 
 /// A standalone HContainer carries no k-point provenance.
 inline void write_dmr_csr(std::string& fname,
@@ -66,10 +66,10 @@ inline void write_dmr_csr(std::string& fname,
 }
 
 /// Test the actual sampling points, including the half-step of even MP meshes.
-bool dmr_gamma_centered(const K_Vectors& kv);
+bool is_gamma_centered_kmesh(const K_Vectors& kv);
 
 /// Check the first CSR frame against a Gamma-centered EXX mesh.
-bool dmr_matches_mesh(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin);
+bool dmr_matches_kmesh(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin);
 
 /// Check the spin file on rank zero and propagate the result to all ranks.
 void check_dmr_restart(const std::string& filename, const std::array<int, 3>& period,
@@ -84,7 +84,7 @@ void check_dmr_restart(const std::string& filename, const std::array<int, 3>& pe
  * @param paraV The parallel 2D object.
  * @param out_app_flag Output mode: 0 = fixed filename, overwritten at every write; 1 = fixed filename,
  *                    appended; 2 = per-step g{step} filename.
- * @param mesh Uniform source mesh, or nullptr for a general k-point list.
+ * @param kv Uniform source mesh, or nullptr for a general k-point list.
  * @param nspin Physical spin setting (1, 2 or 4).
  * @param dmr_dir The directory the DM(R) files are written into.
  * @param istep The ION step, starting from 0.
@@ -96,7 +96,7 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
                const int out_app_flag,
                const std::string& dmr_dir,
                const int istep,
-               const K_Vectors* mesh,
+               const K_Vectors* kv,
                const int nspin,
                std::ofstream& ofs_running);
 } // namespace ModuleIO
