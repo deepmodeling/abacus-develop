@@ -201,6 +201,12 @@ RirsConfig::RirsConfig(const std::string& options)
         if (!keys.insert(key).second) throw std::invalid_argument("repeated RI-RS option " + key);
         const char* spec = value.c_str();
         if (key == "alpha") alpha = parse_count(key, value);
+        else if (key == "grid_mode")
+        {
+            if (value != "stock" && value != "atomic")
+                throw std::invalid_argument("grid_mode expects stock or atomic");
+            atomic_grid = value == "atomic";
+        }
         else if (key == "gamma") gamma = parse_positive(key, value);
         else if (key == "grid") grid = GridPlan(spec);
         else if (key == "linear") linear = LinearConfig(spec);

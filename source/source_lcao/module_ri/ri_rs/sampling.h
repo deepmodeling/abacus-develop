@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_SAMPLING_H
 #define ABACUS_RIRS_SAMPLING_H
 
+#include "atomic_grid.h"
 #include "orbital_grid.h"
 #include "quadrature.h"
 #include <map>
@@ -11,6 +12,8 @@
 #include "source_base/matrix3.h"
 #include "source_base/timer.h"
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -355,6 +358,13 @@ void orbital_tables(const Basis& basis, const Aux* aux, const Geometry& g, const
 
 struct ReferenceGrid
 {
+  private:
+    bool atomic_grid = false;
+
+  public:
+    ReferenceGrid() = default;
+    /// Keep the sampling rule with its cached atom-relative offsets.
+    explicit ReferenceGrid(bool atomic) : atomic_grid(atomic) {}
     Points offsets;
     std::vector<int> first;
     std::vector<int> species;
@@ -388,6 +398,44 @@ struct ReferenceGrid
 
   private:
     template<class Basis>
+    void generate_atomic(const Geometry& g, const Basis& basis, const std::vector<int>& boundaries,
+                         int alpha, int rank, int size, MPI_Comm comm)
+    {
+        using Clock = std::chrono::steady_clock;
+        const Clock::time_point start = Clock::now();
+        std::vector<Points> shifts(basis.size());
+        for (size_t t = 0; t < basis.size(); ++t)
+        {
+            const bool owner = t % size == size_t(rank);
+            atomic::Basis shells;
+            size_t count = 0;
+            for (size_t l = 0; l < basis[t].size(); ++l)
+                for (const typename Basis::value_type::value_type::value_type& f : basis[t][l])
+                {
+                    count += (2*l+1)*alpha;
+                    if (!owner) continue;
+                    const double* begin = f.getPsi();
+                    const double* end = begin + f.getNr();
+                    const atomic::Shell shell{int(l), f.getRab(0), Row(begin, end)};
+                    shells.push_back(shell);
+                }
+            shifts[t] = atomic::shared_grid(shells, alpha, owner, count, comm);
+        }
+        const double seconds = std::chrono::duration<double>(Clock::now()-start).count();
+        offsets.resize(boundaries.back());
+        for (size_t a = 0; a < g.type.size(); ++a)
+        {
+            const Points& points = shifts[g.type[a]];
+            if (points.size() != size_t(boundaries[a+1]-boundaries[a]))
+                throw std::invalid_argument("RI-RS atomic basis width");
+            const Points::iterator first_point = offsets.begin() + boundaries[a];
+            std::copy(points.begin(), points.end(), first_point);
+        }
+        if (!rank)
+            std::printf("RI-RS atomic types=%zu points=%zu generate_s=%.9f\n", shifts.size(), offsets.size(), seconds);
+    }
+
+    template<class Basis>
     Points collect(const Geometry& g, const Basis& basis, int alpha, int lp, double cutoff,
                    int rank, int size, MPI_Comm comm, bool binned)
     {
@@ -400,6 +448,14 @@ struct ReferenceGrid
             i = dimension(count);
         }
         if (first == boundaries && species == g.type) return translated(centers);
+        if (atomic_grid)
+        {
+            generate_atomic(g, basis, boundaries, alpha, rank, size, comm);
+            first.swap(boundaries);
+            species = g.type;
+            lattice = g.lattice;
+            return translated(centers);
+        }
 
         int la = 0;
         for (const typename Basis::value_type& orbitals : basis)

@@ -7,8 +7,10 @@ if(ENABLE_LCAO)
   list(TRANSFORM rirs_host_sources PREPEND "../")
   addtest(
     TARGET rirs_host
-    LIBS base parameter device psi
+    LIBS base parameter device psi container
     SOURCES ${rirs_host_sources}
+            ../../../source_basis/module_nao/real_gaunt_table.cpp
+            test_atomic_grid.cpp
             test_bloch.cpp
             test_config.cpp
             test_coulomb_metric.cpp

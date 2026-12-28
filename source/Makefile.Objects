@@ -1038,6 +1038,8 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       hybrid_gauge_phase.o\
       hybrid_image_domain.o\
       ri_rs/config.o\
+      ri_rs/atomic_grid.o\
+      ri_rs/atomic_coulomb.o\
       ri_rs/coulomb_metric.o\
       exx_lri_interface.o\
       virtual_bands.o\

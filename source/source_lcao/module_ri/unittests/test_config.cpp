@@ -49,6 +49,10 @@ TEST(RirsConfig, OptionsAreIndependentAndFullyConsumed)
     EXPECT_FALSE(real.compact || real.linear.enabled || real.q_reuse || real.ks_release);
     const rirs::RirsConfig split("alpha=4,grid=64x974:becke2:equal:tail,gamma=.45,split_gmax=6");
     EXPECT_EQ(4, split.alpha);
+    EXPECT_FALSE(split.atomic_grid);
+    EXPECT_FALSE(rirs::RirsConfig("alpha=6,grid_mode=stock").atomic_grid);
+    EXPECT_TRUE(rirs::RirsConfig("alpha=6,grid_mode=atomic").atomic_grid);
+    EXPECT_THROW(rirs::RirsConfig("alpha=6,grid_mode=pair"), std::invalid_argument);
     EXPECT_EQ(64, split.grid.nr);
     EXPECT_EQ(256, real.grid.nr);
     EXPECT_NO_THROW(split.validate(true, 0.));

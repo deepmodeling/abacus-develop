@@ -265,7 +265,7 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
         {
             if (bloch)
                 throw std::invalid_argument("RIRS_VIRTUAL_ALPHA requires a local Gamma grid");
-            ReferenceGrid local;
+            ReferenceGrid local(kernel.config.atomic_grid);
             int lp = 0;
             const Kernel::Basis& bare = cv.raw_basis(false);
             for (const Kernel::Basis::value_type& orbitals : bare)

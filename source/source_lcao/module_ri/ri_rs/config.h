@@ -55,6 +55,7 @@ struct RirsConfig
     GridPlan grid{nullptr};
     LinearConfig linear{nullptr};
     int alpha = 0;
+    bool atomic_grid = false; ///< Optimize one interpolation template per species.
     double gamma = 0.;
     double g_tol = 1.e-10;
     double split_gmax = 0.;

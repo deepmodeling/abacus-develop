@@ -43,7 +43,8 @@ if(ENABLE_LIBRI)
   add_library(ri OBJECT ${objects})
 
   if(ENABLE_LCAO AND ENABLE_MPI)
-    set(rirs_host_sources ri_rs/config.cpp ri_rs/coulomb_metric.cpp)
+    set(rirs_host_sources ri_rs/config.cpp ri_rs/coulomb_metric.cpp
+                          ri_rs/atomic_coulomb.cpp ri_rs/atomic_grid.cpp)
     target_sources(ri PRIVATE ${rirs_host_sources})
     if(USE_CUDA)
       set(rirs_cuda_sources

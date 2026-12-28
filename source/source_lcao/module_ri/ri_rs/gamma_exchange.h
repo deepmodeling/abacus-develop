@@ -89,7 +89,7 @@ struct Kernel
     std::vector<int> rows;
     const RirsConfig& config;
     Kernel(bool strain_in, const UnitCell& lattice, const RirsConfig& options)
-        : config(options), strain(strain_in), cell(&lattice) {}
+        : reference(options.atomic_grid), config(options), strain(strain_in), cell(&lattice) {}
 
     const bool strain;
     bool keep_density = true;

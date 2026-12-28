@@ -136,6 +136,21 @@ Later fits and derivatives use that complete operator for the geometry.
 The fallback can require quadratic block storage. Other failures, including
 nonpositive curvature with complete support, remain errors.
 
+## Atomic sampling
+
+`grid_mode=stock` (default) selects pivots in the actual geometry.
+`exx_rirs alpha=6,grid_mode=atomic` optimizes one template per species
+from its normalized numerical orbitals on a common uniform radial mesh.
+A translated s orbital models a neighbour at 0.60 times the orbital cutoff.
+Rotated Lebedev shells seed a Coulomb fit with up to 32 L-BFGS steps.
+Template generation needs neither point files nor a cell FFT. Copying the
+offsets to the atoms costs linear time in the number of sites. The offsets
+follow the ions and each site retains `alpha` points per orbital.
+
+This choice affects interpolation for dense and local fits. The integration
+rule (`grid`) and the exchange kernel are independent. Check convergence
+for the basis and observable of interest.
+
 ## Distributed quadrature
 
 Each real Gamma integration centre belongs to one MPI rank. Bounded row
