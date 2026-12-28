@@ -1,7 +1,6 @@
 #include "write_dos_pw.h"
 #include "cal_dos.h"
 #include "write_dos.h"
-#include "source_base/parallel_reduce.h"
 
 void ModuleIO::write_dos_pw(
         const UnitCell& ucell,

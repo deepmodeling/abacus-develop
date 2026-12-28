@@ -147,7 +147,7 @@ void ModuleIO::ctrl_scf_pw(
             ucell, ekb, wg, kv, inp.nbands, istep, eferm, inp.dos_edelta_ev, inp.dos_scale, inp.dos_sigma, inp.nspin,
             inp.out_dos[0], output.dos_setemax, inp.dos_emax_ev, output.dos_setemin, inp.dos_emin_ev,
             output.two_fermi, inp.out_app_flag, inp.out_dos[1], inp.bndpar, global_dos_dir, output.myrank, ofs_running);
-        if (inp.pdos_method == "direct" || inp.pdos_method == "mulliken")
+        if (inp.pdos_method != "default")
         {
             stp.sync_cpu();
             ModuleIO::write_pdos_pw(ucell, *stp.psi_cpu, *pw_wfc, kv, ekb, eferm, inp, output, istep, ofs_running);

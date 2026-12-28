@@ -249,13 +249,16 @@ run_basic_props() {
     python3 "$PROPS_TOOLS_DIR/check_dos_npy.py" "$dos_dir" "${nspin:-1}" dos.ref >> "$props_result_file" || return 1
   fi
 
-  # Optional PW PDOS spectra use the same generic numeric file comparator.
-  if [ -f pw_pdos_totals1.txt.ref ]; then
-    local pw_pdos_dir=OUT.autotest
-    if [ "$out_app_flag" = 2 ]; then pw_pdos_dir+=/DOS; fi
-    record_compare_result "$props_result_file" "ComparePwPdos_pass" \
-      pw_pdos_totals1.txt.ref "$pw_pdos_dir/pw_pdos_totals1.txt" 5
-  fi
+  # Optional native PDOS references apply to either basis and retain atom labels.
+  local pdos_dir=OUT.autotest
+  if [ "$out_app_flag" = 2 ]; then pdos_dir+=/DOS; fi
+  local pdos_ref
+  for pdos_ref in pdoss*.txt.ref; do
+    [ -f "$pdos_ref" ] || continue
+    local pdos_file=${pdos_ref%.ref}
+    record_compare_result "$props_result_file" "ComparePdos_${pdos_file%.txt}_pass" \
+      "$pdos_ref" "$pdos_dir/$pdos_file" 5
+  done
 
   #-------------------------------
   # Onsager coefficiency

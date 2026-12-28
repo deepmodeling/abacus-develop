@@ -11,7 +11,6 @@
 
 #include <exception>
 #include <fstream>
-#include <sstream>
 
 namespace ModuleIO
 {

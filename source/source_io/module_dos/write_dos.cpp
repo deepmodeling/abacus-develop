@@ -1,5 +1,6 @@
 #include "write_dos.h"
 #include "dos_npy_header.h"
+#include <exception>
 #include <fstream>
 #include <sstream>
 #include "source_base/parallel_common.h"

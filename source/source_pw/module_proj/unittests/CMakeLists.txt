@@ -26,3 +26,17 @@ if(ENABLE_MPI)
   set_tests_properties(MODULE_PW_direct_pdos_mpi
                        PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 3)
 endif()
+
+addtest(
+  TARGET MODULE_PW_nao_pdos
+  LIBS parameter base device
+  SOURCES test_nao_pdos.cpp
+          ../nao_pdos.cpp
+          ../radial_proj.cpp
+          ../../../source_cell/atom_spec.cpp
+          ../../../source_cell/atom_pseudo.cpp
+          ../../../source_cell/pseudo.cpp
+          ../../../source_cell/magnetism.cpp
+          ../../../source_cell/test/support/mock_unitcell.cpp)
+set_tests_properties(MODULE_PW_nao_pdos PROPERTIES ENVIRONMENT
+                                                   "OMP_NUM_THREADS=1")
