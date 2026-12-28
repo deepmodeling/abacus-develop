@@ -17,7 +17,7 @@ In LCAO basis, wavefunction can be read to calculate initial charge density. The
 For a density matrix restart, set `read_file_dir` to the directory containing the [density matrix files](../elec_properties/density_matrix.md). ABACUS reads only the selected format and normalizes the initial charge density to the number of electrons. For an LCAO NSCF calculation with exact exchange, `init_chg dmr` rebuilds exchange
 from the same DM(R) used for the charge. Use `nspin 1` or `2` and the original
 uniform Γ-centered mesh. For spinors or band paths, use `init_chg file` with
-the saved charge and exchange matrices. See [DM(R) restart requirements](../elec_properties/density_matrix.md#rebuilding-exact-exchange-from-dmr).
+the saved charge and exchange matrices. See [DM(R) restart requirements](../elec_properties/density_matrix.md#real-space-density-matrix-csr-format).
 
 ## Wavefunction
 

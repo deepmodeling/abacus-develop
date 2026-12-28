@@ -14,12 +14,7 @@ With `out_app_flag = 2`, a one-based ionic-step suffix `g{ionic_step}` is insert
 
 To restart from DM(k), set `init_chg dmk` and point `read_file_dir` to the source output directory. Match the original k points, spin setup and `out_app_flag`. For `out_app_flag 2`, ABACUS looks in the `MAT/` subdirectory.
 
-For complex files (`gamma_only = 0`), each selected frame must contain the header
-`# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)`.
-If the header is missing or uses a different order, ABACUS stops the restart.
-Regenerate the matrices with `out_dmk 1` using the same ABACUS version as the restart.
-Editing the header alone leaves the matrix elements in the wrong order.
-This check does not apply to real gamma-only files.
+For complex DM(k) files, ABACUS rejects restarts with a missing or incompatible matrix element convention in the header. Regenerate these files with `out_dmk 1` using the current version of ABACUS.
 
 For 3.10-LTS, the corresponding keyword is `out_dm`, and file names follow the legacy style such as `SPIN1_DM` and `SPIN2_DM`.
 
@@ -87,26 +82,4 @@ For NPZ output the same naming pattern applies with the `.npz` suffix, for examp
 
 For 3.10-LTS, the corresponding keyword is `out_dm1`, and the file names are `data-DMR-sparse_SPIN0.csr` and `data-DMR-sparse_SPIN1.csr`, etc.
 
-To restart from DM(R), set `init_chg dmr` and point `read_file_dir` to the directory containing the CSR files for all spin channels.
-
-### Rebuilding exact exchange from DMR
-
-For LCAO NSCF with exact exchange, `init_chg dmr` holds the supplied density
-matrix fixed while rebuilding exchange integrals at the current positions.
-This allows small atomic displacements for finite-difference checks. Keep
-the same basis, atom order, spin setup (`nspin 1` or `2`) and uniform
-Γ-centered k mesh as in the source calculation. Equivalent translations
-of the sampling supercell contribute only once per matrix element.
-
-Generate the CSR files with `out_dmr 1`. For uniform meshes the description
-line now records `| kmesh N1 N2 N3 s1 s2 s3 nspin`. The shifts are fractions
-of a mesh spacing measured from Γ. For example, an even Monkhorst-Pack
-grid can be shifted even if all three input offsets are zero. Exchange
-reconstruction requires zero shifts and matching mesh metadata in every
-spin file. Regenerate older files for this workflow. Ordinary charge
-initialization still accepts files without this metadata.
-
-For `nspin 4` the real charge and magnetization components do not determine
-a general complex spinor exchange matrix. To reuse exchange at the original
-geometry for spinors or a band path, save the charge and exchange matrices
-with `out_chg 1` and `out_mat_exx 1` and restart with `init_chg file`.
+To restart from DM(R), set `init_chg dmr` and point `read_file_dir` to the directory containing the CSR files for all spin channels. For LCAO NSCF calculations with exact exchange, only `nspin 1` or `2` and the same uniform Γ-centered k mesh as the source calculation are supported. DMR files without matching k-mesh and spin information are rejected for this workflow.
