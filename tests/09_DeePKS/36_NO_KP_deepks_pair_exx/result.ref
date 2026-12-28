@@ -1,0 +1,15 @@
+etotref -31.2692783201534432
+etotperatomref -15.6346391601
+totalforceref 9.630508
+totalstressref 62.000450
+deepks_dm_eig 2.257984254759576
+deepks_energy_delta 0.004634968514400262
+deepks_force_metric 3.564139217974887
+deepks_force_projection 0.062389973429033053
+deepks_hr_metric 3.4052184406742194
+deepks_hr_projection 0.10225420122789175
+deepks_stress_metric 5.306956621622245
+deepks_stress_projection 0.0982988748337532
+deepks_final_file_count 8
+deepks_electronic_file_count 0
+totaltimeref 2.35

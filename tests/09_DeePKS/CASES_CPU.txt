@@ -33,3 +33,4 @@
 33_NO_KP_deepks_pair
 34_NO_KP_deepks_direct
 35_NO_KP_deepks_fixed_dm
+36_NO_KP_deepks_pair_exx
