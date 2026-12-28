@@ -146,7 +146,7 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
 * file: the density will be read in from a binary file charge-density.dat first. If it does not exist, the charge density will be read in from cube files.
 * wfc: the density will be calculated by wavefunctions and occupations.
 * dmk (LCAO only): read the density matrices written by out_dmk from read_file_dir and transform DM(k) to DM(R). Match the k points, spin setup and out_app_flag of the source calculation.
-* dmr (LCAO only): read the density matrices written by out_dmr from CSR files in read_file_dir. For EXX NSCF, use nspin 1 or 2 and the same uniform Gamma-centered mesh recorded in the source files. For spinors or band paths, use init_chg file with saved charge and exchange matrices.
+* dmr (LCAO only): read the density matrices written by out_dmr from CSR files in read_file_dir. For EXX NSCF, use nspin 1 or 2 and the same uniform Gamma-centered mesh recorded in the source files.
 * hr (LCAO only): read the real-space Hamiltonian from hrs1_nao.csr in read_file_dir and diagonalize it to construct the initial charge density. For nspin=2, also supply hrs2_nao.csr.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
         item.default_value = "atomic";
