@@ -150,7 +150,7 @@ void ModuleIO::ctrl_scf_pw(
         if (inp.out_pdos)
         {
             stp.sync_cpu();
-            ModuleIO::write_pdos_pw(ucell, *stp.psi_cpu, *pw_wfc, kv, ekb, wg, eferm, inp, output, ofs_running);
+            ModuleIO::write_pdos_pw(ucell, *stp.psi_cpu, *pw_wfc, kv, ekb, eferm, inp, output, ofs_running);
         }
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check and plot PW Lowdin spectra by species and angular momentum.
+"""Check and plot PW Direct spectra by species and angular momentum.
 
 python3 plot_pdos.py OUT.Si_pw_pdos --output Si_pw_pdos.png
 python3 plot_pdos.py OUT.Si_pw_pdos --atoms 1 --species Si --check-only
@@ -33,7 +33,7 @@ def main():
     parser.add_argument('--atoms', type=int, nargs='+', help='One-based atom indices')
     parser.add_argument('--species', nargs='+', help='Species labels to display')
     parser.add_argument('--window', type=float, nargs=2, default=(-15, 12), metavar=('MIN', 'MAX'))
-    parser.add_argument('--title', default='PW / NAO Löwdin projected density of states')
+    parser.add_argument('--title', default='PW / NAO Direct projected density of states')
     parser.add_argument('--check-only', action='store_true')
     args = parser.parse_args()
     directory = args.directory
@@ -50,12 +50,8 @@ def main():
         summed = np.bincount(bins, weights=rows['pdos'], minlength=len(energies))
         np.testing.assert_allclose(energies, totals[:, 0], atol=1e-10, rtol=1e-12)
         np.testing.assert_allclose(summed, totals[:, 2], atol=1e-9, rtol=1e-9)
-        np.testing.assert_allclose(totals[:, 1], totals[:, 2] + totals[:, 3], atol=1e-9, rtol=1e-9)
-        if np.any(totals[:, 3] < -1e-5):
-            raise ValueError('Atomic subspace weight exceeds total DOS')
-        print('spin {}: TDOS integral {:.8f}; projected {:.8f}; residual {:.8f}'.format(
-            spin, np.trapz(totals[:, 1], energies), np.trapz(totals[:, 2], energies),
-            np.trapz(totals[:, 3], energies)))
+        print('spin {}: TDOS integral {:.8f}; direct PDOS sum {:.8f}'.format(
+            spin, np.trapz(totals[:, 1], energies), np.trapz(totals[:, 2], energies)))
         selected = np.ones(len(rows), dtype=bool)
         if args.atoms:
             selected &= np.isin(rows['atom'], args.atoms)
@@ -68,7 +64,7 @@ def main():
             mask = selected & (rows['species'] == species) & (rows['l'] == l)
             channels[(species, l)] = np.bincount(bins[mask], weights=rows['pdos'][mask], minlength=len(energies))
         spectra.append((spin, energies - fermi, totals, channels))
-    print('PASS: nonnegative orbitals, orbital sum and TDOS = projected + residual')
+    print('PASS: nonnegative orbitals and orbital sum = direct_pdos_sum; overlap may double count')
     if args.check_only:
         return
     import matplotlib

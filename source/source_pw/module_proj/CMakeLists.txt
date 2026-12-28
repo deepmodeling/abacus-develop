@@ -15,7 +15,7 @@ list(
   APPEND
   objects
   radial_proj.cpp
-  lowdin_pdos.cpp
+  direct_pdos.cpp
   nao_pdos.cpp
   projgen.cpp
   onsite_proj_print.cpp

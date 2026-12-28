@@ -11,13 +11,12 @@
 
 namespace ModuleIO
 {
-/// Collinear norm-conserving PW PDOS, using an independent NAO subspace.
+/// Direct NAO projections for collinear norm-conserving PW wavefunctions.
 void write_pdos_pw(const UnitCell& cell,
                    const psi::Psi<std::complex<double>>& wavefunctions,
                    const ModulePW::PW_Basis_K& basis,
                    const K_Vectors& kv,
                    const ModuleBase::matrix& eigenvalues,
-                   const ModuleBase::matrix& occupations,
                    const elecstate::Efermi& fermi,
                    const Input_para& input,
                    const System_para& system,

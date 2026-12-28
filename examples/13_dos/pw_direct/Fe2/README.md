@@ -12,4 +12,4 @@ python3 ../plot_pdos.py OUT.autotest --output Fe_pw_dftu_pdos.png --window -10 1
 The plot contains both positive input spin spectra and mirrors spin 2 for display.
 Converge the cell, magnetic state, cutoff, k mesh and projector basis for a
 material calculation. See the parent example and the PW PDOS design document
-for the distinction between Lowdin PDOS and the Hubbard occupation matrix.
+for the distinction between Direct PDOS and the Hubbard occupation matrix.

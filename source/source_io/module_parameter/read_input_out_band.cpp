@@ -73,16 +73,16 @@ The optional second integer controls the number of decimal places of the DOS and
     }
     {
         Input_Item item("out_pdos");
-        item.annotation = "experimental NAO Lowdin projected DOS for plane waves";
+        item.annotation = "experimental direct NAO projected DOS for plane waves";
         item.category = "Output information";
         item.type = "Bool";
         item.default_value = "false";
         item.description = R"(Enable experimental PW PDOS using all numerical atomic orbitals in STRU's NUMERICAL_ORBITAL section and orbital_dir.
 Requires out_dos 1, basis_type pw, esolver_type ksdft, calculation scf or nscf, nspin 1 or 2, symmetry -1, mem_saver 0 and bndpar 1.
 Only norm-conserving pseudopotentials and full complex PW storage are supported. PAW/ultrasoft augmentation and SOC are not implemented.
-Weights use normalized finite-PW atomic orbitals and a symmetric Lowdin pseudoinverse with relative eigenvalue cutoff 1e-10.
-Output in the configured DOS directory: pw_pdos_s{spin}.txt (atom/l/zeta/m), pw_pdos_totals{spin}.txt (TDOS, projected DOS, residual), and pw_pdos_projection.txt (rank/spilling).
-The DOS is Gaussian broadened with dos_sigma in eV and includes unoccupied states without occupation weighting. The atomic subspace need not exhaust TDOS.)";
+Weights are squared PW overlaps divided by the individual finite-PW orbital norms. No interorbital overlap matrix or orthogonalization is used.
+Output in the configured DOS directory: pw_pdos_s{spin}.txt (atom/l/zeta/m), pw_pdos_totals{spin}.txt (TDOS and sum of direct orbital PDOS).
+The DOS is Gaussian broadened with dos_sigma in eV and includes unoccupied states without occupation weighting. Nonorthogonal orbital projections may double count, so their sum can exceed TDOS.)";
         read_sync_bool(input.out_pdos);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& in = para.inp;

@@ -449,7 +449,7 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_vel.o\
     op_pw_proj.o\
     radial_proj.o\
-    lowdin_pdos.o\
+    direct_pdos.o\
     nao_pdos.o\
     exx_helper.o\
     vec_mul_cx_op.o\

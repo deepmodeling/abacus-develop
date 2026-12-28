@@ -1,0 +1,136 @@
+#include "../direct_pdos.h"
+#include "source_base/parallel_global.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <complex>
+#include <vector>
+
+namespace
+{
+int test_processes = 1;
+int test_rank = 0;
+
+// Partition known PW coefficients over G, with padding in the Psi stride.
+// Three MPI ranks also exercise a rank with no G vectors in two-row cases.
+std::vector<double> project(const std::vector<std::complex<double>>& phi,
+                            const std::vector<std::complex<double>>& psi,
+                            int ng, int norbitals, int nbands)
+{
+    std::vector<int> rows;
+    for (int ig = 0; ig < ng; ++ig)
+    {
+        if (ig % test_processes == test_rank) { rows.push_back(ig); }
+    }
+    const int npw = rows.size();
+    const int stride = npw + 2;
+    std::vector<std::complex<double>> local_phi(npw * norbitals);
+    std::vector<std::complex<double>> local_psi(stride * nbands, 23.0);
+    for (int io = 0; io < norbitals; ++io)
+    {
+        for (int ig = 0; ig < npw; ++ig)
+        {
+            local_phi[io * npw + ig] = phi[io * ng + rows[ig]];
+        }
+    }
+    for (int ib = 0; ib < nbands; ++ib)
+    {
+        for (int ig = 0; ig < npw; ++ig)
+        {
+            local_psi[ib * stride + ig] = psi[ib * ng + rows[ig]];
+        }
+    }
+    return projectors::direct_pdos(local_phi, local_psi.data(), npw, norbitals, nbands, stride);
+}
+} // namespace
+
+TEST(DirectPdos, OrthonormalOrbitalsAndPaddedComplexStates)
+{
+    const std::vector<std::complex<double>> phi = {1.0, 0.0, 0.0, 1.0};
+    const std::complex<double> imaginary(0.0, 0.5);
+    const std::vector<std::complex<double>> psi = {1.0, 0.0, imaginary, std::sqrt(0.75)};
+    const std::vector<double> weights = project(phi, psi, 2, 2, 2);
+    EXPECT_NEAR(weights[0], 1.0, 1.0e-14);
+    EXPECT_NEAR(weights[1], 0.0, 1.0e-14);
+    EXPECT_NEAR(weights[2], 0.25, 1.0e-14);
+    EXPECT_NEAR(weights[3], 0.75, 1.0e-14);
+}
+
+TEST(DirectPdos, NonorthogonalOrbitalsKeepRawDirectWeights)
+{
+    const std::vector<std::complex<double>> phi = {1.0, 0.0, 0.6, 0.8};
+    const std::vector<std::complex<double>> psi = {1.0, 0.0};
+    const std::vector<double> weights = project(phi, psi, 2, 2, 1);
+    EXPECT_NEAR(weights[0], 1.0, 1.0e-14);
+    EXPECT_NEAR(weights[1], 0.36, 1.0e-14);
+    EXPECT_NEAR(weights[0] + weights[1], 1.36, 1.0e-14);
+}
+
+TEST(DirectPdos, DuplicateOrbitalsEachRetainTheirWeight)
+{
+    const std::vector<std::complex<double>> phi = {1.0, 0.0, 1.0, 0.0};
+    const std::vector<std::complex<double>> psi = {1.0, 0.0};
+    const std::vector<double> weights = project(phi, psi, 2, 2, 1);
+    EXPECT_NEAR(weights[0], 1.0, 1.0e-14);
+    EXPECT_NEAR(weights[1], 1.0, 1.0e-14);
+}
+
+TEST(DirectPdos, RadialScaleAndOrbitalPhaseCancelInNorm)
+{
+    const std::complex<double> phase(0.0, 1.0);
+    const std::vector<std::complex<double>> phi = {2.0 * phase, 0.0, 1.8 * phase, 2.4 * phase};
+    const std::vector<std::complex<double>> psi = {1.0, 0.0};
+    const std::vector<double> weights = project(phi, psi, 2, 2, 1);
+    EXPECT_NEAR(weights[0], 1.0, 1.0e-14);
+    EXPECT_NEAR(weights[1], 0.36, 1.0e-14);
+}
+
+TEST(DirectPdos, ConjugateAmplitudesInterfereBeforeSquaring)
+{
+    const double root = 1.0 / std::sqrt(2.0);
+    const std::complex<double> imaginary(0.0, root);
+    const std::vector<std::complex<double>> phi = {root, imaginary};
+    const std::vector<std::complex<double>> psi = {imaginary, root, root, imaginary};
+    const std::vector<double> weights = project(phi, psi, 2, 1, 2);
+    EXPECT_NEAR(weights[0], 0.0, 1.0e-14);
+    EXPECT_NEAR(weights[1], 1.0, 1.0e-14);
+}
+
+TEST(DirectPdos, SmallNonzeroOrbitalNormIsNormalized)
+{
+    const std::vector<std::complex<double>> phi = {1.0e-12, 0.0};
+    const std::vector<std::complex<double>> psi = {1.0, 0.0};
+    const std::vector<double> weights = project(phi, psi, 2, 1, 1);
+    EXPECT_NEAR(weights[0], 1.0, 1.0e-14);
+}
+
+TEST(DirectPdos, IncompleteOrbitalsKeepMissingWeight)
+{
+    const std::vector<std::complex<double>> phi = {1.0, 0.0};
+    const double root = 1.0 / std::sqrt(2.0);
+    const std::vector<std::complex<double>> psi = {root, root};
+    const std::vector<double> weights = project(phi, psi, 2, 1, 1);
+    EXPECT_NEAR(weights[0], 0.5, 1.0e-14);
+}
+
+int main(int argc, char** argv)
+{
+    testing::InitGoogleTest(&argc, argv);
+    int threads = 1;
+    Parallel_Global::read_pal_param(argc, argv, test_processes, threads, test_rank);
+#ifdef __MPI
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    const int one = 1;
+    int pool_info[6] = {0};
+    Parallel_Global::init_pools(test_processes, test_rank, one, one,
+                               pool_info[0], pool_info[1], pool_info[2],
+                               pool_info[3], pool_info[4], pool_info[5]);
+#endif
+    const int status = RUN_ALL_TESTS();
+#ifdef __MPI
+    Parallel_Global::finalize_mpi();
+#endif
+    return status;
+}
