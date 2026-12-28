@@ -854,37 +854,30 @@ TEST_F(InputTest, Check)
 TEST_F(InputTest, InitChgLcaoRestart)
 {
     const std::string filename = testing::TempDir() + "init_chg_lcao_INPUT";
+    const std::string spinor = "nspin 4\nnoncolin 1\n";
     for (const std::string mode : {"dmk", "dmr", "hr"})
     {
-        const std::string input = "basis_type lcao\ninit_chg " + mode + "\n";
-        for (const std::string settings :
-            {"calculation scf\ndft_functional HSE\n", "calculation nscf\ndft_functional pbe\n"})
+        const std::string option = "init_chg " + mode + "\n";
+        const std::string input = "basis_type lcao\n" + option;
+        std::vector<std::string> allowed = {"calculation scf\ndft_functional HSE\n",
+                                            "calculation nscf\ndft_functional pbe\n"};
+        if (mode == "dmr")
+        {
+            allowed.push_back(allowed.front() + spinor);
+            allowed.push_back("calculation nscf\ndft_functional HSE\n");
+        }
+        for (const std::string& settings : allowed)
         {
             Parameter param;
-            const std::string allowed = input + settings;
-            ASSERT_NO_THROW(read_parameters(filename, allowed, param));
+            ASSERT_NO_THROW(read_parameters(filename, input + settings, param));
             EXPECT_EQ(param.inp.init_chg, mode);
         }
-        const std::string pw = "basis_type pw\ninit_chg " + mode + "\n";
-        expect_invalid_input(filename, pw, "basis_type");
-        const std::string omitted_basis = "init_chg " + mode + "\n";
-        expect_invalid_input(filename, omitted_basis, "basis_type");
+        expect_invalid_input(filename, "basis_type pw\n" + option, "basis_type");
+        expect_invalid_input(filename, option, "basis_type");
     }
-
     const std::string hybrid = "basis_type lcao\ncalculation nscf\ndft_functional HSE\n";
-    const std::string dmr = hybrid + "init_chg dmr\n";
-    Parameter restart;
-    ASSERT_NO_THROW(read_parameters(filename, dmr, restart));
-    EXPECT_EQ(restart.inp.init_chg, "dmr");
-    const std::string spinor = "nspin 4\nnoncolin 1\n";
-    expect_invalid_input(filename, dmr + spinor, "cannot reconstruct spinor exchange");
-    Parameter charge;
-    const std::string scf = "basis_type lcao\ncalculation scf\ndft_functional HSE\ninit_chg dmr\n";
-    ASSERT_NO_THROW(read_parameters(filename, scf + spinor, charge));
-    EXPECT_EQ(charge.inp.init_chg, "dmr");
-    const std::string dmk = hybrid + "init_chg dmk\n";
-    expect_invalid_input(filename, dmk, "EXX NSCF cannot use init_chg=dmk");
-
+    expect_invalid_input(filename, hybrid + "init_chg dmr\n" + spinor, "cannot reconstruct spinor exchange");
+    expect_invalid_input(filename, hybrid + "init_chg dmk\n", "EXX NSCF cannot use init_chg=dmk");
     expect_invalid_input(filename, "basis_type lcao\ninit_chg dm\n", "init_chg");
     expect_invalid_input(filename, "basis_type lcao\ncalculation nscf\ninit_chg dm_no_renormalize\n", "init_chg");
     expect_invalid_input(filename, "basis_type lcao\ninit_dm_type dmk\n", "init_dm_type");

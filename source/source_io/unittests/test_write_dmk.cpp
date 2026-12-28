@@ -1446,7 +1446,8 @@ TEST_F(DMKTest, DenseBufferIndexSelectsLayout) {
 }
 
 // Check the coefficient order in the header and round-trip the matrix unchanged.
-TEST_F(DMKTest, HeaderStatesConjLastConvention) {
+void check_complex_dmk_restart(UnitCell* ucell, bool column_major)
+{
     const int nspin = 1;
     const int nk = 1;
     const int nlocal = 2;
@@ -1466,27 +1467,25 @@ TEST_F(DMKTest, HeaderStatesConjLastConvention) {
 
     const std::string out_dir = testing::TempDir();
     std::ofstream ofs_log;
-    ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, /*column_major=*/true,
+    ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, column_major,
                         out_dir, /*istep=*/0, /*out_app_flag=*/0, ofs_log);
 
+    const std::string filename = out_dir + "dmk1_nao.txt";
     if (on_io_rank())
     {
-        const std::string fn = out_dir + "dmk1_nao.txt";
-        std::ifstream ifs(fn.c_str());
+        std::ifstream ifs(filename.c_str());
         const std::string str((std::istreambuf_iterator<char>(ifs)),
                               std::istreambuf_iterator<char>());
-        ifs.close();
         EXPECT_THAT(str, testing::HasSubstr(
             "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)"));
     }
 
     // Current complex files round-trip. Reject an old order or an unmarked file.
     std::vector<std::vector<std::complex<double>>> dmk_read;
-    EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/true, out_dir,
+    EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, column_major, out_dir,
                                    /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
     expect_dmk_eq(dmk_read, dmk);
 
-    const std::string filename = out_dir + "dmk1_nao.txt";
     const std::string incompatible[] = {
         "# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j",
         "# unrelated comment"
@@ -1498,7 +1497,7 @@ TEST_F(DMKTest, HeaderStatesConjLastConvention) {
             EXPECT_TRUE(rewrite_line(filename, /*target=*/10, marker));
         }
         dmk_read.clear();
-        EXPECT_FALSE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/true, out_dir,
+        EXPECT_FALSE(ModuleIO::read_dmk(nspin, nk, kv, pv, column_major, out_dir,
                                         /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
         EXPECT_TRUE(dmk_read.empty());
     }
@@ -1508,40 +1507,15 @@ TEST_F(DMKTest, HeaderStatesConjLastConvention) {
     }
 }
 
-// With column_major = false the reader and the writer must still agree on the
-// same layout, otherwise a restart would read a transposed matrix. No current
-// LCAO solver takes this branch, so this only pins their mutual consistency.
-TEST_F(DMKTest, ReadDMKRoundTripRowMajorFlag) {
-    const int nspin = 1;
-    const int nk = 1;
-    const int nlocal = 2;
-    Parallel_Blkcyclic pv;
-    init_pv(nlocal, pv);
+TEST_F(DMKTest, HeaderStatesConjLastConvention)
+{
+    check_complex_dmk_restart(ucell, true);
+}
 
-    const std::vector<std::complex<double>> probe
-        = {std::complex<double>(1.0, 0.0), std::complex<double>(2.0, 3.0),
-           std::complex<double>(4.0, 5.0), std::complex<double>(6.0, 0.0)};
-    std::vector<std::vector<std::complex<double>>> dmk;
-    fill_local_dmk(probe, nlocal, pv, dmk);
-
-    const std::vector<double> efs(nspin, 0.0);
-    K_Vectors kv;
-    init_kv(kv, 1.0);
-
-    const std::string out_dir = testing::TempDir();
-    std::ofstream ofs_log;
-    ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, /*column_major=*/false,
-                        out_dir, /*istep=*/0, /*out_app_flag=*/0, ofs_log);
-
-    std::vector<std::vector<std::complex<double>>> dmk_read;
-    EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/false, out_dir,
-                                   /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
-    expect_dmk_eq(dmk_read, dmk);
-
-    if (on_io_rank())
-    {
-        std::remove((out_dir + "dmk1_nao.txt").c_str());
-    }
+// Exercise the alternative row-major buffer layout with the same probes.
+TEST_F(DMKTest, ReadDMKRoundTripRowMajorFlag)
+{
+    check_complex_dmk_restart(ucell, false);
 }
 
 // The reader must reject non-finite matrix components: strtod reports an

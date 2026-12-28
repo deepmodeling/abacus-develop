@@ -61,6 +61,9 @@ void write_dmr_csr(std::string& fname,
 /// Check the first CSR frame used by the EXX restart reader.
 bool dmr_matches_mesh(const std::string& filename, const DmrMesh& target, int spin);
 
+/// Check the spin file on rank zero and propagate the result to all ranks.
+void check_dmr_restart(const std::string& filename, const DmrMesh& mesh, int spin, int rank, std::ostream& log);
+
 /**
  * Writes DMR to a file.
  *

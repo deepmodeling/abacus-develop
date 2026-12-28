@@ -5,6 +5,8 @@
 #include "source_io/module_output/write_notice.h"
 
 #include "source_base/global_variable.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_hamilt/module_hcontainer/output_hcontainer.h"
 
@@ -82,6 +84,23 @@ bool dmr_matches_mesh(const std::string& filename, const DmrMesh& target, int sp
     std::getline(input, line);
     return (input >> index) && index == spin + 1 && channels == target.nspin
            && source.nspin == target.nspin && source.period == target.period && source.gamma_centered();
+}
+
+void check_dmr_restart(const std::string& filename, const DmrMesh& mesh, int spin, int rank, std::ostream& log)
+{
+    int compatible = 1;
+    if (rank == 0)
+    {
+        log << " Read density matrix for EXX from " << filename << std::endl;
+        compatible = dmr_matches_mesh(filename, mesh, spin);
+    }
+    Parallel_Reduce::reduce_min(compatible);
+    if (!compatible)
+    {
+        const std::string message = "Missing or incompatible EXX restart header in " + filename
+            + ". Regenerate with out_dmr 1 using the same Gamma-centered mesh and spin setup.";
+        ModuleBase::WARNING_QUIT("ModuleIO::check_dmr_restart", message);
+    }
 }
 
 void write_dmr_csr(std::string& fname,

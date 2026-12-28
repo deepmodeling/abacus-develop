@@ -1,4 +1,5 @@
 #include "source_io/module_dm/write_dmk.h"
+#include "source_io/module_dm/dmk_header.h"
 #include "source_io/module_hs/dense_text_body.h"
 #include "source_io/module_output/spin_tag.h"
 #include "source_io/module_output/write_notice.h"
@@ -22,40 +23,6 @@
 
 namespace
 {
-constexpr char dmk_convention[] = "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)";
-enum class DmkConvention { Missing, Current, Invalid };
-
-/// @brief Read the next data line, recording the coefficient order for this frame.
-/// @details Empty lines and lines whose first non-blank character is '#' are
-///          skipped, so a reader does not depend on the exact blank-line layout
-///          of the writer.
-/// @return false when the end of the file is reached.
-bool read_data_line(std::ifstream& ifs, std::string& line, DmkConvention& convention)
-{
-    while (std::getline(ifs, line))
-    {
-        const std::size_t first = line.find_first_not_of(" \t\r");
-        if (first == std::string::npos)
-        {
-            continue;
-        }
-        if (line[first] == '#')
-        {
-            if (line.find("# matrix element", first) == first)
-            {
-                const std::size_t last = line.find_last_not_of(" \t\r");
-                const bool matches = line.compare(first, last - first + 1, dmk_convention) == 0;
-                convention = matches && convention != DmkConvention::Invalid
-                                 ? DmkConvention::Current
-                                 : DmkConvention::Invalid;
-            }
-            continue;
-        }
-        return true;
-    }
-    return false;
-}
-
 /// @brief Parse the leading integer of a header line.
 bool parse_leading_int(const std::string& line, int& value)
 {
@@ -316,8 +283,8 @@ bool ModuleIO::read_dmk(const int nspin,
 
                     // ---- header ----
                     int frame_step = -1;
-                    DmkConvention convention = DmkConvention::Missing;
-                    if (!read_data_line(ifs, line, convention))
+                    ModuleIO::detail::DmkConvention convention = ModuleIO::detail::DmkConvention::Missing;
+                    if (!ModuleIO::detail::read_data_line(ifs, line, convention))
                     {
                         ofs_running << " Empty density matrix file " << fn << std::endl;
                         read_success = false;
@@ -327,7 +294,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     {
                         std::istringstream iss_step(line.substr(line.find("Ionic_Step") + 10));
                         iss_step >> frame_step;
-                        if (!read_data_line(ifs, line, convention))
+                        if (!ModuleIO::detail::read_data_line(ifs, line, convention))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -363,7 +330,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     header[0] = line;
                     for (int ih = 1; ih < n_header; ++ih)
                     {
-                        if (!read_data_line(ifs, header[ih], convention))
+                        if (!ModuleIO::detail::read_data_line(ifs, header[ih], convention))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -375,7 +342,7 @@ bool ModuleIO::read_dmk(const int nspin,
                         break;
                     }
 
-                    if (!gamma_only && convention != DmkConvention::Current)
+                    if (!gamma_only && convention != ModuleIO::detail::DmkConvention::Current)
                     {
                         const std::string message = "Missing or incompatible complex DMK convention in " + fn
                             + ". Expected c_n,i * conj(c_n,j). Regenerate the files with out_dmk 1"
@@ -677,7 +644,7 @@ void ModuleIO::write_dmk(const std::vector<std::vector<T>>& dmk,
                 ofs << " " << kv.wk[ik] << " # weight of this k point" << std::endl;
                 ofs.precision(header_precision);
                 ofs << " " << efs[ispin] << " # Fermi energy in Ry " << std::endl;
-                ofs << dmk_convention << std::endl;
+                ofs << ModuleIO::detail::dmk_convention << std::endl;
                 ofs << " " << nlocal << " # number of localized basis " << std::endl;
                 ofs << " " << nlocal << " " << nlocal << " # size of this matrix " << std::endl;
                 ofs << std::endl;

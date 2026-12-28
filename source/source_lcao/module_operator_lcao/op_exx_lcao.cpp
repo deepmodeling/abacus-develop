@@ -214,19 +214,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                 // global_readin_dir is normalized by to_dir() and always ends with '/'
                 const std::string dmfile
                     = PARAM.globalv.global_readin_dir + "dmrs" + std::to_string(is + 1) + "_nao.csr";
-                int compatible = 1;
-                if (GlobalV::MY_RANK == 0)
-                {
-                    GlobalV::ofs_running << " Read density matrix for EXX from " << dmfile << std::endl;
-                    compatible = ModuleIO::dmr_matches_mesh(dmfile, mesh, is);
-                }
-                Parallel_Reduce::reduce_min(compatible);
-                if (!compatible)
-                {
-                    const std::string message = "Missing or incompatible EXX restart header in " + dmfile
-                        + ". Regenerate with out_dmr 1 using the same Gamma-centered mesh and spin setup.";
-                    ModuleBase::WARNING_QUIT("OperatorEXX", message);
-                }
+                ModuleIO::check_dmr_restart(dmfile, mesh, is, GlobalV::MY_RANK, GlobalV::ofs_running);
                 dmR_owner[is] = std::unique_ptr<hamilt::HContainer<double>>(
                     new hamilt::HContainer<double>(const_cast<Parallel_Orbitals*>(pv)));
                 dmR_vec[is] = dmR_owner[is].get();
