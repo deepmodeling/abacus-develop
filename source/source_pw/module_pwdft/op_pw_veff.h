@@ -7,6 +7,8 @@
 #include "source_pw/module_pwdft/kernels/veff_op.h"
 
 #include <source_base/macros.h>
+#include <memory>
+#include <vector>
 
 namespace hamilt
 {
@@ -74,6 +76,9 @@ class Veff<OperatorPW<T, Device>> : public OperatorPW<T, Device>
     const Real *veff = nullptr, *h_veff = nullptr, *d_veff = nullptr;
     mutable T *porter = nullptr;
     mutable T *porter1 = nullptr;
+    mutable std::vector<std::shared_ptr<T>> omp_auxg_pool_;
+    mutable std::vector<std::shared_ptr<T>> omp_auxr_pool_;
+    mutable std::size_t omp_fft_capacity_ = 0;
     base_device::AbacusDevice_t device = {};
     using veff_op = veff_pw_op<Real, Device>;
 

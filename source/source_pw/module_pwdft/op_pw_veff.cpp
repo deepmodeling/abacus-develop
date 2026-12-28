@@ -3,6 +3,13 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 
+#include <algorithm>
+#include <fftw3.h>
+#include <type_traits>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 namespace hamilt
 {
 
@@ -94,16 +101,130 @@ void Veff<OperatorPW<T, Device>>::act(
 #else
     if (npol == 1)
     {
-        for (int ib = 0; ib < nbands; ib += npol)
+#ifdef _OPENMP
+        // Coarse-grained band-level OpenMP parallelism for single-rank-per-pool CPU PW calculations.
+        // Each thread uses private aligned FFT scratch buffers with the shared thread-safe FFTW plans,
+        // eliminating per-band OpenMP barriers, serial X/Z FFT bottlenecks, and auxr<->porter copies.
+        const int max_threads = omp_get_max_threads();
+        // Small band groups leave too much work on the last occupied thread; use grid parallelism instead.
+        if (std::is_same<Device, base_device::DEVICE_CPU>::value && wfcpw->poolnproc == 1 && !wfcpw->gamma_only &&
+            nbands / max_threads >= 4 && max_threads > 1 && wfcpw->fft_bundle.template get_auxr_data<Real>() != nullptr)
         {
-            wfcpw->recip_to_real<T, Device>(tmpsi_in, this->porter, this->ik);
-            // NOTICE: when MPI threads are larger than the number of Z grids
-            // veff would contain nothing, and nothing should be done in real space
-            // but the 3DFFT can not be skipped, it will cause hanging
-            veff_op()(this->ctx, this->veff_col, this->porter, this->veff + current_spin * this->veff_col);
-            wfcpw->real_to_recip<T, Device>(this->porter, tmhpsi, this->ik, true);
-            tmhpsi += psi_offset;
-            tmpsi_in += psi_offset;
+            const int nthreads = std::min(max_threads, nbands);
+            const int startig = this->ik * wfcpw->npwk_max;
+            const int npwk = wfcpw->npwk[this->ik];
+            const int nst = wfcpw->nst;
+            const int nz = wfcpw->nz;
+            const int nsz = nst * nz;
+            const int nrxx = wfcpw->nrxx;
+            const int max_len = std::max(wfcpw->nmaxgr, nsz);
+            const std::size_t buf_len = static_cast<std::size_t>(max_len);
+            if (this->omp_fft_capacity_ < buf_len || this->omp_auxg_pool_.size() < static_cast<std::size_t>(nthreads))
+            {
+                this->omp_auxg_pool_.resize(nthreads);
+                this->omp_auxr_pool_.resize(nthreads);
+                const std::size_t bytes = sizeof(T) * buf_len;
+                for (int tid = 0; tid < nthreads; ++tid)
+                {
+                    T *auxg = static_cast<T *>(fftw_malloc(bytes));
+                    T *auxr = static_cast<T *>(fftw_malloc(bytes));
+                    this->omp_auxg_pool_[tid] = std::shared_ptr<T>(auxg, fftw_free);
+                    this->omp_auxr_pool_[tid] = std::shared_ptr<T>(auxr, fftw_free);
+                    if (auxg == nullptr || auxr == nullptr)
+                    {
+                        ModuleBase::WARNING_QUIT("VeffPW", "Failed to allocate aligned FFT scratch buffers");
+                    }
+                }
+                this->omp_fft_capacity_ = buf_len;
+            }
+
+            const int veff_n = this->veff_col;
+            const int *igl2isz_k = wfcpw->igl2isz_k + startig;
+            const int *istot2ixy = wfcpw->istot2ixy;
+            const Real *veff_spin = this->veff + static_cast<std::size_t>(current_spin) * veff_n;
+            const Real inv_nxyz = static_cast<Real>(1.0) / static_cast<Real>(wfcpw->nxyz);
+
+#pragma omp parallel num_threads(nthreads)
+            {
+                const int tid = omp_get_thread_num();
+                T *t_auxg = this->omp_auxg_pool_[tid].get();
+                T *t_auxr = this->omp_auxr_pool_[tid].get();
+
+#pragma omp for schedule(static)
+                for (int ib = 0; ib < nbands; ++ib)
+                {
+                    const T *psi_b = tmpsi_in + static_cast<std::size_t>(ib) * psi_offset;
+                    T *hpsi_b = tmhpsi + static_cast<std::size_t>(ib) * psi_offset;
+
+                    // 1. G-space -> Z-sticks -> backward Z FFT
+                    std::fill_n(t_auxg, nsz, T(0));
+                    for (int igl = 0; igl < npwk; ++igl)
+                    {
+                        t_auxg[igl2isz_k[igl]] = psi_b[igl];
+                    }
+                    wfcpw->fft_bundle.fftzbac(t_auxg, t_auxg);
+
+                    // 2. Scatter sticks to 3D grid -> backward XY FFT
+                    std::fill_n(t_auxr, nrxx, T(0));
+                    for (int is = 0; is < nst; ++is)
+                    {
+                        const int ixy = istot2ixy[is];
+                        const T *src = t_auxg + static_cast<std::size_t>(is) * nz;
+                        T *dst = t_auxr + static_cast<std::size_t>(ixy) * nz;
+                        std::copy_n(src, nz, dst);
+                    }
+                    wfcpw->fft_bundle.fftxybac(t_auxr, t_auxr);
+
+                    // 3. Apply effective local potential in-place in real space
+                    for (int ir = 0; ir < veff_n; ++ir)
+                    {
+                        t_auxr[ir] *= veff_spin[ir];
+                    }
+
+                    // 4. Forward XY FFT -> gather sticks -> forward Z FFT
+                    wfcpw->fft_bundle.fftxyfor(t_auxr, t_auxr);
+                    for (int is = 0; is < nst; ++is)
+                    {
+                        const int ixy = istot2ixy[is];
+                        const T *src = t_auxr + static_cast<std::size_t>(ixy) * nz;
+                        T *dst = t_auxg + static_cast<std::size_t>(is) * nz;
+                        std::copy_n(src, nz, dst);
+                    }
+                    wfcpw->fft_bundle.fftzfor(t_auxg, t_auxg);
+
+                    // 5. Accumulate back to G-space wavefunction
+                    for (int igl = 0; igl < npwk; ++igl)
+                    {
+                        hpsi_b[igl] += inv_nxyz * t_auxg[igl2isz_k[igl]];
+                    }
+                }
+            }
+        }
+        else
+#endif
+        {
+            // Operate directly on the FFT bundle's aligned real-space buffer (auxr) on CPU
+            // to eliminate two full nrxx-element copies per band between auxr and porter.
+            T *real_buf = this->porter;
+            if (std::is_same<Device, base_device::DEVICE_CPU>::value)
+            {
+                T *auxr = wfcpw->fft_bundle.template get_auxr_data<Real>();
+                if (auxr != nullptr)
+                {
+                    real_buf = auxr;
+                }
+            }
+            for (int ib = 0; ib < nbands; ib += npol)
+            {
+                wfcpw->recip_to_real<T, Device>(tmpsi_in, real_buf, this->ik);
+                // NOTICE: when MPI threads are larger than the number of Z grids
+                // veff would contain nothing, and nothing should be done in real space
+                // but the 3DFFT can not be skipped, it will cause hanging
+                veff_op()(this->ctx, this->veff_col, real_buf, this->veff + current_spin * this->veff_col);
+                wfcpw->real_to_recip<T, Device>(real_buf, tmhpsi, this->ik, true);
+                tmhpsi += psi_offset;
+                tmpsi_in += psi_offset;
+            }
         }
     }
     else if (npol == 2)

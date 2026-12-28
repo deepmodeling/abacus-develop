@@ -138,6 +138,14 @@ addtest(
 target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
 
 addtest(
+  TARGET MODULE_PW_op_pw_veff
+  LIBS parameter base device planewave_serial
+  SOURCES test_op_pw_veff.cpp ../op_pw_veff.cpp ../op_pw.cpp
+          ../../../source_hamilt/operator.cpp ../../../source_psi/psi.cpp)
+# Match planewave_serial's class layout without changing MPI-enabled sibling tests.
+target_compile_options(MODULE_PW_op_pw_veff PRIVATE -U__MPI)
+
+addtest(
   TARGET MODULE_PW_op_pw_exx
   KEEP_FEATURE_DEFINITIONS __CUDA __ROCM
   LIBS parameter

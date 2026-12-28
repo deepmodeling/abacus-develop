@@ -1,7 +1,41 @@
 #include "fft_cpu.h"
 #include "fftw3.h"
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 namespace ModuleBase
 {
+namespace
+{
+#if defined(_OPENMP) && !defined(__KML) && !defined(__MKL) && !defined(__SW)
+// The y-direction plans are executed inside OpenMP loops over the x planes (and inside the
+// band-parallel Veff region), so they must be created single-threaded. Otherwise every
+// execution tries to spawn nested FFTW threads, which libgomp serializes through a futex
+// storm and slows down multi-threaded runs.
+class FFTWPlannerThreadGuard
+{
+  public:
+    explicit FFTWPlannerThreadGuard(const int nthreads)
+    {
+        fftw_init_threads();
+        this->prev_nthreads_ = fftw_planner_nthreads();
+        fftw_plan_with_nthreads(nthreads);
+    }
+    ~FFTWPlannerThreadGuard() { fftw_plan_with_nthreads(this->prev_nthreads_); }
+    FFTWPlannerThreadGuard(const FFTWPlannerThreadGuard &) = delete;
+    FFTWPlannerThreadGuard &operator=(const FFTWPlannerThreadGuard &) = delete;
+
+  private:
+    int prev_nthreads_ = 1;
+};
+#else
+class FFTWPlannerThreadGuard
+{
+  public:
+    explicit FFTWPlannerThreadGuard(const int /*nthreads*/) {}
+};
+#endif
+} // namespace
 
 template <typename FPTYPE>
 void FFT_CPU<FPTYPE>::initfft(int nx_in, 
@@ -101,32 +135,15 @@ void FFT_CPU<double>::setupFFT()
     int npy = this->nplane * this->ny;
     if (this->xprime)
     {
-        this->planyfor = fftw_plan_many_dft(1, 
-                                            &this->ny, 
-                                            this->nplane, 
-                                            (fftw_complex*)z_auxr, 
-                                            embed,
-                                            this->nplane, 
-                                            1,
-                                            (fftw_complex*)z_auxr, 
-                                            embed,
-                                            this->nplane, 
-                                            1, 
-                                            FFTW_FORWARD, 
-                                            flag);
-        this->planybac = fftw_plan_many_dft(1, 
-                                            &this->ny, 
-                                            this->nplane, 
-                                            (fftw_complex*)z_auxr, 
-                                            embed,
-                                            this->nplane, 
-                                            1,
-                                            (fftw_complex*)z_auxr, 
-                                            embed,
-                                            this->nplane, 
-                                            1, 
-                                            FFTW_BACKWARD, 
-                                            flag);
+        {
+            const FFTWPlannerThreadGuard planner_guard(1);
+            this->planyfor = fftw_plan_many_dft(
+                1, &this->ny, this->nplane, (fftw_complex *)z_auxr, embed, this->nplane, 1, (fftw_complex *)z_auxr,
+                embed, this->nplane, 1, FFTW_FORWARD, flag);
+            this->planybac = fftw_plan_many_dft(
+                1, &this->ny, this->nplane, (fftw_complex *)z_auxr, embed, this->nplane, 1, (fftw_complex *)z_auxr,
+                embed, this->nplane, 1, FFTW_BACKWARD, flag);
+        }
         if (this->gamma_only)
         {
             this->planxr2c = fftw_plan_many_dft_r2c(1,  
@@ -214,30 +231,13 @@ void FFT_CPU<double>::setupFFT()
                                             flag);
         if (this->gamma_only)
         {
-            this->planyr2c = fftw_plan_many_dft_r2c(1, 
-                                                    &this->ny, 
-                                                    this->nplane,
-                                                    d_rspace, 
-                                                    embed, 
-                                                    this->nplane, 
-                                                    1,
-                                                    (fftw_complex*)z_auxr, 
-                                                    embed, 
-                                                    this->nplane, 
-                                                    1, 
-                                                    flag);
-            this->planyc2r = fftw_plan_many_dft_c2r(1, 
-                                                    &this->ny, 
-                                                    this->nplane, 
-                                                    (fftw_complex*)z_auxr, 
-                                                    embed,
-                                                    this->nplane, 
-                                                    1, 
-                                                    d_rspace, 
-                                                    embed, 
-                                                    this->nplane, 
-                                                    1, 
-                                                    flag);
+            const FFTWPlannerThreadGuard planner_guard(1);
+            this->planyr2c = fftw_plan_many_dft_r2c(
+                1, &this->ny, this->nplane, d_rspace, embed, this->nplane, 1, (fftw_complex *)z_auxr, embed,
+                this->nplane, 1, flag);
+            this->planyc2r = fftw_plan_many_dft_c2r(
+                1, &this->ny, this->nplane, (fftw_complex *)z_auxr, embed, this->nplane, 1, d_rspace, embed,
+                this->nplane, 1, flag);
         }
         else
         {
@@ -266,32 +266,15 @@ void FFT_CPU<double>::setupFFT()
                                                  1, 
                                                  FFTW_BACKWARD, 
                                                  flag);
-            this->planyfor = fftw_plan_many_dft(1, 
-                                                &this->ny, 
-                                                this->nplane, 
-                                                (fftw_complex*)z_auxr, 
-                                                embed, 
-                                                this->nplane,
-                                                1, 
-                                                (fftw_complex*)z_auxr, 
-                                                embed, 
-                                                this->nplane, 
-                                                1, 
-                                                FFTW_FORWARD, 
-                                                flag);
-            this->planybac = fftw_plan_many_dft(1, 
-                                                &this->ny, 
-                                                this->nplane, 
-                                                (fftw_complex*)z_auxr, 
-                                                embed, 
-                                                this->nplane,
-                                                1, 
-                                                (fftw_complex*)z_auxr, 
-                                                embed, 
-                                                this->nplane, 
-                                                1, 
-                                                FFTW_BACKWARD, 
-                                                flag);
+            {
+                const FFTWPlannerThreadGuard planner_guard(1);
+                this->planyfor = fftw_plan_many_dft(
+                    1, &this->ny, this->nplane, (fftw_complex *)z_auxr, embed, this->nplane, 1, (fftw_complex *)z_auxr,
+                    embed, this->nplane, 1, FFTW_FORWARD, flag);
+                this->planybac = fftw_plan_many_dft(
+                    1, &this->ny, this->nplane, (fftw_complex *)z_auxr, embed, this->nplane, 1, (fftw_complex *)z_auxr,
+                    embed, this->nplane, 1, FFTW_BACKWARD, flag);
+            }
         }
     }
     return;
@@ -357,14 +340,14 @@ void FFT_CPU<double>::fftxyfor(std::complex<double>* in, std::complex<double>* o
         
         fftw_execute_dft(planxfor1_, (fftw_complex*)in, (fftw_complex*)out);
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < lixy_ + 1; ++i)
         {
             fftw_execute_dft(planyfor_, (fftw_complex*)&in[i * npy_], (fftw_complex*)&out[i * npy_]);
         }
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = rixy_; i < nx_; ++i)
         {
@@ -374,7 +357,7 @@ void FFT_CPU<double>::fftxyfor(std::complex<double>* in, std::complex<double>* o
     else
     {
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < nx_; ++i)
         {
@@ -399,14 +382,14 @@ void FFT_CPU<double>::fftxybac(std::complex<double>* in,std::complex<double>* ou
     if (this->xprime)
     {
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < lixy_ + 1; ++i)
         {
             fftw_execute_dft(planybac_, (fftw_complex*)&in[i * npy_], (fftw_complex*)&out[i * npy_]);
         }
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = rixy_; i < nx_; ++i)
         {
@@ -419,7 +402,7 @@ void FFT_CPU<double>::fftxybac(std::complex<double>* in,std::complex<double>* ou
         fftw_execute_dft(planxbac1_, (fftw_complex*)in, (fftw_complex*)out);
         fftw_execute_dft(planxbac2_, (fftw_complex*)&in[rixy_ * nplane_], (fftw_complex*)&out[rixy_ * nplane_]);
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < nx_; ++i)
         {
@@ -454,7 +437,7 @@ void FFT_CPU<double>::fftxyr2c(double* in, std::complex<double>* out) const
     {
         fftw_execute_dft_r2c(planxr2c_, in, (fftw_complex*)out);
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < lixy_ + 1; ++i)
         {
@@ -464,7 +447,7 @@ void FFT_CPU<double>::fftxyr2c(double* in, std::complex<double>* out) const
     else
     {
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < nx_; ++i)
         {
@@ -487,7 +470,7 @@ void FFT_CPU<double>::fftxyc2r(std::complex<double> *in,double *out) const
     if (this->xprime)
     {
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < lixy_ + 1; ++i)
         {
@@ -499,7 +482,7 @@ void FFT_CPU<double>::fftxyc2r(std::complex<double> *in,double *out) const
     {
         fftw_execute_dft(planxbac1_, (fftw_complex*)in, (fftw_complex*)in);
 #if defined(_OPENMP) && !defined(__KML)
-        #pragma omp parallel for
+#pragma omp parallel for if (!omp_in_parallel()) schedule(static)
 #endif
         for (int i = 0; i < nx_; ++i)
         {
