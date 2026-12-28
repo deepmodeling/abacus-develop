@@ -10,6 +10,8 @@
 
 namespace ModuleIO
 {
+/// Absolute element threshold of the text DMR restart.
+constexpr double dmr_csr_threshold = 1.e-10;
 
 /**
  * Generates a filename for the DMR output based on the given parameters.

@@ -159,7 +159,48 @@ owners. Fourier projection uses physical coordinates and shares wave
 packets across local auxiliary blocks. No repeated sublattice is assumed.
 The former `anchored` grid modifier and `fourier_direct` option are rejected.
 
-## Virtual bands after SCF
+## Frozen HSE bands and DOS
+
+Use the occupied-pair fit for the ground state. For accurate empty states
+write a real-space restart with a uniform, time-reversal paired k mesh.
+For example, keep the same basis, cell, HSE settings and charge cutoff in
+both calculations and use these SCF options.
+
+```text
+suffix ground
+calculation scf
+gamma_only 0
+symmetry -1
+exx_rirs alpha=6
+out_dmr 1 14
+```
+
+Then use a distinct output suffix and point to the SCF directory. Set
+`nbands` to the total number of bands wanted, up to the AO dimension.
+
+```text
+suffix bands
+calculation nscf
+init_chg dmr
+read_file_dir OUT.ground/
+gamma_only 0
+symmetry -1
+exx_rirs alpha=6
+out_band 1 14
+```
+
+Alternatively, use `out_chg 1` alongside `out_dmr` and `init_chg file`
+to read the charge from the cube file. The exchange still uses the DMR.
+The SCF directory supplies `KPT.info` and `dmrs1_nao.csr` (also
+`dmrs2_nao.csr` for two spins). Choose a new `KPT` in Line mode for a
+band path or use a regular mesh with `out_dos 1` for DOS. The frozen density
+is factored once per source k and spin. For each target k the screened
+Fourier quadrature used by the virtual residual acts on complete
+occupied-AO pairs before the native eigensolve. This step uses a cell FFT
+and dense orbital panels with storage proportional to the number of mesh
+points times the AO dimension. Check convergence with `ecutrho`.
+
+## Optional virtual bands after SCF
 
 Set `RIRS_VIRTUAL_BANDS="10 16"` and `out_band 1 8` to print two virtual
 spectra using one post-SCF RI-V projection on the larger window. Unset or

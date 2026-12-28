@@ -15,6 +15,7 @@ if(ENABLE_LCAO)
             test_config.cpp
             test_coulomb_metric.cpp
             test_distribution.cpp
+            test_frozen_density.cpp
             test_orbital_grid.cpp
             test_partition.cpp
             test_quadrature.cpp

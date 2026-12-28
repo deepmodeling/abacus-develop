@@ -70,8 +70,7 @@ void write_dmr_csr(std::string& fname,
 
     // write HR_serial to ofs
     const double unit_conversion = 1.0;
-    const double sparse_threshold = 1e-10;
-    hamilt::Output_HContainer<double> dmr(dm_serial, ofs, unit_conversion, sparse_threshold, precision);
+    hamilt::Output_HContainer<double> dmr(dm_serial, ofs, unit_conversion, dmr_csr_threshold, precision);
     dmr.write();
     ofs.close();
 }

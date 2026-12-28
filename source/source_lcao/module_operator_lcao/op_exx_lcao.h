@@ -68,6 +68,9 @@ class OperatorEXX<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     virtual void contributeHR() override;
 
   private:
+#ifdef __CUDA
+    std::vector<std::vector<TK>> frozen_hk; ///< Local HSE blocks on the NSCF target k points.
+#endif
     Add_Hexx_Type add_hexx_type = Add_Hexx_Type::R;
     int current_spin = 0;
     bool HR_fixed_done = false;

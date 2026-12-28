@@ -5,6 +5,7 @@
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include <iomanip>
 #include <limits>
+#include <sys/stat.h>
 namespace ModuleIO
 {
 void ReadInput::item_exx()
@@ -360,6 +361,8 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
 The required alpha is a positive interpolation-point count per orbital.
 Use grid_mode=stock (default) for geometry-dependent pivots or grid_mode=atomic
 to optimize one template per species from the numerical orbitals.
+For HSE empty bands, write out_dmr 1 14 and use a separate NSCF suffix with
+init_chg dmr and read_file_dir pointing to the SCF output directory.
 Optional settings are grid, gamma, linear, g_tol, split_gmax, compact,
 ks_release, q_group_size and q_reuse. Boolean values are 0 and 1.
 For example alpha=4,grid=64x974:becke2:equal:tail. Requires MPI, CUDA and LibRI.)";
@@ -374,6 +377,17 @@ For example alpha=4,grid=64x974:becke2:equal:tail. Requires MPI, CUDA and LibRI.
 #endif
             if (input.out_ri_cv || input.basis_type != "lcao" || input.esolver_type == "tddft")
                 ModuleBase::WARNING_QUIT("ReadInput", "exx_rirs requires LCAO without out_ri_cv or RT-TDDFT");
+            if (input.calculation == "nscf")
+            {
+                // K_Vectors writes the target mesh before the exchange operator is built.
+                const std::string ground = para.globalv.global_readin_dir + "KPT.info";
+                const std::string target = para.globalv.global_out_dir + "KPT.info";
+                struct stat scf;
+                struct stat nscf;
+                if (ground == target || (stat(ground.c_str(), &scf) == 0 && stat(target.c_str(), &nscf) == 0
+                                         && scf.st_dev == nscf.st_dev && scf.st_ino == nscf.st_ino))
+                    ModuleBase::WARNING_QUIT("ReadInput", "Use a separate NSCF suffix to preserve the SCF KPT.info");
+            }
         };
         this->add_item(item);
     }

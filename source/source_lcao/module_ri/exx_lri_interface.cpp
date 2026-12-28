@@ -134,7 +134,8 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
             {
                 const char* mode = ri_rs->bloch ? "Bloch" : (ri_rs->linear ? "local" : "Gamma");
                 GlobalV::ofs_running << " RI-RS " << mode << ", alpha " << ri_rs_config->alpha
-                                     << ", gamma " << ri_rs_config->gamma << '\n';
+                                     << ", gamma " << ri_rs_config->gamma
+                                     << ". For HSE gaps and empty bands use out_dmr 1, then NSCF with init_chg dmr.\n";
                 if (ri_rs->linear && ri_rs_config->linear.cluster)
                 {
                     const rirs::LinearLayout& layout = ri_rs->linear->layout;

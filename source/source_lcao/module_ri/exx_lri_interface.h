@@ -77,6 +77,11 @@ public:
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& get_Hexxs() const { return this->exx_ptr->Hexxs; }
     double &get_Eexx() const { return this->exx_ptr->Eexx; }
 #ifdef __CUDA
+    /// Build the distributed AO exchange matrix for every target k from a frozen ground-state D(R).
+    std::vector<std::vector<T>> frozen_exchange(const std::vector<hamilt::HContainer<double>*>& dm,
+        const UnitCell& cell, const Parallel_Orbitals& pv, const Input_para& input,
+        const std::string& directory, std::ostream& log) const;
+
     void virtual_bands(const K_Vectors& kv, const Parallel_Orbitals& pv, const elecstate::ElecState& state,
                        const psi::Psi<T>& orbitals, const std::string& request) const;
 #endif

@@ -1042,6 +1042,7 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       ri_rs/atomic_coulomb.o\
       ri_rs/coulomb_metric.o\
       exx_lri_interface.o\
+      frozen_exchange.o\
       virtual_bands.o\
       exx_lri_scf.o\
       exx_lri_ions.o\

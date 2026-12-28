@@ -9,28 +9,20 @@ namespace rirs
 {
 namespace bands
 {
-// For real Gamma orbitals the full Coulomb norm of a pair splits into
-// its RI-V projection and an orthogonal residual. Resolve only the low-G
-// part of that residual. The two quadratures need not agree exactly.
-struct ResidualMesh
+/// Common Fourier quadrature for a screened pair density at momentum transfer q.
+struct PairMesh
 {
     int side = 0;
     double cutoff = 0.;
-    int bands = 0;
     int length = 0;
     GammaWaves waves;
     std::vector<size_t> indices;
     Row weights;
 
-    void prepare(const std::string& request, const Geometry& g, const Orbitals& mo, const RangeSplit& split)
+    void prepare_weights(const Geometry& g, const Point& q, double omega, bool half)
     {
-        std::istringstream input(request);
-        if (!(input >> side >> cutoff >> bands) || !(input >> std::ws).eof() || side <= 0
-            || !(cutoff > 0.) || !std::isfinite(cutoff) || bands < 1 || bands > mo.nv)
-            throw std::invalid_argument("RIRS_VIRTUAL_RESIDUAL expects FFT size, G cutoff and window");
-        if (!mo.real || !(split.omega > 0.))
-            throw std::invalid_argument("residual projection requires real screened Gamma orbitals");
-        bands = window(mo.empty.front(), bands);
+        indices.clear();
+        weights.clear();
         const size_t plane = checked_product(side, side);
         const size_t points = checked_product(plane, side);
         length = dimension(points);
@@ -38,14 +30,14 @@ struct ResidualMesh
         {
             Point direction;
             direction[axis] = 1.;
-            if (cutoff * (direction * g.lattice).norm() >= M_PI * side)
+            const double extent = cutoff * (direction * g.lattice).norm() + 2 * M_PI * std::abs(q[axis]);
+            if (extent >= M_PI * side)
                 throw std::invalid_argument("residual mesh aliases reciprocal sphere");
         }
         ReciprocalSphere sphere;
         sphere.reference = g.lattice;
         sphere.radius = cutoff;
-        const Point origin;
-        waves = sphere.enumerate(g.lattice, origin, true);
+        waves = sphere.enumerate(g.lattice, q, half);
         const double volume = std::abs(g.lattice.Det());
         for (size_t j = 0; j < waves.indices.size(); ++j)
         {
@@ -56,11 +48,36 @@ struct ResidualMesh
             }
             indices.push_back(index);
             const double square = waves.vectors[j].norm2();
-            const double multiplicity = j ? 2. : 1.;
-            const CoulombWave potential = short_range(square, split.omega);
+            const double multiplicity = half && j ? 2. : 1.;
+            const CoulombWave potential = short_range(square, omega);
             const double weight = std::sqrt(multiplicity * potential.value / volume);
             weights.push_back(weight * volume / length);
         }
+    }
+
+    Point fractional(int j) const
+    {
+        const Point index(j / side / side, j / side % side, j % side);
+        return index * (1. / side);
+    }
+};
+
+/// Add the low-G norm of the residual orthogonal to the Gamma RI-V projection.
+struct ResidualMesh : PairMesh
+{
+    int bands = 0;
+
+    void prepare(const std::string& request, const Geometry& g, const Orbitals& mo, const RangeSplit& split)
+    {
+        std::istringstream input(request);
+        if (!(input >> side >> cutoff >> bands) || !(input >> std::ws).eof() || side <= 0
+            || !(cutoff > 0.) || !std::isfinite(cutoff) || bands < 1 || bands > mo.nv)
+            throw std::invalid_argument("RIRS_VIRTUAL_RESIDUAL expects FFT size, G cutoff and window");
+        if (!mo.real || !(split.omega > 0.))
+            throw std::invalid_argument("residual projection requires real screened Gamma orbitals");
+        bands = window(mo.empty.front(), bands);
+        const Point origin;
+        prepare_weights(g, origin, split.omega, true);
     }
 
     // Reuse the metric's normalized real harmonics and Fourier phases.
@@ -96,11 +113,7 @@ struct ResidualMesh
     Row sample(const Geometry& g, const Kernel::Basis& basis, const Orbitals& mo) const
     {
         Points grid(length);
-        for (int j = 0; j < length; ++j)
-        {
-            const Point index(j / side / side, j / side % side, j % side);
-            grid[j] = (index * (1. / side)) * g.lattice;
-        }
+        for (int j = 0; j < length; ++j) grid[j] = fractional(j) * g.lattice;
         const Row x = g.samples(grid, g.grid_radius, basis);
         const int nb = mo.no + bands;
         Row c(size_t(mo.m) * nb);
