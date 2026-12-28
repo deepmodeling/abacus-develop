@@ -423,3 +423,45 @@ TEST_F(DFPTRhoTest, DrhocLocalizesAtTheAtomNotItsMirror)
         EXPECT_NEAR(error_rad, 0.0, phase_tol) << "expected q phase in radians " << phase_rad;
     }
 }
+
+TEST_F(DFPTRhoTest, NlccCutoffFollowsShiftedWavevector)
+{
+    dfpt_test::make_nlcc_two_atom_cell(ucell_);
+    SetupRho(k_d_, q_d_);
+    const int core_atom = 1;
+    const int x_axis = 0;
+    std::vector<std::complex<double>> full_core_g;
+    rho_.compute_drhoc_g(ucell_, core_atom, x_axis, q_cart_, full_core_g);
+    ASSERT_EQ(full_core_g.size(), static_cast<size_t>(pw_rho_.npw));
+
+    // Choose a shell moved inside the sphere by q and keep the boundary itself.
+    const ModuleBase::Vector3<double> miller(-1.0, 0.0, 0.0);
+    const ModuleBase::Vector3<double> boundary = miller * ucell_.G + q_cart_;
+    const double cutoff = boundary.norm2();
+    const ModuleDFPT::DFPT_Rho::Config config = {
+        1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, "rho_plain", 0.4, 0.0, 0};
+    rho_.init(config, cutoff);
+    std::vector<std::complex<double>> kept_core_g;
+    rho_.compute_drhoc_g(ucell_, core_atom, x_axis, q_cart_, kept_core_g);
+    ASSERT_EQ(kept_core_g.size(), full_core_g.size());
+    bool moved_boundary = false;
+    bool removed = false;
+    for (int ig = 0; ig < pw_rho_.npw; ++ig)
+    {
+        const ModuleBase::Vector3<double> shifted = pw_rho_.gcar[ig] + q_cart_;
+        const double gq2 = shifted.norm2();
+        const std::complex<double> expected = gq2 <= cutoff ? full_core_g[ig] : std::complex<double>();
+        EXPECT_EQ(kept_core_g[ig], expected);
+        if (std::abs(full_core_g[ig]) > 1.0e-7)
+        {
+            moved_boundary |= gq2 == cutoff && pw_rho_.gcar[ig].norm2() > cutoff;
+            removed |= gq2 > cutoff;
+        }
+    }
+    EXPECT_TRUE(moved_boundary);
+    EXPECT_TRUE(removed);
+
+    rho_.init(config);
+    rho_.compute_drhoc_g(ucell_, core_atom, x_axis, q_cart_, kept_core_g);
+    EXPECT_EQ(kept_core_g, full_core_g);
+}

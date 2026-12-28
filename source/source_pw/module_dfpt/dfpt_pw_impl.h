@@ -107,7 +107,7 @@ class DFPT_PW::Impl
     QResponsePlan make_response_plan(int q_idx) const;
     ResponseResult run_non_gamma(int q_idx);
     void init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_Basis_K &mp_basis) const;
-    void bind_response_basis(ModulePW::PW_Basis_K *basis);
+    void bind_resp_basis(ModulePW::PW_Basis_K *wfc_basis, double core_ggecut);
     ResponseResult build_response_states(
         int q_idx,
         const QResponsePlan *kq_orbits,
