@@ -15,3 +15,14 @@ addtest(
   TARGET MODULE_PW_direct_pdos
   LIBS parameter base device
   SOURCES test_direct_pdos.cpp ../direct_pdos.cpp)
+
+set_tests_properties(MODULE_PW_direct_pdos PROPERTIES ENVIRONMENT
+                                                      "OMP_NUM_THREADS=1")
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_PW_direct_pdos_mpi
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_PW_direct_pdos> ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(MODULE_PW_direct_pdos_mpi
+                       PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 3)
+endif()

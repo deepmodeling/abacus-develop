@@ -20,6 +20,7 @@ void write_pdos_pw(const UnitCell& cell,
                    const elecstate::Efermi& fermi,
                    const Input_para& input,
                    const System_para& system,
+                   int istep,
                    std::ofstream& log);
 } // namespace ModuleIO
 #endif

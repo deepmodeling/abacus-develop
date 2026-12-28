@@ -1,7 +1,7 @@
 # Experimental Direct PW PDOS
 
 Kohn–Sham states remain in the plane-wave basis. Numerical atomic orbitals
-(NAOs) are used only for postprocessing. Enable `out_pdos true` with `out_dos 1`.
+(NAOs) are used only for postprocessing. Enable `pdos_method direct` with `out_dos 1` (text) or `out_dos 2` (NumPy).
 This first version implements **Direct projection** only.
 
 ## Definition
@@ -53,7 +53,7 @@ Add to a valid PW KSDFT calculation:
 ```text
 basis_type       pw
 out_dos          1
-out_pdos         true
+pdos_method      direct
 symmetry         -1
 nspin            1
 mem_saver        0
@@ -74,16 +74,32 @@ script with atom/species selection. The [Fe example](../../../examples/13_dos/pw
 shows collinear PW DFT+U. Both spin spectra are positive; the plot may mirror
 spin down.
 
-| Output in the configured DOS directory | Columns |
-| --- | --- |
-| `pw_pdos_s1.txt`, and `pw_pdos_s2.txt` for nspin=2 | `energy_eV atom species l zeta m pdos` |
-| `pw_pdos_totals1.txt`, optionally `pw_pdos_totals2.txt` | `energy_eV tdos direct_pdos_sum` |
+| `out_dos` | Output in the configured DOS directory | Layout |
+| --- | --- | --- |
+| `1 [precision]` | `doss1.txt`, `pdoss1.txt` (also spin 2 for `nspin 2`) | Existing LCAO text formats |
+| `2` | `dos.npy`, `pdos.npy` | Existing LCAO structured NumPy arrays, both spins together |
 
-Atom and zeta indices are one-based. Real-harmonic labels are
-`0,+1,-1,+2,-2,...`: p orbitals are z,x,y; d orbitals are
-z²,xz,yz,x²−y²,xy, in global Cartesian axes. Individual zeta channels and small
-values are retained. Files are overwritten on each requested single-point run.
-There is no residual DOS or spilling file: the Direct sum may exceed TDOS.
+Both bases use the same [DOS/PDOS formats](dos.md), precision, energy limits,
+Gaussian width and output directory (`DOS/` for `out_app_flag 2`). Text PDOS
+columns are `energy(eV) atom species s p(3) d(5) ...`. Channels are ordered by
+`l` and real-harmonic column, with **zeta functions summed**, just as in LCAO.
+Each atom uses the channels present in its orbital file. Real-harmonic labels
+are `0,+1,-1,+2,-2,...`: p orbitals are z,x,y; d orbitals are
+z²,xz,yz,x²−y²,xy, in global Cartesian axes. Values with absolute magnitude
+below `1e-6` are zeroed **after** zeta summation, preserving LCAO behavior.
+NumPy preserves binary64 values above this shared threshold.
+
+Single-point runs overwrite the requested outputs. The common text writer
+retains LCAO's append and `g{N}` naming rules; PW Direct currently accepts only
+SCF/NSCF, so it does not add support for ionic trajectories. There are no
+separate `pw_pdos_*` files, residual DOS or spilling output. Direct weights
+from overlapping orbitals can sum above total DOS.
+
+`pdos_method default` leaves existing calculations unchanged: LCAO produces
+Mulliken PDOS alongside DOS, and PW produces only total DOS. Explicit
+`pdos_method mulliken` is supported for LCAO; the same PW method name is
+reserved and produces a clear unsupported-method diagnostic. PW Mulliken
+and LCAO Direct are not implemented in this version.
 
 ## Module ownership and parallelism
 
@@ -91,7 +107,14 @@ There is no residual DOS or spilling file: the Direct sum may exceed TDOS.
   spherical Bessel transforms and atomic phases.
 - `source_pw/module_proj/direct_pdos`: PW overlaps, individual orbital norms,
   pool reductions, and normalized Direct weights.
-- `source_io/module_dos/write_pdos_pw`: energy broadening and file output.
+- `source_io/module_dos/write_pdos_pw`: PW orchestration, spectrum accumulation
+  and adaptation of NAO labels to the common `PdosAtom` layout.
+- `source_io/module_dos/cal_pdos`: Gaussian kernel shared by PW and both LCAO
+  (Gamma and multi-k) implementations. LCAO's Mulliken weights are unchanged.
+- `source_io/module_dos/write_dos`: common total-DOS calculation and text/NumPy
+  dispatch; `write_dos_pw` and `write_dos_lcao` retain basis-specific setup.
+- `source_io/module_dos/write_pdos_text`: common text/NumPy PDOS writers;
+  LCAO keeps its original UnitCell entry points as thin adapters.
 - `source_io/module_ctrl/ctrl_output_pw`: requests the CPU wavefunction mirror
   and calls the writer; it contains no projection arithmetic.
 

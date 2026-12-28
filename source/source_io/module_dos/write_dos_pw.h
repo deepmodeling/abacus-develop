@@ -31,6 +31,7 @@ namespace ModuleIO
             const int precision,
             const int bndpar,
             const std::string& global_out_dir,
+            const int rank,
             std::ofstream& ofs_running);
 }
 #endif

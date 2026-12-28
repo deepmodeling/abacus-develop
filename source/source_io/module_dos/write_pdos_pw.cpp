@@ -1,6 +1,10 @@
 #include "write_pdos_pw.h"
 
 #include "cal_dos.h"
+#include "cal_pdos.h"
+#include "write_pdos_text.h"
+#include "source_base/parallel_common.h"
+#include "source_io/module_output/write_notice.h"
 #include "source_base/constants.h"
 #include "source_base/fs_compat.h"
 #include "source_base/module_external/blas_connector.h"
@@ -11,21 +15,8 @@
 #include "source_pw/module_proj/nao_pdos.h"
 
 #include <cmath>
-#include <iomanip>
+#include <exception>
 #include <limits>
-
-namespace
-{
-void check_stream(const std::ofstream& stream, const std::string& path, std::ofstream& log)
-{
-    if (!stream)
-    {
-        ModuleBase::WARNING_QUIT("write_pdos_pw", "Cannot write PW PDOS file: " + path);
-    }
-    const std::string absolute_path = ModuleBase::absolute_path_for_log(path);
-    log << " Write PW PDOS to file: " << absolute_path << std::endl;
-}
-} // namespace
 
 void ModuleIO::write_pdos_pw(const UnitCell& cell,
                             const psi::Psi<std::complex<double>>& wavefunctions,
@@ -35,10 +26,11 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
                             const elecstate::Efermi& fermi,
                             const Input_para& input,
                             const System_para& system,
+                            int istep,
                             std::ofstream& log)
 {
     ModuleBase::timer::start("ModuleIO", "write_pdos_pw");
-    if (system.use_uspp || basis.gamma_only || wavefunctions.get_npol() != 1
+    if (input.pdos_method != "direct" || system.use_uspp || basis.gamma_only || wavefunctions.get_npol() != 1
         || wavefunctions.get_nk() != kv.get_nks() || input.bndpar != 1)
     {
         ModuleBase::WARNING_QUIT("write_pdos_pw",
@@ -67,12 +59,10 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
     {
         ModuleBase::WARNING_QUIT("write_pdos_pw", "PDOS array is too large; reduce the energy mesh or orbital basis.");
     }
-    std::vector<double> spectra(spectra_count, 0.0);
-    const size_t total_count = static_cast<size_t>(nspin) * npoints;
-    std::vector<double> total(total_count, 0.0);
+    std::vector<ModuleBase::matrix> spectra(nspin);
+    for (ModuleBase::matrix& spectrum : spectra) { spectrum.create(norbitals, npoints, true); }
     const int saved_k = wavefunctions.get_current_k();
     const int stride = wavefunctions.get_nbasis();
-    const double gaussian_norm = std::sqrt(ModuleBase::TWO_PI) * input.dos_sigma;
     std::vector<double> gaussian(npoints);
     for (int ik = 0; ik < nks; ++ik)
     {
@@ -90,78 +80,55 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
         for (int ib = 0; ib < nbands; ++ib)
         {
             const double eigenvalue = eigenvalues(ik, ib) * ModuleBase::Ry_to_eV;
-            for (int ie = 0; ie < npoints; ++ie)
-            {
-                const double energy = emin + ie * input.dos_edelta_ev;
-                const double x = (energy - eigenvalue) / input.dos_sigma;
-                gaussian[ie] = kv.wk[ik] * std::exp(-0.5 * x * x) / gaussian_norm;
-                total[spin * npoints + ie] += gaussian[ie];
-            }
+            cal_pdos_gaussian(gaussian, eigenvalue, emin, input.dos_edelta_ev,
+                              input.dos_sigma, kv.wk[ik]);
             for (int io = 0; io < norbitals; ++io)
             {
-                const size_t offset = (static_cast<size_t>(spin) * norbitals + io) * npoints;
                 const double weight = weights[io + ib * norbitals];
-                double* orbital_spectrum = spectra.data() + offset;
+                double* orbital_spectrum = spectra[spin].c + static_cast<size_t>(io) * npoints;
                 BlasConnector::axpy(npoints, weight, gaussian.data(), 1, orbital_spectrum, 1);
             }
         }
     }
     wavefunctions.fix_k(saved_k);
-    const int spectra_size = spectra.size();
-    const int total_size = total.size();
-    Parallel_Reduce::reduce_all(spectra.data(), spectra_size);
-    Parallel_Reduce::reduce_all(total.data(), total_size);
+    const int spectrum_size = norbitals * npoints;
+    for (ModuleBase::matrix& spectrum : spectra)
+    {
+        Parallel_Reduce::reduce_all(spectrum.c, spectrum_size);
+    }
+    std::string error;
     if (system.myrank == 0)
     {
-        for (int spin = 0; spin < nspin; ++spin)
+        std::vector<PdosAtom> atoms(cell.nat);
+        for (int io = 0; io < norbitals; ++io)
         {
-            double ef = fermi.ef * ModuleBase::Ry_to_eV;
-            if (system.two_fermi)
+            const projectors::PdosOrbital& orbital = orbitals[io];
+            PdosAtom& atom = atoms[orbital.atom];
+            if (atom.channels.empty())
             {
-                const double spin_fermi = spin == 0 ? fermi.ef_up : fermi.ef_dw;
-                ef = spin_fermi * ModuleBase::Ry_to_eV;
+                atom.first = io;
+                atom.species = cell.atoms[orbital.species].label;
             }
-            const std::string tag = std::to_string(spin + 1) + ".txt";
-            const std::string orbital_path = system.global_dos_dir + "pw_pdos_s" + tag;
-            std::ofstream out(orbital_path.c_str());
-            out << std::setprecision(12) << std::scientific;
-            out << "# PW NAO Direct PDOS; energy in eV, PDOS in states/eV/cell\n"
-                << "# E_Fermi_eV " << ef << "\n"
-                << "# energy_eV atom species l zeta m pdos\n";
-            for (int io = 0; io < norbitals; ++io)
-            {
-                const projectors::PdosOrbital& orbital = orbitals[io];
-                const int m = orbital.m % 2 == 0 ? -orbital.m / 2 : (orbital.m + 1) / 2;
-                for (int ie = 0; ie < npoints; ++ie)
-                {
-                    const size_t index = (static_cast<size_t>(spin) * norbitals + io) * npoints + ie;
-                    const double energy = emin + ie * input.dos_edelta_ev;
-                    out << energy << ' ' << orbital.atom + 1 << ' ' << cell.atoms[orbital.species].label
-                        << ' ' << orbital.l << ' ' << orbital.zeta + 1 << ' ' << m << ' ' << spectra[index] << '\n';
-                }
-            }
-            out.close();
-            check_stream(out, orbital_path, log);
-            const std::string total_path = system.global_dos_dir + "pw_pdos_totals" + tag;
-            std::ofstream sums(total_path.c_str());
-            sums << std::setprecision(12) << std::scientific;
-            sums << "# Direct orbital weights may overlap; their sum need not equal TDOS.\n"
-                 << "# E_Fermi_eV " << ef << "\n# energy_eV tdos direct_pdos_sum\n";
-            for (int ie = 0; ie < npoints; ++ie)
-            {
-                double projected = 0.0;
-                for (int io = 0; io < norbitals; ++io)
-                {
-                    const size_t index = (static_cast<size_t>(spin) * norbitals + io) * npoints + ie;
-                    projected += spectra[index];
-                }
-                const double tdos = total[spin * npoints + ie];
-                const double energy = emin + ie * input.dos_edelta_ev;
-                sums << energy << ' ' << tdos << ' ' << projected << '\n';
-            }
-            sums.close();
-            check_stream(sums, total_path, log);
+            atom.channels.emplace_back(orbital.l, orbital.m);
         }
+        try
+        {
+            if (input.out_dos[0] == 2)
+            {
+                const std::string path = system.global_dos_dir + "pdos.npy";
+                write_pdos_npy(atoms, spectra, nspin, emin, input.dos_edelta_ev, path);
+                write_notice(log, "PDOS", path);
+            }
+            else
+            {
+                write_pdos_text(atoms, spectra.data(), nspin, npoints, emin,
+                    input.dos_edelta_ev, system.global_dos_dir, istep,
+                    input.out_app_flag, input.out_dos[1], log);
+            }
+        }
+        catch (const std::exception& e) { error = e.what(); }
     }
+    Parallel_Common::bcast_string(error);
+    if (!error.empty()) { ModuleBase::WARNING_QUIT("write_pdos_pw", error); }
     ModuleBase::timer::end("ModuleIO", "write_pdos_pw");
 }

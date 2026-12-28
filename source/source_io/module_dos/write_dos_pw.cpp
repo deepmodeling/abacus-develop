@@ -1,5 +1,6 @@
 #include "write_dos_pw.h"
 #include "cal_dos.h"
+#include "write_dos.h"
 #include "source_base/parallel_reduce.h"
 
 void ModuleIO::write_dos_pw(
@@ -24,11 +25,10 @@ void ModuleIO::write_dos_pw(
         const int precision,
         const int bndpar,
         const std::string& global_out_dir,
+        const int rank,
         std::ofstream& ofs_running)
 {
     ModuleBase::TITLE("ModuleIO", "write_dos_pw");
-
-    const int nspin0 = (nspin == 2) ? 2 : 1;
 
     double emax = 0.0;
     double emin = 0.0;
@@ -48,45 +48,9 @@ void ModuleIO::write_dos_pw(
             dos_emin_ev,
             two_fermi);
 
-    for (int is = 0; is < nspin0; ++is)
-    {
-        // DOS_ispin contains not smoothed dos
-        // unified naming with the LCAO DOS/PDOS output: doss{spin}g{geom}.txt
-        std::stringstream ss;
-        ss << global_out_dir << "doss" << is + 1;
-
-        // Modes 0 and 1 reuse the fixed name (mode 0 overwrites, mode 1 appends
-        // a new DOS block per written step); only mode 2 keeps the g{N} suffix.
-        if(istep_in>=0 && out_app_flag==2)
-        {
-            ss << "g" << istep_in+1;
-        }
-
-        ss << ".txt";
-
-        ModuleBase::GlobalFunc::OUT(ofs_running, "DOS file", ss.str());
-
-        ModuleIO::cal_dos(is,
-                ss.str(),
-                dos_edelta_ev,
-                emax,
-                emin,
-                bcoeff,
-                kv.get_nks(),
-                kv.get_nkstot(),
-                kv.wk,
-                kv.isk,
-                nbands,
-                ekb,
-                wg,
-                istep_in,
-                out_app_flag,
-                precision,
-                bndpar,
-                kv.para_k.kpar,
-                nullptr);
-    }
-
+    write_dos_spectra(kv, ekb, wg, nbands, nspin, emin, emax,
+                      dos_edelta_ev, bcoeff, out_dos, istep_in, out_app_flag,
+                      precision, bndpar, global_out_dir, rank, ofs_running);
 
     ofs_running << " #DOS CALCULATION ENDS# " << std::endl;
 }

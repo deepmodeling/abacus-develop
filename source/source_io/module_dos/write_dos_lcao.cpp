@@ -2,7 +2,7 @@
 #include "cal_dos.h"
 #include "cal_pdos_gamma.h"
 #include "cal_pdos_multik.h"
-#include "write_dos_npy.h"
+#include "write_dos.h"
 #include "write_pdos_text.h"
 #include "source_base/global_variable.h"
 #include "source_base/parallel_common.h"
@@ -68,55 +68,9 @@ void write_dos_lcao(
             dos_emin_ev,
             two_fermi);
 
-    std::vector<DosSpectrum> total_dos;
-    if (out_dos == 2)
-    {
-        total_dos.resize(nspin0);
-    }
-    for (int is = 0; is < nspin0; ++is)
-    {
-        std::stringstream ss;
-        DosSpectrum* spectrum = nullptr;
-        if (out_dos == 2)
-        {
-            spectrum = &total_dos[is];
-        }
-        else
-        {
-            ss << global_out_dir << "doss" << is + 1;
-            if (istep >= 0 && out_app_flag == 2) { ss << "g" << istep + 1; }
-            ss << ".txt";
-        }
-        const bool calculated = ModuleIO::cal_dos(is,
-                ss.str(),
-                dos_edelta_ev,
-                emax,
-                emin,
-                bcoeff,
-                kv.get_nks(),
-                kv.get_nkstot(),
-                kv.wk,
-                kv.isk,
-                nbands,
-                ekb,
-                wg,
-                istep,
-                out_app_flag,
-                precision,
-                bndpar,
-                kv.para_k.kpar,
-                spectrum);
-
-        if (out_dos == 2 && !calculated)
-        {
-            ModuleBase::WARNING_QUIT("write_dos_lcao", "Cannot calculate total DOS for dos.npy");
-        }
-        if (out_dos != 2 && GlobalV::MY_RANK == 0)
-        {
-            ModuleIO::write_notice(ofs_running, "DOS", is, nspin, ss.str());
-        }
-    }
-
+    write_dos_spectra(kv, ekb, wg, nbands, nspin, emin, emax,
+                      dos_edelta_ev, bcoeff, out_dos, istep, out_app_flag,
+                      precision, bndpar, global_out_dir, GlobalV::MY_RANK, ofs_running);
 
     // out_dos >= 1: always compute PDOS alongside DOS (LCAO only)
     const std::vector<ModuleBase::matrix> pdos = cal_pdos(psi,
@@ -138,12 +92,9 @@ void write_dos_lcao(
     {
         if (out_dos == 2)
         {
-            std::string path = global_out_dir + "dos.npy";
+            const std::string path = global_out_dir + "pdos.npy";
             try
             {
-                write_dos_npy(path, total_dos);
-                ModuleIO::write_notice(ofs_running, "DOS", path);
-                path = global_out_dir + "pdos.npy";
                 write_pdos_npy(ucell, pdos, nspin, emin, dos_edelta_ev, path);
                 ModuleIO::write_notice(ofs_running, "PDOS", path);
             }

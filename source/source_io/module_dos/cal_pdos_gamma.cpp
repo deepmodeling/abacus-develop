@@ -1,3 +1,4 @@
+#include "cal_pdos.h"
 #include "cal_pdos_gamma.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/module_external/blas_connector.h"
@@ -43,9 +44,6 @@ std::vector<ModuleBase::matrix> ModuleIO::cal_pdos(
         pdos[is].create(nlocal, npoints, true);
     }
 
-    const double a = bcoeff;
-    const double b = sqrt(ModuleBase::TWO_PI) * a;
-
     std::vector<std::complex<double>> waveg(nlocal);
     std::vector<double> gauss(npoints);
 
@@ -59,15 +57,8 @@ std::vector<ModuleBase::matrix> ModuleIO::cal_pdos(
         const double* ppsi = psi->get_pointer();
         for (int i = 0; i < nbands; ++i)
         {
-            // Gauss smearing for each energy point
-            for (int n = 0; n < npoints; ++n)
-            {
-                double en = emin + n * dos_edelta_ev;
-                double en0 = ekb(0, i) * ModuleBase::Ry_to_eV;
-                double de = en - en0;
-                double de2 = 0.5 * de * de;
-                gauss[n] = kv.wk[0] * exp(-de2 / a / a) / b;
-            }
+            const double eigenvalue_ev = ekb(0, i) * ModuleBase::Ry_to_eV;
+            cal_pdos_gaussian(gauss, eigenvalue_ev, emin, dos_edelta_ev, bcoeff, kv.wk[0]);
 
             const int nb = i + 1;
 

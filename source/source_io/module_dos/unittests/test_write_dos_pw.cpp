@@ -93,6 +93,7 @@ TEST_F(DosPWTest,Dos1)
 			6,
 			bndpar,
 			global_out_dir,
+            0,
 			ofs);
     ofs.close();
     remove("write_dos_pw.log");
@@ -173,6 +174,7 @@ TEST_F(DosPWTest,Dos2)
 			6,
 			bndpar,
 			global_out_dir,
+            0,
             ofs);
     ofs.close();
     remove("write_dos_pw.log");

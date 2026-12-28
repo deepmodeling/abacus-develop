@@ -14,13 +14,13 @@ void ReadInput::item_output_band()
         item.type = R"(Integer \[Integer\](optional))";
         item.description = R"(Whether to output the density of states (DOS) and projected density of states (PDOS). For more information, refer to the dos.md.
 * 0: no output
-* 1: output the density of states (DOS) and LCAO PDOS. For experimental PW PDOS also set out_pdos true.
+* 1: output the density of states (DOS) and LCAO PDOS. For PW Direct PDOS also set pdos_method direct.
  * With out_app_flag = 0: fixed-name files (`doss{s}.txt`, `pdoss{s}.txt`) are truncated and overwritten at every write.
  * With out_app_flag = 1: the same fixed-name files are reused; the first written step truncates them and later steps append one record per step (prefixed with a `# Ionic_Step N` header, one-based).
  * With out_app_flag = 2: per-step files are named `doss{s}g{geom}.txt` and `pdoss{s}g{geom}.txt` where `{geom}` is the one-based geometry index (e.g. `doss1g3.txt` for the third ionic step).
  * nspin=1 or 4: one spin channel (`s1`). nspin=2: two channels (`s1`, `s2`). PW and LCAO use the same naming.
  * SDFT (`esolver_type = sdft`): the stochastic DOS is written once at the end of the calculation as `dos_sdft.txt`, or `dosg{geom}_sdft.txt` when `out_app_flag = 2`, in the same DOS directory. It is a single combined channel and is not written per ionic step.
-* 2: write total DOS (`dos.npy`) and projected DOS (`pdos.npy`) as NumPy arrays for a single-point LCAO KSDFT SCF or NSCF calculation. Both spin channels for nspin=2 share the same files.
+* 2: write total DOS (`dos.npy`) and projected DOS (`pdos.npy`) as NumPy arrays for a single-point PW or LCAO KSDFT SCF or NSCF calculation. Both spin channels for nspin=2 share the same files.
     NumPy output preserves double-precision (`float64`) spectral values.
     For large PDOS datasets, NumPy output can also reduce write time and file size.
     If an older input uses `out_dos 2` for text PDOS, change it to `out_dos 1` to keep text output.
@@ -56,11 +56,11 @@ The optional second integer controls the number of decimal places of the DOS and
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& in = para.input;
-            if (in.out_dos[0] == 2 && (in.basis_type != "lcao" || in.esolver_type != "ksdft"
+            if (in.out_dos[0] == 2 && ((in.basis_type != "lcao" && in.basis_type != "pw") || in.esolver_type != "ksdft"
                                     || (in.calculation != "scf" && in.calculation != "nscf")))
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
-                                         "out_dos = 2 requires a single-point LCAO KSDFT SCF or NSCF calculation.");
+                                         "out_dos = 2 requires a single-point PW or LCAO KSDFT SCF or NSCF calculation.");
             }
             if (para.input.out_dos[0] == 3)
             {
@@ -72,28 +72,35 @@ The optional second integer controls the number of decimal places of the DOS and
         this->add_item(item);
     }
     {
-        Input_Item item("out_pdos");
-        item.annotation = "experimental direct NAO projected DOS for plane waves";
+        Input_Item item("pdos_method");
+        item.annotation = "orbital projection method for PDOS";
         item.category = "Output information";
-        item.type = "Bool";
-        item.default_value = "false";
-        item.description = R"(Enable experimental PW PDOS using all numerical atomic orbitals in STRU's NUMERICAL_ORBITAL section and orbital_dir.
-Requires out_dos 1, basis_type pw, esolver_type ksdft, calculation scf or nscf, nspin 1 or 2, symmetry -1, mem_saver 0 and bndpar 1.
-Only norm-conserving pseudopotentials and full complex PW storage are supported. PAW/ultrasoft augmentation and SOC are not implemented.
-Weights are squared PW overlaps divided by the individual finite-PW orbital norms. No interorbital overlap matrix or orthogonalization is used.
-Output in the configured DOS directory: pw_pdos_s{spin}.txt (atom/l/zeta/m), pw_pdos_totals{spin}.txt (TDOS and sum of direct orbital PDOS).
-The DOS is Gaussian broadened with dos_sigma in eV and includes unoccupied states without occupation weighting. Nonorthogonal orbital projections may double count, so their sum can exceed TDOS.)";
-        read_sync_bool(input.out_pdos);
+        item.type = "String";
+        item.default_value = "default";
+        item.domain.set_choices({"default", "direct", "mulliken"});
+        item.description = R"(Select the orbital projection used alongside out_dos 1 (text) or 2 (NumPy).
+* default: preserve existing behavior, Mulliken PDOS for LCAO and total DOS only for PW.
+* direct: PW NAO overlaps squared and divided by the individual finite-PW orbital norms. Requires NUMERICAL_ORBITAL in STRU and orbital_dir. Overlapping orbitals may double count, so the PDOS sum need not equal total DOS.
+* mulliken: existing LCAO Mulliken population analysis. The PW interface is reserved and currently reports an unsupported-method error.
+PW Direct requires norm-conserving pseudopotentials, KSDFT SCF/NSCF, nspin 1/2, symmetry -1, mem_saver 0, bndpar 1 and full complex PW storage. SOC and augmentation are not implemented.
+Both bases share dos_sigma (eV), dos_edelta_ev (eV), energy limits, out_dos precision and output layout: pdoss{spin}[g{geom}].txt or pdos.npy. Zeta components are summed. Empty states contribute without occupation weighting.)";
+        read_sync_string(input.pdos_method);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& in = para.inp;
-            if (!in.out_pdos) { return; }
-            if (in.basis_type != "pw" || in.esolver_type != "ksdft" || in.out_dos[0] != 1
+            if (in.pdos_method == "default") { return; }
+            if (in.basis_type == "lcao" && in.pdos_method == "mulliken") { return; }
+            if (in.basis_type == "pw" && in.pdos_method == "mulliken")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "PW Mulliken PDOS is reserved but not implemented; use pdos_method direct.");
+            }
+            if (in.basis_type != "pw" || in.pdos_method != "direct"
+                || in.esolver_type != "ksdft" || (in.out_dos[0] != 1 && in.out_dos[0] != 2)
                 || (in.calculation != "scf" && in.calculation != "nscf")
                 || (in.nspin != 1 && in.nspin != 2) || in.symmetry != "-1"
-                || in.mem_saver != 0 || in.bndpar != 1)
+                || in.mem_saver != 0 || in.bndpar != 1 || in.gamma_only)
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
-                    "out_pdos requires PW KSDFT SCF/NSCF, out_dos 1, nspin 1/2, symmetry -1, mem_saver 0, bndpar 1.");
+                    "pdos_method direct requires PW KSDFT SCF/NSCF, out_dos 1/2, nspin 1/2, symmetry -1, mem_saver 0, bndpar 1, gamma_only false.");
             }
             if (!(in.dos_sigma > 0.0) || !std::isfinite(in.dos_sigma)
                 || !(in.dos_edelta_ev > 0.0) || !std::isfinite(in.dos_edelta_ev))

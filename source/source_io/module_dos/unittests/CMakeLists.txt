@@ -19,6 +19,7 @@ if(ENABLE_MPI)
     LIBS parameter base device symmetry
     SOURCES test_write_dos_pw.cpp
             ../write_dos_pw.cpp
+            ../write_dos.cpp
             ../cal_dos.cpp
             ../../../source_cell/parallel_kpoints.cpp
             ../../../source_cell/klist.cpp
@@ -40,9 +41,13 @@ if(ENABLE_MPI)
   if(Python3_Interpreter_FOUND)
     add_test(
       NAME MODULE_DOS_pdos_npy_roundtrip
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_pdos_npy.py"
-              "$<TARGET_FILE:MODULE_DOS_write_pdos_text>")
-    set_tests_properties(MODULE_DOS_pdos_npy_roundtrip PROPERTIES SKIP_RETURN_CODE 77)
+      COMMAND
+        "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_pdos_npy.py"
+        "$<TARGET_FILE:MODULE_DOS_write_pdos_text>")
+    set_tests_properties(MODULE_DOS_pdos_npy_roundtrip
+                         PROPERTIES SKIP_RETURN_CODE 77)
   endif()
 
 endif()
+
+addtest(TARGET MODULE_DOS_cal_pdos SOURCES test_cal_pdos.cpp ../cal_pdos.cpp)

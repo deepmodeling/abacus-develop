@@ -114,6 +114,18 @@ TEST(DirectPdos, IncompleteOrbitalsKeepMissingWeight)
     EXPECT_NEAR(weights[0], 0.5, 1.0e-14);
 }
 
+TEST(DirectPdos, InvalidDimensionsAndZeroNormAreDiagnosed)
+{
+    if (test_processes != 1) { GTEST_SKIP() << "Death tests run only in the one-rank target"; }
+    const std::vector<std::complex<double>> empty;
+    const std::vector<std::complex<double>> zeros(2, 0.0);
+    const std::vector<std::complex<double>> psi = {1.0, 0.0};
+    EXPECT_EXIT(projectors::direct_pdos(empty, psi.data(), 2, 1, 1, 2),
+                testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(projectors::direct_pdos(zeros, psi.data(), 2, 1, 1, 2),
+                testing::ExitedWithCode(1), "");
+}
+
 int main(int argc, char** argv)
 {
     testing::InitGoogleTest(&argc, argv);
