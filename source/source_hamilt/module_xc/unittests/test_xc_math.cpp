@@ -97,7 +97,8 @@ TEST(XcMathTest, PbecSpinMatchesLibxcAndPartialDerivatives)
     const int iflags[2] = {1, 2};
     const int gga_ids[2] = {XC_GGA_C_PBE, XC_GGA_C_PBE_SOL};
 
-    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_lda, XC_LDA_C_PW, XC_POLARIZED), 0);
+    // LibXC builds XC_GGA_C_PBE and XC_GGA_C_PBE_SOL on top of XC_LDA_C_PW_MOD.
+    ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_lda, XC_LDA_C_PW_MOD, XC_POLARIZED), 0);
     for (int idx = 0; idx < 2; ++idx)
     {
         ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_gga[idx], gga_ids[idx], XC_POLARIZED), 0);
