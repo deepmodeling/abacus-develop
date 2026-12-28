@@ -7,12 +7,35 @@
 #include "quadrature.h"
 #include <algorithm>
 #include <memory>
+#include <numeric>
 #include <utility>
 
 namespace rirs
 {
 namespace linear
 {
+double omitted_density(const LinearLayout& layout, const std::vector<SpinBlocks>& spins, MPI_Comm comm)
+{
+    double weight[2] = {};
+    for (const SpinBlocks& spin : spins)
+        for (const SpinBlocks::value_type& left : spin)
+        {
+            const std::vector<int>& near = layout.q_nbrs[layout.atom_block[left.first]];
+            for (const SpinBlocks::mapped_type::value_type& right : left.second)
+            {
+                const int b = layout.atom_block[right.first.first];
+                const RI::Tensor<double>& block = right.second;
+                const double* begin = block.ptr();
+                const double* end = begin + block.get_shape_all();
+                const double norm = std::inner_product(begin, end, begin, 0.);
+                weight[0] += norm;
+                if (!std::binary_search(near.begin(), near.end(), b)) weight[1] += norm;
+            }
+        }
+    sum_matrix(weight, 2, comm);
+    return weight[0] > 0. ? std::sqrt(weight[1] / weight[0]) : 0.;
+}
+
 void PointResponse::prepare(const Geometry& g, const LocalBasis& basis, const GridPlan& plan, size_t count)
 {
     const LocalBasis* no_aux = nullptr;

@@ -44,6 +44,12 @@ struct BlockPool
     const double* read(size_t row, size_t neighbor, const SparseBlocks& host, Buffer& scratch) const;
 };
 
+/// Only loss of positive curvature permits a cold retry of the energy fit.
+struct NonpositiveCurvature : std::runtime_error
+{
+    using std::runtime_error::runtime_error;
+};
+
 struct FitStatus
 {
     enum Reason
@@ -253,6 +259,9 @@ class SpinCoefficients
     }
 };
 
+/// Relative Frobenius norm of D outside the rejected Gram neighbourhood.
+double omitted_density(const LinearLayout& layout, const std::vector<SpinBlocks>& spins, MPI_Comm comm);
+
 struct LinearState
 {
     typedef std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> Basis;
@@ -339,6 +348,15 @@ struct LinearState
         base_geom.reset(new Geometry(cell, cv, basis, base_aux, base_tail_width));
         const double reach = std::max(cutoff, 8.0);
         aux_cells.reset(new ImageCells(base_geom->centers, reach));
+        const Basis& bare = cv.raw_basis(false);
+        metric.tabulate(bare, omega, qmax);
+        build_operator(points, alpha, rank, size);
+    }
+
+    /// Reuse the radial tables, geometry and grid when expanding the Gram support.
+    void build_operator(const Points& points, int alpha, int rank, int size)
+    {
+        const double cutoff = ao_cutoff;
         layout = LinearLayout::build(*base_geom, alpha, cutoff, cfg, rank, size);
         layout.grid = plan;
 
@@ -358,10 +376,7 @@ struct LinearState
                 for (int a : layout.blocks[blk_g].atoms) needed[a] = true;
             }
         }
-        sx.build(*base_geom, points, cutoff, basis, layout, needed);
-
-        const Basis& bare = cv.raw_basis(false);
-        metric.tabulate(bare, omega, qmax);
+        sx.build(*base_geom, points, cutoff, *ao_basis, layout, needed);
         metric.local_v_metric(*base_geom, layout, solver.v_blocks);
         solver.factor_v_diagonals(layout);
     }

@@ -124,6 +124,11 @@ void FitStatus::require_convergence(double tolerance) const
     std::ostringstream diagnostic;
     diagnostic << "RI-RS local PCG " << cause << ", iterations=" << iterations
                << ", relative residual=" << relative_residual << ", tolerance=" << tolerance;
+    if (reason == nonpositive_curvature)
+    {
+        diagnostic << ", p^T A p <= 0";
+        throw NonpositiveCurvature(diagnostic.str());
+    }
     throw std::runtime_error(diagnostic.str());
 }
 

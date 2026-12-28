@@ -77,6 +77,19 @@ rirs::Geometry make_cubic_geometry(int nx, int ny, int nz, double a, bool displa
 }
 } // namespace
 
+TEST(LocalDomains, CompleteGramKeepsQuadratureAndCoefficientLayout)
+{
+    const rirs::Geometry g = make_cubic_geometry(3, 1, 1, 6., false);
+    rirs::LinearConfig cfg("atom:rq=4:ro=6");
+    const rirs::LinearLayout truncated = rirs::LinearLayout::build(g, 1, 5., cfg, 0, 1);
+    cfg.rq = std::numeric_limits<double>::infinity();
+    const rirs::LinearLayout full = rirs::LinearLayout::build(g, 1, 5., cfg, 0, 1);
+    EXPECT_EQ(truncated.c_offsets, full.c_offsets);
+    EXPECT_EQ(truncated.quad_nbrs, full.quad_nbrs);
+    EXPECT_NE(truncated.q_nbrs, full.q_nbrs);
+    for (const std::vector<int>& row : full.q_nbrs) EXPECT_EQ(row.size(), full.blocks.size());
+}
+
 TEST(LocalDomains, FullCoverageSkipsTheShellEvenWithManyPeriodicImages)
 {
     const rirs::Geometry g = make_cubic_geometry(2, 2, 2, 6., false);

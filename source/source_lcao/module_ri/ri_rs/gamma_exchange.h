@@ -7,6 +7,10 @@
 #include <RI/global/Tensor.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <limits>
+#include <sstream>
+#include "source_base/tool_quit.h"
 #include <utility>
 #include "coulomb_projection.h"
 #include "linalg.h"
@@ -267,12 +271,49 @@ void update_gamma(Kernel& k, const D& ds, Exx_LRI<double>& ex, bool separate_loo
         std::unique_ptr<linear::OperatorSlice> op;
         if (k.config.linear.mix_operator) op.reset(new linear::OperatorSlice(k.ao, k.rank, k.ranks));
         const double weight = ds.size() == 1 ? 2. : 1.;
-        for (size_t s = 0; s < ds.size(); ++s)
+        try
         {
-            const double value = k.linear->exchange_spin(s, k.points, ds[s], ex.Hexxs[s], k.keep_density,
-                                                         k.comm, op.get());
-            if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
-            ex.Eexx -= weight * value;
+            for (size_t s = 0; s < ds.size(); ++s)
+            {
+                const double value = k.linear->exchange_spin(s, k.points, ds[s], ex.Hexxs[s], k.keep_density,
+                                                             k.comm, op.get());
+                if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
+                ex.Eexx -= weight * value;
+            }
+        }
+        catch (const linear::NonpositiveCurvature& error)
+        {
+            const LinearLayout& layout = k.linear->layout;
+            const bool complete = std::all_of(layout.q_nbrs.begin(), layout.q_nbrs.end(),
+                [&](const std::vector<int>& row) { return row.size() == layout.blocks.size(); });
+            if (complete) throw;
+            const double tail = linear::omitted_density(layout, ds, k.comm);
+            if (!k.rank)
+            {
+                std::ostringstream message;
+                message << error.what() << " at rq=" << k.linear->cfg.rq
+                        << " bohr. Long-range D tail ||D_out||/||D||=" << tail
+                        << ". Discarding coefficients and retrying the complete local operator.";
+                const std::string warning = message.str();
+                ModuleBase::WARNING("RI-RS linear", warning);
+                std::fprintf(stderr, "WARNING: %s\n", warning.c_str());
+            }
+            // Rebuild Q, V, density support and all spin histories together. Keep ro and quadrature fixed.
+            LinearConfig full = k.linear->cfg;
+            full.rq = std::numeric_limits<double>::infinity();
+            std::shared_ptr<linear::LinearState> retry = std::make_shared<linear::LinearState>(full, k.config.grid);
+            retry->ao_cutoff = k.linear->ao_cutoff;
+            retry->ao_basis = k.linear->ao_basis;
+            retry->aux_screened = k.linear->aux_screened;
+            retry->base_geom = std::move(k.linear->base_geom);
+            retry->aux_cells = std::move(k.linear->aux_cells);
+            retry->metric = std::move(k.linear->metric);
+            k.linear = std::move(retry);
+            k.linear->build_operator(k.points, k.config.alpha, k.rank, k.ranks);
+            update_gamma(k, ds, ex, separate_loop);
+            if (!k.rank)
+                std::fprintf(stderr, "RI-RS local PCG converged with the complete operator (tol=%g).\n", full.tol);
+            return;
         }
         if (op) k.linear->mixing.update(*op, ex.Hexxs, k.comm);
         return;

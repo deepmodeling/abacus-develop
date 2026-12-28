@@ -183,6 +183,12 @@ LinearLayout LinearLayout::build(const Geometry& g, int alpha_in, double cutoff,
     for (int blk = 0; blk < layout.nblocks; ++blk)
     {
         std::vector<int>& nbrs = layout.q_nbrs[blk];
+        if (std::isinf(cfg.rq))
+        {
+            nbrs.resize(layout.nblocks);
+            std::iota(nbrs.begin(), nbrs.end(), 0);
+            continue;
+        }
         nbrs.push_back(blk);
         for (int a : layout.blocks[blk].atoms)
         {

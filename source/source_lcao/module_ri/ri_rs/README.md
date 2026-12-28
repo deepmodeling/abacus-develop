@@ -128,6 +128,14 @@ at most once per geometry. They leave the fit and SCF settings unchanged.
   weight. Check the energy with larger `rq` and `ro` or a dense fit to
   estimate the truncation error.
 
+If a truncated energy fit encounters nonpositive PCG curvature, the solver
+discards the trial coefficients and reports the relative Frobenius norm
+of the density outside the retained block pairs. It retries all spins once
+with every Gram coupling, keeping the local coefficient basis and `ro`.
+Later fits and derivatives use that complete operator for the geometry.
+The fallback can require quadratic block storage. Other failures, including
+nonpositive curvature with complete support, remain errors.
+
 ## Distributed quadrature
 
 Each real Gamma integration centre belongs to one MPI rank. Bounded row
