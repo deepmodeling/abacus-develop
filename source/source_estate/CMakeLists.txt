@@ -64,6 +64,7 @@ list(
   occ_matrix.cpp
   occ_mixer.cpp
   mixing_driver.cpp
+  u_ramping.cpp
   occ_comput.cpp
   param_update.cpp
   update_pot.cpp)

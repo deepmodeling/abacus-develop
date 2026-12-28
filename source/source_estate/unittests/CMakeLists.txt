@@ -228,6 +228,7 @@ set(mixing_test_sources
     ../module_charge/chg_routine.cpp
     ../occ_matrix.cpp
     ../occ_mixer.cpp
+    ../u_ramping.cpp
     ../../source_pw/module_pwdft/setup_dftu_pw.cpp
     ../../source_pw/module_pwdft/dftu_base.cpp
     ../../source_pw/module_pwdft/dftu_base_uramping.cpp

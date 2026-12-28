@@ -4,6 +4,7 @@
 #include "source_base/matrix.h"
 #include "source_estate/occ_matrix.h"
 #include "source_estate/occ_mixer.h"
+#include "source_estate/u_ramping.h"
 #include "source_pw/module_pwdft/dftu_types.h"
 #include "source_pw/module_pwdft/yukawa_screening.h"
 
@@ -61,12 +62,9 @@ class Plus_U_Base
     bool u_converged() const;
 
     /// Physical U-stage status, independent of charge-mixer storage/scheduling.
-    struct URampingStatus
-    {
-        bool active;
-        bool advanced;
-        bool at_target;
-    };
+    using URampingStatus = u_ramping::Status;
+
+    u_ramping::State uramping_state();
 
     /// Shared PW/LCAO stage update. A restart may occur without permission to advance U.
     URampingStatus update_uramping_stage(bool mixing_restarted, bool allow_advance, std::ostream& notice);

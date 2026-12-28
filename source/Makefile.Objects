@@ -332,6 +332,7 @@ OBJS_ELECSTAT=elecstate.o\
     update_pot.o\
     occ_matrix.o\
     occ_mixer.o\
+    u_ramping.o\
     occ_comput.o
 
 OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
