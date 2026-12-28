@@ -84,6 +84,7 @@ class DFPT_PW::Impl
     friend class DFPTResponseTest;
 
     bool has_nlcc() const;
+    ResponseResult require_xc() const;
     ResponseResult xc_potential(
         const ModuleBase::Vector3<double> &q_cart,
         const std::vector<std::complex<double>> &drho_g,

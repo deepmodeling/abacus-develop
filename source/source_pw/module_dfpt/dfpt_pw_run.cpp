@@ -390,6 +390,13 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
 {
     ModuleBase::TITLE("DFPT_PW", "run_report");
     ModuleBase::timer::Scope timer("DFPT_PW", "run_report");
+    const ResponseResult xc_status = pimpl_->require_xc();
+    if (!xc_status.ok)
+    {
+        pimpl_->phon_.clear_elec_dyn();
+        pimpl_->data_.discard_responses();
+        return xc_status;
+    }
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {

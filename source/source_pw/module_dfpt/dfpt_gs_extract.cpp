@@ -102,9 +102,7 @@ std::vector<double> build_nlcc_vxc(
         }
         return vxc_r;
     }
-    ModuleBase::WARNING(
-        "ModuleDFPT::build_nlcc_vxc", "failed to evaluate the ground-state XC potential; "
-                                      "the nlcc diagonal dynamical-matrix term is skipped");
+    // The driver rejects a missing NLCC potential through the response report.
     return {};
 }
 

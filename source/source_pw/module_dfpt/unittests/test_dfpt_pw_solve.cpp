@@ -132,6 +132,39 @@ TEST_F(DFPTResponseTest, ScreeningRequiresBothDensitiesForNlcc)
     expect_failure(no_val, "valence density response");
 }
 
+TEST_F(DFPTResponseTest, MissingKernelRejectsWiredDriver)
+{
+    DFPT_PW response;
+    const std::vector<double> veff_r(rho_.nrxx);
+    const double nelec = 2.0;
+    const int rank = 0;
+    response.init(
+        cell_, states_, &rho_, &wfc_, &structure_, veff_r, weights_, energies_, nullptr, nelec, dfpt_test::ecutwfc,
+        nullptr, rank);
+    const DFPT_PW::ResponseResult missing = response.run_report();
+    expect_failure(missing, "Missing DFPT XC kernel");
+    const DFPT_PW::ResponseResult check = response.verify_response_qualification();
+    EXPECT_FALSE(check.ok);
+}
+
+TEST_F(DFPTResponseTest, NlccRequiresGroundStatePotential)
+{
+    cell_.atoms[0].ncpp.nlcc = true;
+    const DFPT_PW::ResponseResult missing = driver_.run_report();
+    expect_failure(missing, "Missing ground-state XC potential");
+    EXPECT_FALSE(driver_.verify_response_qualification().ok);
+}
+
+TEST_F(DFPTResponseTest, IncompleteKernelInvalidatesPastResults)
+{
+    seed_q_results();
+    xc_kernel_.k_rr.pop_back();
+    const DFPT_PW::ResponseResult invalid = driver_.run_report();
+    expect_failure(invalid, "Invalid DFPT XC fields");
+    const DFPT_PW::ResponseResult check = driver_.verify_response_qualification();
+    EXPECT_FALSE(check.ok);
+}
+
 TEST_F(DFPTResponseTest, PublicRunRejectsTheFirstUnqualifiedResponse)
 {
     driver_.set_max_iter(1);

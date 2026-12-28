@@ -8,6 +8,7 @@
 #include "dfpt_q0.h"
 #include "dfpt_rho.h"
 #include "dfpt_validation.h"
+#include "dfpt_xc_response.h"
 #include "source_base/constants.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -204,6 +205,27 @@ bool DFPT_PW::Impl::has_nlcc() const
         }
     }
     return false;
+}
+
+DFPT_PW::ResponseResult DFPT_PW::Impl::require_xc() const
+{
+    if (!wired())
+    {
+        return ResponseResult::success();
+    }
+    if (xc_ == nullptr)
+    {
+        return ResponseResult::failure("Missing DFPT XC kernel");
+    }
+    if (!valid_xc_kernel(*xc_, *pw_rho_))
+    {
+        return ResponseResult::failure("Invalid DFPT XC fields or ground-state grid");
+    }
+    if (has_nlcc() && static_cast<int>(vxc_r_.size()) != pw_rho_->nrxx)
+    {
+        return ResponseResult::failure("Missing ground-state XC potential on the NLCC grid");
+    }
+    return ResponseResult::success();
 }
 
 int DFPT_PW::Impl::occupied_band_count(int ik) const

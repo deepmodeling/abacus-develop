@@ -7,7 +7,8 @@ The converged valence and core densities determine a single set of real-space
 XC derivatives. The screening potential and all NLCC displacement columns
 use the same fields. Each application takes the response basis and Cartesian
 q explicitly. The real-space grids must agree even when the two reciprocal
-cutoffs differ.
+cutoffs differ. A missing kernel, incompatible grid or absent ground-state
+XC potential for an NLCC species stops the response before publication.
 
 The response implementation currently supports single-rank, nonmagnetic,
 insulating NC-pseudopotential calculations. It rejects an unconverged GS SCF
