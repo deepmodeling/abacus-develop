@@ -9,6 +9,10 @@ ABACUS returns the Fermi level and the actual electron count obtained from the o
 If a vacuum reference window is specified, ABACUS also returns the mean electrostatic potential in that window and the work function.
 i-PI uses this feedback to update the electron number for the next step.
 
+For hybrid functionals, each constant-potential step must converge with the current occupations.
+If the exact-exchange outer loop reaches its iteration limit before convergence, ABACUS stops without returning that frame.
+Plane-wave constant-potential calculations do not support hybrid meta-GGAs such as SCAN0.
+
 ## Install the constant-potential version of i-PI
 
 This example uses [i-pi_constant-potential](https://github.com/zhangchenyu-USTC/i-pi_constant-potential).
@@ -74,6 +78,8 @@ The cell is 20 Å long along $z$. In the initial configuration, the top layer of
 
 An electric field exists between the charged slab and the compensating plane, so moving the reference window within this region changes the measured potential.
 This example places the window on the vacuum potential plateau beyond the compensating plane, between the barrier and the dipole correction region.
+
+The example uses `scf_thr 1e-5` for a short interface test. For production runs, check convergence of both forces and work functions with respect to `scf_thr` over the intended range of electron numbers.
 
 For an orthogonal cell with vacuum along $x$, set `efield_dir` to `0` and `potential_average_axis` to `x`.
 For vacuum along $y$, use `1` and `y`, respectively. Adjust the positions of all regions to match the new cell dimensions.

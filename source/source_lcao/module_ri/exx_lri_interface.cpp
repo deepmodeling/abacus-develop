@@ -490,16 +490,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
         this->dm_last_step = dm;
         const int two_level_step_before = this->two_level_step;
         conv_esolver = this->exx_after_converge(
-            ucell,
-            hamilt,
-            *dm,
-            kv,
-            pv,
-            PARAM.inp.nspin,
-            iter,
-            istep,
-            elec.f_en.etot,
-            scf_ene_thr, elec.pot->td_field_manager());
+            ucell, hamilt, *dm, kv, pv, PARAM.inp.nspin, iter, istep, elec, scf_ene_thr);
 
         // On the 0->1 transition, exx_after_converge switches the XC functional (PBE->hybrid), 
         // but v_eff was already set for this (converged) iteration under the OLD functional. 
@@ -528,9 +519,8 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     const int& nspin,
     int& iter,
     const int& istep,
-    const double& etot,
-    const double& scf_ene_thr,
-    const elecstate::TDFieldManager* field)
+    const elecstate::ElecState& elec,
+    const double& scf_ene_thr)
 {   // only called if (this->info_global.cal_exx)
     ModuleBase::TITLE("Exx_LRI_Interface","exx_after_converge");
     auto restart_reset = [this]()
@@ -567,20 +557,25 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     }
     else
     { // has separate_loop case
-        const double ediff = std::abs(etot - etot_last_outer_loop) * ModuleBase::Ry_to_eV;
+        const double ediff = std::abs(elec.f_en.etot - etot_last_outer_loop) * ModuleBase::Ry_to_eV;
         if (two_level_step)
             { std::cout << FmtCore::format(" deltaE (eV) from outer loop: %.8e \n", ediff); }
-        // exx converged or get max exx steps
-        if (this->two_level_step == this->hybrid_step_
-            || (iter == 1 && this->two_level_step != 0) // density convergence of outer loop
-            || (ediff < scf_ene_thr && this->two_level_step != 0))   //energy convergence of outer loop
+        const bool converged = two_level_step != 0 && (iter == 1 || ediff < scf_ene_thr);
+        const bool at_limit = two_level_step == this->hybrid_step_;
+        if (at_limit && !converged && elec.electronic_step.request_applied)
+        {
+            ModuleBase::WARNING_QUIT(
+                "Exx_LRI_Interface::exx_after_converge",
+                "constant-potential EXX outer loop did not converge; increase exx_hybrid_step");
+        }
+        if (converged || at_limit)
         {
             restart_reset();
             return true;
         }
         else
         {
-            this->etot_last_outer_loop = etot;
+            this->etot_last_outer_loop = elec.f_en.etot;
             // update exx and redo scf
             if (this->two_level_step == 0)
                 { XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func); }
@@ -591,6 +586,7 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
             // if init_wfc == "file", DM is calculated in the 1st iter of the 1st two-level step, so we mix it here
             const bool flag_restart = (this->two_level_step == 0 && PARAM.inp.init_wfc != "file") ? true : false;
 
+            const elecstate::TDFieldManager* field = elec.pot->td_field_manager();
             const ModuleBase::Vector3<double>* source_A = nullptr;
             if (field != nullptr && field->gauge() == 2)
             {

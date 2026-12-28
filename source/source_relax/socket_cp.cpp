@@ -1,8 +1,10 @@
 #include "socket_cp.h"
 #include "source_base/constants.h"
+#include "source_base/formatter.h"
 #include "source_base/tool_quit.h"
 #include "source_esolver/esolver.h"
 #include "source_estate/elecstate.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
 
@@ -66,9 +68,9 @@ void run_electronic_step(
     double &energy_ry,
     ModuleBase::matrix &force)
 {
-    if (step.active || step.request_applied || step.result_ready)
+    if (step.result_ready)
     {
-        throw std::runtime_error("electron control requires a fresh bound electronic step");
+        throw std::runtime_error("electron control requires a new electronic step");
     }
     const double nelect = step.requested_nelect;
     if (inp.assume_isolated == "makov-payne")
@@ -99,6 +101,15 @@ void run_electronic_step(
         ModuleBase::WARNING_QUIT(
             "run_electronic_step",
             "constant-potential control requires a supported KS exchange-correlation functional");
+    }
+    if (inp.basis_type == "pw" && (functional_type == 3 || functional_type == 5))
+    {
+        // SCAN0 temporarily reports the semilocal SCAN type during preconvergence.
+        const std::string functional = FmtCore::lower(inp.dft_functional);
+        if (functional_type == 5 || xc_uses_exact_exchange(functional))
+        {
+            ModuleBase::WARNING_QUIT("run_electronic_step", "constant-potential PW hybrid meta-GGA is unsupported");
+        }
     }
     if (inp.dft_plus_u != 0 && inp.dft_plus_u != 1)
     {
@@ -154,6 +165,7 @@ void run_electronic_step(
                 "fractional electron populations per occupied band require a smearing occupation method");
         }
     }
+    step.two_fermi = two_fermi;
     elecstate::prepare_electronic_step(cell, electrons, step, inp);
     solver.runner(cell, istep);
     if (!solver.conv_esolver)

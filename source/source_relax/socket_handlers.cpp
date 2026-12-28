@@ -358,7 +358,6 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
         step->axis = session.cp.axis;
         step->minimum_A = session.cp.minimum_A;
         step->maximum_A = session.cp.maximum_A;
-        step->two_fermi = session.system->two_fermi;
     }
     double electronic_energy_ry = 0.0;
     ModuleBase::matrix electronic_force;

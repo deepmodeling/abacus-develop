@@ -15,7 +15,7 @@ namespace elecstate
 void prepare_electronic_step(
     const UnitCell &cell, ElecState &electrons, ElectronicStep &step, const Input_para &input)
 {
-    if (step.active)
+    if (step.request_applied)
     {
         throw std::runtime_error("an electronic step is already active");
     }
@@ -28,10 +28,8 @@ void prepare_electronic_step(
         potential_window_planes(cell, *electrons.charge->rhopw, step.axis, step.minimum_A, step.maximum_A);
     }
 
-    step.two_fermi = input.nspin == 2 && PARAM.globalv.two_fermi;
     ParamUpdater::update_nelect(step.requested_nelect);
     update_electron_count(electrons, step.requested_nelect, input.nspin, input.nupdown, step.two_fermi);
-    step.active = true;
     step.request_applied = true;
 }
 

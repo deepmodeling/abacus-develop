@@ -8,7 +8,7 @@ namespace elecstate
 class ElecState;
 struct Efermi;
 
-// State owned by ElecState for one socket electronic evaluation.
+// State owned by ElecState for one evaluation at a requested electron count.
 struct ElectronicStep
 {
     double requested_nelect = 0.0;
@@ -20,7 +20,6 @@ struct ElectronicStep
     double occupied_nelect = 0.0;
     double fermi_ry = 0.0;
     double reference_ry = 0.0;
-    bool active = false;
     bool request_applied = false;
     bool result_ready = false;
 };

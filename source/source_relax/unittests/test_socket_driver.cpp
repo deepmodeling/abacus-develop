@@ -27,7 +27,6 @@ namespace elecstate
 {
 void prepare_electronic_step(const UnitCell&, ElecState&, ElectronicStep& step, const Input_para&)
 {
-    step.active = true;
     step.request_applied = true;
 }
 
@@ -355,6 +354,12 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     system.two_fermi = false;
     functional = 0;
     reject("exchange-correlation");
+    functional = 5;
+    reject("PW hybrid meta-GGA");
+    functional = 3;
+    input.dft_functional = "SCAN0";
+    reject("PW hybrid meta-GGA");
+    input.dft_functional = "default";
     functional = kGga;
 
     input.basis_type = "lcao";
@@ -410,6 +415,7 @@ TEST(SocketDriverTest, FixedOccupationsAcceptFullBandsInEachRequestedChannel)
             solver, solver.electrons(), cell, request, input, system, kGga, kFirstStep, energy, force));
         EXPECT_EQ(1, solver.runner_count);
         EXPECT_DOUBLE_EQ(request.requested_nelect, solver.nelect);
+        EXPECT_EQ(separate_fermi, request.two_fermi);
     }
 }
 

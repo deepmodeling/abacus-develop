@@ -12,7 +12,6 @@ namespace elecstate
 {
 void prepare_electronic_step(const UnitCell&, ElecState&, ElectronicStep& step, const Input_para&)
 {
-    step.active = true;
     step.request_applied = true;
 }
 

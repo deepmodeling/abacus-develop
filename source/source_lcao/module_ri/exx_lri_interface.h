@@ -16,7 +16,6 @@ class Charge_Mixing;
 namespace elecstate
 {
     class ElecState;
-    class TDFieldManager;
 }
 namespace module_dm
 {
@@ -193,9 +192,8 @@ public:
                             const int& nspin,
                             int& iter,
                             const int& istep,
-                            const double& etot,
-                            const double& scf_ene_thr,
-                            const elecstate::TDFieldManager* field);
+                            const elecstate::ElecState& elec,
+                            const double& scf_ene_thr);
 
     /// @brief  the step of the outer loop.
     /// nullptr: no dependence on the number of two_level_step, contributeHk will do enerything normally.
