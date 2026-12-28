@@ -35,6 +35,7 @@ list(
   APPEND
   objects
   dftu_base.cpp
+  dftu_base_uramping.cpp
   dftu_base_io.cpp
   dftu_base_read.cpp
   dftu_base_write.cpp
