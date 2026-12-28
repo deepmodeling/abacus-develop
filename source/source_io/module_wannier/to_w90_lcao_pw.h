@@ -22,7 +22,7 @@
 
 #ifdef __LCAO
 #include "source_basis/module_ao/parallel_orbitals.h"
-#include "source_psi/psi_base.h"
+#include "source_cell/stru_fac.h"
 
 class toW90_LCAO_IN_PW : public toW90_PW
 {
@@ -39,7 +39,7 @@ class toW90_LCAO_IN_PW : public toW90_PW
                            const int& nqx,
                            const double& dq,
                            const int& npol);
-    ~toW90_LCAO_IN_PW();
+    ~toW90_LCAO_IN_PW() = default;
 
     void calculate(UnitCell& ucell,
                    const ModuleBase::matrix& ekb,
@@ -64,25 +64,14 @@ class toW90_LCAO_IN_PW : public toW90_PW
 
   protected:
     const Parallel_Orbitals* ParaV = nullptr;
-    /// @brief psi initializer for expanding nao in planewave basis
-    psi_base<std::complex<double>>* psi_initer_ = nullptr;
 
-    psi::Psi<std::complex<double>, base_device::DEVICE_CPU>* psi = nullptr;
-
-    /// @brief get Bloch function from LCAO wavefunction
-    /// @param psi_in
-    /// @param wfcpw [in] data carrier, storing planewave basis number and k information
-    /// @param kv [in] data carrier, storing kpoints information
-    /// @return std::unique_ptr<psi::Psi<std::complex<double>>>
-    std::unique_ptr<psi::Psi<std::complex<double>>> get_unk_from_lcao(const UnitCell& ucell,
-                                                      const psi::Psi<std::complex<double>>& psi_in,
-                                                      const ModulePW::PW_Basis_K* wfcpw,
-                                                      const K_Vectors& kv);
-    /// @brief expand numerical atomic orbital (nao) in planewave basis at specific k point
-    /// @param ik [in] index of kpoint
-    /// @param wfc_basis [in] data carrier, storing planewave basis number and k information
-    /// @param psi [out] data carrier, storing the expanded wavefunction
-    void nao_G_expansion(const int& ik, const ModulePW::PW_Basis_K* wfc_basis, ModuleBase::ComplexMatrix& psi);
+    /// Expand spatial NAOs once per k point, then apply the LCAO spin coefficients.
+    std::unique_ptr<psi::Psi<std::complex<double>>> get_unk_from_lcao(
+        const UnitCell& ucell,
+        const Structure_Factor& sf,
+        const psi::Psi<std::complex<double>>& psi_in,
+        const ModulePW::PW_Basis_K* wfcpw,
+        const K_Vectors& kv);
 
     void get_lcao_wfc_global_ik(const int ik,
                                 const psi::Psi<std::complex<double>>& psi_in,

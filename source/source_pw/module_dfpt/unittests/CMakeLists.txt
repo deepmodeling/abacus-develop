@@ -38,6 +38,7 @@ set(driver_sources
     ../dfpt_pw_init.cpp
     ../dfpt_pw_run.cpp
     ../dfpt_pw_orbit.cpp
+    ../dfpt_pw_mesh.cpp
     ../dfpt_pw_solve.cpp
     ../dfpt_pw_q0.cpp
     ../dfpt_metal.cpp
@@ -45,32 +46,38 @@ set(driver_sources
 
 dfpt_test_objects(dfpt_ut_pert ${pert_sources})
 dfpt_test_objects(dfpt_ut_rho ${rho_sources})
+dfpt_test_objects(dfpt_ut_validation ../dfpt_validation.cpp)
 dfpt_test_objects(dfpt_ut_phon ${phon_sources})
 dfpt_test_objects(dfpt_ut_q0 ${q0_sources})
 dfpt_test_objects(dfpt_ut_session ../dfpt_run_session.cpp)
-dfpt_test_objects(dfpt_ut_symm ../dfpt_symm.cpp)
+set(symm_sources
+    ../dfpt_symm.cpp ../dfpt_symm_modes.cpp ../dfpt_symm_rotate.cpp
+    ../dfpt_symm_q.cpp ../dfpt_response_mesh.cpp)
+dfpt_test_objects(dfpt_ut_symm ${symm_sources})
 set(serial_kernels dfpt_ut_pert dfpt_ut_rho dfpt_ut_phon dfpt_ut_q0
                    dfpt_ut_session dfpt_ut_symm)
 
 dfpt_test_objects(dfpt_ut_config_mocks test_dfpt_mocks.cpp)
 dfpt_test_objects(dfpt_ut_config_kq ../dfpt_kq_basis.cpp)
 dfpt_test_objects(dfpt_ut_config_stern ../dfpt_stern.cpp)
+# The shared fixture header exposes a GoogleTest base class.
+dfpt_test_objects(dfpt_ut_fixture test_dfpt_fixture.cpp)
+target_link_libraries(dfpt_ut_fixture PUBLIC GTest::gtest)
 if(ENABLE_MPI)
-  dfpt_test_objects(dfpt_ut_serial_data ${data_sources} test_dfpt_mocks.cpp
-                    test_dfpt_fixture.cpp)
+  dfpt_test_objects(dfpt_ut_serial_data ${data_sources} test_dfpt_mocks.cpp)
   dfpt_test_objects(dfpt_ut_serial_kq ../dfpt_kq_basis.cpp)
   dfpt_test_objects(dfpt_ut_config_data ${data_sources} ../dfpt_validation.cpp
                     test_dfpt_stru_fixture.cpp)
   set_property(
     TARGET dfpt_ut_config_data dfpt_ut_config_mocks dfpt_ut_config_kq
            dfpt_ut_config_stern PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS __MPI)
-  set(serial_data dfpt_ut_serial_data)
+  set(serial_data dfpt_ut_serial_data dfpt_ut_fixture)
   set(serial_basis ${serial_data} dfpt_ut_serial_kq)
   set(config_data dfpt_ut_config_data)
 
   # Only one executable per ABI needs these remaining sources.
-  set(serial_driver_sources ${driver_sources} ../dfpt_validation.cpp
-                            ../dfpt_stern.cpp)
+  set(serial_driver_libs dfpt_ut_validation)
+  set(serial_driver_sources ${driver_sources} ../dfpt_stern.cpp)
   set(config_driver_sources
       ${driver_sources}
       ${pert_sources}
@@ -78,13 +85,11 @@ if(ENABLE_MPI)
       ${phon_sources}
       ${q0_sources}
       ../dfpt_run_session.cpp
-      ../dfpt_symm.cpp)
+      ${symm_sources})
 else()
   # Both sets of tests can share implementations, but use distinct fixtures.
   dfpt_test_objects(dfpt_ut_data ${data_sources})
-  dfpt_test_objects(dfpt_ut_validation ../dfpt_validation.cpp)
   dfpt_test_objects(dfpt_ut_driver ${driver_sources})
-  dfpt_test_objects(dfpt_ut_fixture test_dfpt_fixture.cpp)
   dfpt_test_objects(dfpt_ut_stru_fixture test_dfpt_stru_fixture.cpp)
   set(serial_data dfpt_ut_data dfpt_ut_config_mocks dfpt_ut_fixture)
   set(serial_basis ${serial_data} dfpt_ut_config_kq)
@@ -104,7 +109,7 @@ addtest(
 addtest(
   TARGET MODULE_DFPT_pert_serial
   LIBS dfpt_ut_pert ${serial_basis} ${fft_libs}
-  SOURCES test_dfpt_pert.cpp)
+  SOURCES test_dfpt_pert.cpp test_dfpt_pert_vkb.cpp test_dfpt_pert_nl.cpp)
 
 addtest(
   TARGET MODULE_DFPT_rho_serial
@@ -113,7 +118,8 @@ addtest(
 
 addtest(
   TARGET MODULE_DFPT_phon_serial
-  LIBS dfpt_ut_phon dfpt_ut_rho dfpt_ut_pert ${serial_basis} ${fft_libs}
+  LIBS dfpt_ut_phon dfpt_ut_validation dfpt_ut_rho dfpt_ut_pert ${serial_basis}
+       ${fft_libs}
   SOURCES test_dfpt_phon_ewald.cpp test_dfpt_nscf.cpp test_dfpt_phon_elec.cpp
           test_dfpt_phon_asr.cpp test_dfpt_phon_asr_tensor.cpp
           test_dfpt_phon.cpp)
@@ -132,27 +138,24 @@ if(ENABLE_LIBXC)
   # Libxc::xc supplies its own include search path for this target.
   addtest(
     TARGET MODULE_DFPT_xc_analytic_serial
-    LIBS ${fft_libs} Libxc::xc
-    SOURCES test_dfpt_xc_analytic.cpp
-            ../dfpt_xc_analytic.cpp
-            ${rho_sources}
-            ${data_sources}
-            ../dfpt_kq_basis.cpp
-            test_dfpt_mocks.cpp
-            test_dfpt_fixture.cpp)
+    LIBS dfpt_ut_rho ${serial_basis} ${fft_libs} Libxc::xc
+    SOURCES test_dfpt_xc_analytic.cpp ../dfpt_xc_analytic.cpp)
 endif()
 
 addtest(
   TARGET MODULE_DFPT_response_serial
   LIBS ${serial_driver_libs} ${serial_kernels} ${serial_basis} ${core_libs}
        planewave_serial
-  SOURCES test_dfpt_pw.cpp test_dfpt_pw_solve.cpp test_dfpt_pw_q0.cpp
+  SOURCES test_dfpt_response_fixture.cpp test_dfpt_pw.cpp
+          test_dfpt_pw_solve.cpp test_dfpt_pw_mesh.cpp test_dfpt_pw_q0.cpp
           ${serial_driver_sources})
 
 addtest(
   TARGET MODULE_DFPT_symm_serial
   LIBS dfpt_ut_symm ${fft_libs}
-  SOURCES test_dfpt_symm.cpp test_dfpt_symm_rotate.cpp test_dfpt_symm_modes.cpp)
+  SOURCES test_dfpt_symm_tools.cpp test_dfpt_symm.cpp test_dfpt_symm_rotate.cpp
+          test_dfpt_symm_modes.cpp test_dfpt_symm_q.cpp
+          test_dfpt_response_mesh.cpp)
 
 # These single-process tests follow the configured planewave ABI.
 set(config_libs dfpt_ut_config_mocks ${core_libs})

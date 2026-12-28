@@ -67,7 +67,7 @@ void compare_orb11(const bool require_shared, const bool use_gpu)
             const double cutoff = left.getRcut() + right.getRcut();
             const int ma_count = 2 * left.getL() + 1;
             const int mb_count = 2 * right.getL() + 1;
-            const std::vector<ModuleBase::Vector3<double>> points = SharedRadialTablesTest::positions(cutoff);
+            const std::vector<ModuleBase::Vector3<double>> points = SharedRadialTablesTest::partition_positions(cutoff);
             for (const ModuleBase::Vector3<double> &position : points)
             {
                 const std::vector<double> shared_values = shared_tables[i]->cal_overlap(origin, position);
@@ -111,7 +111,7 @@ TEST_F(SharedRadialTablesTest, BesselTableLengthCoversTheRadialTables)
 {
     const double dr = 0.01;
     const int kmesh = 65;
-    // An orbital on a grid with the step dr. Its range is (nr - 1) * dr.
+    // An orbital with radial spacing dr. Its range is (nr - 1) * dr.
     const auto make = [dr, kmesh](const int l, const int nr) {
         std::vector<double> radial(nr);
         std::vector<double> rab(nr, dr);
@@ -145,7 +145,7 @@ TEST_F(SharedRadialTablesTest, BesselTableLengthCoversTheRadialTables)
     const Numerical_Orbital_Lm b = make(1, 151); // range 1.50
     const double rmax = a.getRcut() + b.getRcut();
     // In this case the table used to be one point shorter than the radial tables.
-    ASSERT_EQ(static_cast<int>(rmax / dr) % 2, 1) << "The test needs an odd number of grid steps in rmax";
+    ASSERT_EQ(static_cast<int>(rmax / dr) % 2, 1) << "The test needs an odd number of radial steps in rmax";
     const int needed = Center2_Orb::get_rmesh(a.getRcut(), b.getRcut(), dr);
     int former_length = static_cast<int>(rmax / dr) + 4;
     former_length += 1 - former_length % 2;
@@ -195,6 +195,51 @@ TEST_F(SharedRadialTablesTest, BesselTableLengthCoversTheRadialTables)
                 SharedRadialTablesTest::compare(values.at(j), expected.at(j));
             }
         }
+    }
+}
+
+TEST_F(SharedRadialTablesTest, NonDefaultDistanceStep)
+{
+    ORB_gaunt_table gaunt;
+    gaunt.init_Gaunt_CH(2);
+    gaunt.init_Gaunt(2);
+    const Numerical_Orbital_Lm s = make_orbital(0, 0, 81);
+    const Numerical_Orbital_Lm p = make_orbital(1, 1, 101);
+    const double cutoff = s.getRcut() + p.getRcut();
+    const int nk = s.getNk();
+    const double dk = s.getDk();
+    const ModuleBase::Vector3<double> origin(0.0, 0.0, 0.0);
+    // A distance sampled at all three step sizes, independent of the AO mesh.
+    const ModuleBase::Vector3<double> point(0.0, 0.0, 1.0);
+    const Center2_Orb::RadialBesselTable reference_table
+        = Center2_Orb::init_Table_Spherical_Bessel(1, 0.01, dk, nk, cutoff);
+    Center2_Orb::Orb11 reference(s, p, reference_table, gaunt);
+    reference.init_radial_table();
+    const double overlap = reference.cal_overlap(origin, point, 0, 0);
+    const ModuleBase::Vector3<double> gradient = reference.cal_grad_overlap(origin, point, 0, 0);
+    ASSERT_GT(std::abs(overlap), 1e-6);
+    ASSERT_GT(gradient.norm(), 1e-6);
+
+    for (const double dr : {0.02, 0.005})
+    {
+        SCOPED_TRACE(dr);
+        const Center2_Orb::RadialBesselTable bessel_table
+            = Center2_Orb::init_Table_Spherical_Bessel(1, dr, dk, nk, cutoff);
+        Center2_Orb::Orb11 full(s, p, bessel_table, gaunt);
+        std::vector<Center2_Orb::Orb11*> batch{&full};
+        Center2_Orb::Orb11::init_radial_table(batch, false);
+        compare(full.cal_overlap(origin, point, 0, 0), overlap);
+        compare(full.cal_grad_overlap(origin, point, 0, 0), gradient);
+
+        const std::size_t index = static_cast<std::size_t>(point.z / dr);
+        const std::set<std::size_t> stencil{index, index + 1, index + 2, index + 3};
+        Center2_Orb::Orb11 selective(s, p, bessel_table, gaunt);
+        selective.init_radial_table(stencil);
+        compare(selective.cal_overlap(origin, point, 0, 0), overlap);
+        compare(selective.cal_grad_overlap(origin, point, 0, 0), gradient);
+        // Adding another Bessel table must preserve earlier references.
+        reference.init_radial_table();
+        compare(reference.cal_overlap(origin, point, 0, 0), overlap);
     }
 }
 

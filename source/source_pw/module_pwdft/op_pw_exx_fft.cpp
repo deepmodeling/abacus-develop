@@ -80,7 +80,6 @@ void grid_shape(
     }
     for (int axis = 0; axis < 3; ++axis)
     {
-        // Only ACE broadcasts real-space orbitals between pools.
         if (shared)
         {
             Parallel_Reduce::reduce_min(gmin[axis]);
@@ -124,6 +123,8 @@ void OperatorEXXPW<T, Device>::maybe_setup_exx_grid() const
         return;
     }
     exx_sg_init = true;
+    // Standalone stress can use the grid before the first source update.
+    init_pool_grid();
     setup_exx_small_grid();
     if (exx_sg_ok || (device_ == ct::DeviceType::CpuDevice && exx_grid_active()))
     {
@@ -147,9 +148,7 @@ bool OperatorEXXPW<T, Device>::exx_grid_active() const
         return false; // ROCm GPU
     }
 #endif
-    // the map-based FFT path needs the whole box local to this rank; the
-    // small grid additionally cuts the FFT work, the full-grid path mainly
-    // keeps the code path unified
+    // The mapped FFT requires a local box. A smaller box also reduces FFT work.
     return exx_sg_ok ||
            (wfcpw->nrxx == rhopw_dev_->nrxx && wfcpw->nxyz == rhopw_dev_->nxyz && wfcpw->nrxx == wfcpw->nxyz);
 }
@@ -415,7 +414,7 @@ void OperatorEXXPW<T, Device>::setup_exx_small_grid() const
     const double ecut_exx = ecut_exx_;
 
 #ifdef __MPI
-    // Unequal ACE pools exchange slabs of the full grid. Frozen NSCF pools are independent.
+    // Unequal pools sharing a distributed source exchange slabs of the full grid.
     if (slabs_)
     {
         return;

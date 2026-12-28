@@ -1,0 +1,5 @@
+Evaluate LDA/PBE labels at a prescribed non-self-consistent H2 density.
+The 3x1x1 mesh has two inequivalent k points with unequal weights.
+The complex native DM(k) files contain an orbital perturbation generated
+by DeePKS-L in the orthonormal basis. Check the descriptor, energy
+difference, real-space Hamiltonian metric and projection.

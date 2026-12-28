@@ -6,6 +6,7 @@
 #ifndef EWALD_VQ_H
 #define EWALD_VQ_H
 
+#include "exx_distribution.h"
 #include "lri_cv.h"
 #include "gaussian_abfs.h"
 #include "source_base/element_basis_index.h"
@@ -21,6 +22,7 @@
 template <typename Tdata>
 class Ewald_Vq
 {
+    friend class EwaldVqTest;
   public:
     Ewald_Vq();
     ~Ewald_Vq();
@@ -59,9 +61,11 @@ class Ewald_Vq
               const double &kmesh_times_in,
               const int abfs_Lmax_in);
 
-    void init_ions(const UnitCell& ucell, const std::array<Tcell, Ndim>& period_Vs_NAO);
+    void init_ions(const UnitCell& ucell, const TC& period_Vs_NAO, const ExxDistribution::Lists& partition);
 
-    double get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list, const double& qdiv);
+    /// Optionally differentiate the singularity correction at fixed fractional k.
+    double get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list,
+                            const double& qdiv, Gaussian_Abfs::Strain* dchi);
 
     inline std::map<TA, std::map<TAK, RI::Tensor<std::complex<double>>>> cal_Vq(
         const UnitCell& ucell,
@@ -80,7 +84,17 @@ class Ewald_Vq
         const double& chi,
         std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>& dVs_in);
 
+    using Gradients = std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>;
+    using StrainColumns = std::array<Gradients, Ndim>;
+    /// Compute force and optional strain derivatives from a single short-range subtraction.
+    Gradients derivatives(const UnitCell& ucell, double chi, Gradients& bare,
+                          const Gaussian_Abfs::Strain& dchi, StrainColumns* strain);
+
   private:
+    using GradientWaves = std::map<TA, std::map<TAK, std::array<RI::Tensor<std::complex<double>>, Ndim>>>;
+    GradientWaves gradient_waves(const UnitCell& ucell, double chi, Gradients& residual);
+    Gradients strain_column(const UnitCell& ucell, double chi, const Gaussian_Abfs::Strain& dchi,
+                            size_t b, const Gradients& residual);
     double ccp_rmesh_times;
     int abfs_Lmax = 0;
     LRI_CV<Tdata> cv;
@@ -114,7 +128,7 @@ class Ewald_Vq
     /*
   MPI distribute
     distribute_atoms_periods:
-      - list_A0 / list_A1 : {ia0, {ia1, R}} ; range -> [-Rmax, Rmax)
+      - list_A0 / list_A1 : {ia0, {ia1, R}} from the local Coulomb table
       - list_A0_k / list_A1_k : {ia0, {ia1, ik}} ; range -> [-Nk/2, Nk/2)
 
     distribute_atoms:

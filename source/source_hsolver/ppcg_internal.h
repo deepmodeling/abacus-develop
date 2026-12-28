@@ -1,0 +1,86 @@
+#ifndef ABACUS_PPCG_INTERNAL_H
+#define ABACUS_PPCG_INTERNAL_H
+
+#include "diago_ppcg.h"
+#include "hs_operator.h"
+#include "kernels/ppcg_kernel_op.h"
+#include "source_base/kernels/math_kernel_op.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/timer.h"
+#include <ATen/kernels/lapack.h>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace hsolver
+{
+namespace
+{
+
+inline bool all_pool_operations_succeeded(const bool local_success)
+{
+    int failure_count = local_success ? 0 : 1;
+    Parallel_Reduce::reduce_pool(&failure_count, 1);
+    return failure_count == 0;
+}
+
+template <typename T, typename Device>
+void copy_values(const T *source, const int count, T *destination)
+{
+    if (count > 0)
+    {
+        base_device::memory::synchronize_memory_op<T, Device, Device>()(destination, source, count);
+    }
+}
+
+template <typename T, typename Device>
+void zero_values(T *destination, const int count)
+{
+    if (count > 0)
+    {
+        base_device::memory::set_memory_op<T, Device>()(destination, 0, count);
+    }
+}
+
+template <typename T, typename Device, typename Buffer>
+void set_zero(Buffer &values)
+{
+    zero_values<T, Device>(values.data(), int(values.size()));
+}
+
+template <typename T, typename Device>
+typename PPCGWorkspaceType<T, Device>::type upload_values(const T *values, const int count)
+{
+    typename PPCGWorkspaceType<T, Device>::type result(count, T(0));
+    if (count > 0)
+    {
+        base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(result.data(), values, count);
+    }
+    return result;
+}
+
+template <typename Scalar>
+struct HermitianLapack
+{
+    using Real = typename container::GetTypeReal<Scalar>::type;
+    using Device = container::DEVICE_CPU;
+
+    static void sygvd(
+        int n,
+        Scalar *a,
+        Scalar *b,
+        Real *w)
+    {
+        std::vector<Scalar> eigenvectors(n * n);
+        container::kernels::lapack_hegvd<Scalar, Device>()(n, n, a, b, w, eigenvectors.data());
+        std::copy(eigenvectors.begin(), eigenvectors.end(), a);
+    }
+};
+
+} // namespace
+} // namespace hsolver
+
+#endif

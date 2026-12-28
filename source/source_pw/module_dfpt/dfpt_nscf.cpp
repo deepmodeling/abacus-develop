@@ -84,8 +84,26 @@ bool orthogonalize(
     int head,
     int against_from,
     int against_to,
-    int n)
+    int n,
+    bool relative_dependence)
 {
+    if (relative_dependence)
+    {
+        double scale = 0.0;
+        for (int l = 0; l < n; ++l)
+        {
+            scale += std::norm(vecs[head][l]);
+        }
+        if (!std::isfinite(scale) || scale == 0.0)
+        {
+            return false;
+        }
+        scale = 1.0 / std::sqrt(scale);
+        for (int l = 0; l < n; ++l)
+        {
+            vecs[head][l] *= scale;
+        }
+    }
     const double dep_floor = 1.0e-8; ///< empirical parameter: Gram-Schmidt dependence floor
     for (int pass = 0; pass < 2; ++pass)
     {
@@ -135,6 +153,9 @@ int DFPT_NSCF::lowest_eigpairs(
     ModuleBase::TITLE("DFPT_NSCF", "lowest_eigpairs");
     ModuleBase::timer::start("DFPT_NSCF", "lowest_eigpairs");
     const int n = hop.dimension();
+    // Tight residuals are small by construction; dependence is relative
+    // to the candidate norm. Preserve historical arithmetic at 1e-5.
+    const bool relative_dependence = eig_tol < 1e-8;
     const bool dbg = (std::getenv("DFPT_NSCF_DEBUG") != nullptr);
     psi.clear();
     eig.clear();
@@ -170,7 +191,7 @@ int DFPT_NSCF::lowest_eigpairs(
             v[l] = std::complex<double>(re / pc, im / pc);
         }
         basis.push_back(std::move(v));
-        if (!orthogonalize(basis, m, 0, m, n))
+        if (!orthogonalize(basis, m, 0, m, n, relative_dependence))
         {
             // degenerate initial draw (not expected with random data);
             // redraw with a fresh batch of randoms instead
@@ -179,7 +200,7 @@ int DFPT_NSCF::lowest_eigpairs(
                 const double pc = precond[l] > 1.0 ? std::sqrt(precond[l]) : 1.0;
                 basis[m][l] = std::complex<double>(uni(gen) / pc, uni(gen) / pc);
             }
-            orthogonalize(basis, m, 0, m, n);
+            orthogonalize(basis, m, 0, m, n, relative_dependence);
         }
     }
 
@@ -302,7 +323,7 @@ int DFPT_NSCF::lowest_eigpairs(
             combine(basis, mat, n, m, keep, keep_basis);
             for (int k = 1; k < keep; ++k)
             {
-                orthogonalize(keep_basis, k, 0, k, n);
+                orthogonalize(keep_basis, k, 0, k, n, relative_dependence);
             }
             // the compressed basis may have lost the faint components of
             // symmetry blocks that the initial guess only touched through
@@ -315,7 +336,7 @@ int DFPT_NSCF::lowest_eigpairs(
                 t[l] = std::complex<double>(uni(gen), uni(gen));
             }
             keep_basis.push_back(std::move(t));
-            if (keep < n && orthogonalize(keep_basis, keep, 0, keep, n))
+            if (keep < n && orthogonalize(keep_basis, keep, 0, keep, n, relative_dependence))
             {
                 basis = std::move(keep_basis);
             }
@@ -346,7 +367,7 @@ int DFPT_NSCF::lowest_eigpairs(
             }
             const int base = static_cast<int>(basis.size());
             basis.push_back(std::move(t));
-            const bool kept = orthogonalize(basis, base, 0, base, n);
+            const bool kept = orthogonalize(basis, base, 0, base, n, relative_dependence);
             if (dbg)
             {
                 std::cout << "NSCF   kept[" << j << "]=" << kept << std::endl;
@@ -375,7 +396,7 @@ int DFPT_NSCF::lowest_eigpairs(
             }
             const int base = static_cast<int>(basis.size());
             basis.push_back(std::move(t));
-            if (!orthogonalize(basis, base, 0, base, n))
+            if (!orthogonalize(basis, base, 0, base, n, relative_dependence))
             {
                 basis.pop_back();
             }

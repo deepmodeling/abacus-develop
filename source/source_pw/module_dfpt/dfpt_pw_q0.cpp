@@ -320,7 +320,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_efield_resp(int q_idx)
     if (ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1)
     {
         const bool electric_field = true;
-        return solve_response_orbit(q_idx, electric_field);
+        return solve_response_orbit(q_idx, electric_field, nullptr);
     }
     const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
     const int npw = pw_rho_->npw;

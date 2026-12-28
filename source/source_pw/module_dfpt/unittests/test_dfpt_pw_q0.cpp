@@ -1,4 +1,5 @@
-#include "dfpt_response_fixture.h"
+#include "dfpt_test_tool.h"
+#include "source_pw/module_dfpt/dfpt_pw_impl.h"
 
 namespace ModuleDFPT
 {
@@ -43,7 +44,7 @@ TEST_F(DFPTResponseTest, JointElectricFieldConvergesWithAdequateBudgets)
     ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     prepare_joint_response();
     testing::internal::CaptureStdout();
-    const DFPT_PW::ResponseResult result = run_field_orbit();
+    const DFPT_PW::ResponseResult result = run_gamma_field();
     const std::string trace = testing::internal::GetCapturedStdout();
     ASSERT_TRUE(result.ok) << result.message;
     EXPECT_NE(trace.find("DFPT efield orbit iter=1 residual="), std::string::npos);
@@ -55,7 +56,7 @@ TEST_F(DFPTResponseTest, JointElectricFieldRejectsOuterBudgetExhaustion)
     ASSERT_TRUE(impl().solve_pos_resp(0).ok);
     prepare_joint_response();
     driver_.set_max_iter(1);
-    const DFPT_PW::ResponseResult result = run_field_orbit();
+    const DFPT_PW::ResponseResult result = run_gamma_field();
     expect_failure(result, "joint response did not converge");
     EXPECT_TRUE(data().get_dpsi_efield(0).empty());
 }

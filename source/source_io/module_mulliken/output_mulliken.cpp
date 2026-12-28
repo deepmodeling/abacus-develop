@@ -540,7 +540,7 @@ void Output_Mulliken<TK>::print_atom_mag(const std::vector<std::vector<double>>&
             mag_y[iat] = atom_chg[iat][2];
             mag_z[iat] = atom_chg[iat][3];
             magnitude[iat] = std::sqrt(mag_x[iat] * mag_x[iat] + mag_y[iat] * mag_y[iat] + mag_z[iat] * mag_z[iat]);
-            polar[iat] = std::acos(mag_z[iat] / magnitude[iat]) * 180.0 / ModuleBase::PI;
+            polar[iat] = magnitude[iat] > 0.0 ? std::acos(mag_z[iat] / magnitude[iat]) * 180.0 / ModuleBase::PI : 0.0;
             azimuth[iat] = std::atan2(mag_y[iat], mag_x[iat]) * 180.0 / ModuleBase::PI;
         }
         table << atom_label << mag_x << mag_y << mag_z;

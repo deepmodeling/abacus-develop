@@ -1,424 +1,300 @@
-// G-space density rotation and mode-projection tests, split from
-// test_dfpt_symm.cpp to keep every file under 500 lines. These suites
-// share the serial RhoGrid fixture; they exercise rhog_rotate_one
-// (module_symmetry/symm_rho_rotate.cpp) and project_drho_modes
-// (module_dfpt/dfpt_symm.cpp).
-#include "source_basis/module_pw/pw_basis.h"
-#include "source_cell/module_symmetry/symmetry.h"
-#include "source_pw/module_dfpt/dfpt_symm.h"
-
 #include "source_base/constants.h"
 #include "source_base/matrix3.h"
+#include "source_base/vector3.h"
+#include "source_cell/module_symmetry/symmetry.h"
+#include "source_pw/module_dfpt/dfpt_symm.h"
 
 #include "gtest/gtest.h"
 
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
+#include <complex>
 #include <numeric>
-#include <sstream>
 #include <vector>
 
 namespace
 {
+using MillerIndex = ModuleBase::Vector3<int>;
+using RhoG = std::vector<std::complex<double>>;
+using ModeDensities = std::vector<RhoG>;
 
-/// a minimal serial rho basis on the cubic test cell (the kq_basis test
-/// pattern, trimmed to what rhog_rotate_one needs: the G-list, the
-/// stick/FFT maps and the grid dims)
+constexpr int fft_side = 7;
+constexpr int fft_volume = fft_side * fft_side * fft_side;
+
+int signed_miller(int slot) { return slot > fft_side / 2 ? slot - fft_side : slot; }
+
+// The sphere |G|^2 <= 4 in cubic reciprocal units has 33 plane waves.
+// Traverse the FFT box in storage order so that z varies fastest.
 struct RhoGrid
 {
-    RhoGrid() = default;
-    RhoGrid(const RhoGrid &) = delete;
-    RhoGrid &operator=(const RhoGrid &) = delete;
+    std::vector<int> fft_to_pw;
+    std::vector<MillerIndex> millers;
 
-    ModulePW::PW_Basis pw;
-    std::vector<int> ixyz2ipw;
-    double lat0 = 1.8897261254578281;
-    double cubic_edge = 10.0;
-};
-
-void build_rho_grid(RhoGrid &rg)
-{
-    const double b = ModuleBase::TWO_PI / rg.lat0;
-    rg.pw.nx = 7;
-    rg.pw.ny = 7;
-    rg.pw.nz = 7;
-    rg.pw.nxyz = 343;
-    rg.pw.fftny = 7;
-    rg.pw.fftnx = 7;
-    rg.pw.fftnz = 7;
-    rg.pw.fftnxyz = 343;
-    rg.pw.gamma_only = false;
-    rg.pw.G = ModuleBase::Matrix3(b, 0, 0, 0, b, 0, 0, 0, b);
-    rg.pw.ggecut = 16.0 * b * b / 4.0; // the 4*ecutwfc ball, ~2 shells
-    // FillSticks pattern: enumerate the box, keep the (ix, iy) columns
-    // intersecting the ball, fill the z runs
-    std::vector<int> is2fftixy;
-    std::vector<int> ig2isz;
-    auto wrap = [](int i, int n) { return (i > n / 2) ? i - n : i; };
-    for (int ix0 = 0; ix0 < 7; ++ix0)
+    RhoGrid()
     {
-        for (int iy0 = 0; iy0 < 7; ++iy0)
+        const int absent_pw = -1;
+        const int max_miller2 = 4;
+        fft_to_pw.assign(fft_volume, absent_pw);
+        for (int slot = 0; slot < fft_volume; ++slot)
         {
-            const int wix = wrap(ix0, 7);
-            const int wiy = wrap(iy0, 7);
-            bool has = false;
-            for (int iz0 = 0; iz0 < 7; ++iz0)
+            const int ix = slot / (fft_side * fft_side);
+            const int iy = slot / fft_side % fft_side;
+            const int iz = slot % fft_side;
+            const int gx = signed_miller(ix);
+            const int gy = signed_miller(iy);
+            const int gz = signed_miller(iz);
+            const MillerIndex miller(gx, gy, gz);
+            if (miller.norm2() <= max_miller2)
             {
-                const int wiz = wrap(iz0, 7);
-                const double g2 = (wix * wix + wiy * wiy + wiz * wiz) * b * b;
-                if (g2 <= rg.pw.ggecut)
-                {
-                    has = true;
-                    break;
-                }
-            }
-            if (!has)
-            {
-                continue;
-            }
-            const int is = static_cast<int>(is2fftixy.size());
-            is2fftixy.push_back(ix0 * 7 + iy0);
-            for (int iz0 = 0; iz0 < 7; ++iz0)
-            {
-                const int wiz = wrap(iz0, 7);
-                const double g2 = (wix * wix + wiy * wiy + wiz * wiz) * b * b;
-                if (g2 <= rg.pw.ggecut)
-                {
-                    ig2isz.push_back(is * 7 + iz0);
-                }
+                fft_to_pw[slot] = static_cast<int>(millers.size());
+                millers.push_back(miller);
             }
         }
     }
-    rg.pw.nst = static_cast<int>(is2fftixy.size());
-    rg.pw.npw = static_cast<int>(ig2isz.size());
-    rg.pw.is2fftixy = new int[rg.pw.nst];
-    rg.pw.ig2isz = new int[rg.pw.npw];
-    for (int i = 0; i < rg.pw.nst; ++i)
+
+    int pw_index(const MillerIndex &miller) const
     {
-        rg.pw.is2fftixy[i] = is2fftixy[i];
+        const int ix = (miller.x + fft_side) % fft_side;
+        const int iy = (miller.y + fft_side) % fft_side;
+        const int iz = (miller.z + fft_side) % fft_side;
+        return fft_to_pw[(ix * fft_side + iy) * fft_side + iz];
     }
-    for (int i = 0; i < rg.pw.npw; ++i)
+
+    ModeDensities project_modes(const ModeDensities &drho_g, const std::vector<ModuleDFPT::ModeOpImage> &ops)
     {
-        rg.pw.ig2isz[i] = ig2isz[i];
+        ModeDensities sym_drho_g;
+        int *grid_map = fft_to_pw.data();
+        ModuleDFPT::project_drho_modes(
+            drho_g, ops, sym_drho_g, grid_map, fft_side, fft_side, fft_side, fft_side, fft_side, fft_side);
+        return sym_drho_g;
     }
-    // the grid -> G-list map of the rhog_symmetry callers
-    rg.ixyz2ipw.assign(rg.pw.fftnxyz, -1);
-    for (int ig = 0; ig < rg.pw.npw; ++ig)
-    {
-        const int isz = rg.pw.ig2isz[ig];
-        const int iz = isz % 7;
-        const int is = isz / 7;
-        const int ixy = rg.pw.is2fftixy[is];
-        const int ix = ixy / 7;
-        const int iy = ixy % 7;
-        rg.ixyz2ipw[(ix * rg.pw.fftny + iy) * rg.pw.fftnz + iz] = ig;
-    }
+};
+
+RhoG rotate_rho(
+    const RhoG &rho_g,
+    std::vector<int> &fft_to_pw,
+    const ModuleBase::Matrix3 &kg,
+    const ModuleBase::Vector3<double> &translation)
+{
+    const int npw = static_cast<int>(rho_g.size());
+    RhoG rotated_rho(npw);
+    const std::complex<double> *rho_coeff = rho_g.data();
+    std::complex<double> *rot_coeff = rotated_rho.data();
+    int *grid_map = fft_to_pw.data();
+    ModuleSymmetry::Symmetry::rhog_rotate_one(
+        rho_coeff, rot_coeff, npw, grid_map, fft_side, fft_side, fft_side, fft_side, fft_side, fft_side, kg,
+        translation);
+    return rotated_rho;
+}
+
+std::complex<double> gaussian_g(const MillerIndex &miller, const ModuleBase::Vector3<double> &center)
+{
+    const double sigma_frac2 = 0.02;
+    const double exponent = -sigma_frac2 * miller.norm2();
+    const double radial = std::exp(exponent);
+    const ModuleBase::Vector3<double> g_frac(miller);
+    const double phase = -ModuleBase::TWO_PI * (g_frac * center);
+    return std::polar(radial, phase);
 }
 } // namespace
 
 TEST(DFPTRhogRotate, GaussianDensityMapsToTheRotatedCenter)
 {
-    // the convention oracle: a density f(r) = exp(-|r - r0|^2 / 2 s^2)
-    // has G-space coefficients c(n) ~ exp(-2 pi i n . r0_frac) rad(n) with
-    // rad rotation-invariant, so the {R|t} image of f is the Gaussian at
-    // {R|t} r0 = R r0 + t and the rotated coefficients must satisfy
-    // c'(m) = c(G) exp(-2 pi i m . t) with m = kg * G (integer grid
-    // rotation). The cubic ops are orthogonal so m . (R r0) = G . r0 and
-    // the radial factor cancels.
-    RhoGrid rg;
-    build_rho_grid(rg);
-    const double b = ModuleBase::TWO_PI / rg.lat0;
-    const double edge = rg.cubic_edge;
-    // a few off-center Gaussian positions (fractional)
-    const std::vector<ModuleBase::Vector3<double>> centers = {ModuleBase::Vector3<double>(0.13, 0.21, 0.34),
-        ModuleBase::Vector3<double>(0.05, 0.27, 0.11), ModuleBase::Vector3<double>(0.22, 0.08, 0.41)};
-    // ops: C4z, the xy mirror, inversion, and a C2 with a fractional
-    // translation (any t is a valid probe for the rotation primitive)
-    const std::vector<ModuleBase::Matrix3> ops = {ModuleBase::Matrix3(0, -1, 0, 1, 0, 0, 0, 0, 1),
-        ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, -1), ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, -1),
-        ModuleBase::Matrix3(0, 1, 0, 1, 0, 0, 0, 0, -1)};
-    const std::vector<ModuleBase::Vector3<double>> trans = {ModuleBase::Vector3<double>(0.0, 0.0, 0.0),
-        ModuleBase::Vector3<double>(0.0, 0.0, 0.0), ModuleBase::Vector3<double>(0.0, 0.0, 0.0),
-        ModuleBase::Vector3<double>(0.25, 0.0, 0.125)};
-    const double sigma_frac2 = 0.02; // narrow but grid-resolvable
-    for (size_t ic = 0; ic < centers.size(); ++ic)
+    RhoGrid grid;
+    const size_t npw = grid.millers.size();
+    ASSERT_EQ(npw, 33u);
+    const ModuleBase::Vector3<double> centers[] = {{0.13, 0.21, 0.34}, {0.05, 0.27, 0.11}, {0.22, 0.08, 0.41}};
+    struct SpatialOp
     {
-        for (size_t iop = 0; iop < ops.size(); ++iop)
+        ModuleBase::Matrix3 rotation;
+        ModuleBase::Vector3<double> translation;
+    };
+    // C4z, reflection in xy, inversion and a twofold rotation with a fractional translation.
+    const SpatialOp probes[] = {{{0, -1, 0, 1, 0, 0, 0, 0, 1}, {}}, {{1, 0, 0, 0, 1, 0, 0, 0, -1}, {}},
+        {{-1, 0, 0, 0, -1, 0, 0, 0, -1}, {}}, {{0, 1, 0, 1, 0, 0, 0, 0, -1}, {0.25, 0.0, 0.125}}};
+    for (const ModuleBase::Vector3<double> &center : centers)
+    {
+        RhoG rho_g(npw);
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            const ModuleBase::Matrix3 &r = ops[iop];
-            const ModuleBase::Vector3<double> &t = trans[iop];
-            // expected center in fractional coordinates: r0' = r r0 + t
-            const ModuleBase::Vector3<double> r0 = centers[ic];
-            const ModuleBase::Vector3<double> expect_center(
-                r.e11 * r0.x + r.e12 * r0.y + r.e13 * r0.z + t.x, r.e21 * r0.x + r.e22 * r0.y + r.e23 * r0.z + t.y,
-                r.e31 * r0.x + r.e32 * r0.y + r.e33 * r0.z + t.z);
-            std::vector<std::complex<double>> c_in(rg.pw.npw, std::complex<double>(0.0, 0.0));
-            std::vector<std::complex<double>> c_out(rg.pw.npw, std::complex<double>(0.0, 0.0));
-            // c(n) = exp(-2 pi i n . r0) exp(-sigma |n|^2) on the G-list
-            for (int ixyz = 0; ixyz < rg.pw.fftnxyz; ++ixyz)
+            rho_g[ig] = gaussian_g(grid.millers[ig], center);
+        }
+        for (const SpatialOp &op : probes)
+        {
+            // Rotate the fractional center as a column and Miller indices as rows.
+            const ModuleBase::Vector3<double> image_center = op.rotation * center + op.translation;
+            const ModuleBase::Matrix3 kg = op.rotation.Transpose();
+            const RhoG rotated_rho = rotate_rho(rho_g, grid.fft_to_pw, kg, op.translation);
+            for (size_t ig = 0; ig < npw; ++ig)
             {
-                const int ipw = rg.ixyz2ipw[ixyz];
-                if (ipw < 0)
-                {
-                    continue;
-                }
-                const int k = ixyz % rg.pw.fftnz;
-                const int j = ((ixyz - k) / rg.pw.fftnz) % rg.pw.fftny;
-                const int i = ((ixyz - k) / rg.pw.fftnz - j) / rg.pw.fftny;
-                const int gx = (i > rg.pw.nx / 2 + 1) ? (i - rg.pw.nx) : i;
-                const int gy = (j > rg.pw.ny / 2 + 1) ? (j - rg.pw.ny) : j;
-                const int gz = (k > rg.pw.nz / 2 + 1) ? (k - rg.pw.nz) : k;
-                const double arg = -ModuleBase::TWO_PI * (gx * r0.x + gy * r0.y + gz * r0.z);
-                const double radial = std::exp(-sigma_frac2 * (gx * gx + gy * gy + gz * gz));
-                c_in[ipw] = std::complex<double>(std::cos(arg), std::sin(arg)) * radial;
-            }
-            // the module stores the reciprocal rep kg = R^T for the
-            // direct-space op R, and the primitive consumes that
-            // convention; for the orthogonal cubic ops R^T = R^-1
-            const ModuleBase::Matrix3 kg = ops[iop].Transpose();
-            ModuleSymmetry::Symmetry::rhog_rotate_one(
-                c_in.data(), c_out.data(), rg.pw.npw, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx,
-                rg.pw.fftny, rg.pw.fftnz, kg, t);
-            (void)edge;
-            // verify: c_out(m) = exp(-2 pi i m . expect_center) radial(|m|),
-            // scanning the grid points that carry coefficients
-            for (int ixyz = 0; ixyz < rg.pw.fftnxyz; ++ixyz)
-            {
-                const int ipw = rg.ixyz2ipw[ixyz];
-                if (ipw < 0)
-                {
-                    continue;
-                }
-                const int k = ixyz % rg.pw.fftnz;
-                const int j = ((ixyz - k) / rg.pw.fftnz) % rg.pw.fftny;
-                const int i = ((ixyz - k) / rg.pw.fftnz - j) / rg.pw.fftny;
-                const int gx = (i > rg.pw.nx / 2 + 1) ? (i - rg.pw.nx) : i;
-                const int gy = (j > rg.pw.ny / 2 + 1) ? (j - rg.pw.ny) : j;
-                const int gz = (k > rg.pw.nz / 2 + 1) ? (k - rg.pw.nz) : k;
-                const double arg =
-                    -ModuleBase::TWO_PI * (gx * expect_center.x + gy * expect_center.y + gz * expect_center.z);
-                const double radial = std::exp(-sigma_frac2 * (gx * gx + gy * gy + gz * gz));
-                const std::complex<double> expect = std::complex<double>(std::cos(arg), std::sin(arg)) * radial;
-                const double scale = std::max(1.0, std::abs(expect));
-                EXPECT_NEAR(c_out[ipw].real(), expect.real(), 1.0e-9 * scale);
-                EXPECT_NEAR(c_out[ipw].imag(), expect.imag(), 1.0e-9 * scale);
+                const std::complex<double> expected = gaussian_g(grid.millers[ig], image_center);
+                const double amplitude = std::abs(expected);
+                const double scale = std::max(1.0, amplitude);
+                const double tolerance = 1.0e-9 * scale;
+                EXPECT_NEAR(rotated_rho[ig].real(), expected.real(), tolerance);
+                EXPECT_NEAR(rotated_rho[ig].imag(), expected.imag(), tolerance);
             }
         }
     }
 }
 
+namespace
+{
+// On a unit cubic lattice, the direct fractional row action is the
+// transpose of the Cartesian column rotation. Include the identity once.
+std::vector<ModuleDFPT::ModeOpImage> mode_pair(const ModuleBase::Matrix3 &rotation, const std::vector<int> &atom_map)
+{
+    const int nops = 2;
+    const int nat = static_cast<int>(atom_map.size());
+    const ModuleBase::Matrix3 cubic;
+    const ModuleBase::Matrix3 direct_rot = rotation.Transpose();
+    const ModuleBase::Matrix3 rotations[nops] = {{}, direct_rot};
+    const ModuleBase::Vector3<double> translations[nops];
+    std::vector<int> fixed_sites(nat);
+    const int first_atom = 0;
+    std::iota(fixed_sites.begin(), fixed_sites.end(), first_atom);
+    const std::vector<std::vector<int>> atom_images = {fixed_sites, atom_map};
+    return ModuleDFPT::build_mode_images(cubic, rotations, translations, atom_images, nops, nat);
+}
+
+void expect_modes(const ModeDensities &projected, const ModeDensities &expected)
+{
+    ASSERT_EQ(projected.size(), expected.size());
+    for (size_t mode = 0; mode < expected.size(); ++mode)
+    {
+        ASSERT_EQ(projected[mode].size(), expected[mode].size());
+        for (size_t ig = 0; ig < expected[mode].size(); ++ig)
+        {
+            EXPECT_NEAR(projected[mode][ig].real(), expected[mode][ig].real(), 1.0e-9);
+            EXPECT_NEAR(projected[mode][ig].imag(), expected[mode][ig].imag(), 1.0e-9);
+        }
+    }
+}
+} // namespace
+
 TEST(DFPTModeProjection, IdentityOperationReproducesTheInput)
 {
-    // the identity op (identity gmatrix, zero gtrans, identity atom map)
-    // projects every mode to itself: the joint projection degenerates to
-    // the plain copy
-    RhoGrid rg;
-    build_rho_grid(rg);
-    const int nmodes = 6;
-    std::vector<std::vector<std::complex<double>>> modes_in(nmodes);
-    for (int m = 0; m < nmodes; ++m)
+    RhoGrid grid;
+    const size_t npw = grid.millers.size();
+    const int nmodes = 6; // Two sites, three displacements each.
+    ModeDensities drho_g(nmodes);
+    for (int mode = 0; mode < nmodes; ++mode)
     {
-        modes_in[m].assign(rg.pw.npw, std::complex<double>(0.1 * m + 0.3, 0.05 * m - 0.1));
-        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        const std::complex<double> mode_offset{0.1 * mode + 0.3, 0.05 * mode - 0.1};
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            modes_in[m][ig] += std::complex<double>(0.01 * ig, -0.02 * ig);
+            const std::complex<double> g_offset{0.01 * ig, -0.02 * ig};
+            const std::complex<double> coefficient = mode_offset + g_offset;
+            drho_g[mode].push_back(coefficient);
         }
     }
     ModuleDFPT::ModeOpImage identity;
-    identity.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    identity.kg = identity.rot_cart.Transpose();
-    identity.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
     identity.image_atom = {0, 1};
-    std::vector<std::vector<std::complex<double>>> modes_out;
-    ModuleDFPT::project_drho_modes(
-        modes_in, {identity}, modes_out, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
-        rg.pw.fftnz);
-    ASSERT_EQ(modes_out.size(), nmodes);
-    for (int m = 0; m < nmodes; ++m)
+    const ModeDensities projected = grid.project_modes(drho_g, {identity});
+    ASSERT_EQ(projected.size(), nmodes);
+    for (int mode = 0; mode < nmodes; ++mode)
     {
-        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        ASSERT_EQ(projected[mode].size(), npw);
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            EXPECT_DOUBLE_EQ(modes_out[m][ig].real(), modes_in[m][ig].real());
-            EXPECT_DOUBLE_EQ(modes_out[m][ig].imag(), modes_in[m][ig].imag());
+            EXPECT_DOUBLE_EQ(projected[mode][ig].real(), drho_g[mode][ig].real());
+            EXPECT_DOUBLE_EQ(projected[mode][ig].imag(), drho_g[mode][ig].imag());
         }
     }
 }
 
 TEST(DFPTModeProjection, GroupCovariantVectorIsAFixedPoint)
 {
-    // the covariance condition f_{g(i)} = g . f_i links the mode orbit to
-    // the density rotation. Construct fx as a strictly C2z-odd G-space
-    // array (coefficient antisymmetric under G -> -G), fy as its C4z
-    // image through the same rhog_rotate_one machinery; the joint
-    // projection then has the pair as a fixed point: F_x = (fx + (-1)
-    // C4z fy)/2 = (fx + (-1) C2z fx)/2 = (fx + fx)/2.
-    RhoGrid rg;
-    build_rho_grid(rg);
-    // strictly C2z-odd coefficients: fx(G) = s(G) for G_x > 0 and
-    // -s(-G) for G_x < 0 (any radial shape s); zero on G_x = 0
-    std::vector<std::complex<double>> fx(rg.pw.npw, std::complex<double>(0.0, 0.0));
-    for (int ixyz = 0; ixyz < rg.pw.fftnxyz; ++ixyz)
+    RhoGrid grid;
+    const size_t npw = grid.millers.size();
+    const RhoG zero_g(npw);
+    const int nmodes = 3;
+    const int in_plane = 2;
+    ModeDensities drho_g(nmodes, zero_g);
+    // C4z maps sign(Gx) to sign(Gy) and sign(Gy) to -sign(Gx).
+    // Specify both components independently of the density rotation routine.
+    for (size_t ig = 0; ig < npw; ++ig)
     {
-        const int ipw = rg.ixyz2ipw[ixyz];
-        if (ipw < 0)
+        const MillerIndex &miller = grid.millers[ig];
+        const MillerIndex opposite = -miller;
+        const int ig_minus = grid.pw_index(opposite);
+        ASSERT_GE(ig_minus, 0);
+        const int miller2 = miller.norm2();
+        const double exponent = -0.1 * std::sqrt(miller2);
+        const std::complex<double> radial = std::complex<double>(0.3, 0.1) * std::exp(exponent);
+        for (int axis = 0; axis < in_plane; ++axis)
         {
-            continue;
-        }
-        const int k = ixyz % rg.pw.fftnz;
-        const int j = ((ixyz - k) / rg.pw.fftnz) % rg.pw.fftny;
-        const int i = ((ixyz - k) / rg.pw.fftnz - j) / rg.pw.fftny;
-        const int gx = (i > rg.pw.nx / 2 + 1) ? (i - rg.pw.nx) : i;
-        const int gy = (j > rg.pw.ny / 2 + 1) ? (j - rg.pw.ny) : j;
-        const int gz = (k > rg.pw.nz / 2 + 1) ? (k - rg.pw.nz) : k;
-        if (gx > 0)
-        {
-            const double r = std::sqrt(gx * gx + gy * gy + gz * gz);
-            fx[ipw] = std::complex<double>(0.3, 0.1) * std::exp(-0.1 * r);
+            if (miller[axis] != 0)
+            {
+                drho_g[axis][ig] = miller[axis] > 0 ? radial : -radial;
+            }
         }
     }
-    // the G_x < 0 half: -s(-G) requires finding the -G slot for each
-    // G_x > 0 coefficient
-    for (int ixyz = 0; ixyz < rg.pw.fftnxyz; ++ixyz)
-    {
-        const int ipw = rg.ixyz2ipw[ixyz];
-        if (ipw < 0)
-        {
-            continue;
-        }
-        const int k = ixyz % rg.pw.fftnz;
-        const int j = ((ixyz - k) / rg.pw.fftnz) % rg.pw.fftny;
-        const int i = ((ixyz - k) / rg.pw.fftnz - j) / rg.pw.fftny;
-        const int gx = (i > rg.pw.nx / 2 + 1) ? (i - rg.pw.nx) : i;
-        if (gx <= 0)
-        {
-            continue;
-        }
-        const int gy = (j > rg.pw.ny / 2 + 1) ? (j - rg.pw.ny) : j;
-        const int gz = (k > rg.pw.nz / 2 + 1) ? (k - rg.pw.nz) : k;
-        // the -G grid point
-        const int im = ((7 - gx) % 7);
-        const int jm = ((7 - gy) % 7);
-        const int km = ((7 - gz) % 7);
-        const int ixyz_neg = (im * rg.pw.fftny + jm) * rg.pw.fftnz + km;
-        const int ipw_neg = rg.ixyz2ipw[ixyz_neg];
-        ASSERT_GE(ipw_neg, 0) << "the -G slot must be in the G-list";
-        fx[ipw_neg] = -fx[ipw];
-    }
-    // fy = the C4z image through the machinery
-    std::vector<std::complex<double>> fy(rg.pw.npw, std::complex<double>(0.0, 0.0));
-    {
-        ModuleBase::Matrix3 c4z(0, -1, 0, 1, 0, 0, 0, 0, 1);
-        ModuleSymmetry::Symmetry::rhog_rotate_one(
-            fx.data(), fy.data(), rg.pw.npw, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
-            rg.pw.fftnz, c4z.Transpose(), ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
-    }
-    // the z mode: R e_z = e_z under C4z, so the covariant partner is the
-    // projection of fx onto the z-invariant subspace; the C2z-odd base
-    // has zero z component, so fz = 0 completes the 3N basis
-    std::vector<std::complex<double>> fz(rg.pw.npw, std::complex<double>(0.0, 0.0));
-    std::vector<std::vector<std::complex<double>>> modes_in = {fx, fy, fz};
-    ModuleDFPT::ModeOpImage eye;
-    eye.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    eye.kg = eye.rot_cart;
-    eye.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    eye.image_atom = {0};
-    ModuleDFPT::ModeOpImage c4z;
-    c4z.rot_cart = ModuleBase::Matrix3(0, -1, 0, 1, 0, 0, 0, 0, 1);
-    c4z.kg = c4z.rot_cart.Transpose();
-    c4z.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    c4z.image_atom = {0};
-    std::vector<std::vector<std::complex<double>>> modes_out;
-    ModuleDFPT::project_drho_modes(
-        modes_in, {eye, c4z}, modes_out, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny,
-        rg.pw.fftnz);
-    for (int m = 0; m < 2; ++m)
-    {
-        for (int ig = 0; ig < rg.pw.npw; ++ig)
-        {
-            EXPECT_NEAR(modes_out[m][ig].real(), modes_in[m][ig].real(), 1.0e-9);
-            EXPECT_NEAR(modes_out[m][ig].imag(), modes_in[m][ig].imag(), 1.0e-9);
-        }
-    }
+    const ModuleBase::Matrix3 c4z(0, -1, 0, 1, 0, 0, 0, 0, 1);
+    const std::vector<ModuleDFPT::ModeOpImage> ops = mode_pair(c4z, {0});
+    ASSERT_EQ(ops.size(), 2u);
+    const ModeDensities projected = grid.project_modes(drho_g, ops);
+    expect_modes(projected, drho_g);
 }
 
 TEST(DFPTModeProjection, ProjectionIsIdempotent)
 {
-    // the group projection is idempotent: P(P(A)) = P(A) for any input.
-    // A violation means the operator is not a projection (a wrong mode
-    // table or weight structure), which would make the outer fixed-point
-    // iteration diverge regardless of the mixing -- the diagnostic for
-    // the 83% |P(A)-A| with non-decaying residuals.
-    RhoGrid rg;
-    build_rho_grid(rg);
-    const int nmodes = 6; // two atoms, full 3N basis
-    // random-ish input
-    std::vector<std::vector<std::complex<double>>> modes_in(nmodes);
-    for (int m = 0; m < nmodes; ++m)
+    RhoGrid grid;
+    const size_t npw = grid.millers.size();
+    const int nmodes = 6; // Two sites, three displacements each.
+    ModeDensities drho_g(nmodes);
+    for (int mode = 0; mode < nmodes; ++mode)
     {
-        modes_in[m].assign(rg.pw.npw, std::complex<double>(0.0, 0.0));
-        for (int ig = 0; ig < rg.pw.npw; ++ig)
+        for (size_t ig = 0; ig < npw; ++ig)
         {
-            modes_in[m][ig] =
-                std::complex<double>(0.3 * std::sin(0.7 * m + 0.11 * ig), 0.2 * std::cos(0.5 * m + 0.23 * ig));
+            const double real_phase = 0.7 * mode + 0.11 * ig;
+            const double imag_phase = 0.5 * mode + 0.23 * ig;
+            const double real_part = 0.3 * std::sin(real_phase);
+            const double imag_part = 0.2 * std::cos(imag_phase);
+            drho_g[mode].emplace_back(real_part, imag_part);
         }
     }
-    // the cubic group: identity + C4z + C2z + C4z^3 + 2 face rotations,
-    // atom swap under the two-fold (diamond-like 2-atom table)
-    std::vector<ModuleDFPT::ModeOpImage> ops;
-    ModuleDFPT::ModeOpImage eye;
-    eye.rot_cart = ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    eye.kg = eye.rot_cart;
-    eye.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    eye.image_atom = {0, 1};
-    ops.push_back(eye);
-    ModuleDFPT::ModeOpImage c2swap;
-    c2swap.rot_cart = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, 1);
-    c2swap.kg = c2swap.rot_cart.Transpose();
-    c2swap.gtrans_frac = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
-    c2swap.image_atom = {1, 0};
-    ops.push_back(c2swap);
-    std::vector<std::vector<std::complex<double>>> p1;
-    ModuleDFPT::project_drho_modes(
-        modes_in, ops, p1, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny, rg.pw.fftnz);
-    std::vector<std::vector<std::complex<double>>> p2;
-    ModuleDFPT::project_drho_modes(
-        p1, ops, p2, rg.ixyz2ipw.data(), rg.pw.nx, rg.pw.ny, rg.pw.nz, rg.pw.fftnx, rg.pw.fftny, rg.pw.fftnz);
-    for (int m = 0; m < nmodes; ++m)
+    const ModuleBase::Matrix3 c2z(-1, 0, 0, 0, -1, 0, 0, 0, 1);
+    const std::vector<ModuleDFPT::ModeOpImage> ops = mode_pair(c2z, {1, 0});
+    ASSERT_EQ(ops.size(), 2u);
+    const ModeDensities projected = grid.project_modes(drho_g, ops);
+    ASSERT_EQ(projected.size(), nmodes);
+    for (const RhoG &mode_rho : projected)
     {
-        for (int ig = 0; ig < rg.pw.npw; ++ig)
-        {
-            EXPECT_NEAR(p2[m][ig].real(), p1[m][ig].real(), 1.0e-9);
-            EXPECT_NEAR(p2[m][ig].imag(), p1[m][ig].imag(), 1.0e-9);
-        }
+        ASSERT_EQ(mode_rho.size(), npw);
     }
+    const ModeDensities reprojected = grid.project_modes(projected, ops);
+    expect_modes(reprojected, projected);
+
+    // At G = 0 the twofold rotation swaps sites and reverses x. An
+    // average that ignores the site exchange can still be idempotent.
+    const MillerIndex origin;
+    const int ig0 = grid.pw_index(origin);
+    ASSERT_GE(ig0, 0);
+    const int first_x = 0;
+    const int second_x = 3;
+    const std::complex<double> expected = 0.5 * (drho_g[first_x][ig0] - drho_g[second_x][ig0]);
+    EXPECT_NEAR(projected[first_x][ig0].real(), expected.real(), 1.0e-9);
+    EXPECT_NEAR(projected[first_x][ig0].imag(), expected.imag(), 1.0e-9);
 }
-
-namespace
-{
-
-int fft_index(int value, int n) { return (value % n + n) % n; }
-
-} // namespace
 
 TEST(DFPTRhogRotate, NegativeEdgeHarmonicUsesItsSignedMillerIndex)
 {
-    const int n = 7;
-    const int ngrid = n * n * n;
-    std::vector<int> mapping(ngrid);
-    std::iota(mapping.begin(), mapping.end(), 0);
-    std::vector<std::complex<double>> input(ngrid);
-    std::vector<std::complex<double>> output(ngrid);
-    const int source_x = fft_index(-3, n);
-    const int source = source_x * n * n;
-    const int target = 3 * n * n;
-    input[source] = std::complex<double>(0.3, -0.7);
+    // The full box includes Gx = -3, outside the sparse sphere above.
+    std::vector<int> fft_to_pw(fft_volume);
+    const int first_pw = 0;
+    std::iota(fft_to_pw.begin(), fft_to_pw.end(), first_pw);
+    RhoG rho_g(fft_volume);
+    const int edge_g = fft_side / 2;
+    const int source_slot = (fft_side - edge_g) * fft_side * fft_side;
+    const int image_slot = edge_g * fft_side * fft_side;
+    rho_g[source_slot] = {0.3, -0.7};
     const ModuleBase::Matrix3 inversion(-1, 0, 0, 0, -1, 0, 0, 0, -1);
     const ModuleBase::Vector3<double> translation(0.25, 0.0, 0.0);
-    ModuleSymmetry::Symmetry::rhog_rotate_one(
-        input.data(), output.data(), ngrid, mapping.data(), n, n, n, n, n, n, inversion, translation);
-    const double argument = -ModuleBase::TWO_PI * 3.0 * translation.x;
-    const std::complex<double> expected = input[source] * std::polar(1.0, argument);
-    const double error = std::abs(output[target] - expected);
+    const RhoG rotated_rho = rotate_rho(rho_g, fft_to_pw, inversion, translation);
+    const double phase = -ModuleBase::TWO_PI * edge_g * translation.x;
+    const std::complex<double> expected = rho_g[source_slot] * std::polar(1.0, phase);
+    const std::complex<double> difference = rotated_rho[image_slot] - expected;
+    const double error = std::abs(difference);
     EXPECT_NEAR(error, 0.0, 1.0e-12);
 }

@@ -117,7 +117,7 @@ template class Cal_ldos<std::complex<double>>; // multi-k case
 
 // pw case
 template <typename Device>
-void cal_ldos_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+void cal_ldos_pw(const Ldos_Pw_State& state,
                  const psi::Psi<std::complex<double>, Device>& psi,
                  const Device* ctx,
                  const Parallel_Grid& pgrid,
@@ -142,13 +142,13 @@ void cal_ldos_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
     if (out_ldos[0] == 1 || out_ldos[0] == 3)
     {
         const int out_ldos_precision = out_ldos[1];
-        ModuleIO::stm_mode_pw<Device>(pelec, psi, ctx, pgrid, ucell,
+        ModuleIO::stm_mode_pw<Device>(state, psi, ctx, pgrid, ucell,
                                       stm_bias, nspin, istep, global_out_dir, two_fermi,
                                       out_ldos_precision, ofs_running);
     }
     if (out_ldos[0] == 2 || out_ldos[0] == 3)
     {
-        ModuleIO::ldos_mode_pw<Device>(pelec, psi, ctx, pgrid, ucell, istep,
+        ModuleIO::ldos_mode_pw<Device>(state, psi, ctx, pgrid, ucell, istep,
                                        global_out_dir, nbands, dos_edelta_ev, dos_scale,
                                        dos_setemax, dos_emax_ev, dos_setemin, dos_emin_ev,
                                        two_fermi, dos_sigma, ldos_line, ofs_running);
@@ -156,7 +156,7 @@ void cal_ldos_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
 }
 
 template <typename Device>
-void stm_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+void stm_mode_pw(const Ldos_Pw_State& state,
                  const psi::Psi<std::complex<double>, Device>& psi,
                  const Device* ctx,
                  const Parallel_Grid& pgrid,
@@ -176,20 +176,20 @@ void stm_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
         const double emin = en < 0 ? en : 0;
         const double emax = en > 0 ? en : 0;
 
-        std::vector<double> ldos(pelec->charge->nrxx);
-        std::vector<std::complex<double>> wfcr(pelec->basis->nrxx);
+        std::vector<double> ldos(state.chr.nrxx);
+        std::vector<std::complex<double>> wfcr(state.basis.nrxx);
 
         // Allocate device memory
         std::complex<double>* wfcr_dev = nullptr;
         if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
         {
-            base_device::memory::resize_memory_op<std::complex<double>, Device>()(wfcr_dev, pelec->basis->nrxx);
+            base_device::memory::resize_memory_op<std::complex<double>, Device>()(wfcr_dev, state.basis.nrxx);
         }
 
-        for (int ik = 0; ik < pelec->klist->get_nks(); ++ik)
+        for (int ik = 0; ik < state.kv.get_nks(); ++ik)
         {
             psi.fix_k(ik);
-            const double efermi = pelec->eferm.get_efval(pelec->klist->isk[ik]);
+            const double efermi = state.eferm.get_efval(state.kv.isk[ik]);
             const int nbands = psi.get_nbands();
 
             for (int ib = 0; ib < nbands; ib++)
@@ -197,23 +197,23 @@ void stm_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
                 // FFT on device and copy result back to host
                 if (std::is_same<Device, base_device::DEVICE_CPU>::value)
                 {
-                    pelec->basis->recip2real(&psi(ib, 0), wfcr.data(), ik);
+                    state.basis.recip2real(&psi(ib, 0), wfcr.data(), ik);
                 }
                 else
                 {
-                    pelec->basis->recip_to_real(ctx, &psi(ib, 0), wfcr_dev, ik);
+                    state.basis.recip_to_real(ctx, &psi(ib, 0), wfcr_dev, ik);
 
                     base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_CPU, Device>()(
-                        wfcr.data(), wfcr_dev, pelec->basis->nrxx);
+                        wfcr.data(), wfcr_dev, state.basis.nrxx);
                 }
 
-                const double eigenval = (pelec->ekb(ik, ib) - efermi) * ModuleBase::Ry_to_eV;
-                double weight = en > 0 ? pelec->klist->wk[ik] - pelec->wg(ik, ib) : pelec->wg(ik, ib);
+                const double eigenval = (state.ekb(ik, ib) - efermi) * ModuleBase::Ry_to_eV;
+                double weight = en > 0 ? state.kv.wk[ik] - state.wg(ik, ib) : state.wg(ik, ib);
                 weight /= ucell.omega;
 
                 if (eigenval >= emin && eigenval <= emax)
                 {
-                    for (int ir = 0; ir < pelec->basis->nrxx; ir++)
+                    for (int ir = 0; ir < state.basis.nrxx; ir++)
                     {
                         ldos[ir] += weight * norm(wfcr[ir]);
                     }
@@ -237,7 +237,7 @@ void stm_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
 }
 
 template <typename Device>
-void ldos_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+void ldos_mode_pw(const Ldos_Pw_State& state,
                   const psi::Psi<std::complex<double>, Device>& psi,
                   const Device* ctx,
                   const Parallel_Grid& pgrid,
@@ -260,9 +260,9 @@ void ldos_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
     double emin = 0.0;
 
     prepare_dos(ofs_running,
-                pelec->eferm,
-                pelec->ekb,
-                pelec->klist->get_nks(),
+                state.eferm,
+                state.ekb,
+                state.kv.get_nks(),
                 nbands,
                 dos_edelta_ev,
                 dos_scale,
@@ -291,20 +291,20 @@ void ldos_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
     std::vector<std::vector<double>> ldos(npoints, std::vector<double>(ndata, 0));
 
     // calculate ldos
-    std::vector<double> tmp(pelec->charge->nrxx);
-    std::vector<std::complex<double>> wfcr(pelec->basis->nrxx);
+    std::vector<double> tmp(state.chr.nrxx);
+    std::vector<std::complex<double>> wfcr(state.basis.nrxx);
 
     // Allocate device memory
     std::complex<double>* wfcr_dev = nullptr;
     if (!std::is_same<Device, base_device::DEVICE_CPU>::value)
     {
-        base_device::memory::resize_memory_op<std::complex<double>, Device>()(wfcr_dev, pelec->basis->nrxx);
+        base_device::memory::resize_memory_op<std::complex<double>, Device>()(wfcr_dev, state.basis.nrxx);
     }
 
-    for (int ik = 0; ik < pelec->klist->get_nks(); ++ik)
+    for (int ik = 0; ik < state.kv.get_nks(); ++ik)
     {
         psi.fix_k(ik);
-        const double efermi = pelec->eferm.get_efval(pelec->klist->isk[ik]);
+        const double efermi = state.eferm.get_efval(state.kv.isk[ik]);
         const int nbands = psi.get_nbands();
 
         for (int ib = 0; ib < nbands; ib++)
@@ -312,18 +312,18 @@ void ldos_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
             // FFT on device and copy result back to host
             if (std::is_same<Device, base_device::DEVICE_CPU>::value)
             {
-                pelec->basis->recip2real(&psi(ib, 0), wfcr.data(), ik);
+                state.basis.recip2real(&psi(ib, 0), wfcr.data(), ik);
             }
             else
             {
-                pelec->basis->recip_to_real(ctx, &psi(ib, 0), wfcr_dev, ik);
+                state.basis.recip_to_real(ctx, &psi(ib, 0), wfcr_dev, ik);
 
                 base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_CPU, Device>()(
-                    wfcr.data(), wfcr_dev, pelec->basis->nrxx);
+                    wfcr.data(), wfcr_dev, state.basis.nrxx);
             }
-            const double weight = pelec->klist->wk[ik] / ucell.omega;
+            const double weight = state.kv.wk[ik] / ucell.omega;
 
-            for (int ir = 0; ir < pelec->basis->nrxx; ir++)
+            for (int ir = 0; ir < state.basis.nrxx; ir++)
             {
                 tmp[ir] += weight * norm(wfcr[ir]);
             }
@@ -331,7 +331,7 @@ void ldos_mode_pw(const elecstate::ElecStatePW<std::complex<double>>* pelec,
             std::vector<double> results(npoints, 0);
             trilinear_interpolate(points, shifts, pgrid, tmp, results);
 
-            const double eigenval = pelec->ekb(ik, ib) * ModuleBase::Ry_to_eV;
+            const double eigenval = state.ekb(ik, ib) * ModuleBase::Ry_to_eV;
 
             for (int ie = 0; ie < ndata; ++ie)
             {
@@ -481,7 +481,7 @@ void trilinear_interpolate(const std::vector<std::vector<int>>& points,
 #endif
 }
 
-template void cal_ldos_pw<base_device::DEVICE_CPU>(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+template void cal_ldos_pw<base_device::DEVICE_CPU>(const Ldos_Pw_State& state,
                                                    const psi::Psi<std::complex<double>, base_device::DEVICE_CPU>& psi,
                                                    const base_device::DEVICE_CPU* ctx,
                                                    const Parallel_Grid& pgrid,
@@ -503,7 +503,7 @@ template void cal_ldos_pw<base_device::DEVICE_CPU>(const elecstate::ElecStatePW<
                                                    const std::vector<double>& ldos_line,
                                                    std::ofstream& ofs_running);
 #if defined(__CUDA) || defined(__ROCM)
-template void cal_ldos_pw<base_device::DEVICE_GPU>(const elecstate::ElecStatePW<std::complex<double>>* pelec,
+template void cal_ldos_pw<base_device::DEVICE_GPU>(const Ldos_Pw_State& state,
                                                    const psi::Psi<std::complex<double>, base_device::DEVICE_GPU>& psi,
                                                    const base_device::DEVICE_GPU* ctx,
                                                    const Parallel_Grid& pgrid,

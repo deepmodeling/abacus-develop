@@ -8,8 +8,8 @@ pchgi1s3k1.cube 0.5773502629
 pchgi1s3k2.cube 0.5773502607
 pchgi1s4k1.cube 0.5773502668
 pchgi1s4k2.cube 0.5773502817
-wfi1s1k1.cube 5.895913845
-wfi1s1k2.cube 5.83429784
+wfi1k1s1.cube 5.895913845
+wfi1k2s1.cube 5.83429784
 wfi1k1_spinor_wfc_fp_components 2
 wfi1k1_spinor_wfc_fp_nx 25
 wfi1k1_spinor_wfc_fp_ny 25

@@ -82,7 +82,8 @@ auto Ewald_Vq<Tdata>::cal_dVs_minus_gauss(const UnitCell& ucell,
     ModuleBase::TITLE("Ewald_Vq", "cal_dVs_minus_gauss");
     ModuleBase::timer::start("Ewald_Vq", "cal_dVs_minus_gauss");
 
-    std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs_gauss = this->cal_dVs_gauss(list_A0, list_A1);
+    std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs_gauss
+        = this->cal_dVs_gauss(ucell, list_A0, list_A1);
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs_minus_gauss
         = this->set_Vs_dVs_minus_gauss(ucell, list_A0, list_A1, dVs_in, dVs_gauss);
 
@@ -137,27 +138,18 @@ auto Ewald_Vq<Tdata>::cal_dVq_gauss(const UnitCell& ucell,
                     this->gaunt);
 
     using namespace RI::Array_Operator;
-    std::map<TA, std::map<TAK, std::array<RI::Tensor<std::complex<double>>, Ndim>>> dVq_gauss;
-    auto res = this->set_Vq_dVq_gauss(ucell, list_A0_k, list_A1_k, shift_for_mpi, func_DPget_dVq);
+    using Blocks = std::map<TA, std::map<TAK, std::array<RI::Tensor<std::complex<double>>, Ndim>>>;
+    Blocks dVq_gauss = this->set_Vq_dVq_gauss(ucell, list_A0_k, list_A1_k, shift_for_mpi, func_DPget_dVq);
 
-    for (size_t i0 = 0; i0 < list_A0_k.size(); ++i0)
+    // Convert from tau0 - tau1 to the real-space displacement convention.
+    for (typename Blocks::value_type& row : dVq_gauss)
     {
-        const TA iat0 = list_A0_k[i0];
-        const int it0 = ucell.iat2it[iat0];
-        for (size_t i1 = 0; i1 < list_A1_k.size(); ++i1)
+        for (typename Blocks::mapped_type::value_type& block : row.second)
         {
-            const TA iat1 = list_A1_k[i1].first;
-            const int it1 = ucell.iat2it[iat1];
-            if (iat0 != iat1)
+            if (row.first != block.first.first)
             {
-                const int ik = list_A1_k[i1].second[0];
-                const TAK index0 = std::make_pair(iat1, TK{ik});
-                dVq_gauss[iat0][index0] = -res.at(list_A0_k[i0]).at(list_A1_k[i1]);
-                const TAK index1 = std::make_pair(iat0, TK{ik});
-                dVq_gauss[iat1][index1] = res.at(list_A0_k[i0]).at(list_A1_k[i1]);
+                block.second = -block.second;
             }
-            else
-                dVq_gauss[list_A0_k[i0]][list_A1_k[i1]] = res.at(list_A0_k[i0]).at(list_A1_k[i1]);
         }
     }
 

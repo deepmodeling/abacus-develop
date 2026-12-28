@@ -149,23 +149,17 @@ configure_deepks_unit_target(MODULE_LCAO_DEEPKS_descriptor_gamma descriptor
                              NO_GO_deepks_UT)
 
 addtest(
-  TARGET MODULE_LCAO_DEEPKS_gdmx_gamma
+  TARGET MODULE_LCAO_DEEPKS_pdm_gradients_gamma
   LIBS ${DEEPKS_UNIT_LIBS}
   SOURCES test_deepks_main.cpp test_deepks_fpre.cpp)
-configure_deepks_unit_target(MODULE_LCAO_DEEPKS_gdmx_gamma gdmx NO_GO_deepks_UT)
+configure_deepks_unit_target(MODULE_LCAO_DEEPKS_pdm_gradients_gamma
+                             pdm_gradients NO_GO_deepks_UT)
 
 addtest(
   TARGET MODULE_LCAO_DEEPKS_gvx_gamma
   LIBS ${DEEPKS_UNIT_LIBS}
   SOURCES test_deepks_main.cpp test_deepks_fpre.cpp)
 configure_deepks_unit_target(MODULE_LCAO_DEEPKS_gvx_gamma gvx NO_GO_deepks_UT)
-
-addtest(
-  TARGET MODULE_LCAO_DEEPKS_gdmepsl_gamma
-  LIBS ${DEEPKS_UNIT_LIBS}
-  SOURCES test_deepks_main.cpp test_deepks_spre.cpp)
-configure_deepks_unit_target(MODULE_LCAO_DEEPKS_gdmepsl_gamma gdmepsl
-                             NO_GO_deepks_UT)
 
 addtest(
   TARGET MODULE_LCAO_DEEPKS_gvepsl_gamma
@@ -251,24 +245,17 @@ configure_deepks_unit_target(MODULE_LCAO_DEEPKS_descriptor_multik descriptor
                              NO_KP_deepks_UT)
 
 addtest(
-  TARGET MODULE_LCAO_DEEPKS_gdmx_multik
+  TARGET MODULE_LCAO_DEEPKS_pdm_gradients_multik
   LIBS ${DEEPKS_UNIT_LIBS}
   SOURCES test_deepks_main.cpp test_deepks_fpre.cpp)
-configure_deepks_unit_target(MODULE_LCAO_DEEPKS_gdmx_multik gdmx
-                             NO_KP_deepks_UT)
+configure_deepks_unit_target(MODULE_LCAO_DEEPKS_pdm_gradients_multik
+                             pdm_gradients NO_KP_deepks_UT)
 
 addtest(
   TARGET MODULE_LCAO_DEEPKS_gvx_multik
   LIBS ${DEEPKS_UNIT_LIBS}
   SOURCES test_deepks_main.cpp test_deepks_fpre.cpp)
 configure_deepks_unit_target(MODULE_LCAO_DEEPKS_gvx_multik gvx NO_KP_deepks_UT)
-
-addtest(
-  TARGET MODULE_LCAO_DEEPKS_gdmepsl_multik
-  LIBS ${DEEPKS_UNIT_LIBS}
-  SOURCES test_deepks_main.cpp test_deepks_spre.cpp)
-configure_deepks_unit_target(MODULE_LCAO_DEEPKS_gdmepsl_multik gdmepsl
-                             NO_KP_deepks_UT)
 
 addtest(
   TARGET MODULE_LCAO_DEEPKS_gvepsl_multik

@@ -2,7 +2,7 @@
 
 #include "source_base/global_variable.h"
 #include "source_base/tool_quit.h"
-#include "source_estate/module_charge/chg_dmr.h"
+#include "source_estate/mixing_driver.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/module_xc/xc_functional.h"
@@ -19,6 +19,7 @@
 #include "source_pw/module_pwdft/dftu_base_io.h"
 
 #ifdef __MLALGO
+#include "source_lcao/module_deepks/deepks_pair.h"
 #include "source_lcao/module_deepks/lcao_deepks_io.h"
 #endif
 #if defined(__EXX) && defined(__MLALGO)
@@ -100,6 +101,61 @@ void ESolver_DoubleXC<TK, TR>::before_all_runners(BaseCell &basecell, const Inpu
 }
 
 template <typename TK, typename TR>
+void ESolver_DoubleXC<TK, TR>::runner(BaseCell &basecell, const int istep)
+{
+    if (!this->inp_->deepks_pair_fixed_dm)
+    {
+        ESolver_KS_LCAO<TK, TR>::runner(basecell, istep);
+        return;
+    }
+    ModuleBase::TITLE("ESolver_DoubleXC", "runner");
+    ModuleBase::timer::start("ESolver_DoubleXC", "runner");
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell &ucell = static_cast<UnitCell &>(basecell);
+    this->before_scf(ucell, istep);
+#ifdef __MLALGO
+    // Only the overlap is needed to check the input DM in the nonorthogonal basis.
+    hamilt::HamiltLCAO<TK, TR> *ham = dynamic_cast<hamilt::HamiltLCAO<TK, TR> *>(this->p_hamilt);
+    hamilt::Operator<TK> *op = ham ? ham->getOperator() : nullptr;
+    while (op && op->get_cal_type() != hamilt::calculation_type::lcao_overlap)
+    {
+        op = op->next_op;
+    }
+    if (!op)
+    {
+        ModuleBase::WARNING_QUIT("ESolver_DoubleXC", "Missing overlap operator for fixed DM(k)");
+    }
+    static_cast<hamilt::OperatorLCAO<TK, TR> *>(op)->contributeHR();
+    DeePKS_domain::validate_pair_density(
+        this->dmat.dm->get_dmk_vec(), *ham->getSR(), this->pv.para_2d(), this->kv, this->inp_->nelec);
+#endif
+    this->after_scf(ucell, istep, false);
+    ModuleBase::timer::end("ESolver_DoubleXC", "runner");
+}
+
+template <typename TK, typename TR>
+void ESolver_DoubleXC<TK, TR>::after_all_runners(BaseCell &basecell)
+{
+    if (!this->inp_->deepks_pair_fixed_dm)
+    {
+        ESolver_KS_LCAO<TK, TR>::after_all_runners(basecell);
+    }
+#if defined(__EXX) && defined(__MLALGO)
+    for (const DeePKS_domain::PairExx<TK> &pair : this->pair_exx_)
+    {
+        if (pair.evaluator.exd)
+        {
+            pair.evaluator.exd->exx_ptr->finish_cuda_pool();
+        }
+        if (pair.evaluator.exc)
+        {
+            pair.evaluator.exc->exx_ptr->finish_cuda_pool();
+        }
+    }
+#endif
+}
+
+template <typename TK, typename TR>
 void ESolver_DoubleXC<TK, TR>::before_scf(UnitCell &ucell, const int istep)
 {
     ModuleBase::TITLE("ESolver_DoubleXC", "before_scf");
@@ -175,7 +231,7 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     finish_dftu_lcao<TK>(
         conv_esolver, this->inp_->dft_plus_u, this->dftu_.get(), ucell, dm_vec, this->kv,
-        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, gamma_only_local);
+        this->p_chgmix->get_mixing_beta(), this->inp_->mixing_dftu, hamilt_lcao, this->inp_->nspin, gamma_only_local);
 
     // mohan add 2025-11: push DFT+U energy from Plus_U_Base to ElecState.
     // Covers both dft_plus_u==1 (new method, energy accumulated by DFTU_onsite::contributeHR
@@ -247,26 +303,8 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
 
     // 8) mix the density matrix after a mixing restart when mixing_dmr is enabled,
     // except at convergence or the maximum iteration count.
-    if (iter != iter_limit && !conv_esolver)
-    {
-        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
-        {
-            // Extract the contiguous per-spin DMR buffers expected by the
-            // stateless mixing kernel.
-            const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
-            const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
-            std::vector<double *> dmr_out;
-            std::vector<const double *> dmr_in;
-            for (std::size_t is = 0; is < dmr_containers.size(); ++is)
-            {
-                dmr_out.push_back(dmr_containers[is]->get_wrapper());
-                dmr_in.push_back(dmr_save[is].data());
-            }
-            module_charge::mix_dmr(
-                dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
-                this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
-        }
-    }
+    mixing_driver::finish_mixing_lcao(
+        iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
     // 9) evaluate the two XC Hamiltonians and energies at the sampled density
 #ifdef __MLALGO
@@ -322,8 +360,11 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
 
     // 1) retain occupations and eigenvalues for force/stress
 #ifdef __MLALGO
-    this->pelec_pair_->ekb = this->pelec->ekb;
-    this->pelec_pair_->wg = this->pelec->wg;
+    if (this->inp_->cal_force || this->inp_->cal_stress)
+    {
+        this->pelec_pair_->ekb = this->pelec->ekb;
+        this->pelec_pair_->wg = this->pelec->wg;
+    }
 
     // 2) reuse the paired Hamiltonians and energies if the final step was sampled
     if (!this->deepks.ld.pair_hr[0] || !this->deepks.ld.pair_hr[1])
@@ -376,16 +417,20 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
     }
 
     // 3) calculate the kinetic energy density for ELF output if requested
-    if (this->inp_->out_elf[0] > 0)
+    if (!this->inp_->deepks_pair_fixed_dm && this->inp_->out_elf[0] > 0)
     {
         LCAO_domain::dm2tau(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, this->pelec->charge);
     }
 
     //! 4) call after_scf() of ESolver_KS
-    ESolver_KS::after_scf(ucell, istep, conv_esolver);
+    if (!this->inp_->deepks_pair_fixed_dm)
+    {
+        ESolver_KS::after_scf(ucell, istep, conv_esolver);
+    }
 
     // 5) write LCAO output using the ionic step and release paired Hamiltonians.
-    const bool is_final_step = ucell.last_ion_step && this->final_electronic_step_;
+    const bool is_final_step =
+        this->inp_->deepks_pair_fixed_dm || (ucell.last_ion_step && this->final_electronic_step_);
     ModuleIO::ctrl_scf_lcao<TK, TR>(
         ucell, *this->inp_, this->kv, this->pelec, this->dmat.dm, this->pv, this->gd, this->psi, hamilt_lcao,
         *this->dftu_, this->two_center_bundle_, this->orb_, this->pw_wfc, this->pw_rho, this->pw_big, this->sf,

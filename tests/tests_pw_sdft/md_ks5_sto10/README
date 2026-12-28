@@ -1,1 +1,3 @@
-test SDFT md with 5 KS + 10 stochastic orbitals, mdstep = 3 (must use 4 cores)
+MDFT molecular dynamics of Si with 5 KS and 10 stochastic orbitals over 4 ionic steps; forces and stress are checked (4 MPI ranks).
+System Si; calculation=md, esolver_type=sdft, basis_type=pw, symmetry=0, ecutwfc=20, ks_solver=cg, nbands=5, nbands_sto=10, method_sto=1, md_nstep=4, cal_stress=1.
+Files - refs: result.ref.

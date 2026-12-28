@@ -31,5 +31,5 @@ exx_thr_type      energy
 exx_ene_thr       5e-2
 
 cal_force         1
-#cal_stress        1 # not implement yet
+cal_stress        1
 out_elf           1

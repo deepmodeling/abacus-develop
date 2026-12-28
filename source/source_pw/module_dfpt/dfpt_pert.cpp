@@ -1,5 +1,5 @@
-// The KB-projector construction of DFPT_Pert (radial_vq, real_ylm,
-// grad_real_ylm, build_vkb, build_vkb_dk) lives in dfpt_pert_vkb.cpp
+// The NC s/p/d/f projector values and analytic derivatives of DFPT_Pert
+// live in dfpt_pert_vkb.cpp
 // and the nonlocal first/second-order potentials (dVnl_dtau,
 // apply_d2vnl) in dfpt_pert_nl.cpp.
 
@@ -7,7 +7,7 @@
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/truncated_func.h"
 #include "source_cell/atom_pseudo.h"
 #include "source_cell/atom_spec.h"

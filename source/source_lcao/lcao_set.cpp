@@ -41,9 +41,12 @@ void LCAO_domain::set_psi_occ_dm_chg(
     //! 2) read psi from file
     if (inp.init_wfc == "file" && inp.esolver_type != "tddft")
     {
+        const int nkstot = kv.get_nkstot();
+        const bool binary = inp.init_wfc_file_format == "binary";
+        const bool strict_kvec = inp.calculation == "get_wf" || inp.calculation == "get_pchg";
         if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
              pv, *psi, pelec->ekb, pelec->wg, kv.ik2iktot,
-             kv.get_nkstot(), inp.nspin, inp.init_wfc_file_format == "binary"))
+             nkstot, inp.nspin, binary, kv.kvec_c, strict_kvec))
         {
             ModuleBase::WARNING_QUIT("set_psi_occ_dm_chg", "read electronic wave functions failed");
         }
@@ -115,6 +118,8 @@ void LCAO_domain::set_pot(
         }
         const DFTU_BASE::OccmatSocLayout occmat_soc_layout
             = DFTU_BASE::lcao_soc_layout(inp.dft_plus_u);
+        // Both legacy and onsite LCAO mixing are handled in the LCAO module.
+        const int base_mixing_dftu = 0;
         dftu.init_base(ucell,
                        PARAM.globalv.npol,
                        inp.nspin,
@@ -128,8 +133,15 @@ void LCAO_domain::set_pot(
                        PARAM.globalv.hubbard_u,
                        PARAM.globalv.uramping,
                        inp.init_occ_mat,
-                       inp.mixing_dftu,
+                       base_mixing_dftu,
                        occmat_soc_layout);
+        if (inp.dft_plus_u == 1 && inp.mixing_dftu)
+        {
+            const int occupation_spins = inp.nspin == 2 ? 2 : 1;
+            const unsigned char initialized = dftu.is_occmat_ready();
+            const int blocks = ucell.nat * occupation_spins;
+            dftu.onsite_occ_initialized().assign(blocks, initialized);
+        }
     }
 
     //! 4) init exact exchange calculations

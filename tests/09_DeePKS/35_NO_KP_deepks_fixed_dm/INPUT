@@ -1,0 +1,21 @@
+INPUT_PARAMETERS
+suffix                autotest
+calculation           scf
+basis_type            lcao
+nbands                2
+gamma_only            0
+symmetry              0
+pseudo_dir            ../../PP_ORB
+orbital_dir           ../../PP_ORB
+ecutwfc               35
+dft_functional        pbe
+
+init_chg              dmk
+read_file_dir         ./
+out_app_flag          0
+deepks_out_labels     1
+deepks_pair           1
+deepks_grad           1
+deepks_pair_base      lda
+deepks_pair_target    pbe
+deepks_pair_fixed_dm  1

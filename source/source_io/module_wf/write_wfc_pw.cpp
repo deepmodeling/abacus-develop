@@ -1,4 +1,5 @@
 #include "write_wfc_pw.h"
+#include "source_base/tool_quit.h"
 
 #ifdef __MPI
 #include "mpi.h"
@@ -11,6 +12,8 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_base/module_out/filename.h"
 #include "source_io/module_output/write_notice.h"
+
+#include <vector>
 
 void ModuleIO::write_wfc_pw(
         const int istep,
@@ -31,7 +34,9 @@ void ModuleIO::write_wfc_pw(
         const psi::Psi<std::complex<double>>& psi,
         const K_Vectors& kv,
         const ModulePW::PW_Basis_K* wfcpw,
-        std::ofstream &ofs_running)
+        std::ofstream &ofs_running,
+        const std::string& property_tag,
+        const int band_group)
 {
     ModuleBase::TITLE("ModuleIO", "write_wfc_pw");
 
@@ -56,9 +61,16 @@ void ModuleIO::write_wfc_pw(
 
         for (int ik_local = 0; ik_local < kv.get_nks(); ik_local++)
         {
-            std::string fn = filename_output(global_out_dir,"wf","pw",
-                    ik_local,kv.ik2iktot,nspin,nkstot,
-                    out_wfc_pw,out_app_flag,gamma_only,istep,iter);
+            // The wavefunction file holds every band and both real and
+            // imaginary parts, and its spin block is derived from nspin and the
+            // k index, so the optional blocks are switched off explicitly.
+            const int band = 0;
+            const std::string component = "";
+            const std::string variant = property_tag;
+            const int spin = 0;
+            std::string fn = ModuleIO::filename_output(global_out_dir, "wf", "pw", ik_local,
+                    kv.ik2iktot, nspin, nkstot, out_wfc_pw, out_app_flag, gamma_only,
+                    istep, iter, band, component, band_group, variant, spin);
 
             ModuleIO::write_notice(ofs_running, "G-space wave functions", fn);
 
@@ -79,7 +91,17 @@ void ModuleIO::write_wfc_pw(
                     if (out_wfc_pw == 1)
                     {
                         std::ofstream ofs(fn.c_str()); // clear all wavefunc files.
+                        if (!ofs)
+                        {
+                            const std::string message = "Cannot open " + fn;
+                            ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                        }
                         ofs.close();
+                        if (!ofs)
+                        {
+                            const std::string message = "Cannot write " + fn;
+                            ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                        }
                     }
                     else if (out_wfc_pw == 2)
                     {
@@ -130,6 +152,11 @@ void ModuleIO::write_wfc_pw(
                         if (out_wfc_pw == 1)
                         {
                             std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
+                            if (!ofs2)
+                            {
+                                const std::string message = "Cannot open " + wfilename[ik];
+                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                            }
                             if (id == 0)
                             {
                                 ofs2 << std::setprecision(6);
@@ -169,6 +196,11 @@ void ModuleIO::write_wfc_pw(
                                 ofs2 << "<G vectors>\n" << std::endl;
                             }
                             ofs2.close();
+                            if (!ofs2)
+                            {
+                                const std::string message = "Cannot write " + wfilename[ik];
+                                ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                            }
                         }
                         else if (out_wfc_pw == 2)
                         {
@@ -186,6 +218,11 @@ void ModuleIO::write_wfc_pw(
                             {
                                 wfs2 << ikngtot * 4 * 3;
                             }
+                            // The format stores the FFT-grid coordinates (ix, iy, iz) of
+                            // each G vector, not the signed Miller indices of gdirect[ig].
+                            const int nfftixyz = 3 * wfcpw->npwk[ik];
+                            std::vector<int> fftixyz;
+                            fftixyz.reserve(nfftixyz);
                             for (int igl = 0; igl < wfcpw->npwk[ik]; ++igl)
                             {
                                 int isz = wfcpw->igl2isz_k[ik * wfcpw->npwk_max + igl];
@@ -195,8 +232,12 @@ void ModuleIO::write_wfc_pw(
                                 int ix = ixy / wfcpw->fftny;
                                 int iy = ixy % wfcpw->fftny;
 
-                                wfs2 << ix << iy << iz;
+                                fftixyz.push_back(ix);
+                                fftixyz.push_back(iy);
+                                fftixyz.push_back(iz);
                             }
+                            // Binstream flushes on every call, so write all indices at once.
+                            wfs2.write(fftixyz.data(), nfftixyz);
                             if (id == nproc_in_pool - 1)
                             {
                                 wfs2 << ikngtot * 4 * 3;
@@ -221,6 +262,11 @@ void ModuleIO::write_wfc_pw(
                             if (out_wfc_pw == 1)
                             {
                                 std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
+                                if (!ofs2)
+                                {
+                                    const std::string message = "Cannot open " + wfilename[ik];
+                                    ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                }
                                 if (id == 0)
                                 {
                                     ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
@@ -239,6 +285,11 @@ void ModuleIO::write_wfc_pw(
                                     ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
                                 }
                                 ofs2.close();
+                                if (!ofs2)
+                                {
+                                    const std::string message = "Cannot write " + wfilename[ik];
+                                    ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                }
                             }
                             else if (out_wfc_pw == 2)
                             {
@@ -247,10 +298,9 @@ void ModuleIO::write_wfc_pw(
                                 {
                                     wfs2 << ikngtot_npol * 16;
                                 }
-                                for (int ig = 0; ig < ng; ig++)
-                                {
-                                    wfs2 << psi(ib, ig).real() << psi(ib, ig).imag();
-                                }
+                                // Binstream flushes on every call, so write the whole band at once.
+                                const std::complex<double>* const band = psi.get_pointer(ib);
+                                wfs2.write(band, ng);
                                 if (id == nproc_in_pool - 1 && npol == 1)
                                 {
                                     wfs2 << ikngtot_npol * 16;
@@ -275,6 +325,11 @@ void ModuleIO::write_wfc_pw(
                                 if (out_wfc_pw == 1)
                                 {
                                     std::ofstream ofs2(wfilename[ik].c_str(), std::ios::app);
+                                    if (!ofs2)
+                                    {
+                                        const std::string message = "Cannot open " + wfilename[ik];
+                                        ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                    }
 
                                     ofs2 << std::scientific;
                                     for (int ig = 0; ig < ng; ig++)
@@ -291,14 +346,17 @@ void ModuleIO::write_wfc_pw(
                                         ofs2 << "\n< Band " << ib + 1 << " >" << std::endl;
                                     }
                                     ofs2.close();
+                                    if (!ofs2)
+                                    {
+                                        const std::string message = "Cannot write " + wfilename[ik];
+                                        ModuleBase::WARNING_QUIT("write_wfc_pw", message);
+                                    }
                                 }
                                 else if (out_wfc_pw == 2)
                                 {
                                     Binstream wfs2(wfilename[ik], "a");
-                                    for (int ig = 0; ig < ng; ig++)
-                                    {
-                                        wfs2 << psi(ib, ig + ng_max).real() << psi(ib, ig + ng_max).imag();
-                                    }
+                                    const std::complex<double>* const band_down = psi.get_pointer(ib) + ng_max;
+                                    wfs2.write(band_down, ng);
                                     if (id == nproc_in_pool - 1)
                                     {
                                         wfs2 << ikngtot_npol * 16;

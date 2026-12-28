@@ -13,7 +13,7 @@
 
 namespace ModuleESolver
 {
-// Run one LCAO SCF and evaluate two functionals at its sampled electronic states.
+// Evaluate two functionals on the same LCAO density, sampled during SCF or read from DM(k).
 template <typename TK, typename TR>
 class ESolver_DoubleXC : public ESolver_KS_LCAO<TK, TR>
 {
@@ -21,6 +21,8 @@ class ESolver_DoubleXC : public ESolver_KS_LCAO<TK, TR>
     ESolver_DoubleXC();
     ~ESolver_DoubleXC() override;
     void before_all_runners(BaseCell &basecell, const Input_para &inp) override;
+    void runner(BaseCell &basecell, const int istep) override;
+    void after_all_runners(BaseCell &basecell) override;
     void cal_force(BaseCell &basecell, ModuleBase::matrix &force) override;
 
   protected:

@@ -13,13 +13,19 @@
 
 #include "lri_cv_tools.h"
 #include "source_base/global_variable.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_io/module_parameter/parameter.h"
 //#include "source_pw/hamilt_pwdft/global.h"
 
 #include <RI/global/Global_Func-1.h>
+#include <type_traits>
+
+namespace
+{
+constexpr double gamma_q_norm_tolerance = 1e-10;
+}
 
 void Gaussian_Abfs::init(const UnitCell& ucell,
                          const int& Lmax,
@@ -165,6 +171,28 @@ auto Gaussian_Abfs::get_dVq(const int& lp_max,
     return res;
 }
 
+std::array<RI::Tensor<std::complex<double>>, 3> Gaussian_Abfs::strain_Vq(
+    int lp, int lq, size_t ik, double chi, const Strain& dchi, size_t b,
+    const ModuleBase::Vector3<double>& tau, const ModuleBase::realArray& gaunt)
+{
+    using Column = std::array<RI::Tensor<std::complex<double>>, 3>;
+    const T_func_DPcal_lattice_sum<ComplexGradient> strain =
+        [&](double power, double exponent, bool exclude_gamma, int lmax) {
+            std::vector<ComplexGradient> sum = strain_sum(ik, b, power, exponent, exclude_gamma, lmax, tau);
+            if (exclude_gamma)
+            {
+                const double y00 = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
+                for (size_t a = 0; a < 3; ++a)
+                {
+                    sum[0][a] += y00 * dchi[a][b];
+                }
+                sum[0][b] -= y00 * (chi - exponent);
+            }
+            return sum;
+        };
+    return DPcal_Vq_dVq<Column>(omega, lp, lq, ik, chi, tau, gaunt, strain);
+}
+
 template <typename Tout, typename Tin>
 auto Gaussian_Abfs::DPcal_Vq_dVq(const double& omega,
                                  const int& lp_max,
@@ -204,8 +232,7 @@ auto Gaussian_Abfs::DPcal_Vq_dVq(const double& omega,
     {
         const double power = -2.0 + 2 * i_add_ksq;
         const int this_Lmax = Lmax - 2 * i_add_ksq;                         // calculate Lmax at current lp+lq
-        const bool exclude_Gamma = (qvec.norm() < 1e-10 && i_add_ksq == 0); // only Gamma point and lq+lp-2>0 need to be
-                                                                            // corrected
+        const bool exclude_Gamma = (qvec.norm() < gamma_q_norm_tolerance && i_add_ksq == 0);
         lattice_sum[i_add_ksq] = func_DPcal_lattice_sum(power, exponent, exclude_Gamma, this_Lmax);
     }
 
@@ -214,7 +241,8 @@ auto Gaussian_Abfs::DPcal_Vq_dVq(const double& omega,
         Coulomb interaction.  While terms of this order are in principle
         neglected, we make one exception here.  Without this, the final result
         would (slightly) depend on the Ewald lambda.*/
-    if (qvec.norm() < 1e-10)
+    // The Gamma correction is independent of the atomic positions.
+    if (std::is_same<Tin, std::complex<double>>::value && qvec.norm() < gamma_q_norm_tolerance)
     {
         std::complex<double> val = chi - exponent;
         std::complex<double> frac = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
@@ -369,7 +397,7 @@ auto Gaussian_Abfs::DPcal_lattice_sum(
     const int& lmax,           // Maximum angular momentum the sum is needed for.
     const T_func_DPcal_phase<Tresult>& func_DPcal_phase) -> std::vector<Tresult>
 {
-    if (power < 0.0 && !exclude_Gamma && this->kvec_c[ik].norm() < 1e-10)
+    if (power < 0.0 && !exclude_Gamma && this->kvec_c[ik].norm() < gamma_q_norm_tolerance)
         ModuleBase::WARNING_QUIT("Gaussian_Abfs::lattice_sum", "Gamma point for power<0.0 cannot be evaluated!");
 
     using namespace RI::Array_Operator;

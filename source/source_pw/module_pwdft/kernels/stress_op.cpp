@@ -2,7 +2,7 @@
 
 #include "source_base/constants.h"
 #include "source_base/libm/libm.h"
-#include "source_base/math_polyint.h"
+#include "source_base/module_math/math_polyint.h"
 #include "source_base/truncated_func.h"
 #include "source_pw/module_pwdft/kernels/vnl_op.h"
 #include "vnl_tools.hpp"
@@ -600,29 +600,36 @@ struct cal_vq_deri_op<FPTYPE, base_device::DEVICE_CPU>
     }
 };
 
-template <typename FPTYPE>
-void Simpson_Integral(
-    const int mesh,
-    FPTYPE *func,
-    const FPTYPE *rab,
-    FPTYPE &asum)
+namespace
 {
-    assert(mesh & 1);
 
-    asum = 0.00;
-    const size_t end = mesh - 2;
-    for (size_t i = 1; i != end; i += 2)
+// Composite Simpson's 1/3 quadrature on an odd-length radial grid with Jacobian weights rab[i].
+template <typename FPTYPE>
+FPTYPE simpson_radial_integral(const int mesh, const FPTYPE *func, const FPTYPE *rab)
+{
+    assert(mesh >= 1 && (mesh & 1) != 0);
+    if (mesh == 1)
     {
-        const double f1 = func[i] * rab[i];
-        asum += f1 + f1 + func[i + 1] * rab[i + 1];
+        return static_cast<FPTYPE>(0);
     }
-    const double f1 = func[mesh - 2] * rab[mesh - 2];
-    asum += f1 + f1;
-    asum += asum;
-    asum += func[0] * rab[0] + func[mesh - 1] * rab[mesh - 1];
-    asum /= 3.0;
-    return;
-} // end subroutine simpson
+
+    double weighted_sum = 0.0;
+    const std::size_t last_odd = static_cast<std::size_t>(mesh - 2);
+    for (std::size_t i = 1; i < last_odd; i += 2)
+    {
+        const double odd_term = static_cast<double>(func[i]) * static_cast<double>(rab[i]);
+        const double even_term = static_cast<double>(func[i + 1]) * static_cast<double>(rab[i + 1]);
+        weighted_sum += odd_term + odd_term + even_term;
+    }
+    const double trailing_odd = static_cast<double>(func[last_odd]) * static_cast<double>(rab[last_odd]);
+    weighted_sum += trailing_odd + trailing_odd;
+    weighted_sum += weighted_sum;
+    const double endpoints = static_cast<double>(func[0]) * static_cast<double>(rab[0])
+                           + static_cast<double>(func[mesh - 1]) * static_cast<double>(rab[mesh - 1]);
+    return static_cast<FPTYPE>((weighted_sum + endpoints) / 3.0);
+}
+
+} // namespace
 
 template <typename FPTYPE>
 struct cal_stress_drhoc_aux_op<FPTYPE, base_device::DEVICE_CPU>
@@ -650,8 +657,6 @@ struct cal_stress_drhoc_aux_op<FPTYPE, base_device::DEVICE_CPU>
 #endif
             for (int igl = 0; igl < ngg; igl++)
             {
-                FPTYPE rhocg1 = 0;
-                // FPTYPE *aux = new FPTYPE[mesh];
                 std::vector<FPTYPE> aux(mesh);
                 for (int ir = 0; ir < mesh; ir++)
                 {
@@ -679,7 +684,8 @@ struct cal_stress_drhoc_aux_op<FPTYPE, base_device::DEVICE_CPU>
                         aux[ir] = rhoc[ir] * (r[ir] * cosp / gx_arr[igl] - sinp / pow(gx_arr[igl], 2));
                     }
                 } // ir
-                Simpson_Integral<FPTYPE>(mesh, aux.data(), rab, rhocg1);
+                const FPTYPE *aux_ptr = aux.data();
+                FPTYPE rhocg1 = simpson_radial_integral<FPTYPE>(mesh, aux_ptr, rab);
                 if (type == 0)
                 {
                     drhocg[igl] = ModuleBase::FOUR_PI / omega * rhocg1;
@@ -733,41 +739,6 @@ struct cal_multi_dot_op<FPTYPE, base_device::DEVICE_CPU>
     }
 };
 
-// // cpu version first, gpu version later
-// template <typename FPTYPE>
-// struct prepare_vkb_deri_ptr_op<FPTYPE, base_device::DEVICE_CPU>{
-//     void operator()(
-//         const base_device::DEVICE_CPU* ctx,
-//         int nbeta, double* nhtol, int nhtol_nc, int npw, int it,
-//         int ipol, int jpol,
-//         std::complex<FPTYPE>*vkb_out, std::complex<FPTYPE>** vkb_ptrs,
-//         FPTYPE* ylm_in, FPTYPE** ylm_ptrs,
-//         FPTYPE* ylm_deri_in, FPTYPE** ylm_deri_ptr1s, FPTYPE** ylm_deri_ptr2s,
-//         FPTYPE* vq_in, FPTYPE** vq_ptrs,
-//         FPTYPE* vq_deri_in, FPTYPE** vq_deri_ptrs
-//     ){
-//         // int ih=0;
-//         // int x1 = (nlpp->lmaxkb + 1) * (nlpp->lmaxkb + 1);
-//         // for(int nb=0;nb<nbeta;nb++)
-//         // {
-//         //     int l = nhtol[it*nhtol_nc+ih];
-//         //     for(int m=0;m<2*l+1;m++)
-//         //     {
-//         //         int lm = l*l + m;
-//         //         vkb_ptrs[ih] = &vkb_out[ih * npw];
-//         //         ylm_ptrs[ih] = &ylm_in[lm * npw];
-//         //         vq_ptrs[ih] = &vq_in[nb * npw];
-
-//         //         ylm_deri_ptr1s[ih] = &ylm_deri_in[(ipol * x1 + lm) * npw];
-//         //         ylm_deri_ptr2s[ih] = &ylm_deri_in[(jpol * x1 + lm) * npw];
-//         //         vq_deri_ptrs[ih] = &vq_deri_in[nb * npw];
-
-//         //         ih++;
-
-//         //     }
-//         // }
-//     }
-// };
 
 template <>
 void pointer_array_malloc<base_device::DEVICE_CPU>::operator()(void **ptr, const int n)
@@ -810,7 +781,4 @@ template struct cal_stress_drhoc_aux_op<double, base_device::DEVICE_CPU>;
 
 template struct cal_multi_dot_op<float, base_device::DEVICE_CPU>;
 template struct cal_multi_dot_op<double, base_device::DEVICE_CPU>;
-
-// template struct prepare_vkb_deri_ptr_op<float, base_device::DEVICE_CPU>;
-// template struct prepare_vkb_deri_ptr_op<double, base_device::DEVICE_CPU>;
 } // namespace hamilt

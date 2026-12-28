@@ -103,10 +103,11 @@ class Get_wf_pw
 
     void write_cube(const int band,
                     const int component,
-                    const int k_number,
+                    const int ik,
                     const std::string& part,
                     const UnitCell& ucell,
                     const Parallel_Grid& pgrid,
+                    const K_Vectors& kv,
                     const std::string& out_dir,
                     const int istep,
                     const int out_app_flag,

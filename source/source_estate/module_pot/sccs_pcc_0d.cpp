@@ -23,13 +23,11 @@ void pcc_0d_geometry(const UnitCell& cell,
         ModuleBase::WARNING_QUIT("pcc_0d_geometry", "PCC 0D requires an equal-edge cubic cell");
     }
     std::vector<ModuleBase::Vector3<double>> positions;
-    std::vector<double> masses;
     for (const unitcell::AtomData& atom : atoms)
     {
         positions.push_back(atom.position);
-        masses.push_back(atom.mass);
     }
-    geometry.origin = unitcell::weighted_center(positions, masses, geometry);
+    unitcell::set_mol_center(positions, geometry);
 }
 
 void pcc_0d_relative(const unitcell::OrthogonalCell& geometry,

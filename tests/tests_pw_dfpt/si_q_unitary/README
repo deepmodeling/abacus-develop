@@ -1,0 +1,1 @@
+Si at q = (1/2, 0, 0). The unitary little group reduces eight response pairs to four. Compare all six frequencies and the complex force constants with the full eight-pair symmetry 0 calculation on the same FFT grid. The coarse cutoff is for regression testing only.

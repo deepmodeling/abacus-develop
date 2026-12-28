@@ -1,35 +1,16 @@
-// Atom-image mapping and Gamma matrix-completion tests, split from
-// test_dfpt_symm.cpp to keep every file under 500 lines. These suites
-// exercise build_mode_images and the Gamma bilinear completion in
-// module_dfpt/dfpt_symm.cpp.
-#include "source_basis/module_pw/pw_basis.h"
-#include "source_cell/module_symmetry/symmetry.h"
-#include "source_pw/module_dfpt/dfpt_symm.h"
-
+#include "dfpt_test_tool.h"
+#include "source_base/complexmatrix.h"
 #include "source_base/constants.h"
 #include "source_base/matrix3.h"
+#include "source_base/vector3.h"
+#include "source_pw/module_dfpt/dfpt_symm.h"
 
 #include "gtest/gtest.h"
 
-#include <algorithm>
 #include <cmath>
-#include <iomanip>
+#include <complex>
 #include <numeric>
-#include <sstream>
 #include <vector>
-
-namespace
-{
-
-bool lattice_translation(const ModuleBase::Vector3<double> &value)
-{
-    const double dx = value.x - std::round(value.x);
-    const double dy = value.y - std::round(value.y);
-    const double dz = value.z - std::round(value.z);
-    return std::abs(dx) < 1.0e-12 && std::abs(dy) < 1.0e-12 && std::abs(dz) < 1.0e-12;
-}
-
-} // namespace
 
 TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
 {
@@ -38,97 +19,63 @@ TEST(DFPTModeImages, FccGaussianDisplacementsAreFixedByTheSpaceGroup)
     // CARTESIAN atomic displacement. This exercises the production row
     // convention x' = x*S+t on a nonorthogonal lattice, all atom swaps,
     // fractional translations and non-self-inverse rotations together.
-    const ModuleBase::Matrix3 lat(0.0, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0);
-    const ModuleBase::Matrix3 inv_lat = lat.Inverse();
-    const ModuleBase::Matrix3 reciprocal = inv_lat.Transpose();
-    const ModuleBase::Vector3<double> tau(0.25, 0.25, 0.25);
-    const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
-    const int permutations[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
-    std::vector<ModuleBase::Matrix3> rotations;
-    std::vector<ModuleBase::Vector3<double>> translations;
-    std::vector<std::vector<int>> atom_images;
-    for (int p = 0; p < 6; ++p)
-    {
-        for (int signs = 0; signs < 8; ++signs)
-        {
-            double entries[9] = {};
-            for (int row = 0; row < 3; ++row)
-            {
-                entries[3 * row + permutations[p][row]] = (signs & (1 << row)) ? -1.0 : 1.0;
-            }
-            const ModuleBase::Matrix3 cart(
-                entries[0], entries[1], entries[2], entries[3], entries[4], entries[5], entries[6], entries[7],
-                entries[8]);
-            const ModuleBase::Matrix3 direct = lat * cart.Transpose() * inv_lat;
-            const ModuleBase::Vector3<double> rotated_tau = tau * direct;
-            const ModuleBase::Vector3<double> first_difference = rotated_tau - tau;
-            const bool preserves_atoms = lattice_translation(first_difference);
-            const ModuleBase::Vector3<double> translation = preserves_atoms ? zero : tau;
-            const ModuleBase::Vector3<double> second_image = rotated_tau + translation;
-            const ModuleBase::Vector3<double> expected_second = preserves_atoms ? tau : zero;
-            const ModuleBase::Vector3<double> second_difference = second_image - expected_second;
-            EXPECT_TRUE(lattice_translation(second_difference));
-            rotations.push_back(direct);
-            translations.push_back(translation);
-            const std::vector<int> images = preserves_atoms ? std::vector<int>{0, 1} : std::vector<int>{1, 0};
-            atom_images.push_back(images);
-        }
-    }
-    const int nops = static_cast<int>(rotations.size());
-    const int nat = 2;
-    const std::vector<ModuleDFPT::ModeOpImage> ops =
-        ModuleDFPT::build_mode_images(lat, rotations.data(), translations.data(), atom_images, nops, nat);
+    const dfpt_test::Diamond diamond;
+    const ModuleBase::Matrix3 reciprocal = diamond.lattice.Inverse().Transpose();
+    const int nat = static_cast<int>(diamond.positions.size());
+    const std::vector<ModuleDFPT::ModeOpImage> ops = diamond.mode_images();
     ASSERT_EQ(ops.size(), 48u);
     const int n = 9;
     const int ngrid = n * n * n;
-    std::vector<int> mapping(ngrid);
-    std::iota(mapping.begin(), mapping.end(), 0);
-    std::vector<std::vector<std::complex<double>>> response(6, std::vector<std::complex<double>>(ngrid));
-    for (int ix = 0; ix < n; ++ix)
+    const int nmodes = 3 * nat;
+    const int first_pw = 0;
+    std::vector<int> fft_to_pw(ngrid);
+    std::iota(fft_to_pw.begin(), fft_to_pw.end(), first_pw);
+    const std::vector<std::complex<double>> zero_g(ngrid);
+    std::vector<std::vector<std::complex<double>>> drho_g(nmodes, zero_g);
+    const double cutoff2 = 12.0;
+    for (int ig = 0; ig < ngrid; ++ig)
     {
+        const int ix = ig / (n * n);
+        const int iy = ig / n % n;
+        const int iz = ig % n;
         const int gx = ix <= n / 2 ? ix : ix - n;
-        for (int iy = 0; iy < n; ++iy)
+        const int gy = iy <= n / 2 ? iy : iy - n;
+        const int gz = iz <= n / 2 ? iz : iz - n;
+        const ModuleBase::Vector3<double> miller(gx, gy, gz);
+        const ModuleBase::Vector3<double> g_cart = miller * reciprocal;
+        const double g2 = g_cart.norm2();
+        if (g2 > cutoff2)
         {
-            const int gy = iy <= n / 2 ? iy : iy - n;
-            for (int iz = 0; iz < n; ++iz)
+            continue;
+        }
+        const double exponent = -0.2 * g2;
+        const double radial = std::exp(exponent);
+        for (int atom = 0; atom < nat; ++atom)
+        {
+            const double phase = -ModuleBase::TWO_PI * (miller * diamond.positions[atom]);
+            const std::complex<double> gaussian = std::polar(radial, phase);
+            for (int axis = 0; axis < 3; ++axis)
             {
-                const int gz = iz <= n / 2 ? iz : iz - n;
-                const ModuleBase::Vector3<double> miller(gx, gy, gz);
-                const ModuleBase::Vector3<double> gcart = miller * reciprocal;
-                const double g2 = gcart.norm2();
-                if (g2 > 12.0)
-                {
-                    continue;
-                }
-                const int index = (ix * n + iy) * n + iz;
-                for (int atom = 0; atom < nat; ++atom)
-                {
-                    const double argument = -ModuleBase::TWO_PI * atom * (miller * tau);
-                    const double exponent = -0.2 * g2;
-                    const double radial = std::exp(exponent);
-                    const std::complex<double> gaussian = std::polar(radial, argument);
-                    for (int direction = 0; direction < 3; ++direction)
-                    {
-                        response[3 * atom + direction][index] = std::complex<double>(0.0, -gcart[direction]) * gaussian;
-                    }
-                }
+                drho_g[3 * atom + axis][ig] = std::complex<double>(0.0, -g_cart[axis]) * gaussian;
             }
         }
     }
     std::vector<std::vector<std::complex<double>>> projected;
-    ModuleDFPT::project_drho_modes(response, ops, projected, mapping.data(), n, n, n, n, n, n);
-    ASSERT_EQ(projected.size(), response.size());
-    double error = 0.0;
-    for (int mode = 0; mode < 6; ++mode)
+    int *grid_map = fft_to_pw.data();
+    ModuleDFPT::project_drho_modes(drho_g, ops, projected, grid_map, n, n, n, n, n, n);
+    ASSERT_EQ(projected.size(), drho_g.size());
+    for (int mode = 0; mode < nmodes; ++mode)
     {
+        ASSERT_EQ(projected[mode].size(), drho_g[mode].size());
         for (int ig = 0; ig < ngrid; ++ig)
         {
-            const double difference = std::abs(projected[mode][ig] - response[mode][ig]);
-            error = std::max(error, difference);
+            const std::complex<double> diff = projected[mode][ig] - drho_g[mode][ig];
+            const double error = std::abs(diff);
+            ASSERT_LT(error, 1.0e-12) << "mode " << mode << ", FFT slot " << ig;
         }
     }
-    EXPECT_LT(error, 1.0e-12);
 }
+
 TEST(DFPTModeImages, IncompleteAtomMapIsRejected)
 {
     const ModuleBase::Matrix3 identity;
@@ -166,7 +113,6 @@ TEST(DFPTGammaMatrix, CompletesTheCyclicKStarAndTimeReversal)
         }
     }
     std::vector<ModuleDFPT::ModeOpImage> ops(3);
-    ops[0].rot_cart = ModuleBase::Matrix3();
     ops[1].rot_cart = cyclic;
     ops[2].rot_cart = cyclic * cyclic;
     for (ModuleDFPT::ModeOpImage &op : ops)
@@ -196,7 +142,6 @@ TEST(DFPTGammaMatrix, AtomExchangeCreditsBothDisplacementIndices)
         matrix(direction + 3, direction) = 1.0;
     }
     std::vector<ModuleDFPT::ModeOpImage> ops(2);
-    ops[0].rot_cart = ModuleBase::Matrix3();
     ops[0].image_atom = {0, 1};
     ops[1].rot_cart = ModuleBase::Matrix3(-1, 0, 0, 0, -1, 0, 0, 0, -1);
     ops[1].image_atom = {1, 0};
@@ -236,7 +181,6 @@ TEST(DFPTGammaMatrix, ThreeAtomCycleKeepsTheForwardModeAction)
     const ModuleBase::ComplexMatrix reference = matrix;
     const ModuleBase::Matrix3 forward(0, 0, 1, 1, 0, 0, 0, 1, 0);
     std::vector<ModuleDFPT::ModeOpImage> ops(3);
-    ops[0].rot_cart = ModuleBase::Matrix3();
     ops[1].rot_cart = forward;
     ops[2].rot_cart = forward * forward;
     ops[0].image_atom = {0, 1, 2};
@@ -249,6 +193,38 @@ TEST(DFPTGammaMatrix, ThreeAtomCycleKeepsTheForwardModeAction)
         {
             const double error = std::abs(matrix(row, column) - reference(row, column));
             EXPECT_LT(error, 1.0e-12);
+        }
+    }
+}
+
+TEST(DFPTGammaMatrix, TimeReversalOnlyPreservesOrbitAndSelfPointWeights)
+{
+    // Gamma is self-paired. The representative k carries both k and -k.
+    const double gamma[3] = {1, -2, 3};
+    const std::complex<double> k[3] = {{1, 2}, {-3, 1}, {2, -1}};
+    ModuleBase::ComplexMatrix reduced(3, 3, true);
+    ModuleBase::ComplexMatrix full(3, 3, true);
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int col = 0; col < 3; ++col)
+        {
+            const double self = gamma[row] * gamma[col];
+            const std::complex<double> k_term = k[row] * std::conj(k[col]);
+            reduced(row, col) = (self + 2.0 * k_term) / 3.0;
+            full(row, col) = (self + k_term + std::conj(k_term)) / 3.0;
+        }
+    }
+    ASSERT_NE(reduced(0, 1).imag(), 0.0);
+
+    std::vector<ModuleDFPT::ModeOpImage> identity(1);
+    identity[0].image_atom = {0};
+    ModuleDFPT::reconstruct_gamma_matrix(identity, reduced);
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int col = 0; col < 3; ++col)
+        {
+            EXPECT_NEAR(std::abs(reduced(row, col) - full(row, col)), 0.0, 1e-13);
+            EXPECT_DOUBLE_EQ(reduced(row, col).imag(), 0.0);
         }
     }
 }

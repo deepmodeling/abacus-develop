@@ -36,7 +36,15 @@ Apply these instructions when reviewing or changing ABACUS code:
   the file under test.
 - Keep default C++ changes compatible with the repository C++11 baseline.
 - Flag new `auto` type-deduction usages in C++ variable, loop, or return-type
-  declarations; require explicit types instead.
+  declarations as a blocker-level governance issue (enforced by the governance
+  checker); require explicit types instead.
+- Flag newly added `.cpp`, `.h`, `.hpp`, and `.cu` files exceeding 500 lines,
+  existing files crossing 500 lines, and net line-count growth in legacy
+  oversized files as a blocker-level governance issue (enforced by the
+  governance checker as a ratchet; non-growing legacy edits warn, while
+  shrinking edits, deletions, documentation, scripts, and other file extensions
+  are exempt). Recommend splitting oversized files or requesting a Governance
+  Exception when growth is unavoidable.
 - Ask for focused tests or explicit test rationale for feature changes, bug
   fixes, INPUT behavior changes, heterogeneous kernels, and core-module
   refactors.

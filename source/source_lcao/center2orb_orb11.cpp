@@ -7,7 +7,7 @@
 
 #include "center2orb.h"
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/mathzone_add1.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
@@ -18,7 +18,7 @@
 #include <ATen/core/tensor.h>
 #include <ATen/kernels/blas.h>
 #endif
-#include "source_base/math_polyint.h"
+#include "source_base/module_math/math_polyint.h"
 #include "source_base/sph_bessel_recursive.h"
 #include "source_base/ylm.h"
 
@@ -165,12 +165,12 @@ void Center2_Orb::Orb11::init_radial_table(
         std::memcpy(&spacing_bits, &spacing, sizeof(spacing_bits));
         layout = (layout ^ spacing_bits) * 1099511628211ULL;
     }
-    const std::function<void(double*)> initialize = [&orbitals, use_gpu](double* values)
+    const std::function<void(double*, int, int)> initialize = [&orbitals, use_gpu](double* values, int rank, int size)
     {
-        build_radial_tables(orbitals, use_gpu, values);
+        build_radial_tables(orbitals, use_gpu, values, rank, size);
     };
     const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> storage =
-        sharing.build(elements, layout, initialize);
+        sharing.build_parallel(elements, layout, initialize);
     if (storage)
     {
         std::size_t offset = 0;
@@ -193,7 +193,9 @@ void Center2_Orb::Orb11::init_radial_table(
 
 void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals,
                                            const bool use_gpu,
-                                           double* shared_values)
+                                           double* shared_values,
+                                           const int rank,
+                                           const int size)
 {
     ModuleBase::timer::start("Center2_Orb", "build_radial_tables");
 #ifndef __CUDA
@@ -248,12 +250,7 @@ void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals
                 task.values = orbital->Table_r[l].data();
                 task.derivatives = orbital->Table_dr[l].data();
             }
-            const Grid grid(
-                l,
-                kmesh,
-                rmesh,
-                dk);
-            groups[grid].push_back(task);
+            groups[Grid(l, kmesh, rmesh, dk)].push_back(task);
         }
     }
     for (const std::pair<const Grid, std::vector<RadialTask>> &group : groups)
@@ -275,7 +272,17 @@ void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals
             throw std::invalid_argument("Unsupported radial quadrature grid for batched tables");
         }
         const std::size_t radial_limit = std::min(table_limit / (2 * kmesh), output_limit / 2);
-        const int radial_block = std::min<std::size_t>(rmesh, radial_limit);
+        // Assign contiguous cache-line-sized chunks, with the partial tail on the last writer.
+        constexpr int chunk = 64 / sizeof(double);
+        const int chunks = 1 + (rmesh - 1) / chunk;
+        const int local = chunks / size + (rank < chunks % size);
+        if (local == 0)
+        {
+            continue;
+        }
+        const int begin = chunk * (rank * (chunks / size) + std::min(rank, chunks % size));
+        const int end = std::min<std::size_t>(rmesh, begin + std::size_t(local) * chunk);
+        const int radial_block = std::min<std::size_t>(end - begin, radial_limit);
         const std::size_t batch_limit = std::min(input_limit / kmesh, output_limit / (2 * radial_block));
         const int batch_size = std::min<std::size_t>(tasks.size(), std::min<std::size_t>(128, batch_limit));
         const std::size_t input_size = static_cast<std::size_t>(batch_size) * kmesh;
@@ -300,9 +307,9 @@ void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals
             output_ptr = table_ptr + table_size;
         }
 #endif
-        for (int radial_start = 0; radial_start < rmesh; radial_start += radial_block)
+        for (int radial_start = begin; radial_start < end; radial_start += radial_block)
         {
-            const int rows = std::min(radial_block, rmesh - radial_start);
+            const int rows = std::min(radial_block, end - radial_start);
             const int columns = 2 * rows;
             const double derivative_factor = -(l + 1.0) / (2 * l + 1.0);
             const double lower_factor = l / (l + 1.0);
@@ -369,21 +376,9 @@ void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals
                 else
 #endif
                 {
-                    BlasConnector::gemm_cm(
-                        'T',
-                        'N',
-                        columns,
-                        count,
-                        kmesh,
-                        1.0,
-                        table_ptr,
-                        kmesh,
-                        input_ptr,
-                        kmesh,
-                        0.0,
-                        output_ptr,
-                        columns,
-                        base_device::AbacusDevice_t::CpuDevice);
+                    BlasConnector::gemm_cm('T', 'N', columns, count, kmesh,
+                                           1.0, table_ptr, kmesh, input_ptr, kmesh,
+                                           0.0, output_ptr, columns, base_device::AbacusDevice_t::CpuDevice);
                 }
 #ifdef __CUDA
                 if (use_gpu)
@@ -406,7 +401,7 @@ void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals
             }
         }
         // Preserve the analytic R=0 convention used by cal_overlap.
-        if (l > 0)
+        if (begin == 0 && l > 0)
         {
             std::vector<double> integrand(kmesh);
             for (const RadialTask& task : tasks)

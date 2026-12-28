@@ -1,10 +1,13 @@
 #include "npy.hpp"
 #include "source_lcao/module_deepks/deepks_pair.h"
 #include "source_lcao/module_deepks/lcao_deepks_io.h"
+#include <complex>
 #include <cstdio>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <sstream>
+#include <vector>
 
 namespace
 {
@@ -37,6 +40,49 @@ class GradientLabels : public testing::Test
         return torch::from_blob(values.data(), dimensions, torch::kFloat64).clone();
     }
 };
+
+TEST(DeepksPairDeathTest, RejectsInvalidFixedDensity)
+{
+    Parallel_Blkcyclic pv;
+    pv.set_serial(2, 2);
+    K_Vectors kv;
+    kv.set_nks(1);
+    kv.kvec_d.emplace_back(0.0, 0.0, 0.0);
+    const int offsets[] = {0, 2};
+    double identity[] = {1.0, 0.0, 0.0, 1.0};
+    hamilt::HContainer<double> overlap(1);
+    const hamilt::AtomPair<double> onsite(0, 0, offsets, offsets, 1);
+    overlap.insert_pair(onsite);
+    overlap.allocate(identity, false);
+
+    struct InvalidDensity
+    {
+        double weight;
+        std::vector<std::complex<double>> matrix;
+        const char *diagnostic;
+    };
+    const std::complex<double> imaginary(0.0, 0.25);
+    const InvalidDensity cases[] = {
+        {1.0, {1.0, 0.0, 0.0}, "Invalid local"},
+        {0.0, {1.0, 0.0, 0.0, 1.0}, "positive k-point weights"},
+        {1.0, {1.0, 0.5, 0.0, 1.0}, "finite and Hermitian"},
+        {1.0, {2.1, 0.0, 0.0, -0.1}, "occupations"},
+        {1.0, {1.0, imaginary, -imaginary, 1.0}, "time-reversal"},
+        {1.0, {1.0, 0.0, 0.0, 0.5}, "does not match nelec"},
+    };
+    for (const InvalidDensity &input : cases)
+    {
+        kv.wk = {input.weight};
+        const std::vector<std::vector<std::complex<double>>> dmk = {input.matrix};
+        EXPECT_EXIT(
+            {
+                std::streambuf *diagnostics = std::cerr.rdbuf();
+                std::cout.rdbuf(diagnostics);
+                DeePKS_domain::validate_pair_density(dmk, overlap, pv, kv, 2.0);
+            },
+            testing::ExitedWithCode(1), input.diagnostic);
+    }
+}
 
 TEST(DeepksPair, FilenameIdentifiesEachElectronicState)
 {

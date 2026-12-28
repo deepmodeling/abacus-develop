@@ -276,43 +276,111 @@ void OperatorEXXPW<T, Device>::build_projectors(const int ik, double *trace)
 
 template <typename T, typename Device>
 bool OperatorEXXPW<T, Device>::gather_bands(
-    const int spin, ModuleBase::matrix *weights, std::vector<std::vector<int>> *bands) const
+    const int spin,
+    const ModuleBase::matrix &wg,
+    ModuleBase::matrix *weights,
+    std::vector<std::vector<int>> *bands) const
 {
     const Parallel_Kpoints &pools = source_points_->para_k;
-    const int m = source_wg_.nc;
-    const int nq = source_points_->get_nkstot_nospin();
-    weights->create(nq, m, false);
-    bands->resize(nq);
-    // Each pool owns a contiguous block of geometric q points within this spin channel.
-    for (int pool = 0; pool < pools.kpar; ++pool)
+    const int m = wg.nc;
+    const bool multi = pools.kpar > 1;
+    const int nq = multi ? source_points_->get_nkstot_nospin() : wg.nr / source_points_->get_spin_mult();
+    if (multi)
     {
-        const int root = pools.get_startpro_pool(pool);
-        const int count = pools.nks_pool[pool] * m;
-        double *block = weights->c + static_cast<std::size_t>(pools.startk_pool[pool]) * m;
-        if (my_rank_ == root)
+        weights->create(nq, m, false);
+        // Each pool owns a contiguous block of geometric q points within this spin channel.
+        for (int pool = 0; pool < pools.kpar; ++pool)
         {
-            const double *local = source_wg_.c + static_cast<std::size_t>(spin) * count;
-            std::copy_n(local, count, block);
-        }
+            const int root = pools.get_startpro_pool(pool);
+            const int count = pools.nks_pool[pool] * m;
+            double *block = weights->c + static_cast<std::size_t>(pools.startk_pool[pool]) * m;
+            if (my_rank_ == root)
+            {
+                const double *local = wg.c + static_cast<std::size_t>(spin) * count;
+                std::copy_n(local, count, block);
+            }
 #ifdef __MPI
-        Parallel_Common::bcast_data(block, count, MPI_COMM_WORLD, root);
+            Parallel_Common::bcast_data(block, count, MPI_COMM_WORLD, root);
 #endif
+        }
     }
+    bands->resize(nq);
+    const ModuleBase::matrix &occupations = multi ? *weights : wg;
+    const int offset = multi ? 0 : spin * nq;
     bool occupied = false;
     for (int iq = 0; iq < nq; ++iq)
     {
-        std::vector<int> &indices = (*bands)[iq];
-        indices.clear();
-        for (int ib = 0; ib < m; ++ib)
+        const int wg_idx = offset + iq;
+        active_bands(occupations, wg_idx, &(*bands)[iq]);
+        occupied = occupied || !(*bands)[iq].empty();
+    }
+    return occupied;
+}
+
+template <typename T, typename Device>
+void OperatorEXXPW<T, Device>::act_op_kpar(
+    const int ik,
+    const int spin,
+    const bool active,
+    const ModuleBase::matrix &weights,
+    const std::vector<std::vector<int>> &bands)
+{
+    ModuleBase::timer::start("OperatorEXXPW", "act_op_kpar");
+    maybe_setup_exx_grid();
+    const int m = source_wg_.nc;
+    const int width = npol_ * wfcpw->npwk_max;
+    const int grid = exx_grid_size();
+    const double spin_deg = nspin_ == 1 ? 2.0 : 1.0;
+    const Parallel_Kpoints &pools = source_points_->para_k;
+    if (active)
+    {
+        const T *phi = get_pw(ik, 0);
+        cache_targets(ik, m, width, phi);
+        fock_real_.resize({npol_, m, grid});
+        fock_real_.zero();
+    }
+
+    for (int iq = 0; iq < weights.nr; ++iq)
+    {
+        if (bands[iq].empty())
         {
-            if (!skip_exx_band((*weights)(iq, ib)))
+            continue;
+        }
+        const int owner = pools.whichpool[iq];
+        const int local_q = iq - pools.startk_pool[owner] + spin * pools.nks_np;
+        const bool owns_q = owner == pools.my_pool;
+        if (active)
+        {
+            get_exx_potential(ik, qvec_c_[iq], qvec_d_[iq]);
+            prepare_kernel();
+            if (owns_q && local_q == ik)
             {
-                indices.push_back(ib);
-                occupied = true;
+                add_same_k(ik, bands[iq], spin_deg);
+                continue;
+            }
+        }
+        // Even an idle pool can own a source needed by the other pools.
+        for (const int ib : bands[iq])
+        {
+            if (owns_q)
+            {
+                wfc_to_real_exx(get_pw(local_q, ib), local_q);
+            }
+#ifdef __MPI
+            transfer_source(owner, psi_mq_real, grid);
+#endif
+            if (active)
+            {
+                const Real weight = weights(iq, ib) / spin_deg;
+                add_source(m, weight);
             }
         }
     }
-    return occupied;
+    if (active)
+    {
+        project_fock(ik, m, width, hpsi_.data<T>());
+    }
+    ModuleBase::timer::end("OperatorEXXPW", "act_op_kpar");
 }
 
 template <typename T, typename Device>
@@ -347,7 +415,7 @@ void OperatorEXXPW<T, Device>::construct_ace(double *exx)
         }
         else
         {
-            has_source = gather_bands(spin, &weights, &bands);
+            has_source = gather_bands(spin, source_wg_, &weights, &bands);
         }
         if (!has_source)
         {

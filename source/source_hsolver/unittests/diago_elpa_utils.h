@@ -1,13 +1,18 @@
 #include "mpi.h"
 #include "source_base/module_container/base/third_party/lapack.h"
 #include "source_base/module_external/blacs_connector.h"
+#include "source_base/module_external/scalapack_connector.h"
 
+#include "gtest/gtest.h"
+
+#include <algorithm>
 #include <complex>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <math.h>
 #include <random>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -320,5 +325,126 @@ void lapack_diago(
     delete[] ev;
     delete[] rwork;
 }
+
+/**
+ * The eigenproblem H Z = Z E (S = I) with a cluster of close eigenvalues, for the
+ * tests of the ScaLAPACK p?sygvx / p?hegvx wrappers.
+ *
+ * D holds the known eigenvalues in ascending order: 180 of them 1e-11 apart, the
+ * others 0.1 apart. H = P D P is dense, with P = I - 2 u u^T and all u_i equal.
+ *
+ * p?stein reorthogonalizes the eigenvectors of neighbouring eigenvalues closer
+ * than ORFAC * norm(T), where norm(T) is at least the largest eigenvalue, 39.9.
+ * The spacing is below this bound for the default SCALAPACK_ORFAC (1e-3) and for
+ * the __KML one (2e-12).
+ *
+ * With reference ScaLAPACK 2.2.3 in double precision, the cluster outgrows the
+ * workspace from the p?sygvx query on 4, 6 and 8 processes, not on 1, 2 and 3.
+ */
+class ClusteredEigenproblem
+{
+  public:
+    const int dimension = 400;
+    const int band_count = 200;
+    int local_rows = 0;
+    int local_cols = 0;
+    int descriptor[9] = {};
+
+    /// All processes as a BLACS grid with a cyclic distribution (block size 1).
+    ClusteredEigenproblem()
+    {
+        process_2d(process_rows, process_cols, my_row, my_col, blacs_context);
+        local_rows = na_rc(dimension, 1, process_rows, my_row);
+        local_cols = na_rc(dimension, 1, process_cols, my_col);
+        int info = 0;
+        ScalapackConnector::descinit(descriptor, dimension, dimension, 1, 1, 0, 0, blacs_context, local_rows, info);
+        if (info != 0)
+        {
+            throw std::runtime_error("descinit failed for the test matrix");
+        }
+        for (int i = 0; i < dimension; ++i)
+        {
+            mean_eigenvalue += eigenvalue(i) / dimension;
+        }
+    }
+    ~ClusteredEigenproblem() { Cblacs_gridexit(blacs_context); }
+    ClusteredEigenproblem(const ClusteredEigenproblem &) = delete;
+    ClusteredEigenproblem &operator=(const ClusteredEigenproblem &) = delete;
+
+    /// The local column-major parts of H and S.
+    template <class T>
+    void fill_local(std::vector<T> &h_local, std::vector<T> &s_local) const
+    {
+        h_local.clear();
+        s_local.clear();
+        for (int col = 0; col < local_cols; ++col)
+        {
+            for (int row = 0; row < local_rows; ++row)
+            {
+                const int i = global_row(row);
+                const int j = global_col(col);
+                const double identity = (i == j) ? 1.0 : 0.0;
+                const double reflection = 4.0 * mean_eigenvalue - 2.0 * (eigenvalue(i) + eigenvalue(j));
+                const double element = eigenvalue(i) * identity + reflection / dimension;
+                h_local.push_back(static_cast<T>(element));
+                s_local.push_back(static_cast<T>(identity));
+            }
+        }
+    }
+
+    template <class Real>
+    void expect_eigenvalues(const std::vector<Real> &computed, const double tolerance) const
+    {
+        for (int band = 0; band < band_count; ++band)
+        {
+            EXPECT_NEAR(computed[band], eigenvalue(band), tolerance) << "band " << band;
+        }
+    }
+
+    /// Check max |Z^H Z - I| over the requested bands. `Accumulator` is double or std::complex<double>.
+    template <class Accumulator, class T>
+    void expect_orthonormal(const T *eigenvectors, const double tolerance) const
+    {
+        const std::size_t local_size = static_cast<std::size_t>(local_rows) * local_cols;
+        const std::vector<Accumulator> z(eigenvectors, eigenvectors + local_size);
+        std::vector<Accumulator> product(local_size, Accumulator(0.0));
+        const Accumulator one(1.0);
+        const Accumulator zero(0.0);
+        ScalapackConnector::gemm(
+            'C', 'N', band_count, band_count, dimension, one, z.data(), 1, 1, descriptor, z.data(), 1, 1, descriptor,
+            zero, product.data(), 1, 1, descriptor);
+        double max_deviation = 0.0;
+        for (int col = 0; col < local_cols; ++col)
+        {
+            for (int row = 0; row < local_rows; ++row)
+            {
+                const int i = global_row(row);
+                const int j = global_col(col);
+                const bool requested = (i < band_count) && (j < band_count);
+                const double expected = (requested && i == j) ? 1.0 : 0.0;
+                const double deviation = std::abs(product[col * local_rows + row] - expected);
+                max_deviation = std::max(max_deviation, deviation);
+            }
+        }
+        EXPECT_LT(max_deviation, tolerance);
+    }
+
+  private:
+    int process_rows = 0;
+    int process_cols = 0;
+    int my_row = 0;
+    int my_col = 0;
+    int blacs_context = 0;
+    double mean_eigenvalue = 0.0;
+
+    int global_row(const int row) const { return row * process_rows + my_row; }
+    int global_col(const int col) const { return col * process_cols + my_col; }
+
+    static double eigenvalue(const int index)
+    {
+        const bool in_cluster = (index >= 10) && (index < 190);
+        return in_cluster ? 1.0 + 1.0e-11 * (index - 10) : 0.1 * index;
+    }
+};
 
 } // namespace LCAO_DIAGO_TEST

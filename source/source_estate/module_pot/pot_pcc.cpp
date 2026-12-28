@@ -214,22 +214,20 @@ void PotPcc::prepare_ions(const UnitCell& cell, ChargeMoments& ionic_moments)
 
     const std::vector<unitcell::AtomData> atoms = unitcell::get_atom_data(cell.atoms, cell.ntype, cell.lat0);
     const int atom_count = static_cast<int>(atoms.size());
-    std::vector<double> masses(atom_count);
     ionic_positions_.resize(atom_count);
     ionic_charges_.resize(atom_count);
     for (int atom = 0; atom < atom_count; ++atom)
     {
         ionic_positions_[atom] = atoms[atom].position;
         ionic_charges_[atom] = atoms[atom].valence_charge;
-        masses[atom] = atoms[atom].mass;
     }
     if (dimension_ == Dimension::molecule)
     {
-        geometry_.origin = unitcell::weighted_center(ionic_positions_, masses, geometry_);
+        unitcell::set_mol_center(ionic_positions_, geometry_);
     }
     else
     {
-        slab_.origin = unitcell::weighted_center(ionic_positions_, masses, slab_);
+        unitcell::set_slab_center(ionic_positions_, slab_);
     }
     std::vector<ModuleBase::Vector3<double>> relative_ions(atom_count);
     for (int atom = 0; atom < atom_count; ++atom)

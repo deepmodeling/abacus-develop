@@ -5,6 +5,7 @@
 #include "source_base/global_variable.h"
 
 #include <algorithm>
+#include <cmath>
 
 using namespace Ions_Move_Basic;
 
@@ -40,10 +41,7 @@ void BFGS_Basic::update_inverse_hessian(const double &lat0, std::ofstream &ofs)
 
     for (int i = 0; i < dim; i++)
     {
-        //      s[i] = this->pos[i] - this->pos_p[i];
-        //        mohan update 2010-07-27
-        s[i] = this->check_move(lat0, pos[i], pos_p[i]);
-        s[i] *= lat0;
+        s[i] = this->move_p[i];
 
         y[i] = this->grad[i] - this->grad_p[i];
     }
@@ -106,7 +104,7 @@ void BFGS_Basic::check_wolfe_conditions(std::ofstream &ofs, std::vector<double> 
 
     bool wolfe1 = ediff < this->relax_bfgs_w1 * dot_p;
 
-    bool wolfe2 = std::abs(dot) > -this->relax_bfgs_w2 * dot_p;
+    bool wolfe2 = std::abs(dot) < -this->relax_bfgs_w2 * dot_p;
 
     this->wolfe_flag = wolfe1 && wolfe2;
 
@@ -248,7 +246,9 @@ void BFGS_Basic::new_step(
     // std::cout<<"update_iter="<<update_iter<<std::endl;
     if (update_iter == 1)
     {
-        trust_radius = relax_bfgs_init;
+        double norm_move = dot_func(move.data(), move.data(), dim);
+        norm_move = std::sqrt(norm_move);
+        trust_radius = std::min(relax_bfgs_init, norm_move);
 
         this->tr_min_hit = false;
     }
@@ -311,8 +311,8 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
     {
         // mohan fix bug 2011-03-13 2*a*trust_radius_old -> a*trust_radius_old
         trust_radius = std::min(relax_bfgs_rmax, a * trust_radius_old);
-        trust_radius = std::min(trust_radius, norm_move);
     }
+    trust_radius = std::min(trust_radius, norm_move);
 
     if (test_relax_method)
     {
@@ -323,7 +323,7 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
         ModuleBase::GlobalFunc::OUT(ofs, "Trust_radius (Bohr)", trust_radius);
     }
 
-    if (trust_radius < relax_bfgs_rmin)
+    if (trust_radius < relax_bfgs_rmin && norm_move >= relax_bfgs_rmin)
     {
         // the history should be reset, we got trapped
         if (tr_min_hit)
@@ -338,7 +338,9 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
         {
             move[i] = -grad[i];
         }
-        trust_radius = relax_bfgs_rmin;
+        norm_move = dot_func(move.data(), move.data(), dim);
+        norm_move = std::sqrt(norm_move);
+        trust_radius = std::min(relax_bfgs_rmin, norm_move);
         tr_min_hit = true;
     }
     else
@@ -347,22 +349,4 @@ void BFGS_Basic::compute_trust_radius(std::ofstream &ofs, std::vector<double> &e
     }
 
     return;
-}
-
-double BFGS_Basic::check_move(const double &lat0, const double &pos, const double &pos_p)
-{
-    // this must be careful.
-    // unit is ucell.lat0.
-    assert(lat0 > 0.0);
-    const double direct_move = (pos - pos_p) / lat0;
-    double shortest_move = direct_move;
-    for (int cell = -1; cell <= 1; ++cell)
-    {
-        const double now_move = direct_move + cell;
-        if (std::abs(now_move) < std::abs(shortest_move))
-        {
-            shortest_move = now_move;
-        }
-    }
-    return shortest_move;
 }

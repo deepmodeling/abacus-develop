@@ -2,157 +2,13 @@
 
 #include "deepks_spre.h"
 
-#include "deepks_iterate.h"
-#include "source_base/constants.h"
-#include "source_base/libm/libm.h"
-#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
-#include "source_base/vector3.h"
-#include "source_io/module_parameter/parameter.h"
-#include "source_hamilt/module_hcontainer/atom_pair.h"
+#include "source_base/tool_title.h"
 
-/// this subroutine calculates the gradient of PDM wrt strain tensor:
-/// gdmepsl = d/d\epsilon_{ab} *
-///           sum_{mu,nu} rho_{mu,nu} <chi_mu|alpha_m><alpha_m'|chi_nu>
-template <typename TK>
-void DeePKS_domain::cal_gdmepsl(const int nks,
-                                const DeePKS_Param& deepks_param,
-                                const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                std::vector<hamilt::HContainer<double>*> phialpha,
-                                const hamilt::HContainer<double>* dmr,
-                                const UnitCell& ucell,
-                                const LCAO_Orbitals& orb,
-                                const Parallel_Orbitals& pv,
-                                const Grid_Driver& GridD,
-                                torch::Tensor& gdmepsl)
-{
-    ModuleBase::TITLE("DeePKS_domain", "cal_gdmepsl");
-    ModuleBase::timer::start("DeePKS_domain", "cal_gdmepsl");
-    // get DS_alpha_mu and S_nu_beta
-
-    int nrow = pv.para_2d().nrloc();
-    const int nm = 2 * deepks_param.lmaxd + 1;
-    // gdmepsl: dD/d\epsilon_{\alpha\beta}
-    // size: [6][tot_Inl][2l+1][2l+1]
-    gdmepsl = torch::zeros({6, deepks_param.inlmax, nm, nm}, torch::dtype(torch::kFloat64));
-    at::TensorAccessor<double, 4> accessor = gdmepsl.accessor<double, 4>();
-
-    DeePKS_domain::iterate_ad2(
-        ucell,
-        GridD,
-        orb,
-        false, // no trace_alpha
-        [&](const int iat,
-            const ModuleBase::Vector3<double>& tau0,
-            const int ibt1,
-            const ModuleBase::Vector3<double>& tau1,
-            const int start1,
-            const int nw1_tot,
-            ModuleBase::Vector3<int> dR1,
-            const int ibt2,
-            const ModuleBase::Vector3<double>& tau2,
-            const int start2,
-            const int nw2_tot,
-            ModuleBase::Vector3<int> dR2)
-        {
-            double r1[3] = {0, 0, 0};
-            double r2[3] = {0, 0, 0};
-            r1[0] = (tau1.x - tau0.x);
-            r1[1] = (tau1.y - tau0.y);
-            r1[2] = (tau1.z - tau0.z);
-            r2[0] = (tau2.x - tau0.x);
-            r2[1] = (tau2.y - tau0.y);
-            r2[2] = (tau2.z - tau0.z);
-            std::vector<int> row_indexes = pv.get_indexes_row(ibt1);
-            std::vector<int> col_indexes = pv.get_indexes_col(ibt2);
-            if (row_indexes.size() * col_indexes.size() == 0)
-            {
-                return; // to next loop
-            }
-
-            int dRx = 0;
-            int dRy = 0;
-            int dRz = 0;
-            if (std::is_same<TK, std::complex<double>>::value)
-            {
-                dRx = (dR2 - dR1).x;
-                dRy = (dR2 - dR1).y;
-                dRz = (dR2 - dR1).z;
-            }
-            ModuleBase::Vector3<double> dR(dRx, dRy, dRz);
-
-            const double* dm_current = dmr->find_matrix(ibt1, ibt2, dR.x, dR.y, dR.z)->get_pointer();
-
-            hamilt::BaseMatrix<double>* overlap_1 = phialpha[0]->find_matrix(iat, ibt1, dR1);
-            hamilt::BaseMatrix<double>* overlap_2 = phialpha[0]->find_matrix(iat, ibt2, dR2);
-            if (overlap_1 == nullptr || overlap_2 == nullptr)
-            {
-                return; // to next loop
-            }
-            std::vector<hamilt::BaseMatrix<double>*> grad_overlap_1(3);
-            std::vector<hamilt::BaseMatrix<double>*> grad_overlap_2(3);
-
-            assert(overlap_1->get_col_size() == overlap_2->get_col_size());
-
-            for (int i = 0; i < 3; ++i)
-            {
-                grad_overlap_1[i] = phialpha[i + 1]->find_matrix(iat, ibt1, dR1);
-                grad_overlap_2[i] = phialpha[i + 1]->find_matrix(iat, ibt2, dR2);
-            }
-
-            for (int iw1 = 0; iw1 < row_indexes.size(); ++iw1)
-            {
-                for (int iw2 = 0; iw2 < col_indexes.size(); ++iw2)
-                {
-                    int ib = 0;
-                    for (int L0 = 0; L0 <= orb.Alpha[0].getLmax(); ++L0)
-                    {
-                        for (int N0 = 0; N0 < orb.Alpha[0].getNchi(L0); ++N0)
-                        {
-                            const int inl = deepks_param.inl_index[ucell.iat2it[iat]](ucell.iat2ia[iat], L0, N0);
-                            const int nm = 2 * L0 + 1;
-                            for (int m1 = 0; m1 < nm; ++m1)
-                            {
-                                for (int m2 = 0; m2 < nm; ++m2)
-                                {
-                                    int mm = 0;
-                                    for (int ipol = 0; ipol < 3; ipol++)
-                                    {
-                                        for (int jpol = ipol; jpol < 3; jpol++)
-                                        {
-                                            accessor[mm][inl][m2][m1] +=
-                                                ucell.lat0 * *dm_current *
-                                                (grad_overlap_2[ipol]->get_value(col_indexes[iw2], ib + m2) *
-                                                    overlap_1->get_value(row_indexes[iw1], ib + m1) * r2[jpol]);
-                                            accessor[mm][inl][m2][m1] +=
-                                                ucell.lat0 * *dm_current *
-                                                (overlap_2->get_value(col_indexes[iw2], ib + m1) *
-                                                    grad_overlap_1[ipol]->get_value(row_indexes[iw1], ib + m2) *
-                                                    r1[jpol]);
-                                            mm++;
-                                        }
-                                    }
-                                }
-                            }
-                            ib += nm;
-                        }
-                    }
-                    assert(ib == overlap_1->get_col_size());
-                    dm_current++;
-                } // iw2
-            }     // iw1
-        }
-    );
-
-#ifdef __MPI
-    Parallel_Reduce::reduce_all(gdmepsl.data_ptr<double>(), 6 * deepks_param.inlmax * nm * nm);
-#endif
-    ModuleBase::timer::end("DeePKS_domain", "cal_gdmepsl");
-    return;
-}
+#include <cassert>
 
 // calculates stress of descriptors from gradient of projected density matrices
-// gv_epsl:d(d)/d\epsilon_{\alpha\beta}, [natom][6][des_per_atom]
+// gv_epsl:d(d)/d\epsilon_{\alpha\beta}, [6][natom][des_per_atom]
 void DeePKS_domain::cal_gvepsl(const int nat,
                                const DeePKS_Param& deepks_param,
                                const std::vector<torch::Tensor>& gevdm,
@@ -164,7 +20,6 @@ void DeePKS_domain::cal_gvepsl(const int nat,
     ModuleBase::timer::start("DeePKS_domain", "cal_gvepsl");
     // dD/d\epsilon_{\alpha\beta}, tensor vector form of gdmepsl
     std::vector<torch::Tensor> gdmepsl_vector;
-    at::TensorAccessor<double, 4> accessor = gdmepsl.accessor<double, 4>();
     if (rank == 0)
     {
         // make gdmepsl as tensor
@@ -201,28 +56,6 @@ void DeePKS_domain::cal_gvepsl(const int nat,
     return;
 }
 
-template void DeePKS_domain::cal_gdmepsl<double>(const int nks,
-                                                 const DeePKS_Param& deepks_param,
-                                                 const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                                 std::vector<hamilt::HContainer<double>*> phialpha,
-                                                 const hamilt::HContainer<double>* dmr,
-                                                 const UnitCell& ucell,
-                                                 const LCAO_Orbitals& orb,
-                                                 const Parallel_Orbitals& pv,
-                                                 const Grid_Driver& GridD,
-                                                 torch::Tensor& gdmepsl);
-
-template void DeePKS_domain::cal_gdmepsl<std::complex<double>>(const int nks,
-                                                               const DeePKS_Param& deepks_param,
-                                                               const std::vector<ModuleBase::Vector3<double>>& kvec_d,
-                                                               std::vector<hamilt::HContainer<double>*> phialpha,
-                                                               const hamilt::HContainer<double>* dmr,
-                                                               const UnitCell& ucell,
-                                                               const LCAO_Orbitals& orb,
-                                                               const Parallel_Orbitals& pv,
-                                                               const Grid_Driver& GridD,
-                                                               torch::Tensor& gdmepsl);
-
 // For deepks_grad: generate the stress metric A^T A with A = flat(gvepsl).
 void DeePKS_domain::cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor &gvepsl_square)
 {
@@ -239,54 +72,5 @@ void DeePKS_domain::cal_gvepsl_square(const torch::Tensor &gvepsl, torch::Tensor
 
     ModuleBase::timer::end("DeePKS_domain", "cal_gvepsl_square");
 }
-
-template <typename TK>
-torch::Tensor DeePKS_domain::cal_stress_precalc(
-    const int nks,
-    const UnitCell &ucell,
-    const LCAO_Orbitals &orb,
-    const Parallel_Orbitals &pv,
-    const Grid_Driver &grid,
-    const std::vector<ModuleBase::Vector3<double>> &kvec_d,
-    const DeePKS_Param &param,
-    const std::vector<hamilt::HContainer<double> *> &phialpha,
-    const hamilt::HContainer<double> *dmr,
-    const std::vector<torch::Tensor> &gevdm,
-    torch::Tensor &gdmepsl,
-    const int rank)
-{
-    torch::Tensor gvepsl;
-    cal_gdmepsl<TK>(nks, param, kvec_d, phialpha, dmr, ucell, orb, pv, grid, gdmepsl);
-    cal_gvepsl(ucell.nat, param, gevdm, gdmepsl, gvepsl, rank);
-    return gvepsl;
-}
-
-template torch::Tensor DeePKS_domain::cal_stress_precalc<double>(
-    const int,
-    const UnitCell &,
-    const LCAO_Orbitals &,
-    const Parallel_Orbitals &,
-    const Grid_Driver &,
-    const std::vector<ModuleBase::Vector3<double>> &,
-    const DeePKS_Param &,
-    const std::vector<hamilt::HContainer<double> *> &,
-    const hamilt::HContainer<double> *,
-    const std::vector<torch::Tensor> &,
-    torch::Tensor &,
-    const int);
-
-template torch::Tensor DeePKS_domain::cal_stress_precalc<std::complex<double>>(
-    const int,
-    const UnitCell &,
-    const LCAO_Orbitals &,
-    const Parallel_Orbitals &,
-    const Grid_Driver &,
-    const std::vector<ModuleBase::Vector3<double>> &,
-    const DeePKS_Param &,
-    const std::vector<hamilt::HContainer<double> *> &,
-    const hamilt::HContainer<double> *,
-    const std::vector<torch::Tensor> &,
-    torch::Tensor &,
-    const int);
 
 #endif

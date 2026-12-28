@@ -116,6 +116,17 @@ class SharedRadialTablesTest : public testing::Test
         return result;
     }
 
+    static std::vector<ModuleBase::Vector3<double>> partition_positions(const double cutoff)
+    {
+        std::vector<ModuleBase::Vector3<double>> points = positions(cutoff);
+        // Probe half a mesh step past each eight-row boundary.
+        for (double r = 0.01; r < cutoff; r += 0.16)
+        {
+            points.emplace_back(0.6 * r, 0.8 * r, 0.0);
+        }
+        return points;
+    }
+
     static void compare(const double actual, const double expected)
     {
         const double tolerance = 2e-11 * (1.0 + std::abs(expected));

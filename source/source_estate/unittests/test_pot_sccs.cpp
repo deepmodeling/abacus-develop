@@ -150,6 +150,77 @@ TEST_F(PotSccsTest, IndependentInstancesAndSpinChannels)
     }
 }
 
+TEST_F(PotSccsTest, WideSlabCorrectionIsInvariantToAtomOrder)
+{
+    UnitCell cell;
+    Atom atom;
+    cell.lat0 = length;
+    cell.latvec = basis.latvec;
+    cell.tpiba = tpiba;
+    cell.omega = basis.omega;
+    cell.ntype = 1;
+    cell.nat = 3;
+    cell.atoms = &atom;
+    atom.na = cell.nat;
+    atom.mass = 1.0;
+    atom.ncpp.zv = 1.0;
+    // The same 6-Bohr span and cyclic permutation as in the ordinary PCC test.
+    const std::vector<ModuleBase::Vector3<double>> positions = {
+        {0.45, 0.45, 0.0}, {0.45, 0.45, 0.3}, {0.45, 0.45, 0.6}};
+    const int original_to_permuted[] = {2, 0, 1};
+    atom.tau = positions;
+
+    const double mean_density = 3.0 / basis.omega;
+    std::vector<double> density(basis.nrxx);
+    for (int ir = 0; ir < basis.nrxx; ++ir)
+    {
+        const int iz = basis.startz_current + ir % basis.nplane;
+        const double angle = ModuleBase::TWO_PI * iz / basis.nz;
+        density[ir] = mean_density * (1.0 + 0.1 * std::sin(angle));
+    }
+    double* channels[] = {density.data()};
+    Charge charge;
+    charge.nspin = 1;
+    charge.rho = channels;
+
+    Input_para input;
+    input.assume_isolated = "pcc_2d";
+    input.pcc_2d_axis = 2;
+    input.sccs_epsilon = 5.0;
+    input.sccs_tol_rms = 1e-13;
+    input.sccs_tol_max = 1e-12;
+    ModuleSccs::SccsConfig config;
+    ModuleSccs::PolarizationSolverParameters solver;
+    elecstate::sccs_cfg_input(input, config, solver);
+
+    elecstate::PotSccs original(&basis, config, solver, 3.0, no_resume);
+    ModuleBase::matrix original_potential(1, basis.nrxx);
+    original.cal_v_eff(&charge, &cell, original_potential);
+    ModuleBase::matrix original_force(cell.nat, 3);
+    original.add_sol_force(cell, original_force);
+
+    atom.tau = {positions[1], positions[2], positions[0]};
+    elecstate::PotSccs permuted(&basis, config, solver, 3.0, no_resume);
+    ModuleBase::matrix permuted_potential(1, basis.nrxx);
+    permuted.cal_v_eff(&charge, &cell, permuted_potential);
+    ModuleBase::matrix permuted_force(cell.nat, 3);
+    permuted.add_sol_force(cell, permuted_force);
+
+    const double original_energy = original.get_energy();
+    const double permuted_energy = permuted.get_energy();
+    EXPECT_NEAR(original_energy, permuted_energy, 1e-10);
+    for (int ion = 0; ion < cell.nat; ++ion)
+    {
+        const int mapped_ion = original_to_permuted[ion];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const double original_component = original_force(ion, axis);
+            const double permuted_component = permuted_force(mapped_ion, axis);
+            EXPECT_NEAR(original_component, permuted_component, 1e-10);
+        }
+    }
+}
+
 TEST_F(PotSccsTest, InputMapsOntoSccsConfig)
 {
     // The custom defaults follow Environ environ_type input:

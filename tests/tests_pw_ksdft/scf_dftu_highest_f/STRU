@@ -1,0 +1,26 @@
+ATOMIC_SPECIES
+Fe 55.845 Fe_ONCV_PBE-1.0.upf
+Ni 58.693 Ni_ONCV_PBE-1.0.upf
+
+NUMERICAL_ORBITAL
+Fe_gga_6au_100Ry_4s2p2d1f.orb
+Ni_gga_9au_100Ry_4s2p2d1f.orb
+
+LATTICE_CONSTANT
+5.5
+
+LATTICE_VECTORS
+1 0 0
+0 1 0
+0 0 1
+
+ATOMIC_POSITIONS
+Direct
+Fe
+0.0
+1
+0.0 0.0 0.0 mag 0.2
+Ni
+0.0
+1
+0.5 0.5 0.5 mag 1.0

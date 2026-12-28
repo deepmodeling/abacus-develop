@@ -1,8 +1,12 @@
 #include "cell_geometry.h"
 
 #include "source_base/matrix3.h"
+#include "source_base/tool_quit.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <mutex>
 
 namespace unitcell
 {
@@ -57,26 +61,6 @@ ModuleBase::Vector3<double> relative_position(const ModuleBase::Vector3<double>&
     return relative;
 }
 
-ModuleBase::Vector3<double> weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                                            const std::vector<double>& weights,
-                                            const OrthogonalCell& cell)
-{
-    OrthogonalCell reference = cell;
-    reference.origin = positions.front();
-    double total_weight = 0.0;
-    ModuleBase::Vector3<double> weighted_displacement;
-    for (std::size_t index = 0; index < positions.size(); ++index)
-    {
-        const ModuleBase::Vector3<double> displacement = relative_position(positions[index], reference);
-        weighted_displacement += displacement * weights[index];
-        total_weight += weights[index];
-    }
-    const ModuleBase::Vector3<double> mean_displacement = weighted_displacement / total_weight;
-    const ModuleBase::Vector3<double> unwrapped_center = positions.front() + mean_displacement;
-    const ModuleBase::Vector3<double> wrapped_center = relative_position(unwrapped_center, cell);
-    return cell.origin + wrapped_center;
-}
-
 bool make_slab_cell(const ModuleBase::Matrix3& lattice,
                     const double lattice_scale,
                     const int open_axis,
@@ -114,24 +98,76 @@ double relative_coordinate(const ModuleBase::Vector3<double>& position, const Sl
     return displacement - cell.length * image;
 }
 
-double weighted_center(const std::vector<ModuleBase::Vector3<double>>& positions,
-                       const std::vector<double>& weights,
-                       const SlabCell& cell)
+namespace
 {
-    SlabCell reference = cell;
-    reference.origin = positions.front() * cell.normal;
-    double total_weight = 0.0;
-    double weighted_displacement = 0.0;
-    for (std::size_t index = 0; index < positions.size(); ++index)
+double center_on_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
+                      const ModuleBase::Vector3<double>& axis,
+                      const double length)
+{
+    std::vector<double> coordinates;
+    coordinates.reserve(positions.size());
+    for (const ModuleBase::Vector3<double>& position : positions)
     {
-        const double displacement = relative_coordinate(positions[index], reference);
-        weighted_displacement += weights[index] * displacement;
-        total_weight += weights[index];
+        const double projection = position * axis;
+        const double image = projection / length;
+        const double wrapped = projection - length * std::floor(image);
+        coordinates.push_back(wrapped);
     }
-    const double unwrapped = reference.origin + weighted_displacement / total_weight;
-    const double image_coordinate = unwrapped / cell.length;
-    const double image = std::floor(image_coordinate);
-    return unwrapped - image * cell.length;
+    std::sort(coordinates.begin(), coordinates.end());
+
+    // Include the gap across the periodic boundary. The first coordinate
+    // after the selected gap starts the continuous ionic span.
+    std::size_t first = 0;
+    double largest_gap = length - (coordinates.back() - coordinates.front());
+    double second_gap = 0.0;
+    for (std::size_t index = 1; index < coordinates.size(); ++index)
+    {
+        const double gap = coordinates[index] - coordinates[index - 1];
+        if (gap > largest_gap)
+        {
+            second_gap = largest_gap;
+            largest_gap = gap;
+            first = index;
+        }
+        else if (gap > second_gap)
+        {
+            second_gap = gap;
+        }
+    }
+
+    // Allow for roundoff in the projections and interval endpoints.
+    const double tolerance = 16.0 * std::numeric_limits<double>::epsilon() * length;
+    if (largest_gap - second_gap <= tolerance)
+    {
+        static std::once_flag gap_warning;
+        std::call_once(gap_warning, []() {
+            ModuleBase::WARNING("PCC", "Several periodic ionic gaps have the same width within roundoff. "
+                                       "The selected fold plane may depend on the cell origin. Check the vacuum size.");
+        });
+    }
+
+    // The midpoint of the occupied span is half a period from the gap midpoint.
+    const double center = coordinates[first] + 0.5 * (length - largest_gap);
+    const double image = center / length;
+    return center - length * std::floor(image);
+}
+} // namespace
+
+void set_mol_center(const std::vector<ModuleBase::Vector3<double>>& positions, OrthogonalCell& cell)
+{
+    ModuleBase::Vector3<double> center;
+    for (int index = 0; index < 3; ++index)
+    {
+        const ModuleBase::Vector3<double>& axis = cell.axes[index];
+        const double projection = center_on_axis(positions, axis, cell.lengths[index]);
+        center += axis * projection;
+    }
+    cell.origin = center;
+}
+
+void set_slab_center(const std::vector<ModuleBase::Vector3<double>>& positions, SlabCell& cell)
+{
+    cell.origin = center_on_axis(positions, cell.normal, cell.length);
 }
 
 } // namespace unitcell

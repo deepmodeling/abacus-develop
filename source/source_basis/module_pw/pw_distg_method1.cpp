@@ -1,6 +1,9 @@
 #include "pw_basis.h"
-#include "source_base/mymath.h"
+#include "source_base/module_math/math_sort.h"
 #include "source_base/global_function.h"
+
+#include <cstddef>
+#include <vector>
 
 
 namespace ModulePW
@@ -136,10 +139,14 @@ void PW_Basis::collect_st(
     int* st_length                                  // number of planewaves in stick, stored in 1d array with this->nstot elements.
 )
 {
-    int *temp_st_i = new int[this->nstot];                      // x or x + fftnx (if x < 0) of stick.
-    int *temp_st_j = new int[this->nstot];                      // y or y + fftny (if y < 0) of stick.
-    double *temp_st_length = new double[this->nstot];           // length of sticks.
-    ModuleBase::GlobalFunc::ZEROS(temp_st_length, this->nstot);
+    if (this->nstot <= 0)
+    {
+        return;
+    }
+    const std::size_t stick_count = static_cast<std::size_t>(this->nstot);
+    std::vector<int> temp_st_i(stick_count, 0);          // x or x + fftnx (if x < 0) of stick.
+    std::vector<int> temp_st_j(stick_count, 0);          // y or y + fftny (if y < 0) of stick.
+    std::vector<double> temp_st_length(stick_count, 0.); // length of sticks.
 
     ModuleBase::Vector3<double> f;
     int is = 0; // index of stick.
@@ -210,40 +217,31 @@ void PW_Basis::collect_st(
 
                 if (find_stick)
                 {
-                    temp_st_i[is] = x;
-                    temp_st_j[is] = y;
-                    temp_st_length[is] = static_cast<double>(st_length2D[index]);
+                    const std::size_t stick_pos = static_cast<std::size_t>(is);
+                    temp_st_i[stick_pos] = x;
+                    temp_st_j[stick_pos] = y;
+                    temp_st_length[stick_pos] = static_cast<double>(st_length2D[index]);
                     ++is;
                 }
             }
         }
     }
     assert(is == this->nstot);
-    // std::cout<<"collect sticks done\n";
 
     // As we will distribute the longest sticks preferentially in Step(3), we rearrange st_* in the order of length decreasing.
+    std::vector<int> st_sorted_index(stick_count, 0); // indices in the order of length increasing.
+    ModuleBase::heapsort(this->nstot, temp_st_length.data(), st_sorted_index.data());
 
-    int *st_sorted_index = new int[this->nstot]; // indexs in the order of length increasing.
-    st_sorted_index[0] = 0;
-    ModuleBase::heapsort(this->nstot, temp_st_length, st_sorted_index); // sort st_* in the order of length increasing.
-
-    int index = 0;  // indexs in the order of length decreasing.
+    int index = 0; // indices in the order of length decreasing.
     for (int istot = 0; istot < this->nstot; ++istot)
     {
+        const std::size_t pos = static_cast<std::size_t>(istot);
+        const std::size_t orig_pos = static_cast<std::size_t>(st_sorted_index[pos]);
         index = (this->nstot - 1) - istot;
-        st_length[index] = static_cast<int>(temp_st_length[istot]);
-        st_i[index] = temp_st_i[st_sorted_index[istot]];
-        st_j[index] = temp_st_j[st_sorted_index[istot]];
+        st_length[index] = static_cast<int>(temp_st_length[pos]);
+        st_i[index] = temp_st_i[orig_pos];
+        st_j[index] = temp_st_j[orig_pos];
     }
-    // std::cout << "st_length    ";
-    // for (int is = 0; is < this->nstot; ++is) std::cout << st_length[is] << std::setw(4);
-    // std::cout << "\n";
-
-    delete[] temp_st_i;
-    delete[] temp_st_j;
-    delete[] temp_st_length;
-    delete[] st_sorted_index;
-    return;
 }
 
 

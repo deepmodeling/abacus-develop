@@ -26,37 +26,23 @@ void DeePKS_domain::cal_gevdm(const int nat,
     ModuleBase::TITLE("DeePKS_domain", "cal_gevdm");
     ModuleBase::timer::start("DeePKS_domain", "cal_gevdm");
     const ModuleBase::OmpThreadGuard thread_guard;
-    // cal gevdm(d(EigenValue(D))/dD)
-    int nlmax = deepks_param.inlmax / nat;
+    const torch::NoGradGuard no_grad;
+    const int nlmax = deepks_param.inlmax / nat;
     for (int nl = 0; nl < nlmax; ++nl)
     {
-        std::vector<torch::Tensor> avmmv;
+        std::vector<torch::Tensor> blocks;
+        blocks.reserve(nat);
         for (int iat = 0; iat < nat; ++iat)
         {
-            int inl = iat * nlmax + nl;
-            int nm = 2 * deepks_param.inl2l[inl] + 1;
-            // repeat each block for nm times in an additional dimension
-            torch::Tensor tmp_x = pdm[inl].reshape({nm, nm}).unsqueeze(0).repeat({nm, 1, 1});
-            // torch::Tensor tmp_y = std::get<0>(torch::symeig(tmp_x, true));
-            torch::Tensor tmp_y = std::get<0>(torch::linalg_eigh(tmp_x, "U"));
-            torch::Tensor tmp_yshell = torch::eye(nm, torch::TensorOptions().dtype(torch::kFloat64));
-            std::vector<torch::Tensor> tmp_rpt; // repeated-pdm-tensor (x)
-            std::vector<torch::Tensor> tmp_rdt; // repeated-d-tensor (y)
-            std::vector<torch::Tensor> tmp_gst; // gvx-shell
-            tmp_rpt.push_back(tmp_x);
-            tmp_rdt.push_back(tmp_y);
-            tmp_gst.push_back(tmp_yshell);
-            std::vector<torch::Tensor> tmp_res;
-            tmp_res = torch::autograd::grad(tmp_rdt,
-                                            tmp_rpt,
-                                            tmp_gst,
-                                            false,
-                                            false,
-                                            /*allow_unused*/ true); // nm(v)**nm*nm
-            avmmv.push_back(tmp_res[0]);
+            const int inl = iat * nlmax + nl;
+            blocks.push_back(pdm[inl]);
         }
-        torch::Tensor avmm = torch::stack(avmmv, 0); // nat*nv**nm*nm
-        gevdm.push_back(avmm);
+        // d(lambda_v)/dD_mn = U_mv U_nv for the eigenbasis selected by eigh.
+        const int nm = 2 * deepks_param.inl2l[nl] + 1;
+        const torch::Tensor batch = torch::stack(blocks).reshape({nat, nm, nm});
+        const torch::Tensor eigenvectors = std::get<1>(torch::linalg_eigh(batch, "U")).transpose(1, 2);
+        const torch::Tensor jacobian = eigenvectors.unsqueeze(-1) * eigenvectors.unsqueeze(-2);
+        gevdm.push_back(jacobian.contiguous());
     }
     assert(gevdm.size() == nlmax);
     ModuleBase::timer::end("DeePKS_domain", "cal_gevdm");

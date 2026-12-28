@@ -6,7 +6,9 @@
 #include "source_base/ylm.h"
 #include "source_basis/module_nao/real_gaunt_table.h"
 
+#include <algorithm>
 #include <memory>
+#include <vector>
 
 void TwoCenterBundle::build_orb(int ntype, const std::string* file_orb0, const std::string& orbital_dir)
 {

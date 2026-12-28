@@ -24,37 +24,23 @@ namespace ModuleDFPT
 
 class DFPT_KQ_Basis;
 
-/**
- * @brief First-order exchange-correlation kernel contract (C6).
- *
- * Production adapters live at the esolver wiring layer (C7): the complex
- * q-shifted density amplitude drho_r is split into Re/Im parts, fed
- * through the real-space finite-difference kernel (elecstate::PotXC_FDM,
- * delta V_xc = V_xc[rho0 + drho] - V_xc[rho0]) and recombined - linear
- * superposition is exact up to O(|drho|^2). module_dfpt itself never
- * includes pot_xc_fdm.h (minimal header dependencies), mirroring the
- * DFPT_Stern::LinearOperator injection convention.
- */
+/// First-order XC potential induced by a complex density response.
+/// The solver supplies either an analytic kernel or a finite-difference adapter.
 class XC_First_Order
 {
   public:
     virtual ~XC_First_Order() = default;
 
-    /// Optional per-q context before the first apply of a new phonon q
-    /// (cartesian, ucell::G units). Analytic GGA kernels need the phonon q
-    /// so the gradient operator acts as i(G + q) on the physical carrier;
-    /// amplitude-grid implementations ignore it (their gradient of the
-    /// carrier-free amplitude is only exact at q = 0). Const like apply:
-    /// the kernel is held as pointer-to-const by the solver, and context
-    /// injection between solves is the sanctioned state change.
+    /// Set q in Cartesian reciprocal coordinates before computing the
+    /// response. Analytic GGA derivatives use i(G + q) on the Bloch field.
     virtual void set_context(const ModuleBase::Vector3<double> &q_cart) const { (void)q_cart; }
 
-    /// dvxc_r(r) = delta V_xc[drho_r](r), complex q-shifted amplitude on
-    /// the shared real-space grid. Implementations must not resize or
-    /// alias drho_r; dvxc_r is resized to drho_r.size() and fully
-    /// overwritten.
-    virtual void apply(
-        const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const = 0;
+    /// Compute delta V_xc on the shared real-space grid. The response
+    /// basis selects the Fourier components used for response gradients.
+    /// The output is overwritten and must not alias the input.
+    virtual void compute_dvxc(
+        const ModulePW::PW_Basis &response_basis, const std::vector<std::complex<double>> &drho_r,
+        std::vector<std::complex<double>> &dvxc_r) const = 0;
 };
 
 /**

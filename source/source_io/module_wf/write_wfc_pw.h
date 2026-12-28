@@ -10,7 +10,10 @@ namespace ModuleIO
 // istep is the filename sentinel: -1 keeps the ionic step out of the file
 // name. append_step is the real output step that decides whether the fixed
 // file is appended (a new frame per step) or truncated; pass -1 for a
-// single-point write that always truncates.
+// single-point write that always truncates. band_group is the 1-based band
+// group embedded as b{band_group}; pass 0 to omit it. property_tag
+// distinguishes several dumps of the same property in one run; pass an empty
+// string to keep the plain wavefunction file name.
 void write_wfc_pw(
         const int istep,
         const int iter,
@@ -30,7 +33,9 @@ void write_wfc_pw(
         const psi::Psi<std::complex<double>>& psi,
         const K_Vectors& kv,
         const ModulePW::PW_Basis_K* wfcpw,
-        std::ofstream &ofs_running);
+        std::ofstream &ofs_running,
+        const std::string& property_tag,
+        const int band_group);
 
 }
 

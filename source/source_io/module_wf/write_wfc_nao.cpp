@@ -111,10 +111,8 @@ void wfc_nao_write2file(const std::string& name,
             ofs << ekb(ik, i);
             ofs << wg(ik, i);
 
-            for (int j = 0; j < nlocal; j++)
-            {
-                ofs << ctot[i * nlocal + j];
-            }
+            // Binstream flushes on every call, so write the whole band at once.
+            ofs.write(ctot + i * nlocal, nlocal);
         }
         ofs.close();
     }
@@ -212,10 +210,8 @@ void wfc_nao_write2file_complex(const std::string& name,
             ofs << ekb(ik, i);
             ofs << wg(ik, i);
 
-            for (int j = 0; j < nlocal; j++)
-            {
-                ofs << ctot[i * nlocal + j].real() << ctot[i * nlocal + j].imag();
-            }
+            // Binstream flushes on every call, so write the whole band at once.
+            ofs.write(ctot + i * nlocal, nlocal);
         }
         ofs.close();
     }
@@ -353,8 +349,16 @@ void write_wfc_nao(const int out_type,
             // The mode-2 PSI/ subdirectory is created lazily at write time;
             // otherwise this is a no-op on the existing output directory.
             ModuleBase::ensure_directory(wfc_dir);
-            std::string fn = filename_output(wfc_dir,"wf","nao",ik,ik2iktot,nspin,nkstot,
-              out_type,out_app_flag,gamma_only,istep);
+            // The wavefunction file holds every band and both components, so the
+            // optional blocks are switched off explicitly.
+            const int band = 0;
+            const std::string component = "";
+            const int band_group = 0;
+            const std::string variant = "";
+            const int spin = 0;
+            std::string fn = filename_output(wfc_dir, "wf", "nao", ik, ik2iktot, nspin, nkstot,
+                                             out_type, out_app_flag, gamma_only, istep, -1,
+                                             band, component, band_group, variant, spin);
 
             bool append_flag = (istep > 0 && out_app_flag == 1);
             // spin channel of the current k-point and the per-frame

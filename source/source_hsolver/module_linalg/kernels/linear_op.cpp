@@ -144,10 +144,9 @@ void linear_op<T, Device>::gather(int ld, int dim, int nvec, int slots, int stri
         {
             const std::int64_t source_offset = slot_offset + static_cast<std::int64_t>(map[band]) * ld;
             const std::int64_t destination_offset = slot_offset + static_cast<std::int64_t>(band) * ld;
-            for (int i = 0; i < dim; ++i)
-            {
-                out[destination_offset + i] = in[source_offset + i];
-            }
+            const T* source = in + source_offset;
+            T* destination = out + destination_offset;
+            std::copy_n(source, dim, destination);
         }
     }
 }

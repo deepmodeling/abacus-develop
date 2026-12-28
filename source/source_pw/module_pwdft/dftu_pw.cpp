@@ -1,6 +1,7 @@
 #include "source_pw/module_pwdft/dftu_pw.h"
 
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_pw/module_proj/onsite_proj.h"
@@ -48,6 +49,11 @@ void accumulate_occ_one_k(
             }
             const int m_begin = target_l * target_l;
             const int tlp1 = 2 * target_l + 1;
+            // A global buffer bound cannot detect reads into the next atom.
+            if (target_l < 0 || m_begin + tlp1 > nh)
+            {
+                ModuleBase::WARNING_QUIT("DFT+U", "Hubbard shell exceeds the atom's onsite projector block.");
+            }
             if (nspin == 4)
             {
                 pw::accumulate_occ_spinor(
@@ -81,11 +87,6 @@ void cal_occ_pw(
     double &energy_u)
 {
     ModuleBase::timer::start("Plus_U_Base", "cal_occ_pw");
-    occmat.copy_to_save(cell, l_channel);
-    if (occ_mixer != nullptr)
-    {
-        occ_mixer->begin_iter(occmat);
-    }
     occmat.zero(cell, l_channel);
 
     if (device == "cpu")
@@ -106,7 +107,18 @@ void cal_occ_pw(
     if (occ_mixer != nullptr && p_chgmix != nullptr)
     {
         occ_mixer->collect(occmat);
-        p_chgmix->mix_uom(occ_mixer->uom(), occ_mixer->uom_save());
+        Base_Mixing::Mixing_Data& history = p_chgmix->get_uom_mdata();
+        if (p_chgmix->has_fresh_coefficients(history))
+        {
+            occ_mixer->mix(p_chgmix->get_mixing(), history);
+        }
+        else if (!p_chgmix->has_equal_history(history))
+        {
+            ModuleBase::WARNING(
+                "OccMatMixer::mix",
+                "Charge and occupation mixing histories are out of sync. "
+                "Occupation mixing is skipped until the next mixing reset.");
+        }
         occ_mixer->write_back(occmat);
     }
 

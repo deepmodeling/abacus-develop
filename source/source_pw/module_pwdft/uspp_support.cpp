@@ -30,7 +30,7 @@ void validate_uspp_support(
     // smooth pw_rho while LIP/pchg callers pass dense pw_rhod (see the TODO in
     // chg_symm.cpp); (2) that charge init/extrapolation and the smooth/dense
     // mixing paths are correct for LCAO; (3) the ndx/ndy/ndz input path in
-    // read_inp_sys.cpp lacks the LCAO guard that the ecutrho/ecutwfc path has.
+    // read_input_sys.cpp lacks the LCAO guard that the ecutrho/ecutwfc path has.
     if (basis_type != "pw")
     {
         violations.push_back("basis_type=" + basis_type + " (only pw is supported)");

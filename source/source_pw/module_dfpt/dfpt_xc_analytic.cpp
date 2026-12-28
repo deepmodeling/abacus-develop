@@ -29,15 +29,15 @@ XC_First_Order_Analytic::XC_First_Order_Analytic(
     const std::vector<int> &func_id,
     const int func_type,
     const std::vector<double> &rho0_r,
-    ModulePW::PW_Basis *pw_rho)
-    : func_type_(func_type), func_id_(func_id), pw_rho_(pw_rho)
+    ModulePW::PW_Basis *ground_basis)
+    : func_type_(func_type), func_id_(func_id), ground_basis_(ground_basis)
 {
     ModuleBase::TITLE("XC_First_Order_Analytic", "XC_First_Order_Analytic");
     if (func_type != 1 && func_type != 2)
     {
         ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "only LDA (1) and GGA (2) kernels are supported");
     }
-    if (func_id_.empty() || pw_rho_ == nullptr || static_cast<int>(rho0_r.size()) != pw_rho_->nrxx)
+    if (func_id_.empty() || ground_basis_ == nullptr || static_cast<int>(rho0_r.size()) != ground_basis_->nrxx)
     {
         ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "invalid func_id / basis / rho0 size");
     }
@@ -49,10 +49,10 @@ XC_First_Order_Analytic::XC_First_Order_Analytic(
     const std::vector<int> &func_id,
     const int func_type,
     const std::vector<double> &rho0_r,
-    ModulePW::PW_Basis *pw_rho,
+    ModulePW::PW_Basis *ground_basis,
     const std::vector<std::vector<double>> &ext_params_per_func,
     const std::vector<double> &weights)
-    : XC_First_Order_Analytic(func_id, func_type, rho0_r, pw_rho)
+    : XC_First_Order_Analytic(func_id, func_type, rho0_r, ground_basis)
 {
     // delegating ctor already built the default kernel fields; the
     // configured factors require rebuilding them with the parameters
@@ -75,10 +75,10 @@ void XC_First_Order_Analytic::set_context(const ModuleBase::Vector3<double> &q_c
 
 void XC_First_Order_Analytic::init_gradient_(const std::vector<double> &rho0_r)
 {
-    const int nrxx = pw_rho_->nrxx;
-    const int npw = pw_rho_->npw;
+    const int nrxx = ground_basis_->nrxx;
+    const int npw = ground_basis_->npw;
     std::vector<std::complex<double>> rho0_g(npw);
-    pw_rho_->real2recip(rho0_r.data(), rho0_g.data());
+    ground_basis_->real2recip(rho0_r.data(), rho0_g.data());
     grho_.assign(3, std::vector<double>(nrxx, 0.0));
     std::vector<std::complex<double>> g_g(npw);
     for (int ipol = 0; ipol < 3; ++ipol)
@@ -87,11 +87,11 @@ void XC_First_Order_Analytic::init_gradient_(const std::vector<double> &rho0_r)
         {
             // pw gcar is dimensionless (2 pi not folded in): the physical
             // wavevector is tpiba * gcar, in 1/lat0
-            const double g = pw_rho_->tpiba * pw_rho_->gcar[ig][ipol];
+            const double g = ground_basis_->tpiba * ground_basis_->gcar[ig][ipol];
             g_g[ig] = std::complex<double>(0.0, g) * rho0_g[ig];
         }
         std::vector<std::complex<double>> g_r(nrxx);
-        pw_rho_->recip2real(g_g.data(), g_r.data());
+        ground_basis_->recip2real(g_g.data(), g_r.data());
         for (int ir = 0; ir < nrxx; ++ir)
         {
             grho_[ipol][ir] = g_r[ir].real();
@@ -101,7 +101,7 @@ void XC_First_Order_Analytic::init_gradient_(const std::vector<double> &rho0_r)
 
 void XC_First_Order_Analytic::init_kernel_fields_(const std::vector<double> &rho0_r)
 {
-    const int nrxx = pw_rho_->nrxx;
+    const int nrxx = ground_basis_->nrxx;
     k_rr_.assign(nrxx, 0.0);
     k_sr_.assign(nrxx, 0.0);
     k_ss_.assign(nrxx, 0.0);
@@ -204,11 +204,20 @@ void XC_First_Order_Analytic::init_kernel_fields_(const std::vector<double> &rho
     }
 }
 
-void XC_First_Order_Analytic::apply(
-    const std::vector<std::complex<double>> &drho_r, std::vector<std::complex<double>> &dvxc_r) const
+void XC_First_Order_Analytic::compute_dvxc(
+    const ModulePW::PW_Basis &response_basis, const std::vector<std::complex<double>> &drho_r,
+    std::vector<std::complex<double>> &dvxc_r) const
 {
-    const int nrxx = pw_rho_->nrxx;
-    const int npw = pw_rho_->npw;
+    // At finite q the response basis can span the complete FFT box
+    // while ground_basis_ still represents the original density sphere.
+    // They share the grid indexing the cached kernel fields.
+    if (response_basis.nx != ground_basis_->nx || response_basis.ny != ground_basis_->ny ||
+        response_basis.nz != ground_basis_->nz || response_basis.nrxx != ground_basis_->nrxx)
+    {
+        ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "response basis must share the GS real-space grid");
+    }
+    const int nrxx = response_basis.nrxx;
+    const int npw = response_basis.npw;
     if (static_cast<int>(drho_r.size()) != nrxx)
     {
         ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "drho_r is not on the rho grid");
@@ -229,7 +238,7 @@ void XC_First_Order_Analytic::apply(
     const double qy = q_set_ ? q_cart_.y : 0.0;
     const double qz = q_set_ ? q_cart_.z : 0.0;
     std::vector<std::complex<double>> a_g(npw);
-    pw_rho_->real2recip(drho_r.data(), a_g.data());
+    response_basis.real2recip(drho_r.data(), a_g.data());
 
     // gdrho(ipol, r) = F^-1[ i tpiba (G + q)_ipol A(G) ]: physical
     // gradient of the carrier-carrying field, 1/lat0 units
@@ -241,10 +250,10 @@ void XC_First_Order_Analytic::apply(
         const double q_ipol = ipol == 0 ? qx : (ipol == 1 ? qy : qz);
         for (int ig = 0; ig < npw; ++ig)
         {
-            const double w = pw_rho_->tpiba * (pw_rho_->gcar[ig][ipol] + q_ipol);
+            const double w = response_basis.tpiba * (response_basis.gcar[ig][ipol] + q_ipol);
             g_g[ig] = std::complex<double>(0.0, w) * a_g[ig];
         }
-        pw_rho_->recip2real(g_g.data(), gdrho[ipol].data());
+        response_basis.recip2real(g_g.data(), gdrho[ipol].data());
     }
 
     // s1 = grad rho0 . gdrho
@@ -276,15 +285,15 @@ void XC_First_Order_Analytic::apply(
     for (int ipol = 0; ipol < 3; ++ipol)
     {
         const double q_ipol = ipol == 0 ? qx : (ipol == 1 ? qy : qz);
-        pw_rho_->real2recip(h[ipol].data(), h_g.data());
+        response_basis.real2recip(h[ipol].data(), h_g.data());
         for (int ig = 0; ig < npw; ++ig)
         {
-            const double w = pw_rho_->tpiba * (pw_rho_->gcar[ig][ipol] + q_ipol);
+            const double w = response_basis.tpiba * (response_basis.gcar[ig][ipol] + q_ipol);
             dh_g[ig] += std::complex<double>(0.0, w) * h_g[ig];
         }
     }
     std::vector<std::complex<double>> dh_r(nrxx);
-    pw_rho_->recip2real(dh_g.data(), dh_r.data());
+    response_basis.recip2real(dh_g.data(), dh_r.data());
     for (int ir = 0; ir < nrxx; ++ir)
     {
         dvxc_r[ir] -= dh_r[ir];

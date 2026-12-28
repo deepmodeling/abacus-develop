@@ -246,9 +246,9 @@ std::string expected_filename(const std::string& property,
                               const int nkstot,
                               const bool gamma_only)
 {
-    return ModuleIO::filename_output("", property, "nao", ik, ik2iktot,
-                                     nspin, nkstot, k_out_type, k_out_app,
-                                     gamma_only, k_istep);
+    return ModuleIO::filename_output("", property, "nao", ik, ik2iktot, nspin, nkstot,
+            k_out_type, k_out_app, gamma_only, k_istep, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
 }
 
 /**
@@ -603,12 +603,12 @@ TEST(WriteHsk, Mode2OverwritesSameIstep)
                       distribute_matrix(pv, sk_first, dim));
 
     // filename_output with out_app_flag=2 + istep=0 yields hk{ik}g{step+1}_nao.dat
-    const std::string h_fn = ModuleIO::filename_output(
-        "", "hk", "nao", 0, ik2iktot, nspin, nkstot, out_type,
-        out_app_flag, gamma_only, istep);
-    const std::string s_fn = ModuleIO::filename_output(
-        "", "sk", "nao", 0, ik2iktot, nspin, nkstot, out_type,
-        out_app_flag, gamma_only, istep);
+    const std::string h_fn = ModuleIO::filename_output("", "hk", "nao", 0, ik2iktot, nspin,
+            nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
+    const std::string s_fn = ModuleIO::filename_output("", "sk", "nao", 0, ik2iktot, nspin,
+            nkstot, out_type, out_app_flag, gamma_only, istep, -1,
+            /*band=*/0, /*component=*/"", /*band_group=*/0, /*variant=*/"", /*spin=*/0);
     remove_test_file(h_fn);
     remove_test_file(s_fn);
 

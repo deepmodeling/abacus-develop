@@ -10,6 +10,20 @@ static_assert(std::is_same<decltype(std::declval<Parallel_Common::SharedDoubleBu
                            const double*>::value,
               "Published shared buffers must expose only const data");
 
+TEST(SharedDoubleBuffer, ParallelPrivateFallback)
+{
+    const Parallel_Common::SharedMemoryContext context;
+    int calls = 0;
+    EXPECT_FALSE(context.build_parallel(7, 1, [&calls](double* data, int rank, int size)
+    {
+        EXPECT_EQ(data, nullptr);
+        EXPECT_EQ(rank, 0);
+        EXPECT_EQ(size, 1);
+        ++calls;
+    }));
+    EXPECT_EQ(calls, 1);
+}
+
 TEST(SharedDoubleBuffer, PrivateContext)
 {
     const Parallel_Common::SharedMemoryContext context;
@@ -35,6 +49,32 @@ TEST(SharedDoubleBuffer, EmptySelfAndSingleton)
     EXPECT_FALSE(self.build(8, 1, initialize));
     EXPECT_FALSE(world.build(0, 1, initialize));
     EXPECT_FALSE(world.build(8, 1, initialize));
+}
+
+TEST(SharedDoubleBuffer, RequiredSharedParallelWriters)
+{
+    const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
+    for (const int count : {1, 37})
+    {
+        int calls = 0;
+        const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> buffer =
+            world.build_parallel(count, 1, [&](double* data, int rank, int size)
+        {
+            ++calls;
+            ASSERT_NE(data, nullptr);
+            for (int i = rank; i < count; i += size)
+            {
+                data[i] = rank + 1.0;
+            }
+        });
+        ASSERT_TRUE(buffer);
+        ASSERT_GT(buffer->node_size(), 1);
+        EXPECT_EQ(calls, 1);
+        for (int i = 0; i < count; ++i)
+        {
+            EXPECT_EQ(buffer->data()[i], i % buffer->node_size() + 1.0);
+        }
+    }
 }
 
 TEST(SharedDoubleBuffer, RequiredSharedIncompatibleLayouts)

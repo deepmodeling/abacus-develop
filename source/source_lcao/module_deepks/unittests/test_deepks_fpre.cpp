@@ -32,17 +32,11 @@ template void test_deepks<std::complex<double>>::check_gvx(torch::Tensor &gdmx);
 template <typename T>
 void run_deepks_unit_gvx(test_deepks<T> &test)
 {
-    DeepksTestRunner::build_pdm(test);
-    if (testing::Test::HasFatalFailure())
-    {
-        return;
-    }
+    ASSERT_NO_FATAL_FAILURE(DeepksTestRunner::build_pdm(test));
     torch::Tensor gdmx;
-    test.prepare_gdmx(gdmx);
-    if (testing::Test::HasFatalFailure())
-    {
-        return;
-    }
+    torch::Tensor gdmepsl;
+    test.prepare_pdm_gradients(true, false, gdmx, gdmepsl);
+    EXPECT_EQ(gdmepsl.numel(), 0);
     test.check_gvx(gdmx);
 }
 
@@ -67,27 +61,19 @@ TEST(ForceMetric, FlattensAllDescriptorColumns)
 }
 
 template <typename T>
-void test_deepks<T>::check_gdmx(torch::Tensor &gdmx)
+void run_deepks_unit_pdm_gradients(test_deepks<T> &test)
 {
-    this->prepare_gdmx(gdmx);
-    DeePKS_domain::check_tensor<double>(gdmx, "gdmx.dat", 0);
-    this->assert_file_matches_reference("gdmx.dat", "gdmx_ref.txt");
-}
-
-template void test_deepks<double>::check_gdmx(torch::Tensor &gdmx);
-template void test_deepks<std::complex<double>>::check_gdmx(torch::Tensor &gdmx);
-
-template <typename T>
-void run_deepks_unit_gdmx(test_deepks<T> &test)
-{
-    DeepksTestRunner::build_pdm(test);
-    if (testing::Test::HasFatalFailure())
-    {
-        return;
-    }
+    ASSERT_NO_FATAL_FAILURE(DeepksTestRunner::build_pdm(test));
     torch::Tensor gdmx;
-    test.check_gdmx(gdmx);
+    torch::Tensor gdmepsl;
+    test.prepare_pdm_gradients(true, true, gdmx, gdmepsl);
+    DeePKS_domain::check_tensor<double>(gdmx, "gdmx.txt", 0);
+    DeePKS_domain::check_tensor<double>(gdmepsl, "gdmepsl.txt", 0);
+    test.assert_file_matches_reference("gdmx.txt", "gdmx_ref.txt");
+    test.assert_file_matches_reference("gdmepsl.txt", "gdmepsl_ref.txt");
+    std::remove("gdmx.txt");
+    std::remove("gdmepsl.txt");
 }
 
-template void run_deepks_unit_gdmx<double>(test_deepks<double> &test);
-template void run_deepks_unit_gdmx<std::complex<double>>(test_deepks<std::complex<double>> &test);
+template void run_deepks_unit_pdm_gradients<double>(test_deepks<double> &test);
+template void run_deepks_unit_pdm_gradients<std::complex<double>>(test_deepks<std::complex<double>> &test);

@@ -1,6 +1,6 @@
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
-#include "source_estate/module_charge/chg_parallel.h"
+#include "source_estate/module_charge/charge.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 #include "stress_func.h"
@@ -17,6 +17,7 @@ void Stress_Func<FPTYPE, Device>::stress_mgga(
     ModuleBase::matrix &sigma,
     const ModuleBase::matrix &wg,
     const ModuleBase::matrix &v_ofk,
+    const ModuleBase::matrix &v_ofk_smooth,
     const Charge *const chr,
     K_Vectors *p_kv,
     ModulePW::PW_Basis_K *wfc_basis,
@@ -34,7 +35,6 @@ void Stress_Func<FPTYPE, Device>::stress_mgga(
 
     std::complex<FPTYPE> *psi;
     int ipol2xy[3][3] = {{0, 1, 3}, {1, 2, 4}, {3, 4, 5}};
-    double sigma_mgga[3][3];
 
     using ct_Device = typename ct::PsiToContainer<Device>::type;
 
@@ -78,7 +78,7 @@ void Stress_Func<FPTYPE, Device>::stress_mgga(
         }
         const int npw = p_kv->ngk[ik];
 
-        for (int ibnd = 0; ibnd < PARAM.inp.nbands; ibnd++)
+        for (int ibnd = 0; ibnd < wg.nc; ibnd++)
         {
             const FPTYPE w1 = wg(ik, ibnd) / ucell.omega;
             const std::complex<FPTYPE> *psi = &psi_in[0](ik, ibnd, 0);
@@ -93,61 +93,39 @@ void Stress_Func<FPTYPE, Device>::stress_mgga(
     } // k loop
     container::Tensor crosstaus_host = crosstaus.to_device<ct::DEVICE_CPU>();
     container::TensorAccessor<FPTYPE, 2> crosstaus_pack = crosstaus_host.accessor<FPTYPE, 2>();
-#ifdef __MPI
-    for (int is = 0; is < PARAM.inp.nspin; ++is)
-    {
-        for (int ipol = 0; ipol < 6; ++ipol)
-        {
-            module_charge::reduce_diff_pools(
-                &crosstaus_pack[is][ipol * nrxx], *chr, PARAM.inp.kpar, PARAM.globalv.all_ks_run, PARAM.inp.bndpar);
-        }
-    }
-#endif
 
-    for (int ix = 0; ix < 3; ix++)
-    {
-        for (int iy = 0; iy < 3; iy++)
-        {
-            sigma_mgga[ix][iy] = 0.0;
-        }
-    }
-
+    // Cross terms on the wave-function (smooth) grid: each process sums its own k points, bands and grid points.
+    double sigma_cross[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     for (int is = 0; is < PARAM.inp.nspin; is++)
     {
-        for (int ix = 0; ix < 3; ix++)
+        for (int ipol = 0; ipol < 6; ipol++)
         {
-            for (int iy = 0; iy < 3; iy++)
+            for (int ir = 0; ir < nrxx; ir++)
             {
-                FPTYPE delta = 0.0;
-                if (ix == iy)
-                {
-                    delta = 1.0;
-                }
-                for (int ir = 0; ir < nrxx; ir++)
-                {
-                    FPTYPE x =
-                        v_ofk(is, ir) * (chr->kin_r[is][ir] * delta + crosstaus_pack[is][ipol2xy[ix][iy] * nrxx + ir]);
-                    sigma_mgga[ix][iy] += x;
-                }
+                sigma_cross[ipol] += v_ofk_smooth(is, ir) * crosstaus_pack[is][ipol * nrxx + ir];
             }
         }
     }
+    Parallel_Reduce::reduce_all(sigma_cross, 6);
 
-#ifdef __MPI
-    for (int l = 0; l < 3; l++)
+    // Diagonal term on the charge (dense) grid: tau is already summed over k points and bands.
+    double sigma_diagonal = 0.0;
+    for (int is = 0; is < PARAM.inp.nspin; is++)
     {
-        for (int m = 0; m < 3; m++)
+        for (int ir = 0; ir < chr->nrxx; ir++)
         {
-            Parallel_Reduce::reduce_pool(sigma_mgga[l][m]);
+            sigma_diagonal += v_ofk(is, ir) * chr->kin_r[is][ir];
         }
     }
-#endif
+    Parallel_Reduce::reduce_pool(sigma_diagonal);
+
     for (int i = 0; i < 3; i++)
     {
         for (int j = 0; j < 3; j++)
         {
-            sigma(i, j) += sigma_mgga[i][j] / wfc_basis->nxyz;
+            sigma(i, j) += sigma_cross[ipol2xy[i][j]] / wfc_basis->nxyz;
         }
+        sigma(i, i) += sigma_diagonal / chr->rhopw->nxyz;
     }
     ModuleBase::timer::end("Stress", "stress_mgga");
     return;

@@ -145,15 +145,23 @@ if(ENABLE_MPI)
             ../hsolver_lcaopw.cpp
             ../diago_bpcg.cpp
             ../diago_dav_subspace.cpp
+            ../diago_ppcg.cpp
+            ../ppcg_vectors.cpp
+            ../ppcg_projection.cpp
+            ../ppcg_subspace.cpp
+            ../ppcg_recovery.cpp
+            ../ppcg_ritz.cpp
+            ../ppcg_residual.cpp
             ../diago_lobpcg.cpp
             ../lobpcg_subspace.cpp
             ../lobpcg_recovery.cpp
             ../dense_eigensolver.cpp
-            ../diago_params.cpp
             ../module_linalg/linear_algebra.cpp
             ../diag_const_nums.cpp
+            ../diago_params.cpp
             ../diago_iter_assist.cpp
             ../para_lin_tf.cpp
+            ../../source_basis/module_pw/test/test_tool.cpp
             ../../source_estate/elecstate_tools.cpp
             ../../source_estate/occupy.cpp
             ../../source_base/module_fft/fft_bundle.cpp
@@ -187,6 +195,15 @@ if(ENABLE_MPI)
         SOURCES test_diago_lcao.cpp ../diago_scalapack.cpp ../diago_lapack.cpp
                 ${_dsp_cpack_fallback_src})
     endif()
+
+    addtest(
+      TARGET MODULE_HSOLVER_diago_scalapack
+      LIBS parameter base psi device
+      SOURCES test_diago_scalapack.cpp ../diago_scalapack.cpp)
+    addtest(
+      TARGET MODULE_HSOLVER_diago_pxxxgvx
+      LIBS parameter base psi device
+      SOURCES test_diago_pxxxgvx.cpp ../diago_pxxxgvx.cpp)
 
     set(lcao_sk_cut_test_sources
         test_diag_sk_cut.cpp
@@ -232,6 +249,56 @@ if(ENABLE_MPI)
     target_compile_definitions(MODULE_HSOLVER_LCAO_cusolver PRIVATE __CUDA)
   endif()
 endif()
+
+addtest(
+  TARGET MODULE_HSOLVER_ppcg
+  LIBS parameter base psi device container
+  SOURCES test_diago_ppcg.cpp
+          test_ppcg_kernel_op.cpp
+          test_ppcg_projection.cpp
+          test_ppcg_recovery.cpp
+          test_ppcg_residual.cpp
+          test_ppcg_ritz.cpp
+          test_ppcg_subspace.cpp
+          test_ppcg_vectors.cpp
+          ../diago_ppcg.cpp
+          ../ppcg_vectors.cpp
+          ../ppcg_projection.cpp
+          ../ppcg_subspace.cpp
+          ../ppcg_recovery.cpp
+          ../ppcg_ritz.cpp
+          ../ppcg_residual.cpp
+          ../../source_basis/module_pw/test/test_tool.cpp)
+
+# Keep the single-precision CTest entry without rebuilding the solver.
+set_tests_properties(
+  MODULE_HSOLVER_ppcg PROPERTIES ENVIRONMENT
+                                 "GTEST_FILTER=-DiagoPPCGFloatTest.*")
+add_test(NAME MODULE_HSOLVER_ppcg_float
+         COMMAND MODULE_HSOLVER_ppcg --gtest_filter=DiagoPPCGFloatTest.*)
+
+if(ENABLE_MPI)
+  foreach(ppcg_np IN ITEMS 2 3 4 6)
+    if(MPIEXEC_MAX_NUMPROCS AND ppcg_np GREATER MPIEXEC_MAX_NUMPROCS)
+      continue()
+    endif()
+    set(ppcg_pools 1)
+    if(ppcg_np EQUAL 4)
+      set(ppcg_pools 2)
+    endif()
+    add_test(
+      NAME MODULE_HSOLVER_ppcg_parallel_np${ppcg_np}
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ppcg_np}
+        ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_HSOLVER_ppcg>
+        ${MPIEXEC_POSTFLAGS} ${ppcg_pools} --gtest_filter=PPCGParallel.*)
+    set_tests_properties(
+      MODULE_HSOLVER_ppcg_parallel_np${ppcg_np}
+      PROPERTIES PROCESSORS ${ppcg_np} TIMEOUT 120 ENVIRONMENT
+                 "OMP_NUM_THREADS=1")
+  endforeach()
+endif()
+
 abacus_copy_test_files(
   H-KPoints-Si2.dat
   H-GammaOnly-Si2.dat
@@ -312,6 +379,18 @@ if(ENABLE_MPI)
         "$<TARGET_FILE:MODULE_HSOLVER_dav_real>"
         "$<TARGET_FILE:MODULE_HSOLVER_cg_real>"
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    # 4 processes form a 2 x 2 grid, where the eigenvalue cluster of these tests
+    # outgrows the workspace from the p?sygvx query.
+    foreach(cluster_test diago_scalapack diago_pxxxgvx)
+      add_test(
+        NAME MODULE_HSOLVER_${cluster_test}_parallel
+        COMMAND
+          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+          $<TARGET_FILE:MODULE_HSOLVER_${cluster_test}> ${MPIEXEC_POSTFLAGS})
+      set_tests_properties(
+        MODULE_HSOLVER_${cluster_test}_parallel
+        PROPERTIES PROCESSORS 4 ENVIRONMENT "OMP_NUM_THREADS=1")
+    endforeach()
     if(ENABLE_PEXSI)
       add_test(
         NAME MODULE_HSOLVER_LCAO_PEXSI_parallel

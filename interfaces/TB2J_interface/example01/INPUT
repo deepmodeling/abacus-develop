@@ -5,7 +5,6 @@ pseudo_dir                     ../../../tests/PP_ORB/
 orbital_dir                    ../../../tests/PP_ORB/
 calculation                    scf
 scf_nmax                       100
-ntype                          1
 ecutwfc                        100
 scf_thr                        1e-06
 ks_solver                      genelpa
