@@ -151,8 +151,16 @@ struct ImageGrid
             tile.transfers.push_back({mesh.count,images,m,p,components,panel.parts,factor,phases[k].data,
                                       density.data,projection[k].data,adjoint,nullptr});
         }
+        constexpr int max_phase_points = 4096;
+        const size_t columns = size_t(images) * (size_t(m) + p);
+        const bool ionic = forces != nullptr;
+        if (panels.size() > 1 && compact_transfers(n, p, mesh.count, components)
+            && transfer_points(columns) <= max_phase_points)
+        {
+            tile.panel.prepare(mesh, panels, tile.transfers, reverse, ionic);
+        }
         const TransferPanel& first=panels.front();
-        const GridPass pass = {samples, tile};
+        const GridPass pass = {samples, tile, mesh, shifts, data.support};
         Row unused;
         fine_rhs<true>(data.library.handle, basis, aux, orbitals, unused, n, 0, 1, unused, &points,
                        reverse, gradient, &pass, first.field, config, nullptr);
@@ -266,6 +274,12 @@ struct TransferFit
         const distributed::ProcessGrid shape = layout(samples.n, p);
         distributed::Grid grid(shape);
         samples.contract_density(density, grid.rank, grid.size, grid.comm);
+        BlochSamples::GramSlab cache;
+        if (transfers.size() > 1)
+        {
+            const size_t available = available_bytes();
+            samples.cache_overlaps(cache, available);
+        }
         const bool ionic = forces != nullptr;
         const size_t limit = batch_size(grid, samples, fine, ionic);
         double energy = 0.;
@@ -273,7 +287,12 @@ struct TransferFit
         {
             const size_t remaining = transfers.size() - first;
             const size_t length = std::min(limit, remaining);
-            energy += batch(grid, cv, cell, basis, aux, samples, fine, forces, first, length);
+            energy += batch(grid, cv, cell, basis, aux, samples, fine, forces, first, length, cache);
+        }
+        for (int r = 0; cache.stride && r < samples.mesh.count; ++r)
+        {
+            const double* block = cache.adjoints.data + r * cache.stride;
+            samples.back_project(r, block);
         }
         if (!std::isfinite(energy)) throw std::runtime_error("nonfinite Bloch exchange energy");
         return grid.rank ? 0. : energy;
@@ -321,7 +340,8 @@ struct TransferFit
         const size_t images = fine.shifts.size();
         const size_t available = available_bytes();
         const int tasks = dimension(transfers.size());
-        int count = transfer_batch_size(samples.rows, samples.m, p, images, ionic, available, tasks);
+        int count = transfer_batch_size(samples.rows, samples.m, p, images, ionic, available, tasks,
+                                        samples.mesh.count, fine.components);
         Parallel::reduce_min(count, grid.domain);
         return count;
     }
@@ -330,7 +350,7 @@ struct TransferFit
     // carries the same time-reversal multiplicity as the metric derivative.
     template<class T, class CV>
     double fit_panel(distributed::Grid& grid, CV& cv, const UnitCell& cell, BlochSamples& samples,
-                     TransferPanel& panel, Row* forces, TransferMetrics<T>& metrics)
+                     TransferPanel& panel, Row* forces, TransferMetrics<T>& metrics, BlochSamples::GramSlab& cache)
     {
         const Mesh& mesh = samples.mesh;
         const int n = samples.n;
@@ -344,7 +364,7 @@ struct TransferFit
         const size_t elements = size_t(samples.rows) * p;
         rows.rhs.resize(elements);
         ImageGrid::unpack(panel.integral, rows.rhs);
-        samples.overlap(q, paired, rows.gram, scale, nullptr, grid.domain);
+        samples.overlap(q, paired, rows.gram, scale, nullptr, grid.domain, cache);
         std::vector<T> scratch;
         std::vector<T> adjoint;
         const std::vector<T>& packed = metrics.whitening(grid, p, q, scratch, [&](std::vector<T>& metric) {
@@ -362,14 +382,15 @@ struct TransferFit
             std::vector<T>().swap(adjoint);
         }
         for (double& entry : rows.diagonal) entry *= panel.weight;
-        samples.overlap(q, paired, rows.gram, scale, &rows.diagonal, grid.domain);
+        samples.overlap(q, paired, rows.gram, scale, &rows.diagonal, grid.domain, cache);
         ImageGrid::pack(rows.rhs, panel.integral);
         return panel.weight * value;
     }
 
     template<class CV, class Basis>
     double batch(distributed::Grid& grid, CV& cv, const UnitCell& cell, const Basis& basis, const Basis& aux,
-                 BlochSamples& samples, ImageGrid& fine, Row* forces, size_t first, size_t length)
+                 BlochSamples& samples, ImageGrid& fine, Row* forces, size_t first, size_t length,
+                 BlochSamples::GramSlab& cache)
     {
         const Mesh& mesh = samples.mesh;
         const bool paired = mesh.real_boundary();
@@ -396,11 +417,11 @@ struct TransferFit
         {
             if (panel.parts == 1)
             {
-                energy += fit_panel(grid, cv, cell, samples, panel, forces, real_metrics);
+                energy += fit_panel(grid, cv, cell, samples, panel, forces, real_metrics, cache);
             }
             else
             {
-                energy += fit_panel(grid, cv, cell, samples, panel, forces, complex_metrics);
+                energy += fit_panel(grid, cv, cell, samples, panel, forces, complex_metrics, cache);
             }
         }
         fine.integrate(basis, aux, samples, panels, samples.rows, samples.density, &samples.adjoint, forces);

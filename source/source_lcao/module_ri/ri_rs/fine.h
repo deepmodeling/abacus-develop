@@ -74,6 +74,9 @@ struct GridPass
 {
     Samples& cache;
     TransferTile& tile;
+    const Mesh& mesh;
+    const std::vector<CellIndex>& shifts;
+    const std::vector<int>& support;
 };
 
 template<bool bloch_samples,class Basis,class Aux>
@@ -237,6 +240,11 @@ void fine_rhs(cublasHandle_t handle, const Basis& basis,const Aux& aux,const Geo
             const int count=sampled || split ? -image_count : image_count;
             if (bloch_samples)
             {
+                if (!pass->support.empty())
+                {
+                    const int ao = pass->tile.transfers.front().ao;
+                    pass->tile.panel.select(pass->mesh, pass->shifts, pass->support, mapping, m, ao);
+                }
                 pass->tile.prepare(o.data,n,s,active,ionic);
                 pass->tile.run(handle,n,s,count,m,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,
                                dr.data,map.data,active,packed.data,reverse,forces,a,origin,nat);

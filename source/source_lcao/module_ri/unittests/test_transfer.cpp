@@ -244,13 +244,13 @@ double quadrature_energy(const Mesh& mesh, Row input, int index, double displace
 
 // The three AO and three auxiliary derivatives follow the XD response.
 // Only the first transfer carries the shared AO adjoint.
-void download_ionic(Row& gradient, const TransferBatch& first, const Buffer& psi, const Buffer& bars)
+void download_ionic(Row& gradient, const TransferBatch& first, const Buffer& psi, const Buffer& bars, int active)
 {
     double* dphi = gradient.data() + 3;
     double* dpsi = gradient.data() + 6;
     double* dw = gradient.data() + 9;
     const double* orbital = first.scratch + first.stride(1);
-    distributed::download(dphi, orbital, 3);
+    distributed::download(dphi, orbital, active);
     distributed::download(dpsi, psi.data, 3);
     distributed::download(dw, bars.data, 1);
 }
@@ -284,11 +284,12 @@ TEST_F(Transfer, CombinedIonicAndDensityResponse)
     packed.reserve(3);
     const TransferBatch batch = {3, 3, 1, 1, 1, 2, 2. / 3., translations.data,
                                  density.data, dual.data, response.data, scratch.data};
+    BvkPanel panel;
     transfer_batch(&batch, 1, lib.handle, 1, 1, 0, 3, points.data, nullptr, nullptr, phi.data, psi.data,
-                      bars.data, nullptr, 3, packed.data, true, true, nullptr);
+                   bars.data, nullptr, 3, packed.data, true, true, nullptr, panel);
     Row gradient(10);
     distributed::download(gradient.data(), response.data, 3);
-    download_ionic(gradient, batch, psi, bars);
+    download_ionic(gradient, batch, psi, bars, 3);
     for (int j = 0; j < 3; ++j) gradient[j] *= 4.;
     const double h = .001;
     const double negative_h = -h;
@@ -359,8 +360,9 @@ TEST_F(Transfer, ShiftedComplementAndVirial)
     packed.reserve(1);
     const TransferBatch batch = {3, 1, 1, 1, 1, 2, 2. / 3., translations.data,
                                  density.data, dual.data, nullptr, scratch.data};
+    BvkPanel panel;
     transfer_batch(&batch, 1, lib.handle, 1, 1, 0, 1, points.data, nullptr, nullptr, phi.data, psi.data,
-                      bars.data, nullptr, 1, packed.data, true, true, &split);
+                   bars.data, nullptr, 1, packed.data, true, true, &split, panel);
     double energy;
     distributed::download(&energy, bars.data, 1);
     EXPECT_NEAR(energy, split_energy(0., 0.), 1.e-13);
@@ -379,7 +381,7 @@ TEST_F(Transfer, ShiftedComplementAndVirial)
 
 // One quadrature point and all three images. Include a complex transfer
 // with multiplicity two, a real transfer, and distinct integral adjoints.
-Row evaluate_tile(BlasHandle& lib, int first, int count, bool reverse, bool ionic)
+Row evaluate_tile(BlasHandle& lib, int first, int count, bool reverse, bool ionic, bool sparse)
 {
     const Point origin;
     const CellIndex period = {3, 1, 1};
@@ -392,7 +394,8 @@ Row evaluate_tile(BlasHandle& lib, int first, int count, bool reverse, bool ioni
     Buffer bars;
     Buffer packed;
     Buffer scratch;
-    density.load({.42, -.73, .31});
+    const Row xd = sparse ? Row{0., .42, 0.} : Row{.42, -.73, .31};
+    density.load(xd);
     phi.load({.68, -.27, -.19});
     psi.load({.35, .26, -.17});
     points.load({.12, 0., 0., .61});
@@ -407,6 +410,7 @@ Row evaluate_tile(BlasHandle& lib, int first, int count, bool reverse, bool ioni
     for (int k = 0; k < count; ++k)
     {
         const int q = first + k;
+        panels[k].q = q;
         const Row table = transfer_phases(mesh, q);
         phases[k].load(table);
         const int parts = q ? 2 : 1;
@@ -421,14 +425,25 @@ Row evaluate_tile(BlasHandle& lib, int first, int count, bool reverse, bool ioni
         tile.transfers.push_back({3, 3, 1, 1, 1, parts, weight, phases[k].data, density.data,
                                   integrals[k].data, response.data, nullptr});
     }
-    const size_t width = tile.stride(1) + (ionic ? 3 : 0);
+    if (count > 1)
+    {
+        tile.panel.prepare(mesh, panels, tile.transfers, reverse, ionic);
+        if (sparse)
+        {
+            const Row mapping = {0., -1., -1., 0.};
+            const std::vector<int> occupied = {0, 1, 0};
+            tile.panel.select(mesh, mesh.cells, occupied, mapping, 3, 1);
+        }
+    }
+    const int active = sparse ? 1 : 3;
+    const size_t width = tile.stride(1) + (ionic ? active : 0);
     scratch.reserve(width);
-    tile.prepare(scratch.data, 1, 1, 3, ionic);
+    tile.prepare(scratch.data, 1, 1, active, ionic);
     const double center[3] = {};
     Row gradient(3);
     Row* forces = ionic ? &gradient : nullptr;
     tile.run(lib.handle, 1, 1, 0, 3, points.data, nullptr, nullptr, phi.data, psi.data,
-             bars.data, nullptr, 3, packed.data, reverse, forces, 0, center, 1);
+             bars.data, nullptr, active, packed.data, reverse, forces, 0, center, 1);
     Row output(10);
     if (!reverse)
     {
@@ -441,7 +456,7 @@ Row evaluate_tile(BlasHandle& lib, int first, int count, bool reverse, bool ioni
     else
     {
         distributed::download(output.data(), response.data, 3);
-        if (ionic) download_ionic(output, tile.transfers.front(), psi, bars);
+        if (ionic) download_ionic(output, tile.transfers.front(), psi, bars, active);
     }
     return output;
 }
@@ -449,17 +464,20 @@ Row evaluate_tile(BlasHandle& lib, int first, int count, bool reverse, bool ioni
 TEST_F(Transfer, MixedPhasesAndAdjoints)
 {
     BlasHandle lib;
-    for (int pass = 0; pass < 3; ++pass)
+    for (const bool sparse : {false, true})
     {
-        const bool reverse = pass != 0;
-        const bool ionic = pass == 2;
-        const Row real = evaluate_tile(lib, 0, 1, reverse, ionic);
-        const Row complex = evaluate_tile(lib, 1, 1, reverse, ionic);
-        const Row both = evaluate_tile(lib, 0, 2, reverse, ionic);
-        for (size_t j = 0; j < both.size(); ++j)
+        for (int pass = 0; pass < 3; ++pass)
         {
-            const double expected = real[j] + complex[j];
-            EXPECT_NEAR(both[j], expected, 1.e-13) << pass << " component " << j;
+            const bool reverse = pass != 0;
+            const bool ionic = pass == 2;
+            const Row real = evaluate_tile(lib, 0, 1, reverse, ionic, sparse);
+            const Row complex = evaluate_tile(lib, 1, 1, reverse, ionic, sparse);
+            const Row both = evaluate_tile(lib, 0, 2, reverse, ionic, sparse);
+            for (size_t j = 0; j < both.size(); ++j)
+            {
+                const double expected = real[j] + complex[j];
+                EXPECT_NEAR(both[j], expected, 1.e-13) << sparse << " pass " << pass << " component " << j;
+            }
         }
     }
 }

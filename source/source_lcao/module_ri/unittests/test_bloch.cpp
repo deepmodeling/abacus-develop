@@ -292,7 +292,22 @@ TEST(QGroup, SamplingAndPanelLimits)
     EXPECT_EQ(rirs::transfer_points(1), 16384);
     EXPECT_EQ(rirs::transfer_points(8192), 8192);
     EXPECT_EQ(rirs::transfer_points(gibibyte), 1);
-    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, true, 0, 8), 1);
-    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, true, available, 8), 4);
-    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, false, available, 2), 2);
+    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, true, 0, 8, 16, 1), 1);
+    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, true, available, 8, 16, 2), 4);
+    EXPECT_EQ(rirs::transfer_batch_size(32, 4, 6, 3, false, available, 2, 16, 2), 2);
+    EXPECT_EQ(rirs::transfer_batch_size(624, 104, 500, 64, true, available, 9, 64, 1), 9);
+    EXPECT_EQ(rirs::transfer_batch_size(624, 104, 500, 64, true, available, 9, 65, 1), 4);
+    EXPECT_EQ(rirs::transfer_batch_size(624, 104, 500, 64, true, gibibyte, 9, 64, 1), 1);
+}
+
+TEST(TransferSupport, KeepPeriodicImagesOfOccupiedBlocks)
+{
+    const rirs::Point origin;
+    const rirs::Mesh mesh({4, 1, 1}, origin);
+    const std::vector<rirs::CellIndex> images = {{0, 0, 0}, {1, 0, 0}};
+    const std::vector<int> blocks = {0, 1, 0, 0};
+    const std::vector<int> expected = {0, 3};
+    EXPECT_EQ(rirs::supported_shifts(mesh, images, blocks), expected);
+    const std::vector<int> empty(mesh.count, 0);
+    EXPECT_TRUE(rirs::supported_shifts(mesh, images, empty).empty());
 }

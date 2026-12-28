@@ -238,22 +238,62 @@ inline int transfer_points(size_t columns)
     return std::max<size_t>(1, bounded);
 }
 
-// Only the additional panels compete for space after XD and its
-// adjoint are resident. Rank-local estimates are reduced within each group.
-inline int transfer_batch_size(int rows, int ao, int aux, size_t images, bool ionic, size_t free_bytes, int tasks)
+/// Keep l if any active AO image J can sample a nonzero XD(J-l).
+inline std::vector<int> supported_shifts(const Mesh& mesh, const std::vector<CellIndex>& images,
+                                         const std::vector<int>& occupied)
 {
+    std::vector<int> order;
+    for (int l = 0; l < mesh.count; ++l)
+    {
+        for (const CellIndex& image : images)
+        {
+            const int index = mesh.difference(image, mesh.cells[l]);
+            if (!occupied[index]) continue;
+            order.push_back(l);
+            break;
+        }
+    }
+    return order;
+}
+
+/// Bound the size of the simultaneous real-density phase transforms.
+inline bool compact_transfers(int rows, int aux, int cells, int components)
+{
+    constexpr int max_cells = 64;
+    constexpr int max_dimension = 1024;
+    return components == 1 && cells <= max_cells && rows <= max_dimension && aux <= max_dimension;
+}
+
+/// Budget the q panels after XD, its adjoint and optional Gram slabs are resident.
+inline int transfer_batch_size(int rows, int ao, int aux, size_t images, bool ionic, size_t free_bytes,
+                               int tasks, int cells, int components)
+{
+    constexpr int wave_components = 2 * 1024; // Real and imaginary parts of one potential tile.
+    constexpr int streamed_limit = 4;
+    constexpr size_t streamed_margin = size_t(2) << 30;
+    constexpr size_t compact_margin = size_t(4) << 30;
+    constexpr size_t streamed_per_q = size_t(256) << 20;
+    constexpr size_t compact_per_q = size_t(128) << 20;
+    const bool compact = compact_transfers(rows, aux, cells, components);
     const size_t columns = (size_t(ao) + aux) * images;
     const double points = transfer_points(columns);
     const double p = aux;
     const double n = rows;
     const double common = (points * columns + n * ao * images) * sizeof(double);
-    const double rhs = n * p * 2;
-    const double scratch = points * (6 * n + 2 * p);
     const double complex_columns = 2 * p;
-    const double potential = 2048 * (points + complex_columns + ionic * std::max(points, complex_columns));
-    const double extra = (rhs + scratch + potential) * sizeof(double) + (size_t(256) << 20);
-    const double available = free_bytes - common - (size_t(2) << 30);
-    const int limit = std::min(4, tasks);
+    const double rhs = n * complex_columns;
+    constexpr int sample_buffers = 2;
+    constexpr int complex_pair_buffers = 2;
+    const double scratch = points * ((sample_buffers + 2 * complex_pair_buffers) * n + complex_columns);
+    const double potential = wave_components * (points + complex_columns + ionic * std::max(points, complex_columns));
+    const double extra = (rhs + scratch + potential) * sizeof(double)
+                         + (compact ? compact_per_q : streamed_per_q);
+    // The compact margin covers shared sampling. Both transform buffers
+    // have at most one column per BvK cell on a real mesh.
+    const double transforms = sizeof(double) * points * n * 2 * cells;
+    const double reserve = compact ? compact_margin + transforms : streamed_margin + common;
+    const double available = free_bytes - reserve;
+    const int limit = compact ? tasks : std::min(streamed_limit, tasks);
     int count = 1;
     while (count < limit && (count + 1) * extra < available) ++count;
     return count;

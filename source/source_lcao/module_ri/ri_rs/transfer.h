@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 #include "bloch.h"
+#include "bvk_panel.h"
 #include "distribution.h"
 #include "sampling.h"
 #include <cmath>
@@ -53,7 +54,7 @@ struct TransferPotential
 void transfer_batch(const TransferBatch* grids, int nq, cublasHandle_t h, int n, int s, int count, int m,
                        double* points, double* images, double* tables, double* phi, double* psi,
                        double* bars, double* mapping, int active, double* packed, bool reverse, bool ionic,
-                       const TransferPotential* split);
+                       const TransferPotential* split, BvkPanel& panel);
 
 // Host panels survive the serial fits. Device panels live only for a
 // single integration pass, never alongside Cholesky or its adjoint.
@@ -71,6 +72,7 @@ struct TransferTile
     std::vector<TransferBatch> transfers;
     std::vector<TransferPanel>& panels;
     std::vector<std::shared_ptr<Potential>> sites;
+    BvkPanel panel;
 
     explicit TransferTile(std::vector<TransferPanel>& input) : panels(input)
     {
@@ -115,7 +117,7 @@ struct TransferTile
         }
         const bool ionic = forces != nullptr;
         transfer_batch(transfers.data(), nq, handle, n, s, count, m, points, images, tables, phi, psi,
-                          bars, map, active, packed, reverse, ionic, potential.data());
+                          bars, map, active, packed, reverse, ionic, potential.data(), panel);
     }
 };
 } // namespace rirs

@@ -34,8 +34,10 @@ unclustered local domains (`linear=atom`); pass `linear=0` to keep the dense
 fit. Converge the radial, angular and interpolation resolutions for the system
 being studied. The interpolation count per orbital (`alpha`) must be a positive
 integer. `grid` selects the atom-centred radial and Lebedev rules, weight cutoff
-and partition. The screened tail and the interpolation centres move with the
-geometry.
+and partition. Pruned grids accept 590, 974 or 1202 angular points at peak
+resolution. For example, `grid=48x590:0:1e-12:pruned:becke2:equal` changes
+only the angular resolution of the default grid. The screened tail and the
+interpolation centres move with the geometry.
 
 | Setting | Meaning |
 | --- | --- |
@@ -57,6 +59,14 @@ and spin channels. Each rank retains at most 64 MiB of host factors per
 scalar type. Transfers that exceed either budget are factored on demand.
 Preparing a new geometry discards the factors. Metric derivatives are
 evaluated with the current density.
+
+For real densities, the Bloch fit skips translations whose active orbital
+images have no support in the contracted density. Compact meshes can project
+several transfers with one phase matrix. Each group sizes its batch for the
+rank with the least available device memory. When the overlap slabs fit,
+the fit reuses them across transfers for one spin density and back-projects
+their summed derivatives once. Larger slabs are streamed one translation at
+a time.
 
 For example, a split and one transfer group can be requested with
 

@@ -144,8 +144,8 @@ GridPlan::GridPlan(const char* spec)
         throw std::invalid_argument("scale requires m4 or mk");
     if (bands_set && !pruned)
         throw std::invalid_argument("bands requires pruned");
-    if (pruned && na != 974 && na != 1202)
-        throw std::invalid_argument("pruned RI-RS requires 974 or 1202 angular points");
+    if (pruned && na != 590 && na != 974 && na != 1202)
+        throw std::invalid_argument("pruned RI-RS requires 590, 974 or 1202 angular points");
     const int minimum = pruned ? 110 : na;
     if (nr > INT_MAX / minimum)
         throw std::invalid_argument("RI-RS grid exceeds the sample count limit");

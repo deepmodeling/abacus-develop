@@ -3,6 +3,7 @@
 #include "quadrature_gpu.h"
 #include "potential_gpu.h"
 #include "orbital_grid.h"
+#include <algorithm>
 #include <climits>
 #include <memory>
 #include <stdexcept>
@@ -101,6 +102,15 @@ __global__ void pair_transfer(TransferBatch grid, int n, int s, int l, const dou
     }
 }
 
+// Build one real column of weighted squares per BvK translation.
+__global__ void weighted_square(int n, const double* points, const double* o, double* squares)
+{
+    const int row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row >= n) return;
+    const size_t i = row + size_t(n) * blockIdx.y;
+    squares[i] = o[i] * o[i] * points[4 * blockIdx.y + 3];
+}
+
 // Four real GEMMs implement the complex product. In the reverse pass
 // either pair or psi receives the derivative with the conjugated factor.
 void project_pairs(cublasHandle_t h, int n, int s, int p, int parts, double* pair, double* psi,
@@ -157,7 +167,7 @@ void transfer_potential(const TransferPotential& split, cublasHandle_t h, int s,
 void transfer_batch(const TransferBatch* grids, int nq, cublasHandle_t h, int n, int s, int count, int m,
                        double* points, double* images, double* tables, double* phi, double* psi,
                        double* bars, double* mapping, int active, double* packed, bool reverse, bool ionic,
-                       const TransferPotential* split)
+                       const TransferPotential* split, BvkPanel& panel)
 {
     if (!n || !s || !nq) return;
     if (count == INT_MIN || nq < 0 || (ionic && !reverse))
@@ -180,17 +190,29 @@ void transfer_batch(const TransferBatch* grids, int nq, cublasHandle_t h, int n,
     double* back = o + ns * (1 + 2 * grid.parts);
     double* dphi = back + ns;
     const size_t blocks = (sp + 255) / 256;
+    const bool mix = panel.columns != 0;
+    const int kept = panel.sparse ? dimension(panel.order.size()) : grid.cells;
+    if (mix)
+    {
+        const size_t translated = checked_product(ns, grid.cells);
+        const size_t projected = checked_product(ns, panel.columns);
+        panel.translations.reserve(translated);
+        panel.projected.reserve(projected);
+        if (panel.sparse && !reverse) sampling_clear(panel.translations.data, translated);
+    }
+    size_t offset = 0;
     for (int k = 0; k < nq; ++k)
     {
         const TransferBatch& q = grids[k];
         double* y = q.scratch;
         double* pair = y + sp * q.parts + ns;
-        double* projection = pair + ns * q.parts;
+        double* projection = mix ? panel.projected.data + offset : pair + ns * q.parts;
+        offset += ns * q.parts;
         if (psi) fold_transfer<false><<<blocks, 256>>>(q, sp, psi, y, false);
         if (split && split[k].field.stride) transfer_potential(split[k], h, s, q, points, nullptr);
         if (reverse) project_pairs(h, n, s, p, q.parts, projection, y, q.integral, true, false, q.weight);
         const size_t pair_size = ns * q.parts;
-        if (!reverse || ionic) sampling_clear(pair, pair_size);
+        if (!mix && (!reverse || ionic)) sampling_clear(pair, pair_size);
     }
     if (ionic)
     {
@@ -208,10 +230,13 @@ void transfer_batch(const TransferBatch* grids, int nq, cublasHandle_t h, int n,
     // ionic_pairs scales d(phi) by four. Recover the XD multiplier
     // before the shared sample derivative applies that factor itself.
     const double density_factor = ionic ? .25 : 1.;
+    if (mix && reverse) panel.mix(h, ns, grid.cells, true, one);
     // The sampled density for a translation carries only the mesh twist.
     // Distribute its square to each q, then contract the sum of adjoints.
-    for (int l = 0; l < grid.cells; ++l)
+    for (int index = 0; index < kept; ++index)
     {
+        const int l = panel.sparse ? panel.order[index] : index;
+        if (mix) back = panel.translations.data + ns * l;
         for (int part = 0; part < grid.components; ++part)
         {
             gather_translation<false><<<cols, 256>>>(grid, n, active, l, part, indices, packed);
@@ -219,7 +244,8 @@ void transfer_batch(const TransferBatch* grids, int nq, cublasHandle_t h, int n,
             {
                 throw std::runtime_error("RI-RS transfer AO sampling");
             }
-            for (int k = 0; k < nq; ++k)
+            if (mix && !reverse) weighted_square<<<rows, 256>>>(n, points, o, back);
+            for (int k = 0; !mix && k < nq; ++k)
             {
                 const TransferBatch& q = grids[k];
                 double* pair = q.scratch + sp * q.parts + ns;
@@ -249,11 +275,29 @@ void transfer_batch(const TransferBatch* grids, int nq, cublasHandle_t h, int n,
             }
         }
     }
+    if (mix && (!reverse || ionic))
+    {
+        // ionic_pairs overwrites each visited adjoint with 2*w*O^2.
+        // Unvisited columns still hold inverse-transformed adjoints.
+        if (panel.sparse && ionic)
+        {
+            for (int l = 0; l < grid.cells; ++l)
+            {
+                if (std::binary_search(panel.order.begin(), panel.order.end(), l)) continue;
+                double* skipped = panel.translations.data + ns * l;
+                sampling_clear(skipped, ns);
+            }
+        }
+        const double square_scale = ionic ? .5 : 1.;
+        panel.mix(h, ns, grid.cells, false, square_scale);
+    }
+    offset = 0;
     for (int k = 0; k < nq; ++k)
     {
         const TransferBatch& q = grids[k];
         double* y = q.scratch;
-        double* pair = y + sp * q.parts + ns;
+        double* pair = mix ? panel.projected.data + offset : y + sp * q.parts + ns;
+        offset += ns * q.parts;
         if (!reverse || ionic) project_pairs(h, n, s, p, q.parts, pair, y, q.integral, reverse, ionic, q.weight);
         if (ionic)
         {

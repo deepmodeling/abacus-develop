@@ -224,7 +224,7 @@ TEST(RadialShells, UnprunedGridKeepsLebedevPointsAndWeights)
 {
     const int nr = 60;
     const double extent = 8.;
-    for (const int peak : {974, 1202})
+    for (const int peak : {590, 974, 1202})
     {
         ModuleBase::Lebedev_laikov_grid original(peak);
         original.generate_grid_points();
@@ -267,8 +267,9 @@ TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndTranslatedOffsets)
         for (const std::string element : {"H", "Si", "Ba", "Ti", "O", "Lr"})
         {
             const double bragg = rirs::bragg_bohr(element);
-            const char* spec = peak == 974 ? "60x974:pruned" : "60x1202:pruned";
-            const rirs::GridPlan grid(spec);
+            const std::string spec = "60x" + std::to_string(peak) + ":pruned";
+            const char* description = spec.c_str();
+            const rirs::GridPlan grid(description);
             const rirs::RadialShells shells(grid, 10., bragg);
             ASSERT_LT(shells.size(), 60 * peak);
             int count = 0;

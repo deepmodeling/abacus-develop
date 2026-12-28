@@ -6,6 +6,7 @@
 #include "gpu.h"
 #include "bloch.h"
 #include "sampling.h"
+#include <algorithm>
 
 namespace rirs
 {
@@ -101,6 +102,8 @@ struct BlochSamples
     SparseWorkspace workspace;
     Buffer density;
     Buffer adjoint;
+    /// Possible nonzero XD cells. An empty mask disables screening.
+    std::vector<int> support;
 
     BlochSamples(const Mesh& k,const Geometry& geometry,int components)
         : mesh(k),g(geometry),parts(components)
@@ -173,28 +176,86 @@ struct BlochSamples
 
     void contract_density(const SpinDensity& d,int rank,int size,MPI_Comm comm)
     {
+        // Only a single-rank real slab owns every D(R). Never infer a
+        // structural zero from a missing remote block or a small norm.
+        support.clear();
+        if (size == 1 && rows && parts == 1) support.assign(mesh.count, 0);
         const size_t words=checked_product(stride,mesh.count);
         zero_buffer(density,words);
         zero_buffer(adjoint,words);
         Buffer dm;
         for (int r=0; r<mesh.count; ++r)
         {
+            if (!support.empty())
+            {
+                const Row& block = d.blocks[r];
+                if (std::all_of(block.begin(), block.end(), [](double value) { return value == 0.; })) continue;
+            }
             d.upload(r,rank,size,comm,dm);
             if (!rows) continue;
             for (int t=0; t<mesh.count; ++t)
             {
                 const int out=add(r,t);
+                if (!support.empty() && slab[t].direct.entries) support[out] = 1;
                 double* y=density.data+stride*out;
                 sparse_multiply(workspace,slab[t].direct,m,false,false,dm.data,y);
             }
         }
+        if (std::find(support.begin(), support.end(), 0) == support.end()) support.clear();
     }
 
-    // A_R = sum_S (XD)_{R+S} X_S^H. Both A_R and its adjoint are
-    // discarded after the projection of this translation.
+    /// One density's q-independent A_R blocks and accumulated derivatives.
+    struct GramSlab
+    {
+        Buffer overlaps;
+        Buffer adjoints;
+        size_t stride = 0;
+    };
+
+    /// Accumulate A_R = sum_S (XD)_{R+S} X_S^H into a cleared block.
+    void build_overlap(int r, double* block)
+    {
+        for (int t = 0; t < mesh.count; ++t)
+        {
+            const int source = add(r, t);
+            const double* y = density.data + stride * source;
+            sparse_multiply(workspace, all[t].adjoint, rows, false, true, y, block);
+        }
+    }
+
+    /// Apply the adjoint of the sparse product to a single translation.
+    void back_project(int r, const double* derivative)
+    {
+        for (int t = 0; t < mesh.count; ++t)
+        {
+            const int target = add(r, t);
+            double* u = adjoint.data + stride * target;
+            sparse_multiply(workspace, all[t].direct, rows, true, true, derivative, u);
+        }
+    }
+
+    /// Cache only real slabs small enough to leave room for the fit and quadrature.
+    void cache_overlaps(GramSlab& cache, size_t available)
+    {
+        constexpr size_t max_words = size_t(32) << 20;
+        constexpr size_t minimum_free = size_t(6) << 30;
+        if (parts != 1 || !rows || available <= minimum_free) return;
+        const size_t length = checked_product(rows, n);
+        if (length > max_words / mesh.count) return;
+        const size_t words = length * mesh.count;
+        cache.stride = length;
+        zero_buffer(cache.overlaps, words);
+        zero_buffer(cache.adjoints, words);
+        for (int r = 0; r < mesh.count; ++r)
+        {
+            double* block = cache.overlaps.data + r * length;
+            build_overlap(r, block);
+        }
+    }
+
     template<class T>
     void overlap(int q,bool paired,std::vector<T>& gram,Row& scale,const Row* diagonal,
-                 const Parallel::ParaWorld& group)
+                 const Parallel::ParaWorld& group, GramSlab& cache)
     {
         const bool reverse=diagonal!=nullptr;
         const size_t elements=size_t(rows)*n;
@@ -216,24 +277,38 @@ struct BlochSamples
         for (int r=0; rows && r<mesh.count; ++r)
         {
             const size_t length=elements*parts;
-            zero_buffer(a,length);
-            for (int t=0; t<mesh.count; ++t)
+            double* block = nullptr;
+            if (cache.stride)
             {
-                const int source=add(r,t);
-                const double* y=density.data+stride*source;
-                sparse_multiply(workspace,all[t].adjoint,rows,false,true,y,a.data);
+                block = cache.overlaps.data + r * cache.stride;
+                if (reverse)
+                {
+                    // project_overlap differentiates in place. Preserve A_R for later q.
+                    a.reserve(length);
+                    const size_t bytes = length * sizeof(double);
+                    distributed::check(cudaMemcpyAsync(a.data, block, bytes, cudaMemcpyDeviceToDevice), "overlap copy");
+                    block = a.data;
+                }
+            }
+            else
+            {
+                zero_buffer(a, length);
+                block = a.data;
+                build_overlap(r, block);
             }
             const Complex phase=reverse ? mesh.inverse_weight(q,r,paired) : mesh.phases[size_t(q)*mesh.count+r];
             const double re=phase.real();
             const double im=phase.imag();
-            project_overlap(rows,n,r,ids.data,a.data,gq.data,origin.data,norm.data,re,im,complex_density,complex_q,reverse);
+            project_overlap(rows,n,r,ids.data,block,gq.data,origin.data,norm.data,re,im,complex_density,complex_q,reverse);
             if (!reverse) continue;
-            for (int t=0; t<mesh.count; ++t)
+            if (cache.stride)
             {
-                const int target=add(r,t);
-                double* u=adjoint.data+stride*target;
-                sparse_multiply(workspace,all[t].direct,rows,true,true,a.data,u);
+                const int count = dimension(length);
+                const double one = 1.;
+                double* accum = cache.adjoints.data + r * cache.stride;
+                distributed::check(cublasDaxpy(library.handle, count, &one, block, 1, accum, 1), "Gram adjoints");
             }
+            else back_project(r, block);
         }
         if (!reverse)
         {
