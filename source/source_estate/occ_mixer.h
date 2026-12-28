@@ -96,4 +96,16 @@ class OccMatMixer
     const std::vector<int>* l_channel_ = nullptr; ///< borrowed l_channel table
 };
 
+namespace occupation_mixing
+{
+/// The initial SCF step has no projected matrix; mode 2 keeps the file matrix fixed.
+bool should_project(int iter, int istep, int init_occ_mat);
+
+/// Bind charge-owned history and snapshot only when a new projection will follow.
+void prepare(int iter, int istep, int init_occ_mat, const UnitCell& cell,
+             const std::vector<int>& l_channel, OccupationMatrix& occmat,
+             OccMatMixer* mixer, Base_Mixing::Mixing* mixing,
+             Base_Mixing::Mixing_Data& history);
+} // namespace occupation_mixing
+
 #endif

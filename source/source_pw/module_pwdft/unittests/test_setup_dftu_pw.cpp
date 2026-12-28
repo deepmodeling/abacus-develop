@@ -76,13 +76,6 @@ class SetupDftuPwTest : public testing::Test
 
 TEST_F(SetupDftuPwTest, ProjectionPolicyCoversInitialSeedFixedAndIonicReruns)
 {
-    for (int mode = 0; mode < 3; ++mode)
-    {
-        EXPECT_FALSE(DFTU_BASE::should_project_occ_pw(1, 0, mode));
-        const bool project = mode != 2;
-        EXPECT_EQ(DFTU_BASE::should_project_occ_pw(2, 0, mode), project);
-        EXPECT_EQ(DFTU_BASE::should_project_occ_pw(1, 1, mode), project);
-    }
     for (const int mode : {0, 1, 2})
     {
         SCOPED_TRACE(mode);
@@ -100,20 +93,4 @@ TEST_F(SetupDftuPwTest, ProjectionPolicyCoversInitialSeedFixedAndIonicReruns)
         const int after_ionic_step = mode == 2 ? 0 : 2;
         EXPECT_EQ(projection_calls, after_ionic_step);
     }
-}
-
-TEST_F(SetupDftuPwTest, SaveWithoutMixerOnlyWhenProjectionRuns)
-{
-    Plus_U_Base dftu;
-    init(dftu, 0);
-    dftu.occmat().mat(0, 0, 0).c[0] = 0.7;
-    DFTU_BASE::prepare_mixing_dftu_pw(1, 0, cell, dftu, chgmix);
-    EXPECT_DOUBLE_EQ(dftu.occmat().data_save()[0][0][0].c[0], 0.0);
-    DFTU_BASE::prepare_mixing_dftu_pw(2, 0, cell, dftu, chgmix);
-    EXPECT_DOUBLE_EQ(dftu.occmat().data_save()[0][0][0].c[0], 0.7);
-    dftu.occmat().mat(0, 0, 0).c[0] = 0.3;
-    DFTU_BASE::prepare_mixing_dftu_pw(1, 0, cell, dftu, chgmix);
-    EXPECT_DOUBLE_EQ(dftu.occmat().data_save()[0][0][0].c[0], 0.7);
-    DFTU_BASE::prepare_mixing_dftu_pw(1, 1, cell, dftu, chgmix);
-    EXPECT_DOUBLE_EQ(dftu.occmat().data_save()[0][0][0].c[0], 0.3);
 }

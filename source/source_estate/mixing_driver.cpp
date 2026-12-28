@@ -1,7 +1,6 @@
 #include "mixing_driver.h"
 
 #include "source_estate/module_charge/chg_routine.h"
-#include "source_pw/module_pwdft/setup_dftu_pw.h"
 
 #ifdef __LCAO
 #include "source_estate/module_dm/dmr_mixing_driver.h"
@@ -35,7 +34,10 @@ MixingStatus prepare_mixing_pw(const int iter, const int istep, const int iter_l
     status.uramping_enabled = true;
     if (inp.dft_plus_u)
     {
-        DFTU_BASE::prepare_mixing_dftu_pw(iter, istep, ucell, dftu, chgmix);
+        OccMatMixer* mixer = dftu.has_occ_mixer() ? &dftu.occ_mixer() : nullptr;
+        occupation_mixing::prepare(iter, istep, dftu.get_init_occ_mat(), ucell,
+                                   dftu.get_l_channel_vec(), dftu.occmat(), mixer,
+                                   chgmix.get_mixing(), chgmix.get_uom_mdata());
     }
     return status;
 }

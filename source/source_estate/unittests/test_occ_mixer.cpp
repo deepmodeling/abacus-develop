@@ -270,3 +270,30 @@ TEST_F(OccMatMixerTest, PwFirstProjectionProtectionAndFileSeed)
     EXPECT_EQ(seeded.uom(), seeded.uom_save());
     EXPECT_NEAR(seeded.uom_save()[0], 0.55, 1e-12);
 }
+
+TEST_F(OccMatMixerTest, PreparationPreservesInitialAndFixedMatricesWithoutMixer)
+{
+    OccupationMatrix occmat;
+    occmat.init(cell, l_channel, 2, 1);
+    Base_Mixing::Mixing_Data history;
+    occmat.mat(0, l_corr, 0).c[0] = 0.7;
+    for (const int mode : {0, 1, 2})
+    {
+        SCOPED_TRACE(mode);
+        EXPECT_FALSE(occupation_mixing::should_project(1, 0, mode));
+        const bool project = mode != 2;
+        EXPECT_EQ(occupation_mixing::should_project(2, 0, mode), project);
+        EXPECT_EQ(occupation_mixing::should_project(1, 1, mode), project);
+    }
+    occupation_mixing::prepare(1, 0, 0, cell, l_channel, occmat, nullptr, nullptr, history);
+    EXPECT_DOUBLE_EQ(occmat.data_save()[0][l_corr][0].c[0], 0.0);
+    occupation_mixing::prepare(2, 0, 0, cell, l_channel, occmat, nullptr, nullptr, history);
+    EXPECT_DOUBLE_EQ(occmat.data_save()[0][l_corr][0].c[0], 0.7);
+    occmat.mat(0, l_corr, 0).c[0] = 0.3;
+    occupation_mixing::prepare(1, 0, 1, cell, l_channel, occmat, nullptr, nullptr, history);
+    occupation_mixing::prepare(2, 0, 2, cell, l_channel, occmat, nullptr, nullptr, history);
+    occupation_mixing::prepare(1, 1, 2, cell, l_channel, occmat, nullptr, nullptr, history);
+    EXPECT_DOUBLE_EQ(occmat.data_save()[0][l_corr][0].c[0], 0.7);
+    occupation_mixing::prepare(1, 1, 1, cell, l_channel, occmat, nullptr, nullptr, history);
+    EXPECT_DOUBLE_EQ(occmat.data_save()[0][l_corr][0].c[0], 0.3);
+}

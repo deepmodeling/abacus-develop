@@ -71,3 +71,30 @@ void OccMatMixer::write_back(OccupationMatrix& occmat)
     occmat.read_from_flat(*this->cell_, *this->l_channel_,
                           *this->index_, this->uom_);
 }
+
+namespace occupation_mixing
+{
+bool should_project(const int iter, const int istep, const int init_occ_mat)
+{
+    return init_occ_mat != 2 && !(iter == 1 && istep == 0);
+}
+
+void prepare(const int iter, const int istep, const int init_occ_mat, const UnitCell& cell,
+             const std::vector<int>& l_channel, OccupationMatrix& occmat,
+             OccMatMixer* mixer, Base_Mixing::Mixing* mixing,
+             Base_Mixing::Mixing_Data& history)
+{
+    if (iter == 1 && mixer != nullptr)
+    {
+        mixer->allocate_mixing_history(mixing, history);
+    }
+    if (should_project(iter, istep, init_occ_mat))
+    {
+        occmat.copy_to_save(cell, l_channel);
+        if (mixer != nullptr)
+        {
+            mixer->begin_iter(occmat);
+        }
+    }
+}
+} // namespace occupation_mixing
