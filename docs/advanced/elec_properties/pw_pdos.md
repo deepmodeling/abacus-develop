@@ -69,8 +69,8 @@ usual converged charge restart (`init_chg file`, `scf_nmax 1`); PDOS does not
 change restart handling. The full Brillouin-zone integration mesh is required,
 rather than a symmetry-reduced list or a band path.
 
-The [Si example](../../../examples/13_dos/pw_direct/README.md) includes a plotting
-script with atom/species selection. The [Fe example](../../../examples/13_dos/pw_direct/Fe2/README.md)
+The [Si example](https://github.com/deepmodeling/abacus-develop/tree/develop/examples/13_dos/pw_direct) includes a plotting
+script with atom/species selection. The [Fe example](https://github.com/deepmodeling/abacus-develop/tree/develop/examples/13_dos/pw_direct/Fe2)
 shows collinear PW DFT+U. Both spin spectra are positive; the plot may mirror
 spin down.
 
