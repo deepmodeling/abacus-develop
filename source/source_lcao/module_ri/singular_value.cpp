@@ -10,7 +10,7 @@
 
 #include "conv_coulomb_pot_k.h"
 #include "source_base/global_variable.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 //#include "source_pw/hamilt_pwdft/global.h"
@@ -21,46 +21,6 @@
 
 namespace Singular_Value
 {
-// for analytic integral of fq
-double sum_for_solve_chi(const std::vector<ModuleBase::Vector3<double>>& kvec_c,
-                         const T_cal_fq_type& func_cal_fq,
-                         const double& fq_int)
-{
-    const int nks = kvec_c.size();
-
-    // cal fq sum except q=0
-    double fq_sum = 0;
-    for (size_t ik = 0; ik != nks; ++ik)
-        fq_sum += kvec_c[ik].norm() ? func_cal_fq(kvec_c[ik]) : 0;
-
-    double chi = fq_int * nks - fq_sum;
-
-    return chi;
-}
-
-// for numerical integral of fq
-double solve_chi(const ModuleBase::Matrix3& G,
-                 const std::vector<ModuleBase::Vector3<double>>& kvec_c,
-                 const T_cal_fq_type& func_cal_fq,
-                 const std::array<int, 3>& nq_arr,
-                 const int& niter,
-                 const double& eps,
-                 const int& a_rate)
-{
-    // cal fq integral
-    double fq_int = Iter_Integral(G, func_cal_fq, nq_arr, niter, eps, a_rate);
-
-    return sum_for_solve_chi(kvec_c, func_cal_fq, fq_int);
-}
-
-// for analytic integral of fq
-double solve_chi(const std::vector<ModuleBase::Vector3<double>>& kvec_c,
-                 const T_cal_fq_type& func_cal_fq,
-                 const double& fq_int)
-{
-    return sum_for_solve_chi(kvec_c, func_cal_fq, fq_int);
-}
-
 // for analytic integral of fq with gaussian sum
 double solve_chi(const int& nks, const T_cal_fq_type_no& func_cal_fq, const double& fq_int)
 {
@@ -73,7 +33,8 @@ double fq_carrier(const double& tpiba,
                  const ModuleBase::Vector3<double>& qvec,
                  const int& qdiv,
                  std::vector<ModuleBase::Vector3<double>>& avec,
-                 std::vector<ModuleBase::Vector3<double>>& bvec)
+                 std::vector<ModuleBase::Vector3<double>>& bvec,
+                 Gaussian_Abfs::Strain* strain)
 {
     assert(qvec.norm2());
 
@@ -98,7 +59,25 @@ double fq_carrier(const double& tpiba,
         sum_baq_2 += baq_2[new_i] * baq_2[new_i];
         sum_baq += baq[new_i] * baq[new_j];
     }
-    double fq = prefactor * std::pow(4 * sum_baq_2 + 2 * sum_baq, 0.5 * qexpo);
+    const double denominator = 4 * sum_baq_2 + 2 * sum_baq;
+    const double fq = prefactor * std::pow(denominator, 0.5 * qexpo);
+    // The phases are fixed. Only the reciprocal vectors in the metric vary.
+    if (strain)
+    {
+        const double weight = -qexpo * fq / denominator;
+        for (size_t i = 0; i < 3; ++i)
+        {
+            const size_t j = (i + 1) % 3;
+            for (size_t a = 0; a < 3; ++a)
+            {
+                for (size_t b = 0; b < 3; ++b)
+                {
+                    (*strain)[a][b] += weight * (4 * baq_2[i][a] * baq_2[i][b]
+                                              + baq[i][a] * baq[j][b] + baq[i][b] * baq[j][a]);
+                }
+            }
+        }
+    }
 
     return fq;
 }
@@ -109,7 +88,8 @@ double cal_carrier(const UnitCell& ucell,
                   const double& qdense,
                   const int& niter,
                   const double& eps,
-                  const int& a_rate)
+                  const int& a_rate,
+                  Gaussian_Abfs::Strain* dchi)
 {
     ModuleBase::TITLE("Singular_Value", "cal_carrier");
     ModuleBase::timer::start("Singular_Value", "cal_carrier");
@@ -138,10 +118,31 @@ double cal_carrier(const UnitCell& ucell,
                        int index = static_cast<int>(vec.norm() * qdense_tpiba);
                        return index ? index - index % a_rate : a_rate;
                    });
-    const T_cal_fq_type func_cal_fq_carrier
-        = std::bind(&fq_carrier, ucell.tpiba, std::placeholders::_1, qdiv, avec, bvec);
-
-    double val = solve_chi(ucell.G, kvec_c, func_cal_fq_carrier, nq_arr, niter, eps, a_rate);
+    const T_cal_fq_type kernel = [&](const ModuleBase::Vector3<double>& q, Gaussian_Abfs::Strain* sum) {
+        return fq_carrier(ucell.tpiba, q, qdiv, avec, bvec, sum);
+    };
+    const double integral = Iter_Integral(ucell.G, kernel, nq_arr, niter, eps, a_rate, dchi);
+    double discrete = 0.0;
+    Gaussian_Abfs::Strain sum{};
+    Gaussian_Abfs::Strain* gradient = dchi ? &sum : nullptr;
+    for (const ModuleBase::Vector3<double>& k : kvec_c)
+    {
+        if (k.norm2())
+        {
+            discrete += kernel(k, gradient);
+        }
+    }
+    const double val = kvec_c.size() * integral - discrete;
+    if (dchi)
+    {
+        for (size_t a = 0; a < 3; ++a)
+        {
+            for (size_t b = 0; b < 3; ++b)
+            {
+                (*dchi)[a][b] = kvec_c.size() * (*dchi)[a][b] - sum[a][b];
+            }
+        }
+    }
     ModuleBase::timer::end("Singular_Value", "cal_carrier");
     return val;
 }
@@ -169,7 +170,8 @@ double cal_massidda(const UnitCell& ucell,
                   const int& qdiv,
                   const double& start_lambda,
                   const int& niter,
-                  const double& eps)
+                  const double& eps,
+                  Gaussian_Abfs::Strain* dchi)
 {
     ModuleBase::TITLE("Singular_Value", "cal_massidda");
     ModuleBase::timer::start("Singular_Value", "cal_massidda");
@@ -191,7 +193,8 @@ double cal_massidda(const UnitCell& ucell,
     const std::vector<ModuleBase::Vector3<double>> qvec(1, ModuleBase::Vector3<double>{0, 0, 0});
     const int lmax = 0;
 
-    auto cal_chi = [&qdiv, &bvec, &nks, &qvec, &lmax, &ucell](const double& lambda) {
+    const std::function<double(double, Gaussian_Abfs::Strain&)> cal_chi =
+        [&](double lambda, Gaussian_Abfs::Strain& strain) {
         Gaussian_Abfs gaussian_abfs;
         const double exponent = 1 / lambda;
         gaussian_abfs.init(ucell, lmax, qvec, bvec, exponent);
@@ -206,20 +209,47 @@ double cal_massidda(const UnitCell& ucell,
             fq_int = prefactor;
         else
             ModuleBase::WARNING_QUIT("Singular_Value::cal_massidda", "Type 1 fq only supports qdiv=1 or qdiv=2!");
+        if (dchi)
+        {
+            // chi = N_k * volume * integral - sum_{G != 0} exp(-lambda G^2) / |G|^qdiv.
+            const Gaussian_Abfs::Strain sum = gaussian_abfs.massidda_strain(qdiv, lambda);
+            for (size_t a = 0; a < 3; ++a)
+            {
+                for (size_t b = 0; b < 3; ++b)
+                {
+                    strain[a][b] = -sum[a][b];
+                }
+                strain[a][a] += nks * fq_int;
+            }
+        }
         return solve_chi(nks, func_cal_fq_massidda, fq_int);
     };
 
     int tot_iter = 0;
     double val_extra_old = 0.5 * std::numeric_limits<double>::max();
     double lammda_old = start_lambda;
-    double val_old = cal_chi(lammda_old);
+    Gaussian_Abfs::Strain old_strain{};
+    double val_old = cal_chi(lammda_old, old_strain);
     double val_extra;
     for (size_t iter = 0; iter != niter; ++iter)
     {
         double lammda_new = lammda_old * 0.5;
-        double val_new = cal_chi(lammda_new);
+        Gaussian_Abfs::Strain new_strain{};
+        double val_new = cal_chi(lammda_new, new_strain);
         double dval = (val_new - val_old) / (lammda_new - lammda_old);
         val_extra = val_new + dval * (0.0 - lammda_new);
+        if (dchi)
+        {
+            // Extrapolate the derivative with the same two lambda values.
+            for (size_t a = 0; a < 3; ++a)
+            {
+                for (size_t b = 0; b < 3; ++b)
+                {
+                    (*dchi)[a][b] = 2 * new_strain[a][b] - old_strain[a][b];
+                }
+            }
+            old_strain = new_strain;
+        }
         if (std::abs(val_extra - val_extra_old) < eps)
             break;
         lammda_old = lammda_new;
@@ -240,7 +270,8 @@ double Iter_Integral(const ModuleBase::Matrix3& G,
                      const std::array<int, 3>& nq_arr,
                      const int& niter,
                      const double& eps,
-                     const int& a_rate)
+                     const int& a_rate,
+                     Gaussian_Abfs::Strain* dchi)
 {
     bool any_negative = std::any_of(nq_arr.begin(), nq_arr.end(), [](int i) { return i < 0; });
     bool any_nthree = std::any_of(nq_arr.begin(), nq_arr.end(), [&a_rate](int i) { return i % a_rate != 0; });
@@ -267,11 +298,17 @@ double Iter_Integral(const ModuleBase::Matrix3& G,
         nq_arr_in[i] = static_cast<int>(nq_arr[i] / a_rate);
     }
 
+    if (dchi)
+    {
+        *dchi = Gaussian_Abfs::Strain{};
+    }
     double integ = 0.0;
     int tot_iter = 0;
     for (size_t iter = 0; iter != niter; ++iter)
     {
         double integ_iter = 0.0;
+        Gaussian_Abfs::Strain shell{};
+        Gaussian_Abfs::Strain* gradient = dchi ? &shell : nullptr;
         for (int ig1 = -nq_arr[0]; ig1 != nq_arr[0] + 1; ++ig1)
             for (int ig2 = -nq_arr[1]; ig2 != nq_arr[1] + 1; ++ig2)
                 for (int ig3 = -nq_arr[2]; ig3 != nq_arr[2] + 1; ++ig3)
@@ -282,10 +319,21 @@ double Iter_Integral(const ModuleBase::Matrix3& G,
                     qvec.x = qstep[0] * ig1;
                     qvec.y = qstep[1] * ig2;
                     qvec.z = qstep[2] * ig3;
-                    integ_iter += func_cal_fq(qvec * G);
+                    const ModuleBase::Vector3<double> q = qvec * G;
+                    integ_iter += func_cal_fq(q, gradient);
                 }
-        integ_iter /= nqs * pow(a_rate, ndim * iter); // Each iteration reduces dq by a
-                                                      // multiple of a_rate
+        const double samples = nqs * std::pow(a_rate, ndim * iter);
+        integ_iter /= samples;
+        if (dchi)
+        {
+            for (size_t a = 0; a < 3; ++a)
+            {
+                for (size_t b = 0; b < 3; ++b)
+                {
+                    (*dchi)[a][b] += shell[a][b] / samples;
+                }
+            }
+        }
         integ += integ_iter;
         if (iter != 0 && integ_iter < eps)
             break;

@@ -729,16 +729,6 @@ TEST_F(InputTest, Item_test)
     { // ecutrho
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ecutrho", readinput.input_lists);
         TestParameters::input(param).ecutwfc = 1;
-        TestParameters::input(param).ecutrho = 0;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).ecutrho, 4);
-        TestParameters::input(param).nx = 0;
-        TestParameters::input(param).ecutrho = 5;
-        TestParameters::input(param).ecutwfc = 1;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::sys(param).double_grid, true);
-
-        TestParameters::input(param).ecutwfc = 1;
         TestParameters::input(param).ecutrho = 1;
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");

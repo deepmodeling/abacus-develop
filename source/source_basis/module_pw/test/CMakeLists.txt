@@ -6,7 +6,7 @@ addtest(
           ../../../source_base/complexmatrix.cpp
           ../../../source_base/matrix3.cpp
           ../../../source_base/tool_quit.cpp
-          ../../../source_base/mymath.cpp
+          ../../../source_base/module_math/math_sort.cpp
           ../../../source_base/timer.cpp
           ../../../source_base/memory_recorder.cpp
           ../../../source_base/module_external/blas_connector_base.cpp

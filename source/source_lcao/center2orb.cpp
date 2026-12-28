@@ -1,7 +1,7 @@
 #include "center2orb.h"
 
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/mathzone_add1.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -36,15 +36,16 @@ int Center2_Orb::get_bessel_table_length(const double& rmax, const double& dr)
 }
 
 // Peize Lin update 2016-01-26
-void Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
-                                              const double dr,
-                                              const double dk,
-                                              const int kmesh,
-                                              const int Rmesh,
-                                              ModuleBase::Sph_Bessel_Recursive::D2*& psb)
+Center2_Orb::RadialBesselTable Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
+                                                                       const double dr,
+                                                                       const double dk,
+                                                                       const int kmesh,
+                                                                       const double rmax)
 {
     ModuleBase::TITLE("Center2_Orb", "init_Table_Spherical_Bessel");
 
+    const int Rmesh = get_bessel_table_length(rmax, dr);
+    ModuleBase::Sph_Bessel_Recursive::D2* psb = nullptr;
     for (ModuleBase::Sph_Bessel_Recursive::D2& sb: ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool)
     {
         if (dr * dk == sb.get_dx())
@@ -62,6 +63,14 @@ void Center2_Orb::init_Table_Spherical_Bessel(const int Lmax_used,
 
     psb->set_dx(dr * dk);
     psb->cal_jlx(Lmax_used+1, Rmesh, kmesh);                // +1 for drs needs psb.jlx[l+1]. Peize Lin update 2025-12-27
+    return {psb, dr};
+}
+
+namespace
+{
+constexpr int overlap_job = 1;
+constexpr int kinetic_job = 2;
+std::vector<double> radial_product(const int job, const Numerical_Orbital_Lm& n1, const Numerical_Orbital_Lm& n2);
 }
 
 // Peize Lin accelerate 2017-10-02
@@ -83,41 +92,7 @@ void Center2_Orb::cal_ST_Phi12_R(const int& job,
     const double* kpoint = n1.getKpoint();
     const double dk = n1.getDk();
 
-    std::vector<double> k1_dot_k2(kmesh);
-    // Peize Lin change 2017-12-12
-    switch (job)
-    {
-    case 1: // calculate overlap
-        if (!n1.get_psif().empty() && !n2.get_psi_k2().empty())
-        {
-            for (int ik = 0; ik < kmesh; ik++)
-            {
-                k1_dot_k2[ik] = n1.getPsif(ik) * n2.getPsi_k2(ik);
-            }
-        }
-        else if (!n1.get_psi_k().empty() && !n2.get_psi_k().empty())
-        {
-            for (int ik = 0; ik < kmesh; ik++)
-            {
-                k1_dot_k2[ik] = n1.getPsi_k(ik) * n2.getPsi_k(ik);
-            }
-        }
-        else if (!n1.get_psi_k2().empty() && !n2.get_psif().empty())
-        {
-            for (int ik = 0; ik < kmesh; ik++)
-            {
-                k1_dot_k2[ik] = n1.getPsi_k2(ik) * n2.getPsif(ik);
-            }
-        }
-        break;
-
-    case 2: // calculate kinetic energy
-        for (int ik = 0; ik < kmesh; ik++)
-        {
-            k1_dot_k2[ik] = n1.getPsi_k2(ik) * n2.getPsi_k2(ik);
-        }
-        break;
-    }
+    const std::vector<double> k1_dot_k2 = radial_product(job, n1, n2);
 
     std::vector<double> k1_dot_k2_dot_kpoint(kmesh);
     for (int ik = 0; ik < kmesh; ik++)
@@ -207,27 +182,16 @@ void Center2_Orb::cal_ST_Phi12_R(const int& job,
 
 #include "source_base/constants.h"
 
-// Peize Lin add 2017-10-27
-void Center2_Orb::cal_ST_Phi12_R(const int& job,
-                                 const int& l,
-                                 const Numerical_Orbital_Lm& n1,
-                                 const Numerical_Orbital_Lm& n2,
-                                 const std::set<size_t>& radials,
-                                 std::vector<double> &rs,
-                                 std::vector<double> &drs,
-                                 const ModuleBase::Sph_Bessel_Recursive::D2* psb)
+namespace
 {
-    //	ModuleBase::TITLE("Center2_Orb","cal_ST_Phi12_R");
-    ModuleBase::timer::start("Center2_Orb", "cal_ST_Phi12_R");
-
+std::vector<double> radial_product(const int job, const Numerical_Orbital_Lm& n1, const Numerical_Orbital_Lm& n2)
+{
     const int kmesh = n1.getNk();
-    const double* kpoint = n1.getKpoint();
-    const double dk = n1.getDk();
 
     std::vector<double> k1_dot_k2(kmesh);
     switch (job)
     {
-    case 1: // calculate overlap
+    case overlap_job:
         if (!n1.get_psif().empty() && !n2.get_psi_k2().empty())
         {
             for (int ik = 0; ik < kmesh; ik++)
@@ -251,7 +215,7 @@ void Center2_Orb::cal_ST_Phi12_R(const int& job,
         }
         break;
 
-    case 2: // calculate kinetic energy
+    case kinetic_job:
         for (int ik = 0; ik < kmesh; ik++)
         {
             k1_dot_k2[ik] = n1.getPsi_k2(ik) * n2.getPsi_k2(ik);
@@ -259,6 +223,33 @@ void Center2_Orb::cal_ST_Phi12_R(const int& job,
         break;
     }
 
+    return k1_dot_k2;
+}
+} // namespace
+
+double Center2_Orb::overlap_at_origin(const Numerical_Orbital_Lm& left, const Numerical_Orbital_Lm& right)
+{
+    // At R = 0 only the monopole survives and j0(0) = 1.
+    std::vector<double> product = radial_product(overlap_job, left, right);
+    double integral = 0.0;
+    ModuleBase::Integral::Simpson_Integral(left.getNk(), product.data(), left.getDk(), integral);
+    return integral * ModuleBase::FOUR_PI;
+}
+
+void Center2_Orb::cal_ST_Phi12_R(const int& job,
+                                 const int& l,
+                                 const Numerical_Orbital_Lm& n1,
+                                 const Numerical_Orbital_Lm& n2,
+                                 const std::set<size_t>& radials,
+                                 std::vector<double> &rs,
+                                 std::vector<double> &drs,
+                                 const ModuleBase::Sph_Bessel_Recursive::D2* psb)
+{
+    ModuleBase::timer::start("Center2_Orb", "cal_ST_Phi12_R");
+    const int kmesh = n1.getNk();
+    const double* kpoint = n1.getKpoint();
+    const double dk = n1.getDk();
+    const std::vector<double> k1_dot_k2 = radial_product(job, n1, n2);
     std::vector<double> k1_dot_k2_dot_kpoint(kmesh);
     for (int ik = 0; ik < kmesh; ik++)
     {

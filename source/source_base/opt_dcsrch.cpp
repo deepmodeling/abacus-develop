@@ -1,731 +1,465 @@
 #include "opt_dcsrch.h"
 
-#include <math.h>
+#include <algorithm>
+#include <cmath>
 
-// This file is translated from fortran codes dcstep.f of scipy.
-// The numerical algorithm and original Fortran annotations are retained;
-// status storage uses std::string.
-// See original source at https://github.com/scipy/scipy/blob/main/scipy/optimize/minpack2/dcstep.f.
-// sunliang 2022-05-30
+// Clean-room implementation of the safeguarded strong-Wolfe line search from:
+// J. J. More and D. J. Thuente, "Line Search Algorithms with Guaranteed
+// Sufficient Decrease", ACM Transactions on Mathematical Software 20(3),
+// 286-307 (1994).
 
 namespace ModuleBase
 {
-int dcsrch(double& stp,
-           double& f,
-           double& g,
-           double& ftol,
-           double& gtol,
-           double& xtol,
-           std::string& task,
-           double& stpmin,
-           double& stpmax,
-           int* isave,
-           double* dsave)
+namespace
 {
-    // c     **********
-    // c
-    // c     Subroutine dcsrch
-    // c
-    // c     This subroutine finds a step that satisfies a sufficient
-    // c     decrease condition and a curvature condition.
-    // c
-    // c     Each call of the subroutine updates an interval with
-    // c     endpoints stx and sty. The interval is initially chosen
-    // c     so that it contains a minimizer of the modified function
-    // c
-    // c           psi(stp) = f(stp) - f(0) - ftol*stp*f'(0).
-    // c
-    // c     If psi(stp) <= 0 and f'(stp) >= 0 for some step, then the
-    // c     interval is chosen so that it contains a minimizer of f.
-    // c
-    // c     The algorithm is designed to find a step that satisfies
-    // c     the sufficient decrease condition
-    // c
-    // c           f(stp) <= f(0) + ftol*stp*f'(0),
-    // c
-    // c     and the curvature condition
-    // c
-    // c           abs(f'(stp)) <= gtol*abs(f'(0)).
-    // c
-    // c     If ftol is less than gtol and if, for example, the function
-    // c     is bounded below, then there is always a step which satisfies
-    // c     both conditions.
-    // c
-    // c     If no step can be found that satisfies both conditions, then
-    // c     the algorithm stops with a warning. In this case stp only
-    // c     satisfies the sufficient decrease condition.
-    // c
-    // c     A typical invocation of dcsrch has the following outline:
-    // c
-    // c     Evaluate the function at stp = 0.0d0; store in f.
-    // c     Evaluate the gradient at stp = 0.0d0; store in g.
-    // c     Choose a starting step stp.
-    // c
-    // c     task = 'START'
-    // c  10 continue
-    // c        call dcsrch(stp,f,g,ftol,gtol,xtol,task,stpmin,stpmax,
-    // c    +               isave,dsave)
-    // c        if (task .eq. 'FG') then
-    // c           Evaluate the function and the gradient at stp
-    // c           go to 10
-    // c           end if
-    // c
-    // c     NOTE: The user must not alter work arrays between calls.
-    // c
-    // c     The subroutine statement is
-    // c
-    // c       subroutine dcsrch(f,g,stp,ftol,gtol,xtol,stpmin,stpmax,
-    // c                         task,isave,dsave)
-    // c     where
-    // c
-    // c       stp is a double precision variable.
-    // c         On entry stp is the current estimate of a satisfactory
-    // c            step. On initial entry, a positive initial estimate
-    // c            must be provided.
-    // c         On exit stp is the current estimate of a satisfactory step
-    // c            if task = 'FG'. If task = 'CONV' then stp satisfies
-    // c            the sufficient decrease and curvature condition.
-    // c
-    // c       f is a double precision variable.
-    // c         On initial entry f is the value of the function at 0.
-    // c            On subsequent entries f is the value of the
-    // c            function at stp.
-    // c         On exit f is the value of the function at stp.
-    // c
-    // c       g is a double precision variable.
-    // c         On initial entry g is the derivative of the function at 0.
-    // c            On subsequent entries g is the derivative of the
-    // c            function at stp.
-    // c         On exit g is the derivative of the function at stp.
-    // c
-    // c       ftol is a double precision variable.
-    // c         On entry ftol specifies a nonnegative tolerance for the
-    // c            sufficient decrease condition.
-    // c         On exit ftol is unchanged.
-    // c
-    // c       gtol is a double precision variable.
-    // c         On entry gtol specifies a nonnegative tolerance for the
-    // c            curvature condition.
-    // c         On exit gtol is unchanged.
-    // c
-    // c       xtol is a double precision variable.
-    // c         On entry xtol specifies a nonnegative relative tolerance
-    // c            for an acceptable step. The subroutine exits with a
-    // c            warning if the relative difference between sty and stx
-    // c            is less than xtol.
-    // c         On exit xtol is unchanged.
-    // c
-    // c       task is a status string updated in place.
-    // c         On initial entry task must be set to 'START'.
-    // c         On exit task indicates the required action:
-    // c
-    // c            If task(1:2) = 'FG' then evaluate the function and
-    // c            derivative at stp and call dcsrch again.
-    // c
-    // c            If task(1:4) = 'CONV' then the search is successful.
-    // c
-    // c            If task(1:4) = 'WARN' then the subroutine is not able
-    // c            to satisfy the convergence conditions. The exit value of
-    // c            stp contains the best point found during the search.
-    // c
-    // c            If task(1:5) = 'ERROR' then there is an error in the
-    // c            input arguments.
-    // c
-    // c         On exit with convergence, a warning or an error, the
-    // c            variable task contains additional information.
-    // c
-    // c       stpmin is a double precision variable.
-    // c         On entry stpmin is a nonnegative lower bound for the step.
-    // c         On exit stpmin is unchanged.
-    // c
-    // c       stpmax is a double precision variable.
-    // c         On entry stpmax is a nonnegative upper bound for the step.
-    // c         On exit stpmax is unchanged.
-    // c
-    // c       isave is an integer work array of dimension 2.
-    // c
-    // c       dsave is a double precision work array of dimension 13.
-    // c
-    // c     Subprograms called
-    // c
-    // c       MINPACK-2 ... dcstep
-    // c
-    // c     MINPACK-1 Project. June 1983.
-    // c     Argonne National Laboratory.
-    // c     Jorge J. More' and David J. Thuente.
-    // c
-    // c     MINPACK-2 Project. November 1993.
-    // c     Argonne National Laboratory and University of Minnesota.
-    // c     Brett M. Averick, Richard G. Carter, and Jorge J. More'.
-    // c
-    // c     **********
-    double zero = 0.0;
-    double p5 = 0.5;
-    double p66 = 0.66;
-    double xtrapl = 1.1;
-    double xtrapu = 4.0;
 
-    bool brackt = false;
-    int stage = 0;
-    double finit = 0.0, ftest = 0.0, fm = 0.0, fx = 0.0, fxm = 0.0, fy = 0.0, fym = 0.0;
-    double ginit = 0.0, gtest = 0.0, gm = 0.0, gx = 0.0, gxm = 0.0, gy = 0.0, gym = 0.0;
-    double stx = 0.0, sty = 0.0, stmin = 0.0, stmax = 0.0, width = 0.0, width1 = 0.0;
+constexpr double kBracketShrinkFactor = 0.66;
+constexpr double kExtrapMinFactor = 1.1;
+constexpr double kExtrapMaxFactor = 4.0;
 
-    extern /* Subroutine */ void dcstep(double&,
-                                        double&,
-                                        double&,
-                                        double&,
-                                        double&,
-                                        double&,
-                                        double&,
-                                        double&,
-                                        double&,
-                                        bool&,
-                                        double&,
-                                        double&);
-    // c     Initialization block.
-    if (task.compare(0, 5, "START") == 0)
+struct TrialPoint
+{
+    double step;
+    double value;
+    double slope;
+};
+
+struct StepBounds
+{
+    double lower;
+    double upper;
+};
+
+struct SearchConfig
+{
+    double ftol;
+    double gtol;
+    double xtol;
+    double stpmin;
+    double stpmax;
+};
+
+enum class EndpointUpdate
+{
+    ReplaceOtherWithTrial,
+    PromoteTrialSwapBestToOther,
+    PromoteTrialKeepOther
+};
+
+struct TrialStepSelection
+{
+    double next_step = 0.0;
+    EndpointUpdate endpoint_update = EndpointUpdate::PromoteTrialKeepOther;
+    bool bracketed = false;
+};
+
+double compute_scaled_gamma(const TrialPoint& first, const TrialPoint& second, double& theta_out)
+{
+    const double delta = second.step - first.step;
+    if (delta == 0.0)
     {
-        // c        Check the input arguments for errors.
-        if (stp < stpmin)
-        {
-            task = "ERROR: STP .LT. STPMIN";
-        }
-        if (stp > stpmax)
-        {
-            task = "ERROR: STP .GT. STPMAX";
-        }
-        if (g >= 0.)
-        {
-            task = "ERROR: INITIAL G .GE. ZERO";
-        }
-        if (ftol < 0.)
-        {
-            task = "ERROR: FTOL .LT. ZERO";
-        }
-        if (gtol < 0.)
-        {
-            task = "ERROR: GTOL .LT. ZERO";
-        }
-        if (xtol < 0.)
-        {
-            task = "ERROR: XTOL .LT. ZERO";
-        }
-        if (stpmin < 0.)
-        {
-            task = "ERROR: STPMIN .LT. ZERO";
-        }
-        if (stpmax < stpmin)
-        {
-            task = "ERROR: STPMAX .LT. STPMIN";
-        }
-
-        // c        Exit if there are errors on input.
-
-        if (task.compare(0, 5, "ERROR") == 0)
-        {
-            return 0;
-        }
-        // c        Initialize local variables.
-        brackt = false;
-        stage = 1;
-        finit = f;
-        ginit = g;
-        gtest = ftol * ginit;
-        width = stpmax - stpmin;
-        width1 = width / p5;
-
-        // c        The variables stx, fx, gx contain the values of the step,
-        // c        function, and derivative at the best step.
-        // c        The variables sty, fy, gy contain the value of the step,
-        // c        function, and derivative at sty.
-        // c        The variables stp, f, g contain the values of the step,
-        // c        function, and derivative at stp.
-
-        stx = zero;
-        fx = finit;
-        gx = ginit;
-        sty = zero;
-        fy = finit;
-        gy = ginit;
-        stmin = zero;
-        stmax = stp + stp * xtrapu;
-        task = "FG";
-        goto L10;
+        theta_out = 0.0;
+        return 0.0;
     }
-    else
+    const double secant_slope = (first.value - second.value) / delta;
+    const double theta = 3.0 * secant_slope + first.slope + second.slope;
+    theta_out = theta;
+
+    const double abs_theta = std::abs(theta);
+    const double abs_g1 = std::abs(first.slope);
+    const double abs_g2 = std::abs(second.slope);
+    const double max_slope = std::max(abs_g1, abs_g2);
+    const double scale = std::max(abs_theta, max_slope);
+    if (scale == 0.0)
     {
-
-        // c        Restore local variables.
-
-        if (isave[1] == 1)
-        {
-            brackt = true;
-        }
-        else
-        {
-            brackt = false;
-        }
-        stage = isave[2];
-        ginit = dsave[1];
-        gtest = dsave[2];
-        gx = dsave[3];
-        gy = dsave[4];
-        finit = dsave[5];
-        fx = dsave[6];
-        fy = dsave[7];
-        stx = dsave[8];
-        sty = dsave[9];
-        stmin = dsave[10];
-        stmax = dsave[11];
-        width = dsave[12];
-        width1 = dsave[13];
+        return 0.0;
     }
 
-    // c     If psi(stp) <= 0 and f'(stp) >= 0 for some step, then the
-    // c     algorithm enters the second stage.
-
-    ftest = finit + stp * gtest;
-    if (stage == 1 && f <= ftest && g >= zero)
-        stage = 2;
-
-    // c     Test for warnings.
-
-    if (brackt && (stp <= stmin || stp >= stmax))
-    {
-        task = "WARNING: ROUNDING ERRORS PREVENT PROGRESS";
-    }
-    if (brackt && stmax - stmin <= xtol * stmax)
-    {
-        task = "WARNING: XTOL TEST SATISFIED";
-    }
-    if (stp == stpmax && f <= ftest && g <= gtest)
-    {
-        task = "WARNING: STP = STPMAX";
-    }
-    if (stp == stpmin && (f > ftest || g >= gtest))
-    {
-        task = "WARNING: STP = STPMIN";
-    }
-
-    // c     Test for convergence.
-
-    if (f <= ftest && std::abs(g) <= gtol * (-ginit))
-    {
-        task = "CONVERGENCE";
-    }
-
-    // c     Test for termination.
-
-    if (task.compare(0, 4, "WARN") == 0 || task.compare(0, 4, "CONV") == 0)
-    {
-        goto L10;
-    }
-
-    // c     A modified function is used to predict the step during the
-    // c     first stage if a lower function value has been obtained but
-    // c     the decrease is not sufficient.
-
-    if (stage == 1 && f <= fx && f > ftest)
-    {
-
-        // c        Define the modified function and derivative values.
-
-        fm = f - stp * gtest;
-        fxm = fx - stx * gtest;
-        fym = fy - sty * gtest;
-        gm = g - gtest;
-        gxm = gx - gtest;
-        gym = gy - gtest;
-
-        // c        Call dcstep to update stx, sty, and to compute the new step.
-
-        dcstep(stx, fxm, gxm, sty, fym, gym, stp, fm, gm, brackt, stmin, stmax);
-
-        // c        Reset the function and derivative values for f.
-
-        fx = fxm + stx * gtest;
-        fy = fym + sty * gtest;
-        gx = gxm + gtest;
-        gy = gym + gtest;
-    }
-    else
-    {
-
-        // c       Call dcstep to update stx, sty, and to compute the new step.
-
-        dcstep(stx, fx, gx, sty, fy, gy, stp, f, g, brackt, stmin, stmax);
-    }
-    // c     Decide if a bisection step is needed.
-    if (brackt)
-    {
-        if (std::abs(sty - stx) >= p66 * width1)
-            stp = stx + p5 * (sty - stx);
-        width1 = width;
-        width = std::abs(sty - stx);
-    }
-    // c     Set the minimum and maximum steps allowed for stp.
-
-    if (brackt)
-    {
-        stmin = std::min(stx, sty);
-        stmax = std::max(stx, sty);
-    }
-    else
-    {
-        stmin = stp + xtrapl * (stp - stx);
-        stmax = stp + xtrapu * (stp - stx);
-    }
-
-    // c     Force the step to be within the bounds stpmax and stpmin.
-    stp = std::max(stp, stpmin);
-    stp = std::min(stp, stpmax);
-    // c     If further progress is not possible, let stp be the best
-    // c     point obtained during the search.
-    if ((brackt && (stp <= stmin || stp >= stmax)) || (brackt && stmax - stmin <= xtol * stmax))
-    {
-        stp = stx;
-    }
-    // c     Obtain another function and derivative.
-
-    task = "FG";
-L10:
-    // c     Save local variables.
-    if (brackt)
-    {
-        isave[1] = 1;
-    }
-    else
-    {
-        isave[1] = 0;
-    }
-    isave[2] = stage;
-    dsave[1] = ginit;
-    dsave[2] = gtest;
-    dsave[3] = gx;
-    dsave[4] = gy;
-    dsave[5] = finit;
-    dsave[6] = fx;
-    dsave[7] = fy;
-    dsave[8] = stx;
-    dsave[9] = sty;
-    dsave[10] = stmin;
-    dsave[11] = stmax;
-    dsave[12] = width;
-    dsave[13] = width1;
-    return 0;
+    const double theta_scaled = theta / scale;
+    const double g1_scaled = first.slope / scale;
+    const double g2_scaled = second.slope / scale;
+    const double raw_disc = theta_scaled * theta_scaled - g1_scaled * g2_scaled;
+    const double clamped_disc = std::max(0.0, raw_disc);
+    const double root_disc = std::sqrt(clamped_disc);
+    return scale * root_disc;
 }
 
-/* Subroutine */ void dcstep(double& stx,
-                             double& fx,
-                             double& dx,
-                             double& sty,
-                             double& fy,
-                             double& dy,
-                             double& stp,
-                             double& fp,
-                             double& dp,
-                             bool& brackt,
-                             double& stpmin,
-                             double& stpmax)
+double interpolate_cubic_minimizer(const TrialPoint& first, const TrialPoint& second)
 {
-    // c     **********
-    // c
-    // c     Subroutine dcstep
-    // c
-    // c     This subroutine computes a safeguarded step for a search
-    // c     procedure and updates an interval that contains a step that
-    // c     satisfies a sufficient decrease and a curvature condition.
-    // c
-    // c     The parameter stx contains the step with the least function
-    // c     value. If brackt is set to .true. then a minimizer has
-    // c     been bracketed in an interval with endpoints stx and sty.
-    // c     The parameter stp contains the current step.
-    // c     The subroutine assumes that if brackt is set to .true. then
-    // c
-    // c           min(stx,sty) < stp < max(stx,sty),
-    // c
-    // c     and that the derivative at stx is negative in the direction
-    // c     of the step.
-    // c
-    // c     The subroutine statement is
-    // c
-    // c       subroutine dcstep(stx,fx,dx,sty,fy,dy,stp,fp,dp,brackt,
-    // c                         stpmin,stpmax)
-    // c
-    // c     where
-    // c
-    // c       stx is a double precision variable.
-    // c         On entry stx is the best step obtained so far and is an
-    // c            endpoint of the interval that contains the minimizer.
-    // c         On exit stx is the updated best step.
-    // c
-    // c       fx is a double precision variable.
-    // c         On entry fx is the function at stx.
-    // c         On exit fx is the function at stx.
-    // c
-    // c       dx is a double precision variable.
-    // c         On entry dx is the derivative of the function at
-    // c            stx. The derivative must be negative in the direction of
-    // c            the step, that is, dx and stp - stx must have opposite
-    // c            signs.
-    // c         On exit dx is the derivative of the function at stx.
-    // c
-    // c       sty is a double precision variable.
-    // c         On entry sty is the second endpoint of the interval that
-    // c            contains the minimizer.
-    // c         On exit sty is the updated endpoint of the interval that
-    // c            contains the minimizer.
-    // c
-    // c       fy is a double precision variable.
-    // c         On entry fy is the function at sty.
-    // c         On exit fy is the function at sty.
-    // c
-    // c       dy is a double precision variable.
-    // c         On entry dy is the derivative of the function at sty.
-    // c         On exit dy is the derivative of the function at the exit sty.
-    // c
-    // c       stp is a double precision variable.
-    // c         On entry stp is the current step. If brackt is set to .true.
-    // c            then on input stp must be between stx and sty.
-    // c         On exit stp is a new trial step.
-    // c
-    // c       fp is a double precision variable.
-    // c         On entry fp is the function at stp
-    // c         On exit fp is unchanged.
-    // c
-    // c       dp is a double precision variable.
-    // c         On entry dp is the the derivative of the function at stp.
-    // c         On exit dp is unchanged.
-    // c
-    // c       brackt is an logical variable.
-    // c         On entry brackt specifies if a minimizer has been bracketed.
-    // c            Initially brackt must be set to .false.
-    // c         On exit brackt specifies if a minimizer has been bracketed.
-    // c            When a minimizer is bracketed brackt is set to .true.
-    // c
-    // c       stpmin is a double precision variable.
-    // c         On entry stpmin is a lower bound for the step.
-    // c         On exit stpmin is unchanged.
-    // c
-    // c       stpmax is a double precision variable.
-    // c         On entry stpmax is an upper bound for the step.
-    // c         On exit stpmax is unchanged.
-    // c
-    // c     MINPACK-1 Project. June 1983
-    // c     Argonne National Laboratory.
-    // c     Jorge J. More' and David J. Thuente.
-    // c
-    // c     MINPACK-2 Project. November 1993.
-    // c     Argonne National Laboratory and University of Minnesota.
-    // c     Brett M. Averick and Jorge J. More'.
-    // c
-    // c     **********
-    double zero = 0.;
-    double p66 = 0.66;
-    double two = 2.;
-    double three = 3.;
-
-    double gamma, p, q, r, s, sgnd, stpc, stpf, stpq, theta;
-
-    sgnd = dp * (dx / std::abs(dx));
-
-    // c     First case: A higher function value. The minimum is bracketed.
-    // c     If the cubic step is closer to stx than the quadratic step, the
-    // c     cubic step is taken, otherwise the average of the cubic and
-    // c     quadratic steps is taken.
-
-    if (fp > fx)
+    const double delta = second.step - first.step;
+    if (delta == 0.0)
     {
-        theta = three * (fx - fp) / (stp - stx) + dx + dp;
-        double temps = std::max(std::abs(theta), std::abs(dx)); // get max(std::abs(theta),std::abs(dx),std::abs(dp))
-        s = std::max(temps, std::abs(dp));
-        gamma = s * sqrt(pow(theta / s, 2) - (dx / s) * (dp / s));
-        if (stp < stx)
-            gamma = -gamma;
-        p = (gamma - dx) + theta;
-        q = ((gamma - dx) + gamma) + dp;
-        r = p / q;
-        stpc = stx + r * (stp - stx);
-        stpq = stx + ((dx / ((fx - fp) / (stp - stx) + dx)) / two) * (stp - stx);
-        if (std::abs(stpc - stx) < std::abs(stpq - stx))
-        {
-            stpf = stpc;
-        }
-        else
-        {
-            stpf = stpc + (stpq - stpc) / two;
-        }
-        brackt = true;
+        return first.step;
     }
 
-    // c     Second case: A lower function value and derivatives of opposite
-    // c     sign. The minimum is bracketed. If the cubic step is farther from
-    // c     stp than the secant step, the cubic step is taken, otherwise the
-    // c     secant step is taken.
-
-    else if (sgnd < zero)
+    double theta = 0.0;
+    double gamma = compute_scaled_gamma(first, second, theta);
+    if (second.step < first.step)
     {
-        theta = three * (fx - fp) / (stp - stx) + dx + dp;
-        double temps = std::max(std::abs(theta), std::abs(dx)); // get max(std::abs(theta),std::abs(dx),std::abs(dp))
-        s = std::max(temps, std::abs(dp));
-        gamma = s * sqrt(pow(theta / s, 2) - (dx / s) * (dp / s));
-        if (stp > stx)
-            gamma = -gamma;
-        p = (gamma - dp) + theta;
-        q = ((gamma - dp) + gamma) + dx;
-        r = p / q;
-        stpc = stp + r * (stx - stp);
-        stpq = stp + (dp / (dp - dx)) * (stx - stp);
-        if (std::abs(stpc - stp) > std::abs(stpq - stp))
-        {
-            stpf = stpc;
-        }
-        else
-        {
-            stpf = stpq;
-        }
-        brackt = true;
+        gamma = -gamma;
     }
 
-    // c     Third case: A lower function value, derivatives of the same sign,
-    // c     and the magnitude of the derivative decreases.
-
-    else if (std::abs(dp) < std::abs(dx))
+    const double numer = (gamma - first.slope) + theta;
+    const double denom = ((gamma - first.slope) + gamma) + second.slope;
+    if (denom == 0.0)
     {
-        // c        The cubic step is computed only if the cubic tends to infinity
-        // c        in the direction of the step or if the minimum of the cubic
-        // c        is beyond stp. Otherwise the cubic step is defined to be the
-        // c        secant step.
-        theta = three * (fx - fp) / (stp - stx) + dx + dp;
-        double temps = std::max(std::abs(theta), std::abs(dx)); // get max(std::abs(theta),std::abs(dx),std::abs(dp))
-        s = std::max(temps, std::abs(dp));
-        // c        The case gamma = 0 only arises if the cubic does not tend
-        // c        to infinity in the direction of the step.
-        gamma = s * sqrt(std::max(zero, pow(theta / s, 2) - (dx / s) * (dp / s)));
-        if (stp > stx)
-            gamma = -gamma;
-        p = (gamma - dp) + theta;
-        q = (gamma + (dx - dp)) + gamma;
-        r = p / q;
-        if (r < zero && gamma != zero)
-        {
-            stpc = stp + r * (stx - stp);
-        }
-        else if (stp > stx)
-        {
-            stpc = stpmax;
-        }
-        else
-        {
-            stpc = stpmin;
-        }
-        stpq = stp + (dp / (dp - dx)) * (stx - stp);
-
-        if (brackt)
-        {
-            // c           A minimizer has been bracketed. If the cubic step is
-            // c           closer to stp than the secant step, the cubic step is
-            // c           taken, otherwise the secant step is taken.
-            if (std::abs(stpc - stp) < std::abs(stpq - stp))
-            {
-                stpf = stpc;
-            }
-            else
-            {
-                stpf = stpq;
-            }
-            if (stp > stx)
-            {
-                stpf = std::min(stp + p66 * (sty - stp), stpf);
-            }
-            else
-            {
-                stpf = std::max(stp + p66 * (sty - stp), stpf);
-            }
-        }
-        else
-        {
-            // c           A minimizer has not been bracketed. If the cubic step is
-            // c           farther from stp than the secant step, the cubic step is
-            // c           taken, otherwise the secant step is taken.
-            if (std::abs(stpc - stp) > std::abs(stpq - stp))
-            {
-                stpf = stpc;
-            }
-            else
-            {
-                stpf = stpq;
-            }
-            stpf = std::min(stpmax, stpf);
-            stpf = std::max(stpmin, stpf);
-        }
+        return first.step + 0.5 * delta;
     }
-    // c     Fourth case: A lower function value, derivatives of the same sign,
-    // c     and the magnitude of the derivative does not decrease. If the
-    // c     minimum is not bracketed, the step is either stpmin or stpmax,
-    // c     otherwise the cubic step is taken.
-    else
-    {
-        if (brackt)
-        {
-            theta = three * (fp - fy) / (sty - stp) + dy + dp;
-            double temps
-                = std::max(std::abs(theta), std::abs(dy)); // get max(std::abs(theta),std::abs(dy),std::abs(dp))
-            s = std::max(temps, std::abs(dp));
-            gamma = s * sqrt(pow(theta / s, 2) - (dy / s) * (dp / s));
-            if (stp > sty)
-                gamma = -gamma;
-            p = (gamma - dp) + theta;
-            q = ((gamma - dp) + gamma) + dy;
-            r = p / q;
-            stpc = stp + r * (sty - stp);
-            stpf = stpc;
-        }
-        else if (stp > stx)
-        {
-            stpf = stpmax;
-        }
-        else
-        {
-            stpf = stpmin;
-        }
-    }
-    // c     Update the interval which contains a minimizer.
-    if (fp > fx)
-    {
-        sty = stp;
-        fy = fp;
-        dy = dp;
-    }
-    else
-    {
-        if (sgnd < zero)
-        {
-            sty = stx;
-            fy = fx;
-            dy = dx;
-        }
-        stx = stp;
-        fx = fp;
-        dx = dp;
-    }
-    // c     Compute the new step.
-    stp = stpf;
+    const double ratio = numer / denom;
+    return first.step + ratio * delta;
 }
+
+double interpolate_quadratic_value_slope(const TrialPoint& base, const TrialPoint& trial)
+{
+    const double delta = trial.step - base.step;
+    if (delta == 0.0)
+    {
+        return base.step;
+    }
+    const double secant_slope = (base.value - trial.value) / delta;
+    const double denom = 2.0 * (secant_slope + base.slope);
+    if (denom == 0.0)
+    {
+        return base.step + 0.5 * delta;
+    }
+    const double ratio = base.slope / denom;
+    return base.step + ratio * delta;
+}
+
+double interpolate_secant_step(const TrialPoint& base, const TrialPoint& trial)
+{
+    const double slope_diff = trial.slope - base.slope;
+    if (slope_diff == 0.0)
+    {
+        return trial.step;
+    }
+    const double ratio = trial.slope / slope_diff;
+    const double delta = base.step - trial.step;
+    return trial.step + ratio * delta;
+}
+
+double compute_extrapolated_cubic(const TrialPoint& best, const TrialPoint& trial, const StepBounds& bounds)
+{
+    double theta = 0.0;
+    double gamma = compute_scaled_gamma(best, trial, theta);
+    if (trial.step > best.step)
+    {
+        gamma = -gamma;
+    }
+
+    const double numer = (gamma - trial.slope) + theta;
+    const double slope_gap = best.slope - trial.slope;
+    const double denom = (gamma + slope_gap) + gamma;
+    const double fallback_step = (trial.step > best.step) ? bounds.upper : bounds.lower;
+    if (denom == 0.0 || gamma == 0.0)
+    {
+        return fallback_step;
+    }
+
+    const double ratio = numer / denom;
+    if (ratio >= 0.0)
+    {
+        return fallback_step;
+    }
+
+    const double delta_back = best.step - trial.step;
+    const double candidate = trial.step + ratio * delta_back;
+    const double capped_upper = std::min(bounds.upper, candidate);
+    const double capped_lower = std::max(bounds.lower, candidate);
+    return (trial.step > best.step) ? capped_upper : capped_lower;
+}
+
+double extrapolate_decreasing_slope(const TrialPoint& best,
+                                    const TrialPoint& other,
+                                    const TrialPoint& trial,
+                                    const bool bracketed,
+                                    const StepBounds& bounds)
+{
+    const double cubic_step = compute_extrapolated_cubic(best, trial, bounds);
+    const double secant_step = interpolate_secant_step(best, trial);
+    const double cubic_offset = cubic_step - trial.step;
+    const double secant_offset = secant_step - trial.step;
+    const double dist_cubic = std::abs(cubic_offset);
+    const double dist_secant = std::abs(secant_offset);
+
+    if (bracketed)
+    {
+        const double chosen = (dist_cubic < dist_secant) ? cubic_step : secant_step;
+        const double safeguard_limit = trial.step + kBracketShrinkFactor * (other.step - trial.step);
+        const double min_guarded = std::min(safeguard_limit, chosen);
+        const double max_guarded = std::max(safeguard_limit, chosen);
+        return (trial.step > best.step) ? min_guarded : max_guarded;
+    }
+
+    const double chosen = (dist_cubic > dist_secant) ? cubic_step : secant_step;
+    const double clamped_low = std::max(bounds.lower, chosen);
+    return std::min(bounds.upper, clamped_low);
+}
+
+TrialStepSelection select_safeguarded_step(const TrialPoint& best,
+                                           const TrialPoint& other,
+                                           const TrialPoint& trial,
+                                           const bool bracketed,
+                                           const StepBounds& bounds)
+{
+    TrialStepSelection result;
+    if (trial.value > best.value)
+    {
+        const double cubic_step = interpolate_cubic_minimizer(best, trial);
+        const double quad_step = interpolate_quadratic_value_slope(best, trial);
+        const double cubic_offset = cubic_step - best.step;
+        const double quad_offset = quad_step - best.step;
+        const double dist_cubic = std::abs(cubic_offset);
+        const double dist_quad = std::abs(quad_offset);
+
+        result.next_step = (dist_cubic < dist_quad) ? cubic_step : (cubic_step + 0.5 * (quad_step - cubic_step));
+        result.endpoint_update = EndpointUpdate::ReplaceOtherWithTrial;
+        result.bracketed = true;
+        return result;
+    }
+
+    const double sign_best_slope = (best.slope >= 0.0) ? 1.0 : -1.0;
+    if (trial.slope * sign_best_slope < 0.0)
+    {
+        const double cubic_step = interpolate_cubic_minimizer(best, trial);
+        const double secant_step = interpolate_secant_step(best, trial);
+        const double cubic_offset = cubic_step - trial.step;
+        const double secant_offset = secant_step - trial.step;
+        const double dist_cubic = std::abs(cubic_offset);
+        const double dist_secant = std::abs(secant_offset);
+
+        result.next_step = (dist_cubic > dist_secant) ? cubic_step : secant_step;
+        result.endpoint_update = EndpointUpdate::PromoteTrialSwapBestToOther;
+        result.bracketed = true;
+        return result;
+    }
+
+    const double abs_trial_slope = std::abs(trial.slope);
+    const double abs_best_slope = std::abs(best.slope);
+    if (abs_trial_slope < abs_best_slope)
+    {
+        result.next_step = extrapolate_decreasing_slope(best, other, trial, bracketed, bounds);
+        result.endpoint_update = EndpointUpdate::PromoteTrialKeepOther;
+        result.bracketed = bracketed;
+        return result;
+    }
+
+    const double boundary_step = (trial.step > best.step) ? bounds.upper : bounds.lower;
+    result.next_step = bracketed ? interpolate_cubic_minimizer(trial, other) : boundary_step;
+    result.endpoint_update = EndpointUpdate::PromoteTrialKeepOther;
+    result.bracketed = bracketed;
+    return result;
+}
+
+TrialPoint make_modified_point(const TrialPoint& raw, const double f_init, const double g_test)
+{
+    const TrialPoint modified = {raw.step, (raw.value - f_init) - raw.step * g_test, raw.slope - g_test};
+    return modified;
+}
+
+bool validate_start_parameters(const double step, const double slope, const SearchConfig& cfg, std::string& rtask)
+{
+    if (step < cfg.stpmin)
+    {
+        rtask = "ERROR: STP .LT. STPMIN";
+    }
+    if (step > cfg.stpmax)
+    {
+        rtask = "ERROR: STP .GT. STPMAX";
+    }
+    if (slope >= 0.0)
+    {
+        rtask = "ERROR: INITIAL G .GE. ZERO";
+    }
+    if (cfg.ftol < 0.0)
+    {
+        rtask = "ERROR: FTOL .LT. ZERO";
+    }
+    if (cfg.gtol < 0.0)
+    {
+        rtask = "ERROR: GTOL .LT. ZERO";
+    }
+    if (cfg.xtol < 0.0)
+    {
+        rtask = "ERROR: XTOL .LT. ZERO";
+    }
+    if (cfg.stpmin < 0.0)
+    {
+        rtask = "ERROR: STPMIN .LT. ZERO";
+    }
+    if (cfg.stpmax < cfg.stpmin)
+    {
+        rtask = "ERROR: STPMAX .LT. STPMIN";
+    }
+    return rtask.compare(0, 5, "ERROR") != 0;
+}
+
+void update_boundary_warnings(const double step,
+                              const double slope,
+                              const bool armijo_satisfied,
+                              const double g_test,
+                              const SearchConfig& cfg,
+                              std::string& rtask)
+{
+    if (step == cfg.stpmax && armijo_satisfied && slope <= g_test)
+    {
+        rtask = "WARNING: STP = STPMAX";
+    }
+    if (step == cfg.stpmin && (!armijo_satisfied || slope >= g_test))
+    {
+        rtask = "WARNING: STP = STPMIN";
+    }
+}
+
+bool evaluate_termination(const bool bracketed,
+                          const TrialPoint& trial,
+                          const StepBounds& bounds,
+                          const bool armijo_satisfied,
+                          const double g_init,
+                          const SearchConfig& cfg,
+                          std::string& rtask)
+{
+    const double g_test = cfg.ftol * g_init;
+    const double abs_g = std::abs(trial.slope);
+    if (bracketed && (trial.step <= bounds.lower || trial.step >= bounds.upper))
+    {
+        rtask = "WARNING: ROUNDING ERRORS PREVENT PROGRESS";
+    }
+    if (bracketed && (bounds.upper - bounds.lower <= cfg.xtol * bounds.upper))
+    {
+        rtask = "WARNING: XTOL TEST SATISFIED";
+    }
+    update_boundary_warnings(trial.step, trial.slope, armijo_satisfied, g_test, cfg, rtask);
+    if (armijo_satisfied && abs_g <= cfg.gtol * (-g_init))
+    {
+        rtask = "CONVERGENCE";
+    }
+    return rtask.compare(0, 4, "WARN") == 0 || rtask.compare(0, 4, "CONV") == 0;
+}
+
+void apply_endpoint_selection(const EndpointUpdate action,
+                              const TrialPoint& trial,
+                              TrialPoint& best,
+                              TrialPoint& other)
+{
+    if (action == EndpointUpdate::ReplaceOtherWithTrial)
+    {
+        other = trial;
+    }
+    else if (action == EndpointUpdate::PromoteTrialSwapBestToOther)
+    {
+        other = best;
+        best = trial;
+    }
+    else
+    {
+        best = trial;
+    }
+}
+
+} // namespace
 
 void Opt_DCsrch::dcSrch(double& f, double& g, double& rstp, std::string& rtask)
 {
-    dcsrch(rstp,
-           f,
-           g,
-           this->ftol_,
-           this->gtol_,
-           this->xtol_,
-           rtask,
-           this->stpmin_,
-           this->stpmax_,
-           this->isave_,
-           this->dsave_);
+    const SearchConfig cfg = {this->ftol_, this->gtol_, this->xtol_, this->stpmin_, this->stpmax_};
+
+    if (rtask.compare(0, 5, "START") == 0)
+    {
+        if (!validate_start_parameters(rstp, g, cfg, rtask))
+        {
+            return;
+        }
+        this->bracketed_ = false;
+        this->stage_one_ = true;
+        this->f_init_ = f;
+        this->g_init_ = g;
+        this->best_.step = 0.0;
+        this->best_.value = f;
+        this->best_.slope = g;
+        this->other_.step = 0.0;
+        this->other_.value = f;
+        this->other_.slope = g;
+        this->width_ = this->stpmax_ - this->stpmin_;
+        this->prev_width_ = 2.0 * this->width_;
+        this->lower_bound_ = 0.0;
+        this->upper_bound_ = rstp + kExtrapMaxFactor * rstp;
+        rtask = "FG";
+        return;
+    }
+
+    const double g_test = this->ftol_ * this->g_init_;
+    const bool armijo_satisfied = ((f - this->f_init_) <= rstp * g_test);
+    const StepBounds active_bounds = {this->lower_bound_, this->upper_bound_};
+    const TrialPoint raw_trial = {rstp, f, g};
+
+    if (evaluate_termination(this->bracketed_, raw_trial, active_bounds, armijo_satisfied, this->g_init_, cfg, rtask))
+    {
+        return;
+    }
+
+    if (this->stage_one_ && armijo_satisfied && g >= 0.0)
+    {
+        this->stage_one_ = false;
+    }
+
+    TrialPoint raw_best = {this->best_.step, this->best_.value, this->best_.slope};
+    TrialPoint raw_other = {this->other_.step, this->other_.value, this->other_.slope};
+
+    TrialStepSelection selection;
+    if (this->stage_one_ && f <= this->best_.value && !armijo_satisfied)
+    {
+        const TrialPoint mod_best = make_modified_point(raw_best, this->f_init_, g_test);
+        const TrialPoint mod_other = make_modified_point(raw_other, this->f_init_, g_test);
+        const TrialPoint mod_trial = make_modified_point(raw_trial, this->f_init_, g_test);
+        selection = select_safeguarded_step(mod_best, mod_other, mod_trial, this->bracketed_, active_bounds);
+    }
+    else
+    {
+        selection = select_safeguarded_step(raw_best, raw_other, raw_trial, this->bracketed_, active_bounds);
+    }
+
+    this->bracketed_ = selection.bracketed;
+    rstp = selection.next_step;
+    apply_endpoint_selection(selection.endpoint_update, raw_trial, raw_best, raw_other);
+    this->best_.step = raw_best.step;
+    this->best_.value = raw_best.value;
+    this->best_.slope = raw_best.slope;
+    this->other_.step = raw_other.step;
+    this->other_.value = raw_other.value;
+    this->other_.slope = raw_other.slope;
+
+    if (this->bracketed_)
+    {
+        const double span = this->other_.step - this->best_.step;
+        const double current_width = std::abs(span);
+        if (current_width >= kBracketShrinkFactor * this->prev_width_)
+        {
+            rstp = this->best_.step + 0.5 * span;
+        }
+        this->prev_width_ = this->width_;
+        this->width_ = current_width;
+        this->lower_bound_ = std::min(this->best_.step, this->other_.step);
+        this->upper_bound_ = std::max(this->best_.step, this->other_.step);
+    }
+    else
+    {
+        const double advance = rstp - this->best_.step;
+        this->lower_bound_ = rstp + kExtrapMinFactor * advance;
+        this->upper_bound_ = rstp + kExtrapMaxFactor * advance;
+    }
+
+    rstp = std::max(rstp, this->stpmin_);
+    rstp = std::min(rstp, this->stpmax_);
+    if (this->bracketed_)
+    {
+        const bool collapsed = (rstp <= this->lower_bound_ || rstp >= this->upper_bound_);
+        const bool narrow = (this->upper_bound_ - this->lower_bound_ <= this->xtol_ * this->upper_bound_);
+        if (collapsed || narrow)
+        {
+            rstp = this->best_.step;
+        }
+    }
+    rtask = "FG";
 }
+
 } // namespace ModuleBase

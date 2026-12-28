@@ -1,7 +1,7 @@
 #ifndef EXX_ROTATE_ABFS_HPP
 #define EXX_ROTATE_ABFS_HPP
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "exx_rotate_abfs.h"
 

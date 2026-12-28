@@ -45,6 +45,7 @@ class DFPTResponseTest : public ::testing::Test
     DFPT_PW::Impl &impl();
     DFPT_PW_Data &data();
     void prepare_joint_response();
+    DFPT_PW::ResponseResult run_finite_q();
     DFPT_PW::ResponseResult run_gamma_disp();
     DFPT_PW::ResponseResult run_gamma_field();
     void expect_failure(const DFPT_PW::ResponseResult &result, const std::string &reason);
@@ -55,6 +56,14 @@ class DFPTResponseTest : public ::testing::Test
 
 namespace dfpt_test
 {
+// Single k and q. Sample each ground-state band followed by its k+q response.
+psi::Psi<std::complex<double>> sample_states(
+    const ModulePW::PW_Basis_K &pw_wfc,
+    int npw_kq,
+    int nbands,
+    ModuleDFPT::DFPT_PW_Data &response,
+    unsigned seed);
+
 // Direct fractional operations of the primitive FCC lattice, without a basis.
 std::vector<ModuleBase::Matrix3> fcc_gmatrices();
 

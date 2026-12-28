@@ -153,7 +153,9 @@ int blacs_grid_size(const int* const desc)
                                  + std::to_string(__LINE__));
 }
 
-    lwork = work[0];
+    // room to reorthogonalize the largest eigenvalue cluster met so far (PDSYGVX: LWORK grows by (CLUSTERSIZE-1)*N),
+    // as the complex path does with lrwork; without it the retry after info = 2 fails the same way
+    lwork = work[0] + this->degeneracy_max * this->nlocal;
     work.resize(std::max(lwork,3), 0);
     liwork = iwork[0];
     iwork.resize(liwork, 0);

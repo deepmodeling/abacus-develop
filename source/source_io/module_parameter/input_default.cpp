@@ -52,32 +52,6 @@ std::string validate_input_device_basis(const std::string& device, const std::st
     return input_diagnostic("device", device, "resolved", "The GPU does not support basis_type=lcao_in_pw.");
 }
 
-InputDefault::InputDefault(const InputStage stage, const InputValue& value) : stage(stage), literal(value) {}
-
-InputDefault InputDefault::from_parameter(const InputStage stage, const std::string& name)
-{
-    InputDefault rule;
-    rule.stage = stage;
-    rule.source = Source::Parameter;
-    rule.dependency = name;
-    return rule;
-}
-
-InputDefault InputDefault::process_count(const InputStage stage)
-{
-    InputDefault rule;
-    rule.stage = stage;
-    rule.source = Source::ProcessCount;
-    return rule;
-}
-
-std::string InputDefault::description() const
-{
-    if (source == Source::Parameter) { return "resolved " + dependency; }
-    if (source == Source::ProcessCount) { return "number of MPI processes (explicit 0 has the same meaning)"; }
-    return literal.format();
-}
-
 namespace
 {
 using Registry = std::vector<std::pair<std::string, Input_Item>>;
@@ -148,9 +122,9 @@ class DefaultGraph
             }
             DefaultNode node;
             node.item = &item;
-            if (item.default_rule.source == InputDefault::Source::Parameter)
+            for (const std::string& name : item.default_rule.dependencies())
             {
-                node.dependencies.insert(item.default_rule.dependency);
+                node.dependencies.insert(name);
             }
             nodes_[entry.first] = node;
         }
@@ -179,7 +153,7 @@ class DefaultGraph
         return text;
     }
 
-    InputResolutions resolve(InputContext& context) const
+    InputResolutions resolve(InputContext& context, const InputValues& requests) const
     {
         if (context.process_count < 1) { throw std::invalid_argument("INPUT context requires a positive process count."); }
         InputValues values;
@@ -207,20 +181,14 @@ class DefaultGraph
                     result.explanation = "equivalent scalar spelling of explicit INPUT";
                 }
             }
-            else if (rule.source == InputDefault::Source::Parameter) { result.value = values.at(rule.dependency); }
-            else if (rule.source == InputDefault::Source::ProcessCount) { result.value = InputValue(context.process_count); }
-            else { result.value = rule.literal; }
-
-            const InputValue automatic(0);
-            if (item.is_read() && rule.source == InputDefault::Source::ProcessCount
-                && equal_input_values(result.requested, automatic))
+            if (!item.is_read() || rule.use_default(result.requested))
             {
-                result.value = InputValue(context.process_count);
-                result.origin = InputOrigin::Automatic;
+                result.value = rule.evaluate(values, context, requests);
+                if (item.is_read()) { result.origin = InputOrigin::Automatic; }
                 result.explanation = rule.description();
             }
             apply_requirements(name, node, values, result);
-            if (rule.source == InputDefault::Source::ProcessCount)
+            if (rule.automatic == InputDefault::Automatic::ProcessCount)
             {
                 const double count = result.value.numbers.at(0);
                 if (count < 0) { throw std::invalid_argument(name + " must not be negative."); }
@@ -328,6 +296,7 @@ class DefaultGraph
         {
             const Input_Item& item = *entry.second.item;
             const InputDefault& rule = item.default_rule;
+            std::map<std::string, AvailabilityValueKind> types;
             for (const std::string& dependency : entry.second.dependencies)
             {
                 const std::map<std::string, DefaultNode>::const_iterator found = nodes_.find(dependency);
@@ -335,14 +304,13 @@ class DefaultGraph
                 {
                     throw std::invalid_argument("Missing or unmigrated INPUT dependency: " + entry.first + " -> " + dependency);
                 }
+                types[dependency] = found->second.item->domain.kind();
                 if (found->second.item->default_rule.stage > rule.stage)
                 {
                     throw std::invalid_argument("Reverse-stage INPUT dependency: " + entry.first + " -> " + dependency);
                 }
             }
-            AvailabilityValueKind kind = rule.literal.kind;
-            if (rule.source == InputDefault::Source::Parameter) { kind = nodes_.at(rule.dependency).item->domain.kind(); }
-            if (rule.source == InputDefault::Source::ProcessCount) { kind = AvailabilityValueKind::Integer; }
+            const AvailabilityValueKind kind = rule.kind(types);
             if (kind != item.domain.kind()) { throw std::invalid_argument("INPUT default type mismatch: " + entry.first); }
         }
     }
@@ -417,13 +385,13 @@ void ReadInput::initialize_default_metadata()
     }
 }
 
-std::string ReadInput::resolve_staged_defaults(Parameter& param)
+std::string ReadInput::resolve_staged_defaults(Parameter& param, const InputValues& requests)
 {
     if (!default_metadata_error_.empty()) { return default_metadata_error_; }
     try
     {
         const DefaultGraph graph(input_lists);
-        resolutions_ = graph.resolve(context_);
+        resolutions_ = graph.resolve(context_, requests);
         // Resolution is pure; commit once after the complete graph succeeds.
         for (const std::pair<std::string, Input_Item>& entry : input_lists)
         {

@@ -1,0 +1,27 @@
+INPUT_PARAMETERS
+suffix            autotest
+calculation       scf
+basis_type        pw
+pseudo_dir        ../../PP_ORB
+symmetry          0
+dft_functional    scan
+
+ecutwfc           10
+scf_thr           1e-10
+scf_nmax          100
+mixing_type       broyden
+mixing_beta       0.4
+mixing_tau        1
+
+nbands            7
+ks_solver         bpcg
+kpar              2
+bndpar            2
+pw_seed           1
+pw_diag_thr       1e-10
+
+smearing_method   gauss
+smearing_sigma    0.02
+
+cal_force         1
+cal_stress        1

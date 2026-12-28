@@ -1,0 +1,364 @@
+#include "math_sphbes.h"
+#include "source_base/constants.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+#include <cassert>
+
+namespace ModuleBase
+{
+
+Sphbes::Sphbes() {}
+Sphbes::~Sphbes() {}
+
+void Sphbes::sphbes_roots(
+    const int &num,
+    const int &l,
+    const double &epsilon,
+    double *eigenvalue,
+    const double &rcut)
+{
+    // ModuleBase::TITLE("Sphbes","sphbes_roots");
+    if (num <= 0)
+    {
+        std::cout << "sphbes_roots, num<=0" << std::endl;
+        // ModuleBase::WARNING_QUIT("Sphbes::sphbes_roots","num<=0");
+        exit(0);
+    }
+    if (rcut <= 0.0)
+    {
+        std::cout << "sphbes_roots, rcut<=0" << std::endl;
+        // ModuleBase::WARNING_QUIT("Sphbes::sphbes_roots","rcut<=0.0");
+        exit(0);
+    }
+
+    double min = 0.0;
+    double max = 2 * ModuleBase::PI + (num + (l + 0.5) / 2 + 0.75) * ModuleBase::PI / 2 +
+                 std::sqrt(
+                     (num + (l + 0.5) / 2 + 0.75) * (num + (l + 0.5) / 2 + 0.75) * ModuleBase::PI * ModuleBase::PI / 4 -
+                     (l + 0.5) * (l + 0.5) / 2);
+
+    // magic number !!
+    // guess : only need to > 1
+    const int msh = 10 * num;
+    //	std::cout<<"\n msh = "<<msh;
+
+    // delta don't need to be small,
+    // it only needs to make sure can find the eigenstates
+    const double delta = (max - min) / static_cast<double>(msh);
+    //	std::cout<<"\n delta = "<<delta;
+
+    double *r = new double[msh];
+    for (int i = 0; i < msh; i++)
+    {
+        r[i] = i * delta;
+    }
+    double *jl = new double[msh];
+
+    Sphbes::sphbesj(msh, r, 1, l, jl);
+
+    int n = 0;
+    for (int i = 0; i < msh - 1 && n < num; i++)
+    {
+        if (jl[i] * jl[i + 1] < 0.0)
+        {
+            double y_1 = jl[i];
+            double y_2 = jl[i + 1];
+            double x_1 = r[i];
+            double x_2 = r[i + 1];
+            double acc = std::fabs(y_2 - y_1);
+
+            const int grid = 100;
+            double *rad = new double[grid];
+            double *jl_new = new double[grid];
+            while (acc > epsilon)
+            {
+                // if not enough accurate, divide again.
+                const double delta2 = (x_2 - x_1) / (grid - 1);
+                for (int j = 0; j < grid; j++)
+                {
+                    rad[j] = x_1 + j * delta2;
+                }
+                Sphbes::sphbesj(grid, rad, 1, l, jl_new);
+
+                int j = 0;
+                for (; j < grid - 1; j++)
+                {
+                    if (jl_new[j] * jl_new[j + 1] < 0)
+                    {
+                        break;
+                    }
+                }
+
+                x_1 = rad[j];
+                x_2 = rad[j + 1];
+                y_1 = jl_new[j];
+                y_2 = jl_new[j + 1];
+                acc = std::fabs(y_2 - y_1);
+            }
+            delete[] rad;
+            delete[] jl_new;
+            eigenvalue[n] = (x_2 + x_1) * 0.5 / rcut;
+            n++;
+        }
+    }
+    delete[] r;
+    delete[] jl;
+}
+
+double Sphbes::_sphbesj_ascending_recurrence(int l, double x)
+{
+
+    // should be used when x > l && l > 0
+
+    double invx = 1.0 / x;
+    double j0 = std::sin(x) * invx;
+    double j1 = (j0 - std::cos(x)) * invx;
+
+    double jl = 0.0;
+    for (int i = 2; i <= l; ++i)
+    {
+        jl = (2 * i - 1) * invx * j1 - j0;
+        j0 = j1;
+        j1 = jl;
+    }
+
+    return j1; // at the end of the loop j1 == jl
+}
+
+double Sphbes::_sphbesj_series(int l, double x)
+{
+
+    // should be used when x < l
+
+    // the absolute ratio between the k-th and (k-1)-th terms is x^2 / k / (4l+4k+2) (k >= 1)
+    // terms are guaranteed to be monotonically decreasing from the beginning for x < sqrt(4l+6).
+    // terms are guaranteed to be monotonically decreasing from the (l/4)-th term for x < l
+
+    double jl = 0.0;
+    constexpr double eps = 1e-17; // series terminate when the k-th term is less than eps * jl
+
+    // zeroth order term: x^l / (2l+1)!!
+    int k = 0;
+    double kth_term = 1.0;
+    for (int i = 1; i <= l; ++i)
+    {
+        kth_term *= x / (2 * i + 1);
+    }
+
+    double x_sqr_half = 0.5 * x * x;
+    do
+    {
+        jl += kth_term;
+        k += 1;
+        kth_term *= -x_sqr_half / (k * (2 * (l + k) + 1));
+    } while (std::abs(kth_term) > std::abs(eps * jl));
+
+    return jl;
+}
+
+double Sphbes::sphbesj(const int l, const double x)
+{
+    assert(l >= 0);
+    assert(x >= 0);
+
+    // j_l(0)
+    if (x == 0)
+    {
+        return l ? 0.0 : 1.0;
+    }
+
+    if (x < l)
+    {
+        return _sphbesj_series(l, x);
+    }
+    else
+    {
+        double invx = 1.0 / x;
+        switch (l)
+        {
+        case 0:
+            return std::sin(x) * invx;
+        case 1:
+            return (std::sin(x) * invx - std::cos(x)) * invx;
+            // NOTE: the following explicit expressions are not necessarily faster than ascending recurrence,
+            // but we keep them just in case we need them in the future.
+        // case 2:
+        //   return ( (3.0 * invx  - x) * std::sin(x) - 3.0 * std::cos(x) ) * (invx * invx);
+        // case 3:
+        //   return ( std::sin(x) * (15.0 * invx - 6.0 * x) + std::cos(x) * (x * x - 15.0) ) * std::pow(invx, 3);
+        // case 4:
+        //   return ( std::sin(x) * (std::pow(x,3) - 45.0 * x + 105.0 * invx)
+        //           + std::cos(x) * (10.0 * x * x - 105.0) ) * std::pow(invx, 4);
+        // case 5:
+        //   return ( std::sin(x) * (15.0 * std::pow(x,3) - 420.0 * x + 945.0 * invx)
+        //           + std::cos(x) * (-std::pow(x, 4) + 105.0 * x * x - 945.0) ) * std::pow(invx, 5);
+        // case 6:
+        //   return ( std::sin(x) * (-std::pow(x, 5) + 210.0 * std::pow(x, 3) - 4725.0 * x + 10395.0 * invx)
+        //           + std::cos(x) * (-21.0 * std::pow(x, 4) + 1260.0 * x * x - 10395.0) ) * std::pow(invx, 6);
+        default:
+            return _sphbesj_ascending_recurrence(l, x);
+        }
+    }
+}
+
+double Sphbes::dsphbesj(const int l, const double x)
+{
+    assert(l >= 0);
+    assert(x >= 0);
+    return l == 0 ? -sphbesj(1, x) : (l * sphbesj(l - 1, x) - (l + 1) * sphbesj(l + 1, x)) / (2 * l + 1);
+}
+
+void Sphbes::sphbesj(
+    const int n,
+    const double *const r,
+    const double q,
+    const int l,
+    double *const jl)
+{
+    for (int i = 0; i != n; ++i)
+    {
+        jl[i] = Sphbes::sphbesj(l, q * r[i]);
+    }
+}
+
+void Sphbes::dsphbesj(
+    const int n,
+    const double *const r,
+    const double q,
+    const int l,
+    double *const djl)
+{
+    for (int i = 0; i != n; ++i)
+    {
+        djl[i] = Sphbes::dsphbesj(l, q * r[i]);
+    }
+}
+
+void Sphbes::sphbes_zeros(
+    const int l,
+    const int n,
+    double *const zeros,
+    const bool return_all)
+{
+    assert(n > 0);
+    assert(l >= 0);
+
+    // The zeros of j_l and j_{l-1} are interlaced;
+    // So do the zeros of j_l and j_{l-2}.
+    // This property enables us to use bracketing method recursively
+    // to find all zeros of j_l from the zeros of j_0.
+
+    // If return_all is true, zeros of j_0, j_1, ..., j_l will all be returned
+    // such that zeros[l*n+i] is the i-th zero of j_l. As such, it is required
+    // that the array "zeros" has a size of (l+1)*n.
+    //
+    // If return_all is false, only the zeros of j_l will be returned
+    // and "zeros" is merely required to have a size of n.
+    // Note that in this case the bracketing method can be applied with a stride
+    // of 2 instead of 1:
+    // j_0 --> j_1 --> j_3 --> j_5 --> ... --> j_l  (odd  l)
+    // j_0 --> j_2 --> j_4 --> j_6 --> ... --> j_l  (even l)
+
+    // Every recursion step reduces the number of zeros by 1.
+    // If return_all is true, one needs to start with n+l zeros of j_0
+    // to ensure n zeros of j_l; otherwise with a stride of 2 one only
+    // needs to start with n+(l+1)/2 zeros of j_0
+    int nz = n + (return_all ? l : (l + 1) / 2);
+    std::vector<double> buffer_storage(nz);
+    double *buffer = buffer_storage.data();
+
+    // zeros of j_0 = sin(x)/x is just n*pi
+    double PI = std::acos(-1.0);
+    for (int i = 0; i < nz; i++)
+    {
+        buffer[i] = (i + 1) * PI;
+    }
+
+    int ll = 0; // active l
+    auto jl = [&ll](double x) { return sphbesj(ll, x); };
+    int stride = 0;
+    std::function<void()> copy_if_needed;
+    int offset = 0; // keeps track of the position in zeros for next copy (used when return_all == true)
+    if (return_all)
+    {
+        copy_if_needed = [&]()
+        {
+            std::copy(buffer, buffer + n, zeros + offset);
+            offset += n;
+        };
+        stride = 1;
+        ll = 1;
+    }
+    else
+    {
+        copy_if_needed = []() {};
+        stride = 2;
+        ll = 2 - l % 2;
+    }
+
+    for (; ll <= l; ll += stride, --nz)
+    {
+        copy_if_needed();
+        for (int i = 0; i < nz - 1; i++)
+        {
+            buffer[i] = illinois(jl, buffer[i], buffer[i + 1], 1e-15, 50);
+        }
+    }
+
+    std::copy(buffer, buffer + n, zeros + offset);
+}
+
+double Sphbes::illinois(
+    std::function<double(double)> func,
+    double x0,
+    double x1,
+    const double tol,
+    const int max_iter)
+{
+    assert(tol > 0.0 && max_iter > 0);
+
+    double f0 = func(x0);
+    double f1 = func(x1);
+    assert(f0 * f1 <= 0);
+
+    if (std::abs(f0) < std::abs(f1))
+    {
+        std::swap(x0, x1);
+        std::swap(f0, f1);
+    }
+
+    int iter = 0;
+    double x = 0.0, f = 0.0;
+    while (++iter <= max_iter && std::abs(f1) > tol)
+    {
+        // regula falsi
+        x = (x0 * f1 - x1 * f0) / (f1 - f0);
+        f = func(x);
+
+        // Illinois anti-stalling variant
+        if (f * f1 < 0)
+        {
+            x0 = x1;
+            f0 = f1;
+        }
+        else
+        {
+            f0 *= 0.5;
+        }
+        x1 = x;
+        f1 = f;
+    }
+
+    if (iter > max_iter)
+    {
+        std::cout << "Maximum number of iterations reached in illinois." << std::endl;
+    }
+
+    return x1;
+}
+
+} // namespace ModuleBase

@@ -3,7 +3,7 @@
 
 #include "force_pw.h"
 #include "source_base/libm/libm.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/elecstate_pw.h"

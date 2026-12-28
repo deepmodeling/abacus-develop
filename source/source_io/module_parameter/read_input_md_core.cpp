@@ -99,7 +99,8 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
 Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
-        item.default_value = "No default";
+        const InputValue unset_temperature(-1.0);
+        item.default_rule = InputDefault(InputStage::Numerical, unset_temperature);
         item.unit = "K";
         read_sync_double(input.mdp.md_tfirst);
         this->add_item(item);
@@ -116,14 +117,9 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
 Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
-        item.default_value = "No default";
+        item.default_rule = InputDefault::formula(InputStage::Numerical, "md_tfirst");
+        item.default_rule.automatic = InputDefault::Automatic::Negative;
         item.unit = "K";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.mdp.md_tlast < 0)
-            {
-                para.input.mdp.md_tlast = para.mdp.md_tfirst;
-            }
-        };
         read_sync_double(input.mdp.md_tlast);
         this->add_item(item);
     }
