@@ -43,7 +43,7 @@ void iter_init_dftu_pw(
             ucell, nspin, dftu.get_u_current_vec(), dftu.get_l_channel_vec(), dftu.get_uterm_mat_index(), dftu.occmat(),
             dftu.get_uterm_mat(), dftu.energy_ref());
     }
-    else if (!first_scf_step)
+    else if (occupation_mixing::should_project(iter, istep, dftu.get_init_occ_mat()))
     {
         // No occupation matrix exists before the first projection, so the
         // matrix can only be accumulated from psi on later electronic steps.

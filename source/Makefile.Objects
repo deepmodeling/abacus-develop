@@ -334,11 +334,14 @@ OBJS_ELECSTAT=elecstate.o\
     update_pot.o\
     occ_matrix.o\
     occ_mixer.o\
+    u_ramping.o\
     occ_comput.o
 
 OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
       dm_routine.o\
       density_matrix.o\
+      dmr_mixing.o\
+      dmr_mixing_driver.o\
       dmr_init.o\
       dm_setter.o\
       dm_getter.o\
@@ -525,6 +528,7 @@ OBJS_HAMILT_LCAO=hamilt_lcao.o\
     veff_dh.o\
     meta_lcao.o\
     dftu_nao_op.o\
+    dftu_nao_op_occ.o\
     deepks_lcao.o\
     op_exx_lcao.o\
     dspin_lcao.o\
@@ -1112,6 +1116,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     vnl_pw_table.o\
     vnl_pw_qrad.o\
     chg_routine.o\
+    mixing_driver.o\
     charge.o\
     chg_atomic.o\
     chg_atomic_inner.o\
@@ -1120,8 +1125,8 @@ OBJS_SRCPW=h_ewald_pw.o\
     chg_parallel.o\
     chg_extra.o\
     chg_mix.o\
+    chg_mix_history.o\
     chg_mix_rho.o\
-    chg_dmr.o\
     chg_drho.o\
     chg_drho_inner.o\
     chg_precond.o\
@@ -1144,6 +1149,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     uspp_support.o\
     update_cell_pw.o\
     dftu_base.o\
+    dftu_base_uramping.o\
     dftu_base_io.o\
     dftu_base_read.o\
     dftu_base_write.o\
@@ -1241,7 +1247,8 @@ OBJS_DFTU=dftu_nao_fs_k.o\
       dftu_nao_energy.o\
       dftu_nao_op_legacy.o\
       dftu_nao_adj.o\
-      dftu_nao_occ.o
+      dftu_nao_occ_legacy.o\
+      dftu_occ_mix_legacy.o
 
 OBJS_DELTASPIN=basic_funcs.o\
       cal_mw_from_lambda.o\

@@ -175,8 +175,8 @@ void Driver::reading(const ModuleIO::CommandLineArgs& cli)
     ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "GSIZE", GlobalV::GSIZE);
 
 #ifdef __MPI
-    // (5)  divide the GlobalV::NPROC processors into GlobalV::KPAR for k-points
-    // parallelization.
+    // (5)  divide the GlobalV::NPROC processors into k-point pools (PARAM.inp.kpar)
+    // for k-point parallelization.
     Parallel_Global::init_pools(GlobalV::NPROC,
                                 GlobalV::MY_RANK,
                                 PARAM.inp.bndpar,

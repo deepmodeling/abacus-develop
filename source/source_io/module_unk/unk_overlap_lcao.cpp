@@ -473,7 +473,7 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
     delete[] out_matrix;
 
 #ifdef __MPI
-    // note: the mpi uses MPI_COMMON_WORLD,so you must make the GlobalV::KPAR = 1.
+    // note: the mpi uses MPI_COMMON_WORLD, so this requires a single k-point pool (kpar = 1).
     std::complex<double> result;
     MPI_Allreduce(&det, &result, 1, MPI_DOUBLE_COMPLEX, MPI_PROD, DIAG_WORLD);
     return result;
