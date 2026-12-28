@@ -3,7 +3,7 @@
 #ifdef __EXX
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_base/tool_quit.h"
-#include "source_io/module_dm/dmr_mesh.h"
+#include "source_io/module_dm/write_dmr.h"
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
 
@@ -134,8 +134,7 @@ void Exx_NAO<TK>::before_runner(
                 ModuleBase::WARNING_QUIT("Exx_NAO", "EXX NSCF cannot reconstruct spinor exchange from real DM(R) "
                                                      "for nspin=4. Use saved EXX matrices and init_chg file.");
             }
-            const ModuleIO::DmrMesh mesh = ModuleIO::dmr_mesh(kv, inp.nspin);
-            if (!mesh.gamma_centered())
+            if (!kv.is_uniform_mp() || !ModuleIO::dmr_gamma_centered(kv))
             {
                 ModuleBase::WARNING_QUIT("Exx_NAO", "EXX NSCF from DM(R) requires a Gamma-centered uniform k mesh. "
                                                      "For band paths use saved EXX matrices and init_chg file.");

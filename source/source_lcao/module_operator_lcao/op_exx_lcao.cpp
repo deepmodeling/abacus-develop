@@ -8,6 +8,7 @@
 #include "source_hamilt/module_hcontainer/read_hcontainer.h"
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #include "source_lcao/module_ri/ri_2d_comm.h"
+#include "source_lcao/module_ri/ri_util_bvk.h"
 
 #include <memory>
 
@@ -193,8 +194,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
         if (PARAM.inp.init_chg == "dmr")
         {
             const int nspin_dm = PARAM.inp.nspin;
-            const ModuleIO::DmrMesh mesh = ModuleIO::dmr_mesh(kv, nspin_dm);
-            // 1. cal Cs, Vs
+            const std::array<int, 3> period = RI_Util::get_Born_vonKarmen_period(kv);
             if (exx_info_ptr->info_ri.real_number)
             {
                 this->exd->cal_exx_ions(ucell, PARAM.inp);
@@ -214,7 +214,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                 // global_readin_dir is normalized by to_dir() and always ends with '/'
                 const std::string dmfile
                     = PARAM.globalv.global_readin_dir + "dmrs" + std::to_string(is + 1) + "_nao.csr";
-                ModuleIO::check_dmr_restart(dmfile, mesh, is, GlobalV::MY_RANK, GlobalV::ofs_running);
+                ModuleIO::check_dmr_restart(dmfile, period, nspin_dm, is, GlobalV::MY_RANK, GlobalV::ofs_running);
                 dmR_owner[is] = std::unique_ptr<hamilt::HContainer<double>>(
                     new hamilt::HContainer<double>(const_cast<Parallel_Orbitals*>(pv)));
                 dmR_vec[is] = dmR_owner[is].get();
@@ -225,7 +225,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
             if (exx_info_ptr->info_ri.real_number)
             {
-                const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<double>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, double>(dmR_vec, ucell, *pv, mesh.period);
+                const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<double>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, double>(dmR_vec, ucell, *pv, period);
                 this->exd->cal_exx_elec(Ds, ucell, *pv);
             }
             else
@@ -233,7 +233,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                 const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<std::complex<double>>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, std::complex<double>>(dmR_vec,
                                                                                               ucell,
                                                                                               *pv,
-                                                                                              mesh.period);
+                                                                                              period);
                 this->exc->cal_exx_elec(Ds, ucell, *pv);
             }
         }

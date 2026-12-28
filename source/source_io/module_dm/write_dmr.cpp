@@ -4,12 +4,14 @@
 #include "source_io/module_output/spin_tag.h"
 #include "source_io/module_output/write_notice.h"
 
+#include "source_cell/klist.h"
 #include "source_base/global_variable.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_hamilt/module_hcontainer/output_hcontainer.h"
 
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 
@@ -31,30 +33,34 @@ std::string dmr_gen_fname(const int out_type, const int ispin, const bool number
     return "dmr.csr";
 }
 
-void write_dmr_csr(std::string& fname,
-                   const UnitCell *ucell,
-                   const int precision,
-                   hamilt::HContainer<double>* dm_serial,
-                   const int istep,
-                   const int ispin,
-                   const int nspin,
-                   const bool append)
-{
-    // A standalone HContainer carries no k-point provenance.
-    const DmrMesh unknown = {};
-    write_dmr_csr(fname, ucell, precision, dm_serial, istep, ispin, nspin, append, unknown);
-}
-
 namespace
 {
 constexpr char mesh_tag[] = " | kmesh ";
+
+// Every representative has the same fractional N*k. Raw KPT offsets alone
+// would miss the half-step of an even Monkhorst-Pack mesh.
+ModuleBase::Vector3<double> mesh_shift(const K_Vectors& kv)
+{
+    ModuleBase::Vector3<double> shift;
+    for (int i = 0; i < 3; ++i)
+    {
+        const double offset = std::remainder(kv.kvec_d.front()[i] * kv.nmp[i], 1.0);
+        shift[i] = std::abs(offset) < 1e-10 ? 0.0 : offset;
+    }
+    return shift;
+}
+} // namespace
+
+bool dmr_gamma_centered(const K_Vectors& kv)
+{
+    return !kv.kvec_d.empty() && mesh_shift(kv).norm2() == 0.0;
 }
 
-bool dmr_matches_mesh(const std::string& filename, const DmrMesh& target, int spin)
+bool dmr_matches_mesh(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin)
 {
     std::ifstream input(filename);
     std::string line;
-    if (!target.gamma_centered() || !std::getline(input, line) || !std::getline(input, line))
+    if (!std::getline(input, line) || !std::getline(input, line))
     {
         return false;
     }
@@ -64,9 +70,11 @@ bool dmr_matches_mesh(const std::string& filename, const DmrMesh& target, int sp
         return false;
     }
     std::istringstream data(line.substr(pos + sizeof(mesh_tag) - 1));
-    DmrMesh source = {};
-    if (!(data >> source.period[0] >> source.period[1] >> source.period[2]
-               >> source.shift[0] >> source.shift[1] >> source.shift[2] >> source.nspin))
+    std::array<int, 3> source;
+    ModuleBase::Vector3<double> shift;
+    int source_nspin = 0;
+    if (!(data >> source[0] >> source[1] >> source[2] >> shift.x >> shift.y >> shift.z >> source_nspin)
+        || source != period || source_nspin != nspin || shift.x != 0.0 || shift.y != 0.0 || shift.z != 0.0)
     {
         return false;
     }
@@ -82,17 +90,17 @@ bool dmr_matches_mesh(const std::string& filename, const DmrMesh& target, int sp
         return false;
     }
     std::getline(input, line);
-    return (input >> index) && index == spin + 1 && channels == target.nspin
-           && source.nspin == target.nspin && source.period == target.period && source.gamma_centered();
+    return (input >> index) && index == spin + 1 && channels == nspin;
 }
 
-void check_dmr_restart(const std::string& filename, const DmrMesh& mesh, int spin, int rank, std::ostream& log)
+void check_dmr_restart(const std::string& filename, const std::array<int, 3>& period,
+                       int nspin, int spin, int rank, std::ostream& log)
 {
     int compatible = 1;
     if (rank == 0)
     {
         log << " Read density matrix for EXX from " << filename << std::endl;
-        compatible = dmr_matches_mesh(filename, mesh, spin);
+        compatible = dmr_matches_mesh(filename, period, nspin, spin);
     }
     Parallel_Reduce::reduce_min(compatible);
     if (!compatible)
@@ -111,7 +119,7 @@ void write_dmr_csr(std::string& fname,
                    const int ispin,
                    const int nspin,
                    const bool append,
-                   const DmrMesh& mesh)
+                   const K_Vectors* mesh)
 {
     // write the head: ION step number, basis number and R loop number
 
@@ -133,16 +141,18 @@ void write_dmr_csr(std::string& fname,
 
     std::ostringstream description;
     description << " # print density matrix in real space DM(R)";
-    if (mesh.period[0] > 0)
+    if (mesh && !mesh->kvec_d.empty())
     {
-        description << mesh_tag << mesh.period[0] << ' ' << mesh.period[1] << ' ' << mesh.period[2]
-                    << std::setprecision(17) << ' ' << mesh.shift[0] << ' ' << mesh.shift[1]
-                    << ' ' << mesh.shift[2] << ' ' << mesh.nspin;
+        const ModuleBase::Vector3<double> shift = mesh_shift(*mesh);
+        description << mesh_tag << mesh->nmp[0] << ' ' << mesh->nmp[1] << ' ' << mesh->nmp[2]
+                    << std::setprecision(17) << ' ' << shift.x << ' ' << shift.y << ' ' << shift.z << ' ' << nspin;
     }
+    // A spinor calculation stores one real DM(R) container.
+    const int channels = nspin == 4 ? 1 : nspin;
     const ModuleIO::detail::CsrTextHeader header = {
         istep + 1,
         description.str(),
-        nspin,
+        channels,
         ispin + 1,
         dm_serial->get_nbasis(),
         static_cast<int>(dm_serial->size_R_loop()),
@@ -167,21 +177,20 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
                const int precision,
                const Parallel_Blkcyclic& paraV,
                const int out_app_flag,
-               const int* iat2iwt,
-               const int nat,
                const std::string& dmr_dir,
                const int istep,
-               const DmrMesh& mesh,
+               const K_Vectors* mesh,
+               const int nspin,
                std::ofstream& ofs_running)
 {
-    const int nspin = dmr.size();
-    assert(nspin > 0);
+    const int channels = static_cast<int>(dmr.size());
+    assert(channels > 0);
     // Mode 1 appends one frame per ionic step; the first step (istep == 0)
     // truncates the fixed file so a rerun does not keep stale records. Only
     // mode 2 embeds the step in the name.
     const bool append = (out_app_flag == 1) && (istep > 0);
     const bool numbered = (out_app_flag == 2);
-    for (int ispin = 0; ispin < nspin; ispin++)
+    for (int ispin = 0; ispin < channels; ispin++)
     {
         const int nbasis = dmr[ispin]->get_nbasis();
 
@@ -189,7 +198,8 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
 #ifdef __MPI
         Parallel_Orbitals serialV;
         serialV.para_2d().set_serial(nbasis, nbasis);
-        serialV.set_atomic_trace(iat2iwt, nat, nbasis);
+        const int* iat2iwt = ucell->get_iat2iwt();
+        serialV.set_atomic_trace(iat2iwt, ucell->nat, nbasis);
         hamilt::HContainer<double> dm_serial(&serialV);
         hamilt::gatherParallels(*dmr[ispin], &dm_serial, 0);
 #else
@@ -203,7 +213,7 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
             const int out_type = 1;
             std::string fname = dmr_dir + dmr_gen_fname(out_type, ispin, numbered, istep);
             write_dmr_csr(fname, ucell, precision, &dm_serial, istep, ispin, nspin, append, mesh);
-            ModuleIO::write_matrix_notice(ofs_running, "DM(R)", ispin, nspin, fname);
+            ModuleIO::write_matrix_notice(ofs_running, "DM(R)", ispin, channels, fname);
         }
     }
 }
