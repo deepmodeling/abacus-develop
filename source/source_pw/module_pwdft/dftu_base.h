@@ -61,20 +61,10 @@ class Plus_U_Base
     void uramping_update();
     bool u_converged() const;
 
-    /// Physical U-stage status, independent of charge-mixer storage/scheduling.
-    using URampingStatus = u_ramping::Status;
-
+    /// Borrow mixing state without transferring ownership to the driver.
     u_ramping::State uramping_state();
+    occupation_mixing::State occupation_mixing_state();
 
-    /// Shared PW/LCAO stage update. A restart may occur without permission to advance U.
-    URampingStatus update_uramping_stage(bool mixing_restarted, bool allow_advance, std::ostream& notice);
-    /// Print the actual initial U of each SCF pass, advance its stage, and report
-    /// whether the caller must rearm charge-mixing restart scheduling.
-    bool prepare_uramping(
-        int iter,
-        bool mixing_restarted,
-        bool allow_advance,
-        std::ostream &notice);
     /// Print the current U only when ramping is active.
     void write_uramping(std::ostream& notice) const;
 

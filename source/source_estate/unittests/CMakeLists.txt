@@ -287,3 +287,8 @@ addtest(
   LIBS mixing_test_support
   SOURCES test_mixing_driver.cpp ../mixing_driver.cpp
           ../../source_base/test/mpi_test_main.cpp)
+
+addtest(
+  TARGET MODULE_ESTATE_u_ramping
+  LIBS base device
+  SOURCES test_u_ramping.cpp ../u_ramping.cpp)

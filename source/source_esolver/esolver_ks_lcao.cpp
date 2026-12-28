@@ -381,21 +381,15 @@ void ESolver_KS_LCAO<TK, TR>::after_all_runners(BaseCell &basecell)
 }
 
 template <typename TK, typename TR>
-mixing_driver::MixingStatus ESolver_KS_LCAO<TK, TR>::prepare_mixing(
-    UnitCell &ucell, const int istep, const int iter)
-{
-    const int iter_limit = this->scf_iter_limit(istep);
-    return mixing_driver::prepare_mixing_lcao(
-        iter, iter_limit, this->chr, *this->p_chgmix, *this->dmat.dm, *this->inp_);
-}
-
-template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const int iter)
 {
     ModuleBase::TITLE("ESolver_KS_LCAO", "iter_init");
 
     // call iter_init() of ESolver_KS
     ESolver_KS::iter_init(ucell, istep, iter);
+    const int iter_limit = this->scf_iter_limit(istep);
+    const u_ramping::State ramp = this->dftu_->uramping_state();
+    mixing_driver::prepare_mixing_lcao(iter, iter_limit, *this->p_chgmix, *this->dmat.dm, ramp, *this->inp_, std::cout);
 
     if (iter == 1)
     {

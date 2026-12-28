@@ -10,58 +10,74 @@ namespace mixing_driver
 {
 namespace
 {
-bool prepare_charge(int iter, int iter_limit, Charge &charge,
-                    Charge_Mixing &chgmix, const Input_para &inp, bool pw_basis)
+void prepare_uramping(
+    const int iter,
+    const int iter_limit,
+    const bool restarted,
+    const bool allow_advance,
+    u_ramping::State ramp,
+    Charge_Mixing &chgmix,
+    const Input_para &inp,
+    std::ostream &notice)
 {
-    charge.save_rho_before_sum_band();
-    // Preserve PW init_mixing versus LCAO mix_reset on the first iteration.
-    if (pw_basis)
+    if (inp.dft_plus_u)
     {
-        return module_charge::chgmixing_ks_pw(iter, iter_limit, &chgmix, inp);
+        const bool rearm = u_ramping::prepare(ramp, iter, restarted, allow_advance, notice);
+        if (rearm)
+        {
+            chgmix.rearm_mixing_restart(iter_limit);
+        }
     }
-    return module_charge::chgmixing_ks_lcao(iter, iter_limit, &chgmix, inp);
 }
 } // namespace
 
-MixingStatus prepare_mixing_pw(const int iter, const int istep, const int iter_limit,
-                               const UnitCell &ucell, Charge &charge,
-                               Charge_Mixing &chgmix, Plus_U_Base &dftu,
-                               const bool allow_u_advance, const Input_para &inp)
+void prepare_mixing_pw(
+    const int iter,
+    const int istep,
+    const int iter_limit,
+    const UnitCell &ucell,
+    Charge_Mixing &chgmix,
+    occupation_mixing::State occupation,
+    u_ramping::State ramp,
+    const bool allow_u_advance,
+    const Input_para &inp,
+    std::ostream &notice)
 {
-    MixingStatus status;
-    status.restarted = prepare_charge(iter, iter_limit, charge, chgmix, inp, true);
-    status.allow_u_advance = allow_u_advance;
-    status.uramping_enabled = true;
+    const bool restarted = module_charge::chgmixing_ks_pw(iter, iter_limit, &chgmix, inp);
     if (inp.dft_plus_u)
     {
-        OccMatMixer* mixer = dftu.has_occ_mixer() ? &dftu.occ_mixer() : nullptr;
-        occupation_mixing::prepare(iter, istep, dftu.get_init_occ_mat(), ucell,
-                                   dftu.get_l_channel_vec(), dftu.occmat(), mixer,
-                                   chgmix.get_mixing(), chgmix.get_uom_mdata());
+        occupation_mixing::prepare(
+            iter, istep, occupation.init_occ_mat, ucell, occupation.l_channel, occupation.occmat, occupation.mixer,
+            chgmix.get_mixing(), chgmix.get_uom_mdata());
     }
-    return status;
+    prepare_uramping(iter, iter_limit, restarted, allow_u_advance, ramp, chgmix, inp, notice);
 }
 
 #ifdef __LCAO
 template <typename TK>
-MixingStatus prepare_mixing_lcao(const int iter, const int iter_limit, Charge &charge,
-                                 Charge_Mixing &chgmix,
-                                 module_dm::DensityMatrix<TK, double> &dm,
-                                 const Input_para &inp)
+void prepare_mixing_lcao(
+    const int iter,
+    const int iter_limit,
+    Charge_Mixing &chgmix,
+    module_dm::DensityMatrix<TK, double> &dm,
+    u_ramping::State ramp,
+    const Input_para &inp,
+    std::ostream &notice)
 {
-    MixingStatus status;
-    status.restarted = prepare_charge(iter, iter_limit, charge, chgmix, inp, false);
-    status.uramping_enabled = true;
+    const bool restarted = module_charge::chgmixing_ks_lcao(iter, iter_limit, &chgmix, inp);
     // Charge restart must update its counter before the DMR save gate is checked.
-    module_dm::prepare_mixing_dmr(dm, chgmix, status.restarted, inp.mixing_restart, inp.mixing_dmr);
-    return status;
+    module_dm::prepare_mixing_dmr(dm, chgmix, restarted, inp.mixing_restart, inp.mixing_dmr);
+    prepare_uramping(iter, iter_limit, restarted, true, ramp, chgmix, inp, notice);
 }
 
 template <typename TK>
-void finish_mixing_lcao(const int iter, const int iter_limit, const bool converged,
-                        Charge_Mixing &chgmix,
-                        module_dm::DensityMatrix<TK, double> &dm,
-                        const Input_para &inp)
+void finish_mixing_lcao(
+    const int iter,
+    const int iter_limit,
+    const bool converged,
+    Charge_Mixing &chgmix,
+    module_dm::DensityMatrix<TK, double> &dm,
+    const Input_para &inp)
 {
     if (iter != iter_limit && !converged)
     {
@@ -69,13 +85,35 @@ void finish_mixing_lcao(const int iter, const int iter_limit, const bool converg
     }
 }
 
-template MixingStatus prepare_mixing_lcao(
-    int, int, Charge &, Charge_Mixing &, module_dm::DensityMatrix<double, double> &, const Input_para &);
-template MixingStatus prepare_mixing_lcao(
-    int, int, Charge &, Charge_Mixing &, module_dm::DensityMatrix<std::complex<double>, double> &, const Input_para &);
+template void prepare_mixing_lcao(
+    int,
+    int,
+    Charge_Mixing &,
+    module_dm::DensityMatrix<double, double> &,
+    u_ramping::State,
+    const Input_para &,
+    std::ostream &);
+template void prepare_mixing_lcao(
+    int,
+    int,
+    Charge_Mixing &,
+    module_dm::DensityMatrix<std::complex<double>, double> &,
+    u_ramping::State,
+    const Input_para &,
+    std::ostream &);
 template void finish_mixing_lcao(
-    int, int, bool, Charge_Mixing &, module_dm::DensityMatrix<double, double> &, const Input_para &);
+    int,
+    int,
+    bool,
+    Charge_Mixing &,
+    module_dm::DensityMatrix<double, double> &,
+    const Input_para &);
 template void finish_mixing_lcao(
-    int, int, bool, Charge_Mixing &, module_dm::DensityMatrix<std::complex<double>, double> &, const Input_para &);
+    int,
+    int,
+    bool,
+    Charge_Mixing &,
+    module_dm::DensityMatrix<std::complex<double>, double> &,
+    const Input_para &);
 #endif
 } // namespace mixing_driver

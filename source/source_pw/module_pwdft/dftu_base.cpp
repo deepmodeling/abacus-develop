@@ -167,3 +167,9 @@ void Plus_U_Base::init_base(
 // in source_pw/module_pwdft/dftu_pw.cpp.
 // All pure per-atom kernels also live in dftu_pw.{h,cpp}
 // as free functions in namespace DFTU_BASE.
+
+occupation_mixing::State Plus_U_Base::occupation_mixing_state()
+{
+    OccMatMixer *mixer = this->occ_mixer_.get();
+    return {this->init_occ_mat, this->l_channel, this->occmat_, mixer};
+}

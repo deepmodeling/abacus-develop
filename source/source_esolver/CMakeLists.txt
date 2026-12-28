@@ -3,7 +3,6 @@ list(
   objects
   esolver_factory.cpp
   esolver_ks.cpp
-  esolver_ks_iter.cpp
   esolver_fp.cpp
   esolver_ks_pw.cpp
   esolver_ks_pw_tddft.cpp

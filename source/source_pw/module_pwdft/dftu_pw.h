@@ -41,7 +41,7 @@ void accumulate_occ_one_k(
 ///   4. applies occupation-matrix mixing when enabled
 ///   5. computes the effective potential and DFT+U energy
 ///
-/// Requires prepare_mixing_dftu_pw() before projection to save the input.
+/// Requires occupation_mixing::prepare() before projection to save the input.
 /// All state is passed explicitly so this function can be unit-tested
 /// without constructing a Plus_U_Base object.
 void cal_occ_pw(

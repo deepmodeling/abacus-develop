@@ -85,7 +85,6 @@ if(ENABLE_MPI)
       SOURCES
         test_dftu_nao_op.cpp
         test_dftu_nao_op_occ.cpp
-        test_dftu_nao_op_occ.cpp
         ../dftu_nao_op.cpp
         ../dftu_nao_op_occ.cpp
         ../dftu_nao_adj.cpp

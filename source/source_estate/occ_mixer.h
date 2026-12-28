@@ -98,6 +98,15 @@ class OccMatMixer
 
 namespace occupation_mixing
 {
+/// Borrow occupation state; the optional mixer exists only when mixing is enabled.
+struct State
+{
+    int init_occ_mat;
+    const std::vector<int> &l_channel;
+    OccupationMatrix &occmat;
+    OccMatMixer *mixer;
+};
+
 /// The initial SCF step has no projected matrix; mode 2 keeps the file matrix fixed.
 bool should_project(int iter, int istep, int init_occ_mat);
 

@@ -3,6 +3,7 @@
 #include "gtest/gtest.h"
 
 #include <functional>
+#include <sstream>
 #include <vector>
 
 int XC_Functional::func_type = 1;
@@ -12,11 +13,16 @@ class MixingDriverTest : public testing::Test
 {
   protected:
     ModulePW::PW_Basis grid;
-    Charge charge;
     Charge_Mixing chgmix;
     UnitCell cell;
-    Plus_U_Base dftu;
+    OccupationMatrix occupation;
+    OccMatMixer mixer;
+    const std::vector<int> channels = {0};
+    const std::vector<int> offsets = {0};
+    std::vector<double> current_u = {0.0};
+    const std::vector<double> target_u = {0.005};
     Input_para inp;
+    std::ostringstream notice;
     double omega = 1.0;
     double tpiba = 1.0;
 
@@ -24,8 +30,6 @@ class MixingDriverTest : public testing::Test
     {
         grid.nrxx = 2;
         grid.npw = 2;
-        charge.set_rhopw(&grid);
-        charge.allocate(2, true, true, 0);
         MixingConfig cfg{};
         cfg.mixing_mode = "pulay";
         cfg.mixing_beta = 0.5;
@@ -39,83 +43,88 @@ class MixingDriverTest : public testing::Test
         inp.mixing_restart = 0.01;
         inp.mixing_dmr = true;
         inp.scf_nmax = 20;
-        for (int spin = 0; spin < 2; ++spin)
-        {
-            for (int i = 0; i < grid.nrxx; ++i)
-            {
-                charge.rho[spin][i] = 10 * spin + i + 1;
-                charge.kin_r[spin][i] = 100 * spin + i + 1;
-            }
-        }
+
+        cell.ntype = 1;
+        cell.nat = 1;
+        cell.atoms = new Atom[1];
+        cell.set_atom_flag = true;
+        cell.atoms[0].na = 1;
+        cell.atoms[0].nwl = 0;
+        cell.atoms[0].l_nchi = {1};
+        cell.iat2it = {0};
+        cell.itia2iat.create(1, 1);
+        cell.itia2iat(0, 0) = 0;
+        occupation.init(cell, channels, 2, 1);
+        mixer.init(&cell, &channels, &offsets, 2);
     }
 
-    void check_charge_input()
+    void prepare_pw(const int iter, const bool allow_advance)
     {
-        for (int spin = 0; spin < 2; ++spin)
-        {
-            for (int i = 0; i < grid.nrxx; ++i)
-            {
-                EXPECT_DOUBLE_EQ(charge.rho_save[spin][i], charge.rho[spin][i]);
-                EXPECT_DOUBLE_EQ(charge.kin_r_save[spin][i], charge.kin_r[spin][i]);
-            }
-        }
+        const occupation_mixing::State occ{0, channels, occupation, &mixer};
+        const u_ramping::State ramp{current_u, target_u, 0.002, false};
+        mixing_driver::prepare_mixing_pw(iter, 0, 20, cell, chgmix, occ, ramp, allow_advance, inp, notice);
     }
 };
 
-TEST_F(MixingDriverTest, PwChargeSnapshotsRestartsAndDeltaSpinPolicy)
+TEST_F(MixingDriverTest, PwChargeRestartsAndResetsScfHistoryWithoutDftu)
 {
-    EXPECT_FALSE(mixing_driver::MixingStatus().uramping_enabled);
-    mixing_driver::MixingStatus status =
-        mixing_driver::prepare_mixing_pw(1, 0, 20, cell, charge, chgmix, dftu, false, inp);
-    EXPECT_FALSE(status.restarted);
-    EXPECT_FALSE(status.allow_u_advance);
-    EXPECT_TRUE(status.uramping_enabled);
+    prepare_pw(1, false);
     EXPECT_EQ(chgmix.mixing_restart_step, 21);
     EXPECT_EQ(chgmix.mixing_restart_count, 0);
-    check_charge_input();
-
-    // The driver exposes each restart and snapshots the next charge input.
     for (int iter = 2; iter < 5; ++iter)
     {
         chgmix.mixing_restart_step = iter;
-        charge.rho[0][0] += 0.5;
-        status = mixing_driver::prepare_mixing_pw(iter, 0, 20, cell, charge, chgmix, dftu, true, inp);
-        EXPECT_TRUE(status.restarted);
-        EXPECT_TRUE(status.allow_u_advance);
+        prepare_pw(iter, true);
         EXPECT_EQ(chgmix.mixing_restart_count, iter - 1);
-        check_charge_input();
     }
-    status = mixing_driver::prepare_mixing_pw(1, 0, 20, cell, charge, chgmix, dftu, true, inp);
-    EXPECT_FALSE(status.restarted);
+    prepare_pw(1, true);
     EXPECT_EQ(chgmix.mixing_restart_count, 0);
     EXPECT_EQ(chgmix.mixing_restart_step, 21);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.0);
+    EXPECT_TRUE(notice.str().empty());
 }
 
 TEST_F(MixingDriverTest, PwPreparationInitializesOccupationHistoryAndSavesInput)
 {
-    cell.ntype = 1;
-    cell.nat = 1;
-    cell.atoms = new Atom[1];
-    cell.set_atom_flag = true;
-    cell.atoms[0].na = 1;
-    cell.atoms[0].nwl = 0;
-    cell.atoms[0].l_nchi = {1};
-    cell.iat2it = {0};
-    cell.itia2iat.create(1, 1);
-    cell.itia2iat(0, 0) = 0;
-    const std::vector<int> channels = {0};
-    const std::vector<double> hubbard_u = {4.0};
-    dftu.init_base(
-        cell, 1, 2, channels, false, 0.5, "", "", "none", "cpu", hubbard_u, 0.0, 0, 1, DFTU_BASE::SOC_LAYOUT_PAULI);
     inp.dft_plus_u = 1;
-    mixing_driver::prepare_mixing_pw(1, 0, 20, cell, charge, chgmix, dftu, true, inp);
+    prepare_pw(1, true);
     EXPECT_EQ(chgmix.get_uom_mdata().length, 2u);
     EXPECT_EQ(chgmix.get_uom_mdata().ndim_history, 0);
-    dftu.occmat().mat(0, 0, 0).c[0] = 0.6;
-    mixing_driver::prepare_mixing_pw(2, 0, 20, cell, charge, chgmix, dftu, true, inp);
-    EXPECT_DOUBLE_EQ(dftu.occmat().data_save()[0][0][0].c[0], 0.6);
-    EXPECT_DOUBLE_EQ(dftu.occ_mixer().uom_save()[0], 0.6);
+    occupation.mat(0, 0, 0).c[0] = 0.6;
+    prepare_pw(2, true);
+    EXPECT_DOUBLE_EQ(occupation.data_save()[0][0][0].c[0], 0.6);
+    EXPECT_DOUBLE_EQ(mixer.uom_save()[0], 0.6);
     EXPECT_EQ(chgmix.get_uom_mdata().ndim_history, 0);
+}
+
+TEST_F(MixingDriverTest, PwDeltaSpinBlocksUAdvanceButRearmsRestartUntilTarget)
+{
+    inp.dft_plus_u = 1;
+    prepare_pw(1, true);
+    chgmix.mixing_restart_step = 2;
+    prepare_pw(2, false);
+    EXPECT_EQ(chgmix.mixing_restart_count, 1);
+    EXPECT_EQ(chgmix.mixing_restart_step, 21);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.0);
+
+    chgmix.mixing_restart_step = 3;
+    prepare_pw(3, true);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.002);
+    EXPECT_EQ(chgmix.mixing_restart_step, 21);
+    chgmix.mixing_restart_step = 4;
+    prepare_pw(4, true);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.004);
+    EXPECT_EQ(chgmix.mixing_restart_step, 21);
+    chgmix.mixing_restart_step = 5;
+    prepare_pw(5, true);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.005);
+    EXPECT_EQ(chgmix.mixing_restart_step, 5);
+    EXPECT_EQ(chgmix.mixing_restart_count, 4);
+
+    // An ionic rerun resets restart counters but retains the actual physical U.
+    prepare_pw(1, true);
+    EXPECT_EQ(chgmix.mixing_restart_count, 0);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.005);
 }
 
 #ifdef __LCAO
@@ -135,14 +144,16 @@ TEST_F(MixingDriverTest, LcaoFirstRestartSavesInputAndFinishHonorsIterationGates
         dm.get_dmr_vec().push_back(container);
     }
     chgmix.init_mixing(); // LCAO normally allocates charge history before SCF.
-    mixing_driver::MixingStatus status = mixing_driver::prepare_mixing_lcao(1, 20, charge, chgmix, dm, inp);
-    EXPECT_FALSE(status.restarted);
-    EXPECT_TRUE(status.allow_u_advance);
+    inp.dft_plus_u = 1;
+    const u_ramping::State ramp{current_u, target_u, 0.002, false};
+    mixing_driver::prepare_mixing_lcao(1, 20, chgmix, dm, ramp, inp, notice);
+    EXPECT_EQ(chgmix.mixing_restart_count, 0);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.0);
     EXPECT_TRUE(dm.get_dmr_save().empty());
-    check_charge_input();
     chgmix.mixing_restart_step = 2;
-    status = mixing_driver::prepare_mixing_lcao(2, 20, charge, chgmix, dm, inp);
-    ASSERT_TRUE(status.restarted);
+    mixing_driver::prepare_mixing_lcao(2, 20, chgmix, dm, ramp, inp, notice);
+    EXPECT_DOUBLE_EQ(current_u[0], 0.002);
+    EXPECT_EQ(chgmix.mixing_restart_step, 21);
     ASSERT_EQ(chgmix.mixing_restart_count, 1);
     ASSERT_EQ(dm.get_dmr_save().size(), 2u);
     EXPECT_DOUBLE_EQ(dm.get_dmr_save()[0][0], 2.0);
