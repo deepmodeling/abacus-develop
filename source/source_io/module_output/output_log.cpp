@@ -230,7 +230,8 @@ void print_force(
     const ModuleBase::matrix &force,
     bool ry)
 {
-    if (PARAM.inp.calculation == "md" && !PARAM.inp.test_force)
+    const Input_para &input = PARAM.inp;
+    if (input.calculation == "md" && !input.test_force)
     {
         return;
     }
@@ -278,6 +279,25 @@ void print_force(
     ofs_running << "\n #" << name << "#\n" << fmt.str();
 }
 
+void print_isolated_force(std::ofstream &log,
+                          const UnitCell &cell,
+                          const ModuleBase::matrix &force,
+                          const std::string &method)
+{
+    if (force.nr == 0)
+    {
+        return;
+    }
+    if (method == "mt_0d" || method == "mt_2d")
+    {
+        print_force(log, cell, "MT       FORCE (eV/Angstrom)", force, false);
+    }
+    else if (method == "pcc_0d" || method == "pcc_2d")
+    {
+        print_force(log, cell, "PCC      FORCE (eV/Angstrom)", force, false);
+    }
+}
+
 void out_force_parts(
     std::ofstream *log,
     const UnitCell &cell,
@@ -305,17 +325,17 @@ void out_force_parts(
         }
 
         const ModuleBase::matrix *extra[] = {
-            &result.vdw, &result.static_field, &result.gate, &result.solvent, &result.onsite, &result.pcc};
+            &result.vdw, &result.static_field, &result.gate, &result.solvent, &result.onsite};
         const char *labels[] = {"VDW      FORCE (eV/Angstrom)", "EFIELD   FORCE (eV/Angstrom)",
-            "GATEFIELD FORCE (eV/Angstrom)", "IMP_SOL  FORCE (eV/Angstrom)", "ONSITE_PROJ FORCE (eV/Angstrom)",
-            "PCC      FORCE (eV/Angstrom)"};
-        for (int i = 0; i < 6; ++i)
+            "GATEFIELD FORCE (eV/Angstrom)", "IMP_SOL  FORCE (eV/Angstrom)", "ONSITE_PROJ FORCE (eV/Angstrom)"};
+        for (size_t i = 0; i < sizeof(extra) / sizeof(extra[0]); ++i)
         {
             if (extra[i]->nr > 0)
             {
                 print_force(*log, cell, labels[i], *extra[i], false);
             }
         }
+        print_isolated_force(*log, cell, result.pcc, PARAM.inp.assume_isolated);
     }
 }
 

@@ -280,6 +280,48 @@ TEST(OutputVacuumLevelTest, OutputVacuumLevel)
     delete[] v_elecstat;
 }
 
+TEST(PrintForce, IsolationLabelsMatchTheSelectedMethod)
+{
+    UnitCell cell;
+    PWForceResult result;
+    result.shifted = true;
+    result.local.create(cell.nat, 3);
+    result.nonlocal.create(cell.nat, 3);
+    result.core.create(cell.nat, 3);
+    result.ion.create(cell.nat, 3);
+    result.scc.create(cell.nat, 3);
+    result.pcc.create(cell.nat, 3);
+    result.pcc(0, 0) = 1.0;
+    Input_para& input = TestParameters::input();
+    const std::string saved_method = input.assume_isolated;
+    const std::string path = testing::TempDir() + "force-parts-" + std::to_string(getpid());
+    const std::string mt = "#MT       FORCE (eV/Angstrom)#";
+    const std::string pcc = "#PCC      FORCE (eV/Angstrom)#";
+    const std::string methods[] = {"mt_0d", "mt_2d", "pcc_0d", "pcc_2d", "none"};
+    for (const std::string& method : methods)
+    {
+        SCOPED_TRACE(method);
+        input.assume_isolated = method;
+        for (const bool details : {true, false})
+        {
+            std::ofstream log(path);
+            ModuleIO::out_force_parts(&log, cell, result, details);
+            log.close();
+            std::ifstream file(path);
+            std::ostringstream contents;
+            contents << file.rdbuf();
+            const std::string output = contents.str();
+            const bool is_mt = method == "mt_0d" || method == "mt_2d";
+            const bool is_pcc = method == "pcc_0d" || method == "pcc_2d";
+            EXPECT_EQ(output.find(mt) != std::string::npos, details && is_mt);
+            EXPECT_EQ(output.find(pcc) != std::string::npos, details && is_pcc);
+            EXPECT_EQ(output.find("25.7110532015") != std::string::npos, details && (is_mt || is_pcc));
+        }
+    }
+    input.assume_isolated = saved_method;
+    std::remove(path.c_str());
+}
+
 TEST(PrintForce, PrintForce)
 {
     UnitCell ucell;

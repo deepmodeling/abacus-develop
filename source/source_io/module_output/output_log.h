@@ -2,6 +2,7 @@
 #define OUTPUT_LOG
 
 #include <fstream>
+#include <string>
 
 #include "source_base/global_variable.h"
 #include "source_base/matrix.h"
@@ -16,6 +17,12 @@ struct Efermi;
 
 namespace ModuleIO
 {
+
+/// Write the active MT or PCC contribution to a detailed force log in eV/Angstrom.
+void print_isolated_force(std::ofstream &log,
+                          const UnitCell &cell,
+                          const ModuleBase::matrix &force,
+                          const std::string &method);
 
 //! Write net-force treatment and optional position-force contributions in eV/Angstrom.
 void out_force_parts(
