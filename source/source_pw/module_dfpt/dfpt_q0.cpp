@@ -198,15 +198,16 @@ bool add_column(
             {
                 continue;
             }
+            const std::vector<std::complex<double>> &dpsi_g = dpsi[ik][ib];
             for (int a = 0; a < 3; ++a)
             {
                 const std::vector<std::complex<double>> &pos_g = pos[a][ik][ib];
-                std::complex<double> overlap(0.0, 0.0);
+                double overlap = 0.0;
                 for (int ig = 0; ig < npw_k; ++ig)
                 {
-                    overlap += std::conj(pos_g[ig]) * dpsi[ik][ib][ig];
+                    overlap += pos_g[ig].real() * dpsi_g[ig].real() + pos_g[ig].imag() * dpsi_g[ig].imag();
                 }
-                chi_k[ik](a, idir) += wg(ik, ib) * overlap.real();
+                chi_k[ik](a, idir) += wg(ik, ib) * overlap;
             }
         }
     }
