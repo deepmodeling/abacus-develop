@@ -41,7 +41,7 @@ void validate_xc_functional(const UnitCell &ucell)
     }
 }
 
-std::unique_ptr<XC_First_Order> build_xc_kernel(const Charge &charge, ModulePW::PW_Basis &rho_basis)
+std::unique_ptr<XC_First_Order> build_xc_kernel(const Charge &charge, const ModulePW::PW_Basis &rho_basis)
 {
 #ifdef __LIBXC
     const bool has_core = charge.rho_core != nullptr;
@@ -62,8 +62,7 @@ std::unique_ptr<XC_First_Order> build_xc_kernel(const Charge &charge, ModulePW::
     {
         xc_weights[i] = XC_Functional::get_weight(xc_func_id[i]);
     }
-    return std::unique_ptr<XC_First_Order>(
-        new XC_First_Order_Analytic(xc_func_id, func_type, rho0_r, &rho_basis, xc_ext_params, xc_weights));
+    return make_xc_kernel(xc_func_id, func_type, rho0_r, rho_basis, xc_ext_params, xc_weights);
 #else
     (void)charge;
     (void)rho_basis;

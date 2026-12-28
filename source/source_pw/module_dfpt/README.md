@@ -3,6 +3,12 @@
 Build with `-DENABLE_LIBXC=ON` for analytic LDA and GGA response at Gamma
 and finite q. A build without Libxc rejects PW DFPT before ground-state setup.
 
+The converged valence and core densities determine a single set of real-space
+XC derivatives. The screening potential and all NLCC displacement columns
+use the same fields. Each application takes the response basis and Cartesian
+q explicitly. The real-space grids must agree even when the two reciprocal
+cutoffs differ.
+
 The response implementation currently supports single-rank, nonmagnetic,
 insulating NC-pseudopotential calculations. It rejects an unconverged GS SCF
 endpoint and an occupied/empty degeneracy or inversion, including a degenerate

@@ -25,6 +25,7 @@ set(SOURCES
     dfpt_nscf.cpp
     dfpt_rho.cpp
     dfpt_rho_mix.cpp
+    dfpt_xc_response.cpp
     dfpt_phon.cpp
     dfpt_phon_asr.cpp
     dfpt_phon_ewald.cpp
@@ -51,6 +52,7 @@ set(HEADERS
     dfpt_q0.h
     dfpt_metal.h
     dfpt_hamilt_shift.h
+    dfpt_xc_response.h
     dfpt_xc_analytic.h
     dfpt_validation.h)
 

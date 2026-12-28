@@ -194,6 +194,18 @@ void DFPT_PW::init(const DFPT_PW_InitContext &ctx)
     ModuleBase::timer::end("DFPT_PW", "init");
 }
 
+bool DFPT_PW::Impl::has_nlcc() const
+{
+    for (int it = 0; it < ucell_->ntype; ++it)
+    {
+        if (ucell_->atoms[it].ncpp.nlcc)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 int DFPT_PW::Impl::occupied_band_count(int ik) const
 {
     // insulator: the occupied-band count is k-independent; the metallic
