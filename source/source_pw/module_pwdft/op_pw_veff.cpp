@@ -101,7 +101,7 @@ void Veff<OperatorPW<T, Device>>::act(
 #else
     if (npol == 1)
     {
-#ifdef _OPENMP
+#if defined(_OPENMP) && !defined(__KML) && !defined(__MKL) && !defined(__SW)
         // Coarse-grained band-level OpenMP parallelism for single-rank-per-pool CPU PW calculations.
         // Each thread uses private aligned FFT scratch buffers with the shared thread-safe FFTW plans,
         // eliminating per-band OpenMP barriers, serial X/Z FFT bottlenecks, and auxr<->porter copies.
