@@ -7,7 +7,7 @@ if(NOT ENABLE_LIBRI OR NOT ENABLE_LIBXC)
     APPEND
     PROPERTY CMAKE_CONFIGURE_DEPENDS CASES_CPU.txt)
   file(STRINGS CASES_CPU.txt deepks_cases REGEX "^[^#]")
-  list(FILTER deepks_cases EXCLUDE REGEX "_exx$")
+  list(REMOVE_ITEM deepks_cases 26_NO_KP_deepks_out_freq_elec)
   list(JOIN deepks_cases "|" deepks_cases)
   set(deepks_filter -r "^(${deepks_cases})$")
 endif()
