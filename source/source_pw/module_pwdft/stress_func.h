@@ -160,11 +160,14 @@ class Stress_Func
         const bool domag,
         const bool domag_z,
         const int gga_grad); // gga part in both PW and LCAO basis
+    // v_ofk: v_tau on the charge (dense) grid of chr; v_ofk_smooth: v_tau on the wave-function (smooth) grid of
+    // wfc_basis; the same grid unless a double grid is used (ecutrho > 4 ecutwfc)
     void stress_mgga(
         const UnitCell &ucell,
         ModuleBase::matrix &sigma,
         const ModuleBase::matrix &wg,
         const ModuleBase::matrix &v_ofk,
+        const ModuleBase::matrix &v_ofk_smooth,
         const Charge *const chr,
         K_Vectors *p_kv,
         ModulePW::PW_Basis_K *wfc_basis,

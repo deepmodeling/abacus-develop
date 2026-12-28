@@ -24,22 +24,30 @@ struct InputContext
 std::string validate_input_device_capability(const std::string& device, const InputContext& context);
 std::string validate_input_device_basis(const std::string& device, const std::string& basis);
 
-// Small typed expressions for the first migration: constants, a parameter
-// reference, and the process-count fact. No callback can write another field.
+// Formula text belongs to the registration, never to user-supplied INPUT.
 struct InputDefault
 {
-    enum class Source { Literal, Parameter, ProcessCount };
+    enum class Automatic { Never, Negative, NonPositive, ProcessCount };
     InputStage stage = InputStage::Legacy;
-    Source source = Source::Literal;
-    InputValue literal;
-    std::string dependency;
+    Automatic automatic = Automatic::Never;
 
     InputDefault() = default;
     InputDefault(InputStage stage, const InputValue& value);
-    static InputDefault from_parameter(InputStage stage, const std::string& name);
-    // The documented explicit 0 spelling also requests the process count.
+    static InputDefault formula(InputStage stage, const std::string& expression);
     static InputDefault process_count(InputStage stage);
+    static constexpr int density_cutoff_ratio = 4;
+    static InputDefault wave_cutoff();
+    bool use_default(const InputValue& request) const;
+    std::vector<std::string> dependencies() const;
+    AvailabilityValueKind kind(const std::map<std::string, AvailabilityValueKind>& types) const;
+    InputValue evaluate(const InputValues& values, const InputContext& context, const InputValues& requests) const;
     std::string description() const;
+
+  private:
+    std::string expression_;
+    InputValue literal_;
+    bool wave_cutoff_ = false;
+    std::vector<std::string> postfix_;
 };
 
 enum class InputOrigin { Explicit, EquivalentSpelling, DefaultRule, Requirement, Automatic };

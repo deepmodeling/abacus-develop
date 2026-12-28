@@ -1,8 +1,8 @@
 // NC s/p/d/f projectors and derivatives in one radial/angular convention.
 #include "dfpt_pert.h"
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
-#include "source_base/math_sphbes.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_sphbes.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"

@@ -35,6 +35,8 @@ addtest(TARGET MODULE_IO_parse_command_line_test
 
 addtest(TARGET MODULE_IO_spin_tag SOURCES test_spin_tag.cpp)
 
+addtest(TARGET MODULE_IO_wannier_spinor SOURCES test_wannier_spinor.cpp)
+
 addtest(TARGET MODULE_IO_dftu_dc_check
         SOURCES test_dftu_dc_check.cpp
                 ../../source_lcao/module_dftu/dftu_dc_check.cpp)

@@ -1,9 +1,9 @@
-etotref -196.02564437
-etotperatomref -98.01282218
-dfpt_freq_q0_m0 -0.000012
-dfpt_freq_q0_m1 -0.000004
-dfpt_freq_q0_m2 0.000010
-dfpt_freq_q0_m3 726.99909300
-dfpt_freq_q0_m4 727.91128100
-dfpt_freq_q0_m5 728.34419700
+etotref -196.0569667460631
+etotperatomref -98.0284833730
+dfpt_freq_q0_m0 -0.000007
+dfpt_freq_q0_m1 0.000007
+dfpt_freq_q0_m2 0.000011
+dfpt_freq_q0_m3 728.518007
+dfpt_freq_q0_m4 728.518007
+dfpt_freq_q0_m5 728.518007
 totaltimeref 4.31

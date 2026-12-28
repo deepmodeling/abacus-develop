@@ -98,6 +98,7 @@ if(ENABLE_LCAO)
     APPEND
     objects_advanced
     module_unk/unk_overlap_lcao.cpp
+    module_unk/unk_overlap_orb.cpp
     module_hs/hs_dense_io.cpp
     module_hs/hs_sparse_io.cpp
     module_hs/dhs_sparse_writer.cpp
@@ -179,6 +180,7 @@ add_library(
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
   module_parameter/input_default.cpp
+  module_parameter/input_default_expr.cpp
   module_parameter/input_domain.cpp
   module_parameter/read_input.cpp
   module_parameter/read_input_tool.cpp

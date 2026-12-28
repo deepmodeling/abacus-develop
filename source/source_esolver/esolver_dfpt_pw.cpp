@@ -10,7 +10,7 @@
 
 #include "source_base/global_variable.h"
 #include "source_base/macros.h"
-#include "source_base/math_polyint.h"
+#include "source_base/module_math/math_polyint.h"
 #include "source_base/parallel_cell.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/module_charge/charge.h"
@@ -298,6 +298,12 @@ void ESolver_DFPT_PW::after_all_runners(BaseCell &basecell)
     ModuleBase::TITLE("ESolver_DFPT_PW", "after_all_runners");
 
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::after_all_runners(ucell);
+}
+
+std::string ESolver_DFPT_PW::diag_policy(const int) const
+{
+    // Only the ground state uses the KS SCF loop.
+    return "ksdft";
 }
 
 void ESolver_DFPT_PW::run_gs(UnitCell &ucell)

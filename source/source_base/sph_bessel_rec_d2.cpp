@@ -13,7 +13,7 @@
 namespace ModuleBase
 {
 
-std::vector<Sph_Bessel_Recursive::D2> Sph_Bessel_Recursive_Pool::D2::sb_pool;
+std::deque<Sph_Bessel_Recursive::D2> Sph_Bessel_Recursive_Pool::D2::sb_pool;
 
 Sph_Bessel_Recursive::D2::D2()
 {
