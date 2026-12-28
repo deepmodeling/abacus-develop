@@ -8,6 +8,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <complex>
@@ -295,13 +296,10 @@ void accumulate_hr_for_iat0(const UnitCell& ucell,
  * @brief compute the occupation matrix of one Hubbard atom (iat0) from the
  *        real-space density matrix:
  *        occ(m,m') = sum_R DMR(I,J,R) * <phi_0|chi_m(I)> * <chi_m'(J)|phi_R>
- *        then MPI-Allreduce it and store it into the Plus_U occupation matrix.
+ *        then reduce it over MPI ranks. Does not mix or update DFT+U state.
  *
  * @param ucell         [in] unit cell (atom index maps, npol)
- * @param dftu          [in,out] Plus_U state receiving the occupation matrix
  * @param iat0          [in] global atom index of the Hubbard atom
- * @param target_L      [in] angular momentum channel of the correlated shell
- * @param current_spin  [in] active spin channel (0 for nspin=1/4)
  * @param nspin         [in] number of spin components
  * @param adjs          [in] adjacent atom info of the Hubbard atom
  * @param pv            [in] parallel-orbitals descriptor providing local index maps
@@ -310,17 +308,15 @@ void accumulate_hr_for_iat0(const UnitCell& ucell,
  * @param occ           [out] flattened occupation matrix; overwritten
  */
 inline void compute_occ_from_dmr(const UnitCell& ucell,
-                                 Plus_U_Base& dftu,
-                                 const int iat0,
-                                 const int target_L,
-                                 const int current_spin,
-                                 const int nspin,
-                                 const AdjacentAtomInfo& adjs,
-                                 const Parallel_Orbitals& pv,
-                                 const NlmTot& nlm_tot,
-                                 const hamilt::HContainer<double>& dmR_current,
-                                 std::vector<double>& occ)
+                                const int iat0,
+                                const int nspin,
+                                const AdjacentAtomInfo& adjs,
+                                const Parallel_Orbitals& pv,
+                                const NlmTot& nlm_tot,
+                                const hamilt::HContainer<double>& dmR_current,
+                                std::vector<double>& occ)
 {
+    std::fill(occ.begin(), occ.end(), 0.0);
     for_adj_pair(ucell, iat0, adjs, nlm_tot,
         [&](int iat1, int iat2,
             const ModuleBase::Vector3<int>& R_vector,
@@ -340,7 +336,6 @@ inline void compute_occ_from_dmr(const UnitCell& ucell,
     {
         for (double& v : occ) { v *= 0.5; }
     }
-    dftu.occmat().set_flat(iat0, target_L, current_spin, occ);
 }
 
 } // namespace DFTU_LCAO

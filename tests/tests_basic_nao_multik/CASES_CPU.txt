@@ -81,4 +81,5 @@ scf_deltaspin4
 scf_nspin4_nsoc_hr
 scf_nspin4_soc_hr
 scf_sccs_pcc2d
+scf_u_occ
 relax_cell_rvv10
