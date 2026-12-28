@@ -329,7 +329,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
 For a plane-wave (PW) basis:
 * `0`: Crank-Nicolson (CN), $\left[I+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[I-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system uses the same midpoint Hamiltonian on both sides.
 * `2`: Enforced time-reversal symmetry (ETRS), $U(t+\Delta t,t)=\exp\left[-\mathrm{i}H(t+\Delta t)\Delta t/2\right]\exp\left[-\mathrm{i}H(t)\Delta t/2\right]$. Select the exponential algorithm with `td_exp_method`.
-* `4`: Parallel transport Crank-Nicolson (PT-CN). $\psi_i(t+\Delta t)+\frac{\mathrm{i}\Delta t}{2}F_i(t+\Delta t)=\psi_i(t)-\frac{\mathrm{i}\Delta t}{2}F_i(t)$, where $F_i=H\psi_i-\sum_{j\,(f_j=f_i)}\psi_j\Braket{\psi_j|H|\psi_i}$. Here $f_i$ and $f_j$ are the band occupations at the same k point. By reducing rapid orbital oscillations, the parallel transport gauge allows larger time steps (typically 0.01-0.1 fs) while maintaining comparable accuracy. See W. Jia, D. An, L.-W. Wang, and L. Lin, J. Chem. Theory Comput. 14, 5645 (2018), for more information.
+* `4`: Parallel transport Crank-Nicolson (PT-CN). $\psi_i(t+\Delta t)+\frac{\mathrm{i}\Delta t}{2}F_i(t+\Delta t)=\psi_i(t)-\frac{\mathrm{i}\Delta t}{2}F_i(t)$, where $F_i=H\psi_i-\sum_{j\,(f_j=f_i)}\psi_j\Braket{\psi_j|H|\psi_i}$. Here $f_i$ and $f_j$ are the band occupations at the same k point. See W. Jia, D. An, L.-W. Wang, and L. Lin, J. Chem. Theory Comput. 14, 5645 (2018), for more information.
 
 For a nonorthogonal LCAO basis:
 * `0`: Crank-Nicolson (CN), $U=\left[S+\mathrm{i}H\Delta t/2\right]^{-1}\left[S-\mathrm{i}H\Delta t/2\right]$. The evolution matrix is constructed explicitly and applied to the wavefunctions.
