@@ -17,7 +17,6 @@ namespace GlobalV
 // EXPLAIN : Parallel information
 // GLOBAL VARIABLES :
 // NAME : NPROC( global number of process )
-// NAME : KPAR( global number of pools )
 // NAME : MY_RANK( global index of process )
 // NAME : MY_POOL( global index of pool (count in pool))
 // NAME : NPROC_IN_POOL( local number of process in a pool.)
@@ -30,7 +29,6 @@ namespace GlobalV
 // NAME : GSIZE( number of processors in each grid world)
 //========================================================================
 extern int NPROC;
-extern int KPAR;
 extern int MY_RANK;
 extern int MY_POOL;
 extern int MY_BNDGROUP;

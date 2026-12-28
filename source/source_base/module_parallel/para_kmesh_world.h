@@ -12,9 +12,9 @@ namespace Parallel
 /**
  * @brief k-mesh parallel domain: k-point distribution across pools.
  *
- * Self-contained replacement for Parallel_Kpoints + KP_WORLD +
- * GlobalV::KPAR / MY_POOL / RANK_IN_POOL. Owns all k-point pool
- * topology data and provides query / collection operations.
+ * Self-contained replacement for Parallel_Kpoints + KP_WORLD and the
+ * legacy k-point pool globals (kpar / my_pool / rank_in_pool). Owns all
+ * k-point pool topology data and provides query / collection operations.
  *
  * In serial builds all operations degenerate to single-pool behavior.
  * Tests only need this header; no GlobalV, no parallel_comm.h.
