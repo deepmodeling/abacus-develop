@@ -12,10 +12,13 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <vector>
 
 namespace ModuleDFPT
 {
+
+const double DFPT_Rho::basis_only = std::numeric_limits<double>::infinity();
 
 DFPT_Rho::DFPT_Rho() {}
 
@@ -23,13 +26,16 @@ DFPT_Rho::DFPT_Rho() {}
 // deleters see the complete types. The body is implicitly generated.
 DFPT_Rho::~DFPT_Rho() = default;
 
-void DFPT_Rho::init(const Config &cfg)
+void DFPT_Rho::init(const Config &cfg) { init(cfg, basis_only); }
+
+void DFPT_Rho::init(const Config &cfg, double core_ggecut)
 {
     ModuleBase::TITLE("DFPT_Rho", "init");
     ModuleBase::timer::start("DFPT_Rho", "init");
     nspin_ = cfg.nspin;
     nrxx_ = cfg.nrxx;
     pw_rho_ = cfg.pw_rho;
+    core_ggecut_ = core_ggecut >= 0.0 ? core_ggecut : basis_only;
     pw_wfc_ = cfg.pw_wfc;
     recip_matrix_ = cfg.recip_matrix;
     mix_beta_ = cfg.mix_beta;
@@ -301,9 +307,6 @@ void DFPT_Rho::compute_drhoc_g(
 {
     ModuleBase::TITLE("DFPT_Rho", "compute_drhoc_g");
     ModuleBase::timer::start("DFPT_Rho", "compute_drhoc_g");
-    // the q-shifted core-density response lives in module_charge
-    // (set_drho_core) next to its ground-state sibling set_rho_core;
-    // this is a thin delegate keeping the DFPT_Rho call surface stable
     if (pw_rho_ == nullptr)
     {
         drhoc_g.clear();
@@ -311,6 +314,20 @@ void DFPT_Rho::compute_drhoc_g(
         return;
     }
     module_charge::set_drho_core(ucell, iat, dir, q_cart, *pw_rho_, drhoc_g);
+    // Filter the shifted harmonics in place to preserve the response FFT indexing.
+    if (core_ggecut_ != basis_only)
+    {
+        const int npw_core = static_cast<int>(drhoc_g.size());
+        for (int ig = 0; ig < npw_core; ++ig)
+        {
+            const ModuleBase::Vector3<double> gq = pw_rho_->gcar[ig] + q_cart;
+            const double gq2 = gq.norm2();
+            if (outside_core(gq2))
+            {
+                drhoc_g[ig] = 0.0;
+            }
+        }
+    }
     ModuleBase::timer::end("DFPT_Rho", "compute_drhoc_g");
 }
 

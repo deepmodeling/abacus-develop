@@ -120,10 +120,10 @@ void DFPT_PW::Impl::init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_B
     mp_basis.collect_local_pw();
 }
 
-void DFPT_PW::Impl::bind_response_basis(ModulePW::PW_Basis_K *basis)
+void DFPT_PW::Impl::bind_resp_basis(ModulePW::PW_Basis_K *wfc_basis, double core_ggecut)
 {
-    pw_wfc_ = basis;
-    pert_.init(*ucell_, pw_rho_, basis, *sf_);
+    pw_wfc_ = wfc_basis;
+    pert_.init(*ucell_, pw_rho_, wfc_basis, *sf_);
     std::string density_mixing = mix_type_;
     if (mix_type_ == "v_sc_plain")
     {
@@ -133,9 +133,11 @@ void DFPT_PW::Impl::bind_response_basis(ModulePW::PW_Basis_K *basis)
     {
         density_mixing = "rho_broyden";
     }
-    rho_.init({1, pw_rho_->nrxx, pw_rho_, basis, ucell_->G, density_mixing, mix_beta_, kerker_a2_, broyden_ndim_});
+    const DFPT_Rho::Config config = {
+        1, pw_rho_->nrxx, pw_rho_, wfc_basis, ucell_->G, density_mixing, mix_beta_, kerker_a2_, broyden_ndim_};
+    rho_.init(config, core_ggecut);
     phon_.init(*ucell_, pw_rho_, &pert_);
-    hamilt_.reset(new DFPT_HamiltShift(*ucell_, pw_rho_, basis, veff_r_, &pert_));
+    hamilt_.reset(new DFPT_HamiltShift(*ucell_, pw_rho_, wfc_basis, veff_r_, &pert_));
     last_q_ = -1;
     last_ik_ = -1;
 }
@@ -275,7 +277,9 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
             std::cout << " DFPT full response mesh: " << kq_orbits.fallback_reason << std::endl;
         }
     }
-    bind_response_basis(wfc_basis);
+    // The FFT box expands the valence representation. The model core keeps
+    // the actual ground-state cutoff, including any grid limitation.
+    bind_resp_basis(wfc_basis, original_rho->ggecut);
     // Psi borrows these counts until the original states have been restored.
     const int *const npw_begin = wfc_basis->npwk;
     const int *const npw_end = npw_begin + wfc_basis->nks;
@@ -290,7 +294,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
     wg_ = original_weights;
     eig_ = original_energies;
     pw_rho_ = original_rho;
-    bind_response_basis(original_basis);
+    bind_resp_basis(original_basis, DFPT_Rho::basis_only);
     return q_status;
 }
 } // namespace ModuleDFPT

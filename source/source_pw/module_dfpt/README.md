@@ -29,6 +29,13 @@ This can change previous finite-q results for `symmetry -1`.
   and weights. Each displacement converges separately. An IBZ list alone
   cannot supply the original mesh required for `symmetry 0` or `1`.
 
+For pseudopotentials with a nonlinear core correction (NLCC), the model
+core retains the actual ground-state density cutoff on the complete FFT
+grid. The first derivative uses the shifted G+q sphere. The diagonal
+second derivative uses the unshifted G sphere because the two wavevectors
+cancel. Both include the cutoff shell. Valence and exchange-correlation
+operators still use the complete response grid.
+
 The driver restores the ground-state basis, wavefunctions, occupations and
 energies after each finite q, including a failed response. Gamma continues
 to use the original ground-state projectors.
