@@ -16,6 +16,8 @@ list(
   module_ml/cal_mlkedf_desc.cpp
   module_dos/write_dos_pw.cpp
   module_dos/write_pdos_pw.cpp
+  module_dos/write_pdos_text.cpp
+  module_dos/write_dos_npy.cpp
   module_energy/write_bands.cpp
   module_energy/write_eig_occ.cpp
   module_energy/td_eij_io.cpp
@@ -76,7 +78,6 @@ if(ENABLE_LCAO)
     module_dos/write_dos_lcao.cpp
     module_dos/cal_pdos_gamma.cpp
     module_dos/cal_pdos_multik.cpp
-    module_dos/write_pdos_text.cpp
     module_output/write_orb_info.cpp
     module_energy/write_proj_band_lcao.cpp
     module_chgpot/get_pchg_lcao.cpp
