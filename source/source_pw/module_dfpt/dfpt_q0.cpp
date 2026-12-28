@@ -109,18 +109,38 @@ bool make_atom_map(
 /// [ik][v][ig] wave-function / response coefficients over the k mesh
 typedef std::vector<std::vector<std::vector<std::complex<double>>>> KMeshCoeffs;
 
-bool valid_polar_gs(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg)
+bool load_pos_resp(
+    const ModulePW::PW_Basis_K &wfc,
+    const ModuleBase::matrix &wg,
+    const DFPT_PW_Data &response,
+    std::vector<KMeshCoeffs> &pos)
 {
     const bool has_weights = wg.c != nullptr && wg.nr > 0 && wg.nc > 0;
     if (!has_weights || !wfc.npwk || wfc.nks != wg.nr)
     {
         return false;
     }
-    for (int ik = 0; ik < wg.nr; ++ik)
+    for (int a = 0; a < 3; ++a)
     {
-        if (wfc.npwk[ik] <= 0 || wfc.npwk[ik] > wfc.npwk_max)
+        pos[a] = response.get_pos_resp(a);
+        if (static_cast<int>(pos[a].size()) != wg.nr)
         {
             return false;
+        }
+    }
+    for (int ik = 0; ik < wg.nr; ++ik)
+    {
+        const int npw_k = wfc.npwk[ik];
+        if (npw_k <= 0 || npw_k > wfc.npwk_max)
+        {
+            return false;
+        }
+        for (const KMeshCoeffs &pos_dir : pos)
+        {
+            if (static_cast<int>(pos_dir[ik].size()) != wg.nc)
+            {
+                return false;
+            }
         }
         for (int ib = 0; ib < wg.nc; ++ib)
         {
@@ -129,52 +149,17 @@ bool valid_polar_gs(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &w
             {
                 return false;
             }
-        }
-    }
-    return true;
-}
-
-bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const KMeshCoeffs &leg)
-{
-    if (static_cast<int>(leg.size()) != wg.nr)
-    {
-        return false;
-    }
-    for (int ik = 0; ik < wg.nr; ++ik)
-    {
-        if (static_cast<int>(leg[ik].size()) != wg.nc)
-        {
-            return false;
-        }
-        for (int ib = 0; ib < wg.nc; ++ib)
-        {
-            const int npw_k = static_cast<int>(leg[ik][ib].size());
-            const bool occupied = dfpt_band_occupied(wg, ik, ib);
-            if (occupied && npw_k != wfc.npwk[ik])
+            if (!dfpt_band_occupied(wg, ik, ib))
             {
-                return false;
+                continue;
             }
-        }
-    }
-    return true;
-}
-
-bool load_pos_resp(
-    const ModulePW::PW_Basis_K &wfc,
-    const ModuleBase::matrix &wg,
-    const DFPT_PW_Data &response,
-    std::vector<KMeshCoeffs> &pos)
-{
-    if (!valid_polar_gs(wfc, wg))
-    {
-        return false;
-    }
-    for (int a = 0; a < 3; ++a)
-    {
-        pos[a] = response.get_pos_resp(a);
-        if (!valid_leg(wfc, wg, pos[a]))
-        {
-            return false;
+            for (const KMeshCoeffs &pos_dir : pos)
+            {
+                if (static_cast<int>(pos_dir[ik][ib].size()) != npw_k)
+                {
+                    return false;
+                }
+            }
         }
     }
     return true;
@@ -190,18 +175,27 @@ bool add_column(
     int idir,
     std::vector<ModuleBase::matrix> &chi_k)
 {
-    if (!valid_leg(wfc, wg, dpsi))
+    if (static_cast<int>(dpsi.size()) != wg.nr)
     {
         return false;
     }
     for (int ik = 0; ik < wg.nr; ++ik)
     {
         const int npw_k = wfc.npwk[ik];
+        if (static_cast<int>(dpsi[ik].size()) != wg.nc)
+        {
+            return false;
+        }
         for (int ib = 0; ib < wg.nc; ++ib)
         {
             if (!dfpt_band_occupied(wg, ik, ib))
             {
                 continue;
+            }
+            const std::vector<std::complex<double>> &dpsi_g = dpsi[ik][ib];
+            if (static_cast<int>(dpsi_g.size()) != npw_k)
+            {
+                return false;
             }
             for (int a = 0; a < 3; ++a)
             {
@@ -209,7 +203,7 @@ bool add_column(
                 std::complex<double> overlap(0.0, 0.0);
                 for (int ig = 0; ig < npw_k; ++ig)
                 {
-                    overlap += std::conj(pos_g[ig]) * dpsi[ik][ib][ig];
+                    overlap += std::conj(pos_g[ig]) * dpsi_g[ig];
                 }
                 chi_k[ik](a, idir) += wg(ik, ib) * overlap.real();
             }
