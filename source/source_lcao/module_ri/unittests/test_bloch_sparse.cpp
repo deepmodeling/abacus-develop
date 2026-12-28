@@ -80,6 +80,81 @@ TEST_F(BlochSparse, RepeatedForwardProducts)
     }
 }
 
+// One sample and one AO on a three-cell mesh. A zero D block leaves a
+// hole in XD, and the second q must still see the original overlap.
+TEST_F(BlochSparse, CachedAndStreamedOverlapAdjoints)
+{
+    struct Cell
+    {
+        struct Atom
+        {
+            int nw = 1;
+        };
+        Atom atoms[1];
+        int iat2it[1] = {};
+        int nat = 1;
+        double lat0 = 1.;
+        ModuleBase::Matrix3 latvec{1., 0., 0., 0., 1., 0., 0., 0., 1.};
+        int get_index_abfs_size(int) const { return 1; }
+    } cell;
+    const rirs::Geometry geometry(cell, cell);
+    const rirs::Point origin;
+    const rirs::Mesh mesh({3, 1, 1}, origin);
+    rirs::BlochSamples samples(mesh, geometry, 1);
+    samples.rows = 1;
+    samples.n = 1;
+    samples.m = 1;
+    samples.stride = 1;
+    samples.ids.load({0.});
+    samples.all = std::vector<rirs::DeviceImage>(mesh.count);
+    samples.slab = std::vector<rirs::DeviceImage>(mesh.count);
+    for (int r = 0; r < mesh.count; ++r)
+    {
+        const rirs::Complex orbital = r == 0 ? 1.25 : 0.;
+        rirs::OrbitalImage image;
+        image.append(&orbital, 1, 1);
+        samples.all[r].load(image, 1, 1);
+        samples.slab[r].load(image, 1, 1);
+    }
+    rirs::SpinDensity density;
+    density.words = 1;
+    density.blocks = {{.75}, {0.}, {-.2}};
+    const Parallel::ParaWorld group = Parallel::ParaWorld::make_mpi("test", MPI_COMM_SELF);
+    const std::vector<int> occupied = {1, 0, 1};
+    rirs::Row reference;
+    constexpr size_t ample = size_t(8) << 30;
+    for (const size_t budget : {size_t(0), ample})
+    {
+        samples.contract_density(density, 0, 1, MPI_COMM_SELF);
+        EXPECT_EQ(samples.support, occupied);
+        rirs::BlochSamples::GramSlab cache;
+        samples.cache_overlaps(cache, budget);
+        ASSERT_EQ(cache.stride != 0, budget == ample);
+        rirs::Row observables;
+        for (int q = 0; q < 2; ++q)
+        {
+            rirs::Matrix gram;
+            rirs::Row scale;
+            samples.overlap(q, true, gram, scale, nullptr, group, cache);
+            observables.insert(observables.end(), {gram[0].real(), gram[0].imag(), scale[0]});
+            const rirs::Row diagonal = {.17};
+            samples.overlap(q, true, gram, scale, &diagonal, group, cache);
+        }
+        for (int r = 0; cache.stride && r < mesh.count; ++r)
+        {
+            const double* derivative = cache.adjoints.data + r * cache.stride;
+            samples.back_project(r, derivative);
+        }
+        rirs::Row response(mesh.count);
+        rirs::distributed::download(response.data(), samples.adjoint.data, mesh.count);
+        observables.insert(observables.end(), response.begin(), response.end());
+        if (!budget) reference = observables;
+        else
+            for (size_t j = 0; j < reference.size(); ++j)
+                EXPECT_NEAR(observables[j], reference[j], 1.e-13) << j;
+    }
+}
+
 // The only owned diagonal is in the second launch. A complex density
 // with a self-inverse q still has a real Gram matrix.
 TEST_F(BlochSparse, TwistedDensityAcrossColumnBoundary)
