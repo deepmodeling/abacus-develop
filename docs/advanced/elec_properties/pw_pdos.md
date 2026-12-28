@@ -6,28 +6,28 @@ This first version implements **Direct projection** only.
 
 ## Definition
 
-For orbital index \(\mu=(a,l,\zeta,m)\), the existing
+For orbital index $\mu=(a,l,\zeta,m)$, the existing
 `RadialProjection::RadialProjector` transforms the radial function and real
 spherical harmonic into the same finite PW basis as the KS state:
 
-\[
+$$
 \Phi_{G\mu}(k)=\frac{4\pi}{\sqrt{\Omega}}(-i)^l
 Y^{\mathrm{real}}_{lm}(\widehat{G+k})e^{-i(G+k)\cdot R_a}
 \int_0^\infty r^2R_{l\zeta}(r)j_l(|G+k|r)\,dr.
-\]
+$$
 
 Read all radial zeta functions and polarization channels from each `.orb` file.
 No DFT+U onsite smoothing or interorbital orthogonalization is applied.
-For normalized PW eigenvectors \(C_{Gn}(k)\), compute only
+For normalized PW eigenvectors $C_{Gn}(k)$, compute only
 
-\[
+$$
 B_{\mu n}(k)=\sum_G\Phi^*_{G\mu}(k)C_{Gn}(k),\qquad
 N_\mu(k)=\sum_G|\Phi_{G\mu}(k)|^2,
-\]
+$$
 
-\[
+$$
 \boxed{W^{\mathrm{Direct}}_{\mu n}(k)=|B_{\mu n}(k)|^2/N_\mu(k).}
-\]
+$$
 
 The denominator removes arbitrary radial normalization in the finite PW space.
 No full overlap matrix, inverse, eigensolver or linear-dependence cutoff is
@@ -36,10 +36,10 @@ KS state, but **the sum over overlapping orbitals may exceed one**. Duplicate
 orbitals each retain their full weight. Do not interpret the sum as an
 orthogonal-subspace projectability or use it to compute spilling.
 
-\[
+$$
 D_{\mu s}(E)=\sum_{nk\in s}\widetilde w_k W^{\mathrm{Direct}}_{\mu n}(k)
 \frac{e^{-(E-\epsilon_{nk})^2/(2\sigma^2)}}{\sqrt{2\pi}\sigma}.
-\]
+$$
 
 `kv.wk` supplies the k weights, including ABACUS's spin degeneracy convention.
 No occupation factor is applied: empty states also belong in DOS. Energies,
@@ -122,7 +122,7 @@ Pool reductions sum **complex amplitudes before taking their squared norms**.
 Ranks with zero local G vectors participate. One rank per pool accumulates
 spectra before the world reduction, so unequal pool sizes do not duplicate
 weights. Projection storage is linear in the number of orbitals; spectrum
-storage is \(M N_E\) per spin. There is no \(M\times M\) overlap allocation.
+storage is $M N_E$ per spin. There is no $M\times M$ overlap allocation.
 
 ## Scope and relation to other projections
 
