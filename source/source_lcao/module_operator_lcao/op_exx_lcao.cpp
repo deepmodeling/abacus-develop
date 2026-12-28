@@ -4,6 +4,7 @@
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_hs/restart_exx_csr.h"
+#include "source_io/module_dm/write_dmr.h"
 #include "source_hamilt/module_hcontainer/read_hcontainer.h"
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #include "source_lcao/module_ri/ri_2d_comm.h"
@@ -191,6 +192,8 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
 
         if (PARAM.inp.init_chg == "dmr")
         {
+            const int nspin_dm = PARAM.inp.nspin;
+            const ModuleIO::DmrMesh mesh = ModuleIO::dmr_mesh(kv, nspin_dm);
             // 1. cal Cs, Vs
             if (exx_info_ptr->info_ri.real_number)
             {
@@ -202,7 +205,6 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             }
 
             // 2. read DM
-            const int nspin_dm = (PARAM.inp.nspin == 2) ? 2 : 1;
             // dmR_owner owns the HContainers (RAII); dmR_vec is a non-owning view
             // passed to dm_container_to_Ds which expects raw pointers.
             std::vector<std::unique_ptr<hamilt::HContainer<double>>> dmR_owner(nspin_dm);
@@ -212,11 +214,18 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                 // global_readin_dir is normalized by to_dir() and always ends with '/'
                 const std::string dmfile
                     = PARAM.globalv.global_readin_dir + "dmrs" + std::to_string(is + 1) + "_nao.csr";
-                // EXX-specific: add rank guard because OperatorEXX is constructed on all MPI ranks,
-                // unlike most other places where ofs_running is only written on rank 0
+                int compatible = 1;
                 if (GlobalV::MY_RANK == 0)
                 {
                     GlobalV::ofs_running << " Read density matrix for EXX from " << dmfile << std::endl;
+                    compatible = ModuleIO::dmr_matches_mesh(dmfile, mesh, is);
+                }
+                Parallel_Reduce::reduce_min(compatible);
+                if (!compatible)
+                {
+                    const std::string message = "Missing or incompatible EXX restart header in " + dmfile
+                        + ". Regenerate with out_dmr 1 using the same Gamma-centered mesh and spin setup.";
+                    ModuleBase::WARNING_QUIT("OperatorEXX", message);
                 }
                 dmR_owner[is] = std::unique_ptr<hamilt::HContainer<double>>(
                     new hamilt::HContainer<double>(const_cast<Parallel_Orbitals*>(pv)));
@@ -228,7 +237,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
             if (exx_info_ptr->info_ri.real_number)
             {
-                const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<double>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, double>(dmR_vec, ucell, *pv, PARAM.inp.nspin);
+                const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<double>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, double>(dmR_vec, ucell, *pv, mesh.period);
                 this->exd->cal_exx_elec(Ds, ucell, *pv);
             }
             else
@@ -236,7 +245,7 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
                 const std::vector<std::map<int, std::map<RI_2D_Comm::TAC, RI::Tensor<std::complex<double>>>>>& Ds = RI_2D_Comm::dm_container_to_Ds<double, std::complex<double>>(dmR_vec,
                                                                                               ucell,
                                                                                               *pv,
-                                                                                              PARAM.inp.nspin);
+                                                                                              mesh.period);
                 this->exc->cal_exx_elec(Ds, ucell, *pv);
             }
         }

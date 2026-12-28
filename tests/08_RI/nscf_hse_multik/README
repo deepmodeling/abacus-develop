@@ -1,2 +1,4 @@
-HSE NSCF on H2O, multik (gamma_only=0), nspin=1, init_chg=dmr (reads dmrs1_nao.csr), exx_separate_loop=1.
-Requires a preceding SCF run with out_dmr=1 to generate the DM file.
+HSE NSCF on H2O, multik (gamma_only=0), nspin=1, init_chg=dmr, exx_separate_loop=1.
+The reference energy is from the source SCF on the same 1x2x1 Gamma mesh.
+To regenerate dmrs1_nao.csr, use calculation scf, scf_thr 1e-11 and
+out_dmr 1 14 with this input, omitting init_chg and read_file_dir.

@@ -29,6 +29,7 @@ rt_tddft_hse_spin2
 rt_tddft_hse_current_spin2_up
 bse_lr_multik
 nscf_hse_multik
+nscf_hse_dmr_short
 
 lr_relax_lda_beh2
 lr_relax_lda_ch4

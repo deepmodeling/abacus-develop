@@ -88,3 +88,25 @@ For NPZ output the same naming pattern applies with the `.npz` suffix, for examp
 For 3.10-LTS, the corresponding keyword is `out_dm1`, and the file names are `data-DMR-sparse_SPIN0.csr` and `data-DMR-sparse_SPIN1.csr`, etc.
 
 To restart from DM(R), set `init_chg dmr` and point `read_file_dir` to the directory containing the CSR files for all spin channels.
+
+### Rebuilding exact exchange from DMR
+
+For LCAO NSCF with exact exchange, `init_chg dmr` holds the supplied density
+matrix fixed while rebuilding exchange integrals at the current positions.
+This allows small atomic displacements for finite-difference checks. Keep
+the same basis, atom order, spin setup (`nspin 1` or `2`) and uniform
+Γ-centered k mesh as in the source calculation. Equivalent translations
+of the sampling supercell contribute only once per matrix element.
+
+Generate the CSR files with `out_dmr 1`. For uniform meshes the description
+line now records `| kmesh N1 N2 N3 s1 s2 s3 nspin`. The shifts are fractions
+of a mesh spacing measured from Γ. For example, an even Monkhorst-Pack
+grid can be shifted even if all three input offsets are zero. Exchange
+reconstruction requires zero shifts and matching mesh metadata in every
+spin file. Regenerate older files for this workflow. Ordinary charge
+initialization still accepts files without this metadata.
+
+For `nspin 4` the real charge and magnetization components do not determine
+a general complex spinor exchange matrix. To reuse exchange at the original
+geometry for spinors or a band path, save the charge and exchange matrices
+with `out_chg 1` and `out_mat_exx 1` and restart with `init_chg file`.

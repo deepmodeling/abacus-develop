@@ -1,4 +1,5 @@
 #include "write_dmr.h"
+
 #include "source_io/module_hs/hs_sparse_io_detail.h"
 #include "source_io/module_output/spin_tag.h"
 #include "source_io/module_output/write_notice.h"
@@ -6,6 +7,9 @@
 #include "source_base/global_variable.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_hamilt/module_hcontainer/output_hcontainer.h"
+
+#include <iomanip>
+#include <sstream>
 
 namespace ModuleIO
 {
@@ -34,6 +38,62 @@ void write_dmr_csr(std::string& fname,
                    const int nspin,
                    const bool append)
 {
+    // A standalone HContainer carries no k-point provenance.
+    const DmrMesh unknown = {};
+    write_dmr_csr(fname, ucell, precision, dm_serial, istep, ispin, nspin, append, unknown);
+}
+
+namespace
+{
+constexpr char mesh_tag[] = " | kmesh ";
+}
+
+bool dmr_matches_mesh(const std::string& filename, const DmrMesh& target, int spin)
+{
+    std::ifstream input(filename);
+    std::string line;
+    if (!target.gamma_centered() || !std::getline(input, line) || !std::getline(input, line))
+    {
+        return false;
+    }
+    const std::size_t pos = line.find(mesh_tag);
+    if (pos == std::string::npos)
+    {
+        return false;
+    }
+    std::istringstream data(line.substr(pos + sizeof(mesh_tag) - 1));
+    DmrMesh source = {};
+    if (!(data >> source.period[0] >> source.period[1] >> source.period[2]
+               >> source.shift[0] >> source.shift[1] >> source.shift[2] >> source.nspin))
+    {
+        return false;
+    }
+    data >> std::ws;
+    if (!data.eof())
+    {
+        return false;
+    }
+    int channels = 0;
+    int index = 0;
+    if (!(input >> channels))
+    {
+        return false;
+    }
+    std::getline(input, line);
+    return (input >> index) && index == spin + 1 && channels == target.nspin
+           && source.nspin == target.nspin && source.period == target.period && source.gamma_centered();
+}
+
+void write_dmr_csr(std::string& fname,
+                   const UnitCell* ucell,
+                   const int precision,
+                   hamilt::HContainer<double>* dm_serial,
+                   const int istep,
+                   const int ispin,
+                   const int nspin,
+                   const bool append,
+                   const DmrMesh& mesh)
+{
     // write the head: ION step number, basis number and R loop number
 
     std::ofstream ofs;
@@ -52,10 +112,17 @@ void write_dmr_csr(std::string& fname,
     }
     ModuleIO::detail::check_output_file_open(ofs, fname, "ModuleIO::write_dmr_csr");
 
-    const std::string description = " # print density matrix in real space DM(R)";
+    std::ostringstream description;
+    description << " # print density matrix in real space DM(R)";
+    if (mesh.period[0] > 0)
+    {
+        description << mesh_tag << mesh.period[0] << ' ' << mesh.period[1] << ' ' << mesh.period[2]
+                    << std::setprecision(17) << ' ' << mesh.shift[0] << ' ' << mesh.shift[1]
+                    << ' ' << mesh.shift[2] << ' ' << mesh.nspin;
+    }
     const ModuleIO::detail::CsrTextHeader header = {
         istep + 1,
-        description,
+        description.str(),
         nspin,
         ispin + 1,
         dm_serial->get_nbasis(),
@@ -85,6 +152,7 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
                const int nat,
                const std::string& dmr_dir,
                const int istep,
+               const DmrMesh& mesh,
                std::ofstream& ofs_running)
 {
     const int nspin = dmr.size();
@@ -115,7 +183,7 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
             // out_type = 2, npz format (currently not support)
             const int out_type = 1;
             std::string fname = dmr_dir + dmr_gen_fname(out_type, ispin, numbered, istep);
-            write_dmr_csr(fname, ucell, precision, &dm_serial, istep, ispin, nspin, append);
+            write_dmr_csr(fname, ucell, precision, &dm_serial, istep, ispin, nspin, append, mesh);
             ModuleIO::write_matrix_notice(ofs_running, "DM(R)", ispin, nspin, fname);
         }
     }

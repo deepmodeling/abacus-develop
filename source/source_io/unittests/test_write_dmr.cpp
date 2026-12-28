@@ -113,6 +113,27 @@ TEST(WriteDmr, CsrHeaderKeepsCurrentFormat)
     EXPECT_THAT(output, testing::HasSubstr(" 2 # number of localized basis\n"));
     EXPECT_THAT(output, testing::HasSubstr(" 1 # number of Bravais lattice vector R\n"));
 
+    // A raw HContainer is sufficient for charge initialization, but the
+    // exchange reconstruction needs the original mesh and spin channel.
+    const ModuleIO::DmrMesh mesh = {{1, 2, 3}, {0.0, 0.0, 0.0}, 2};
+    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, mesh, 1));
+    ModuleIO::write_dmr_csr(filename, &ucell, 4, &matrix, 0, 1, 2, false, mesh);
+    EXPECT_TRUE(ModuleIO::dmr_matches_mesh(filename, mesh, 1));
+    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, mesh, 0));
+
+    ModuleIO::DmrMesh other = mesh;
+    other.nspin = 4;
+    ModuleIO::write_dmr_csr(filename, &ucell, 4, &matrix, 0, 1, 2, false, other);
+    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, mesh, 1));
+    ModuleIO::write_dmr_csr(filename, &ucell, 4, &matrix, 0, 1, 2, false, mesh);
+    other = mesh;
+    other.period[2] = 9;
+    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, other, 1));
+    other = mesh;
+    other.shift[2] = 0.5;
+    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, other, 1));
+    ModuleIO::write_dmr_csr(filename, &ucell, 4, &matrix, 0, 1, 2, false, other);
+    EXPECT_FALSE(ModuleIO::dmr_matches_mesh(filename, mesh, 1));
     std::remove(filename.c_str());
 }
 

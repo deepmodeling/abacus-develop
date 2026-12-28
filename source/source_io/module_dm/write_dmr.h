@@ -4,6 +4,7 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "source_cell/unitcell.h"
+#include "dmr_mesh.h"
 
 #include <fstream>
 #include <string>
@@ -46,6 +47,20 @@ void write_dmr_csr(std::string& fname,
         const int nspin,
         const bool append);
 
+/// Record the source grid for exchange reconstruction without moving CSR fields.
+void write_dmr_csr(std::string& fname,
+        const UnitCell *ucell,
+        const int precision,
+        hamilt::HContainer<double>* dm_serial,
+        const int istep,
+        const int ispin,
+        const int nspin,
+        const bool append,
+        const DmrMesh& mesh);
+
+/// Check the first CSR frame used by the EXX restart reader.
+bool dmr_matches_mesh(const std::string& filename, const DmrMesh& target, int spin);
+
 /**
  * Writes DMR to a file.
  *
@@ -69,6 +84,7 @@ void write_dmr(const std::vector<hamilt::HContainer<double>*> dmr,
                const int nat,
                const std::string& dmr_dir,
                const int istep,
+               const DmrMesh& mesh,
                std::ofstream& ofs_running);
 } // namespace ModuleIO
 

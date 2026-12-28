@@ -211,8 +211,9 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         ModuleBase::ensure_directory(global_mat_dir);
         const int precision = inp.out_dmr[1];
 
+        const ModuleIO::DmrMesh mesh = ModuleIO::dmr_mesh(kv, nspin);
         ModuleIO::write_dmr(dm->get_dmr_vec(), &ucell, precision, pv.para_2d(), out_app_flag,
-            ucell.get_iat2iwt(), ucell.nat, global_mat_dir, istep, ofs_running);
+            ucell.get_iat2iwt(), ucell.nat, global_mat_dir, istep, mesh, ofs_running);
     }
 
     //------------------------------------------------------------------

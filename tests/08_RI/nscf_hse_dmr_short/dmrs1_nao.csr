@@ -1,0 +1,66 @@
+Ionic_Step 1  # ABACUS version: v3.11.0-beta15  # Written at 2026-12-28 05:57:28
+ # print density matrix in real space DM(R) | kmesh 1 1 3 0 0 0 1
+ 1 # number of spin directions
+ 1 # spin index
+ 2 # number of localized basis
+ 5 # number of Bravais lattice vector R
+
+ user_defined_lattice
+ 0.529177
+ 14 0 0
+ 0 14 0
+ 0 0 6
+ H
+ 2
+ Direct
+ 0.5 0.5 0.200000000000728
+ 0.5 0.5 0.540000000000873
+
+ #----------------------------------------------------------------------#
+ #                               CSR Format                             #
+ # The outer loop corresponds to the number of Bravais lattice vectors. #
+ # The first line contains the index of the Bravais lattice vector      #
+ # (Rx, Ry, Rz), followed by the number of non-zero elements.           #
+ # The subsequent lines consist of three blocks of data, which are      #
+ # values, column indices, row pointers.                                #
+ #----------------------------------------------------------------------#
+
+ 0 0 -2 3
+ # CSR values
+ -4.22136537557391e-02 -1.12339591247196e-01 -4.21599495268521e-02
+ # CSR column indices
+ 0 1 1
+ # CSR row pointers
+ 0 2 3
+
+ 0 0 -1 4
+ # CSR values
+ -4.22136537557392e-02 3.58396370282792e-02 -1.12339591247196e-01 -4.21599495268522e-02
+ # CSR column indices
+ 0 1 0 1
+ # CSR row pointers
+ 0 2 4
+
+ 0 0 0 4
+ # CSR values
+ 6.60885822987020e-01 6.53014522947263e-01 6.53014522947263e-01 6.60890526485320e-01
+ # CSR column indices
+ 0 1 0 1
+ # CSR row pointers
+ 0 2 4
+
+ 0 0 1 4
+ # CSR values
+ -4.22136537557392e-02 -1.12339591247196e-01 3.58396370282792e-02 -4.21599495268522e-02
+ # CSR column indices
+ 0 1 0 1
+ # CSR row pointers
+ 0 2 4
+
+ 0 0 2 3
+ # CSR values
+ -4.22136537557391e-02 -1.12339591247196e-01 -4.21599495268521e-02
+ # CSR column indices
+ 0 0 1
+ # CSR row pointers
+ 0 1 3

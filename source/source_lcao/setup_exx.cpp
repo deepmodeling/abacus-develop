@@ -2,6 +2,8 @@
 
 #ifdef __EXX
 #include "source_hamilt/module_xc/xc_functional.h"
+#include "source_base/tool_quit.h"
+#include "source_io/module_dm/dmr_mesh.h"
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
 
@@ -124,9 +126,20 @@ void Exx_NAO<TK>::before_runner(
     }
     else if (inp.calculation == "nscf" && inp.init_chg == "dmr")
     {
-        // init exx integration tables for Cs/Vs, but not use symmetry for nscf
+        // Check before initializing LibRI, which requires a nonzero BvK period.
         if (exx_info.info_global.cal_exx)
         {
+            if (inp.nspin == 4)
+            {
+                ModuleBase::WARNING_QUIT("Exx_NAO", "EXX NSCF cannot reconstruct spinor exchange from real DM(R) "
+                                                     "for nspin=4. Use saved EXX matrices and init_chg file.");
+            }
+            const ModuleIO::DmrMesh mesh = ModuleIO::dmr_mesh(kv, inp.nspin);
+            if (!mesh.gamma_centered())
+            {
+                ModuleBase::WARNING_QUIT("Exx_NAO", "EXX NSCF from DM(R) requires a Gamma-centered uniform k mesh. "
+                                                     "For band paths use saved EXX matrices and init_chg file.");
+            }
             if (exx_info.info_ri.real_number)
             {
                 this->exd->init(

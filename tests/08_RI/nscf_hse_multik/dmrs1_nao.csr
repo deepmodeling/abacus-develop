@@ -1,9 +1,9 @@
- --- Ionic Step 1 ---
- # print density matrix in real space DM(R)
+Ionic_Step 1  # ABACUS version: v3.11.0-beta15  # Written at 2026-12-28 06:00:10
+ # print density matrix in real space DM(R) | kmesh 1 2 1 0 0 0 1
  1 # number of spin directions
  1 # spin index
  6 # number of localized basis
- 3 # number of Bravais lattice vector R
+ 7 # number of Bravais lattice vector R
 
  user_defined_lattice
  1
@@ -26,30 +26,58 @@
  # values, column indices, row pointers.                                #
  #----------------------------------------------------------------------#
 
+ -1 -1 0 0
+ # CSR values
+
+ # CSR column indices
+
+ # CSR row pointers
+ 0 0 0 0 0 0 0
  -1 0 0 4
  # CSR values
- -1.74704399e-01 -2.51410026e-01 1.24539629e-01 -7.44890946e-01
+ -1.74704677347335e-01 -2.51410448846073e-01 1.24539540212592e-01 -7.44891078935944e-01
  # CSR column indices
  1 1 1 1
  # CSR row pointers
  0 1 1 2 2 3 4
 
+ 0 -1 0 0
+ # CSR values
+
+ # CSR column indices
+
+ # CSR row pointers
+ 0 0 0 0 0 0 0
  0 0 0 18
  # CSR values
- 7.33227857e-01 -2.53104629e-01 -7.46329254e-01 -1.07367635e-01 7.23899259e-01 -2.53104629e-01
- 2.22673723e+00 3.30396323e-01 4.50272155e-01 2.00000000e+00 -7.46329254e-01 3.30396323e-01
- 7.65000705e-01 1.70944993e-01 -1.07367635e-01 4.50272155e-01 1.70944993e-01 8.87672833e-01
+ 7.33228847711904e-01 -2.53105038036011e-01 -7.46329343643259e-01 -1.07367747453263e-01 7.23900244234324e-01 -2.53105038036011e-01
+ 2.22673771172668e+00 3.30396390448615e-01 4.50272229940860e-01 1.99999999999996e+00 -7.46329343643259e-01 3.30396390448615e-01
+ 7.64999874125018e-01 1.70945070292169e-01 -1.07367747453263e-01 4.50272229940860e-01 1.70945070292169e-01 8.87672048519002e-01
  # CSR column indices
  0 2 4 5 1 0 2 4 5 3 0 2 4 5 0 2
  4 5
  # CSR row pointers
  0 4 5 9 10 14 18
 
+ 0 1 0 0
+ # CSR values
+
+ # CSR column indices
+
+ # CSR row pointers
+ 0 0 0 0 0 0 0
  1 0 0 4
  # CSR values
- -1.74704399e-01 -2.51410026e-01 1.24539629e-01 -7.44890946e-01
+ -1.74704677347335e-01 -2.51410448846073e-01 1.24539540212592e-01 -7.44891078935944e-01
  # CSR column indices
  0 2 4 5
  # CSR row pointers
  0 0 4 4 4 4 4
 
+ 1 1 0 0
+ # CSR values
+
+ # CSR column indices
+
+ # CSR row pointers
+ 0 0 0 0 0 0 0

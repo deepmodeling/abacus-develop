@@ -789,6 +789,12 @@ TEST_F(InputTest, InitChgLcaoRestart)
     Parameter restart;
     ASSERT_NO_THROW(read_parameters(filename, dmr, restart));
     EXPECT_EQ(restart.inp.init_chg, "dmr");
+    const std::string spinor = "nspin 4\nnoncolin 1\n";
+    expect_invalid_input(filename, dmr + spinor, "cannot reconstruct spinor exchange");
+    Parameter charge;
+    const std::string scf = "basis_type lcao\ncalculation scf\ndft_functional HSE\ninit_chg dmr\n";
+    ASSERT_NO_THROW(read_parameters(filename, scf + spinor, charge));
+    EXPECT_EQ(charge.inp.init_chg, "dmr");
     const std::string dmk = hybrid + "init_chg dmk\n";
     expect_invalid_input(filename, dmk, "EXX NSCF cannot use init_chg=dmk");
 
