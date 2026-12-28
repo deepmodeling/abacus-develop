@@ -7,11 +7,13 @@ symmetry              -1
 pseudo_dir            ../../PP_ORB
 ecutwfc               2
 ecutrho               8
-scf_thr               1e-12
+scf_thr_type          2
+scf_thr               1e-10
 smearing_method       fixed
 scf_nmax              100
 basis_type            pw
-ks_solver             cg
+ks_solver             dav_subspace
+pw_diag_ndim          2
 dfpt_qfile            QFILE
 dfpt_conv_thr         1e-9
 dfpt_max_iter         100

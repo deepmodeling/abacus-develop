@@ -40,6 +40,10 @@ if(ENABLE_COVERAGE)
 endif()
 
 if(BUILD_TESTING)
+  addtest(
+    TARGET MODULE_ESOLVER_dfpt_pw
+    LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+    SOURCES unittests/test_esolver_dfpt_pw.cpp)
   add_subdirectory(unittests)
   if(ENABLE_MPI)
     add_subdirectory(test)

@@ -1,7 +1,7 @@
 #include <type_traits>
 
-#include "source_base/math_polyint.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_polyint.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/module_device/device.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
