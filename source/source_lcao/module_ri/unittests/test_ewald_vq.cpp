@@ -206,9 +206,82 @@ class EwaldVqTest : public testing::Test
     }
 
     void check();
+    void check_strain();
+    Blocks<Tensor> strained(int a, int b, double step, Gaussian_Abfs::Strain* dchi, double& correction);
 };
 
 TEST_F(EwaldVqTest, OrderedBlocks) { check(); }
+
+TEST_F(EwaldVqTest, MassiddaStrain) { check_strain(); }
+
+EwaldVqTest::Blocks<EwaldVqTest::Tensor> EwaldVqTest::strained(
+    int a, int b, double step, Gaussian_Abfs::Strain* dchi, double& correction)
+{
+    // Lattice vectors are rows. Deform Cartesian component a along b.
+    double lattice[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    lattice[b][a] += step;
+    cell.latvec = ModuleBase::Matrix3(lattice[0][0], lattice[0][1], lattice[0][2],
+                                      lattice[1][0], lattice[1][1], lattice[1][2],
+                                      lattice[2][0], lattice[2][1], lattice[2][2]);
+    cell.G = cell.latvec.Inverse().Transpose();
+    cell.omega = std::pow(cell.lat0, 3) * cell.latvec.Det();
+    e.nmp = {3, 1, 1};
+    const Vec q = Vec(1.0 / 3, 0, 0) * cell.G;
+    e.kvec_c = {Vec(), q, -q};
+    e.gaussian_abfs.init(cell, 5, e.kvec_c, cell.G, 1.0);
+    const Vec delta = offset * cell.latvec;
+    prepare(delta, {});
+    const std::vector<std::map<std::string, std::string>> parameters{{{"singularity_correction", "massidda"}}};
+    correction = e.get_singular_chi(cell, parameters, 2.0, dchi);
+    return e.cal_Vs(cell, correction, v);
+}
+
+void EwaldVqTest::check_strain()
+{
+    for (int b = 0; b < 3; ++b)
+    {
+        Gaussian_Abfs::Strain dchi{};
+        double correction = 0;
+        strained(0, b, 0, &dchi, correction);
+        Ewald_Vq<double>::StrainColumns columns;
+        const Blocks<Gradient<Tensor>> forces = e.derivatives(cell, correction, dv, dchi, &columns);
+        ASSERT_EQ(forces.size(), 2);
+        const Blocks<Gradient<Tensor>>& column = columns[b];
+        ASSERT_EQ(column.size(), 2);
+        for (int a = 0; a < 3; ++a)
+        {
+            SCOPED_TRACE(a);
+            SCOPED_TRACE(b);
+            double cp = 0;
+            double cm = 0;
+            const Blocks<Tensor> plus = strained(a, b, h, nullptr, cp);
+            const Blocks<Tensor> minus = strained(a, b, -h, nullptr, cm);
+            const double fd = (cp - cm) / (2 * h);
+            EXPECT_NEAR(dchi[a][b], fd, 1e-7);
+            double error = 0;
+            for (const Blocks<Gradient<Tensor>>::value_type& row : column)
+            {
+                ASSERT_EQ(row.second.size(), 6);
+                for (const Blocks<Gradient<Tensor>>::mapped_type::value_type& block : row.second)
+                {
+                    const Tensor& p = plus.at(row.first).at(block.first);
+                    const Tensor& m = minus.at(row.first).at(block.first);
+                    const Tensor& g = block.second[a];
+                    for (size_t i = 0; i < g.shape[0]; ++i)
+                    {
+                        for (size_t j = 0; j < g.shape[1]; ++j)
+                        {
+                            const double diff = g(i, j) * cell.lat0 - (p(i, j) - m(i, j)) / (2 * h);
+                            ASSERT_TRUE(std::isfinite(diff));
+                            error = std::max(error, std::abs(diff));
+                        }
+                    }
+                }
+            }
+            EXPECT_LT(error, 1e-6);
+        }
+    }
+}
 
 void EwaldVqTest::check()
 {

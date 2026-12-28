@@ -18,32 +18,25 @@
 #include "source_pw/module_dfpt/dfpt_pw_data.h"
 #include "source_pw/module_dfpt/dfpt_rho.h"
 
+#include <cmath>
+#include <complex>
+#include <vector>
+
 namespace
 {
-
-// deterministic test RNG (file-local; the sequence is seeded once and
-// stepped by every consumer in this translation unit)
-unsigned g_seed = 20260815u;
-
-double test_rand()
-{
-    g_seed = g_seed * 1664525u + 1013904223u;
-    return ((g_seed >> 8) & 0xffffff) / 16777216.0 * 2.0 - 1.0;
-}
-
-std::complex<double> crand() { return std::complex<double>(test_rand(), test_rand()); }
-
+const int only_q = 0;
+const int only_k = 0;
+const int first_band = 0;
 } // namespace
 
-// per-file self-contained fixture (gtest style): owns its objects and
-// calls the dfpt_test free-function utilities
-class DFPTRhoSerialTest : public ::testing::Test
+class DFPTRhoTest : public ::testing::Test
 {
   protected:
     ModuleBase::Matrix3 latvec_;
     UnitCell ucell_;
     ModulePW::PW_Basis pw_rho_;
     ModulePW::PW_Basis_K pw_wfc_;
+    ModuleDFPT::DFPT_KQ_Basis kq_;
     ModuleCell::QList qlist_;
     ModuleDFPT::DFPT_PW_Data data_;
     ModuleBase::Vector3<double> q_cart_;
@@ -71,41 +64,77 @@ class DFPTRhoSerialTest : public ::testing::Test
     void SetupRho(const ModuleBase::Vector3<double> &k_d, const ModuleBase::Vector3<double> &q_d)
     {
         dfpt_test::setup_bases(pw_rho_, pw_wfc_, qlist_, data_, ucell_, k_d, q_d, nbands_, q_cart_);
+        kq_.init(&pw_wfc_, &pw_rho_, q_cart_, only_k);
         rho_.init({1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, std::string("rho_plain"), 0.4, 0.0});
     }
 
-    void FillRandomStates(
-        psi::Psi<std::complex<double>> &psi, std::vector<std::vector<std::vector<std::complex<double>>>> &dpsi)
+    static ModuleBase::Vector3<double> wrap_frac(ModuleBase::Vector3<double> displacement)
     {
-        psi::Psi<std::complex<double>> p(1, nbands_, pw_wfc_.npwk_max, pw_wfc_.npwk[0], true);
-        ModuleDFPT::DFPT_KQ_Basis kq;
-        kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
-        dpsi.assign(1, std::vector<std::vector<std::complex<double>>>(nbands_));
-        for (int ib = 0; ib < nbands_; ++ib)
+        for (int axis = 0; axis < 3; ++axis)
         {
-            for (int igl = 0; igl < pw_wfc_.npwk[0]; ++igl)
-            {
-                p(0, ib, igl) = crand();
-            }
-            dpsi[0][ib].assign(kq.get_npwk(), std::complex<double>(0.0, 0.0));
-            for (int igl = 0; igl < kq.get_npwk(); ++igl)
-            {
-                dpsi[0][ib][igl] = crand();
-            }
-            data_.set_dpsi(0, 0, ib, dpsi[0][ib]);
+            displacement[axis] -= std::round(displacement[axis]);
         }
-        psi = p;
+        return displacement;
+    }
+
+    // Unwrap each FFT point about the core site before averaging |drhoc(r)|^2.
+    void check_centroid(
+        const std::vector<std::complex<double>> &drhoc_g, const ModuleBase::Vector3<double> &site,
+        double distance2_limit)
+    {
+        ASSERT_EQ(static_cast<int>(drhoc_g.size()), pw_rho_.npw);
+        std::vector<std::complex<double>> drhoc_r(pw_rho_.nrxx);
+        pw_rho_.recip2real(drhoc_g.data(), drhoc_r.data());
+        ModuleBase::Vector3<double> offset;
+        double drhoc_norm2 = 0.0;
+        for (int ir = 0; ir < pw_rho_.nrxx; ++ir)
+        {
+            const int iz = ir % pw_rho_.nz;
+            const int iy = (ir / pw_rho_.nz) % pw_rho_.ny;
+            const int ix = ir / (pw_rho_.nz * pw_rho_.ny);
+            const double fx = static_cast<double>(ix) / pw_rho_.nx;
+            const double fy = static_cast<double>(iy) / pw_rho_.ny;
+            const double fz = static_cast<double>(iz) / pw_rho_.nz;
+            const ModuleBase::Vector3<double> delta = ModuleBase::Vector3<double>(fx, fy, fz) - site;
+            const double weight = std::norm(drhoc_r[ir]);
+            offset += weight * wrap_frac(delta);
+            drhoc_norm2 += weight;
+        }
+        ASSERT_GT(drhoc_norm2, 0.0);
+        const ModuleBase::Vector3<double> center = site + offset / drhoc_norm2;
+        const ModuleBase::Vector3<double> to_site = center - site;
+        const ModuleBase::Vector3<double> to_mirror = center + site;
+        const ModuleBase::Vector3<double> near_site = wrap_frac(to_site);
+        const double site_distance2 = near_site.norm2();
+        const ModuleBase::Vector3<double> near_mirror = wrap_frac(to_mirror);
+        const double mirror_dist2 = near_mirror.norm2();
+        EXPECT_LT(site_distance2, distance2_limit);
+        EXPECT_GT(mirror_dist2, 25.0 * site_distance2);
+    }
+
+    // Only band 0 contributes to the direct-sum and charge checks.
+    void occupied_drho(const psi::Psi<std::complex<double>> &psi, double weight)
+    {
+        ModuleBase::matrix wg(1, nbands_);
+        wg(0, 0) = weight;
+        wg(0, 1) = 0.0;
+        rho_.compute_drho(psi, wg, 0, data_);
     }
 };
 
-TEST_F(DFPTRhoSerialTest, EqualOccupationSubspaceRotationPreservesTheDensity)
+TEST_F(DFPTRhoTest, EqualOccupationSubspaceRotationPreservesTheDensity)
 {
     // Rotate both occupied legs by a complex unitary matrix. Independent
     // per-band phases are a weaker test: they cannot detect a loss of the
     // cross-band cancellations required in a degenerate occupied space.
-    psi::Psi<std::complex<double>> states;
-    std::vector<std::vector<std::vector<std::complex<double>>>> responses;
-    FillRandomStates(states, responses);
+    const int npw_kq = kq_.get_npwk();
+    const unsigned pw_seed = 20260815u;
+    psi::Psi<std::complex<double>> states = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, pw_seed);
+    const int second_band = 1;
+    const std::vector<std::complex<double>> first_dpsi = data_.get_dpsi(only_q, only_k, first_band);
+    const std::vector<std::complex<double>> second_dpsi = data_.get_dpsi(only_q, only_k, second_band);
+    ASSERT_EQ(first_dpsi.size(), second_dpsi.size());
+    ASSERT_EQ(first_dpsi.size(), static_cast<size_t>(npw_kq));
     ModuleBase::matrix weights(1, nbands_);
     weights(0, 0) = 1.0;
     weights(0, 1) = 1.0;
@@ -121,13 +150,13 @@ TEST_F(DFPTRhoSerialTest, EqualOccupationSubspaceRotationPreservesTheDensity)
     }
     for (int band = 0; band < nbands_; ++band)
     {
-        std::vector<std::complex<double>> rotated(responses[0][band].size());
+        std::vector<std::complex<double>> rotated(npw_kq);
         for (size_t ig = 0; ig < rotated.size(); ++ig)
         {
-            rotated[ig] = band == 0 ? inverse_root_two * (responses[0][0][ig] + imaginary * responses[0][1][ig])
-                                    : inverse_root_two * (imaginary * responses[0][0][ig] + responses[0][1][ig]);
+            rotated[ig] = band == first_band ? inverse_root_two * (first_dpsi[ig] + imaginary * second_dpsi[ig])
+                                             : inverse_root_two * (imaginary * first_dpsi[ig] + second_dpsi[ig]);
         }
-        data_.set_dpsi(0, 0, band, rotated);
+        data_.set_dpsi(only_q, only_k, band, rotated);
     }
     rho_.compute_drho(states, weights, 0, data_);
     const std::vector<std::complex<double>> actual = data_.get_drho_g(0, 0);
@@ -144,32 +173,21 @@ TEST_F(DFPTRhoSerialTest, EqualOccupationSubspaceRotationPreservesTheDensity)
     EXPECT_LT(error / scale, 1.0e-25);
 }
 
-TEST_F(DFPTRhoSerialTest, ComputeDrhoMatchesBruteForceGSpace)
+TEST_F(DFPTRhoTest, ComputeDrhoMatchesBruteForceGSpace)
 {
-    psi::Psi<std::complex<double>> psi;
-    std::vector<std::vector<std::vector<std::complex<double>>>> dpsi;
-    FillRandomStates(psi, dpsi);
-    ModuleBase::matrix wg(1, nbands_);
-    wg(0, 0) = 1.0;
-    wg(0, 1) = 0.0; // unoccupied: must not contribute
-
-    rho_.compute_drho(psi, wg, 0, data_);
+    const int npw_kq = kq_.get_npwk();
+    const unsigned pw_seed = 296522271u;
+    const psi::Psi<std::complex<double>> psi = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, pw_seed);
+    const double occupation = 1.0;
+    occupied_drho(psi, occupation);
     const std::vector<std::complex<double>> drho_g = data_.get_drho_g(0, 0);
     ASSERT_EQ(drho_g.size(), static_cast<size_t>(pw_rho_.npw));
 
-    // enumerate the occupied-band coefficient list G -> c (PW_Basis_K::gcar
-    // is per-k: entry igl pairs with psi(0,0,igl)) and the k+q list
-    std::vector<ModuleBase::Vector3<double>> glist;
-    std::vector<std::complex<double>> clist;
-    for (int igl = 0; igl < pw_wfc_.npwk[0]; ++igl)
-    {
-        glist.push_back(pw_wfc_.gcar[igl]);
-        clist.push_back(psi(0, 0, igl));
-    }
-    ModuleDFPT::DFPT_KQ_Basis kq;
-    kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
-    const std::vector<std::complex<double>> dvec = data_.get_dpsi(0, 0, 0);
+    // At k index zero, gcar[ig] pairs directly with the occupied coefficient.
+    const std::vector<std::complex<double>> dvec = data_.get_dpsi(only_q, only_k, first_band);
+    ASSERT_EQ(dvec.size(), static_cast<size_t>(npw_kq));
 
+    const double g_tol = 1.0e-6;
     double err2 = 0.0;
     double ref2 = 0.0;
     for (int ig = 0; ig < pw_rho_.npw; ++ig)
@@ -189,59 +207,46 @@ TEST_F(DFPTRhoSerialTest, ComputeDrhoMatchesBruteForceGSpace)
         // 2 sits in the band weight w1 = 2 w / omega (the QE incdrhoscf
         // convention, a915352cd), brute-forced over the lists
         std::complex<double> aref(0.0, 0.0);
-        for (int jgl = 0; jgl < kq.get_npwk(); ++jgl)
+        for (int jgl = 0; jgl < npw_kq; ++jgl)
         {
-            const ModuleBase::Vector3<double> gq = kq.get_gcar(jgl);
-            for (size_t j = 0; j < glist.size(); ++j)
+            const ModuleBase::Vector3<double> source_g = kq_.get_gcar(jgl) - delta;
+            for (int j = 0; j < pw_wfc_.npwk[only_k]; ++j)
             {
-                if (std::abs(glist[j].x - (gq.x - delta.x)) < 1.0e-6 &&
-                    std::abs(glist[j].y - (gq.y - delta.y)) < 1.0e-6 &&
-                    std::abs(glist[j].z - (gq.z - delta.z)) < 1.0e-6)
+                const ModuleBase::Vector3<double> mismatch = pw_wfc_.gcar[j] - source_g;
+                const bool same_x = std::abs(mismatch.x) < g_tol;
+                const bool same_y = std::abs(mismatch.y) < g_tol;
+                const bool same_z = std::abs(mismatch.z) < g_tol;
+                if (same_x && same_y && same_z)
                 {
-                    aref += std::conj(clist[j]) * dvec[jgl];
+                    const std::complex<double> coeff = psi(only_k, first_band, j);
+                    aref += std::conj(coeff) * dvec[jgl];
                     break;
                 }
             }
         }
-        aref *= 2.0 * wg(0, 0) / pw_rho_.omega;
+        aref *= 2.0 * occupation / pw_rho_.omega;
         err2 += std::norm(drho_g[ig] - aref);
         ref2 += std::norm(aref);
     }
     EXPECT_LT(std::sqrt(err2 / ref2), 1.0e-10);
 }
 
-TEST_F(DFPTRhoSerialTest, ComputeDrhoRealSpaceMatchesDirectSum)
+TEST_F(DFPTRhoTest, ComputeDrhoRealSpaceMatchesDirectSum)
 {
-    psi::Psi<std::complex<double>> psi;
-    std::vector<std::vector<std::vector<std::complex<double>>>> dpsi;
-    FillRandomStates(psi, dpsi);
-    ModuleBase::matrix wg(1, nbands_);
-    wg(0, 0) = 1.0;
-    wg(0, 1) = 0.0;
-
-    rho_.compute_drho(psi, wg, 0, data_);
+    const int npw_kq = kq_.get_npwk();
+    const unsigned pw_seed = 3155337327u;
+    const psi::Psi<std::complex<double>> psi = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, pw_seed);
+    const double occupation = 1.0;
+    occupied_drho(psi, occupation);
     const std::vector<double> drho_r = data_.get_drho_r(0, 0);
     ASSERT_EQ(drho_r.size(), static_cast<size_t>(pw_rho_.nrxx));
 
     // direct real-space sums u(r) = sum c_G e^{i 2pi G.r} at sample points;
     // PW_Basis_K::gcar is a per-k array indexed by ik*npwk_max + igl, so for
     // k=0 the entry igl pairs directly with the coefficient psi(0,0,igl)
-    std::vector<ModuleBase::Vector3<double>> glist;
-    std::vector<std::complex<double>> clist;
-    for (int igl = 0; igl < pw_wfc_.npwk[0]; ++igl)
-    {
-        glist.push_back(pw_wfc_.gcar[igl]);
-        clist.push_back(psi(0, 0, igl));
-    }
-    ModuleDFPT::DFPT_KQ_Basis kq;
-    kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
-    std::vector<ModuleBase::Vector3<double>> dgl;
-    std::vector<std::complex<double>> dcl;
-    for (int jgl = 0; jgl < kq.get_npwk(); ++jgl)
-    {
-        dgl.push_back(kq.get_gcar(jgl));
-        dcl.push_back(data_.get_dpsi(0, 0, 0)[jgl]);
-    }
+    const std::vector<ModuleBase::Vector3<double>> &dgl = kq_.get_gcar_all();
+    const std::vector<std::complex<double>> dcl = data_.get_dpsi(only_q, only_k, first_band);
+    ASSERT_EQ(dcl.size(), dgl.size());
 
     const int samples[5][3] = {{0, 0, 0}, {1, 0, 0}, {0, 2, 0}, {0, 0, 3}, {2, 1, 1}};
     // cartesian grid point: r = (fx,fy,fz) . latvec (row-vector convention)
@@ -255,10 +260,13 @@ TEST_F(DFPTRhoSerialTest, ComputeDrhoRealSpaceMatchesDirectSum)
         const double fz = static_cast<double>(iz) / pw_rho_.nz;
         const ModuleBase::Vector3<double> r_cart = ModuleBase::Vector3<double>(fx, fy, fz) * latvec_;
         std::complex<double> u(0.0, 0.0);
-        for (size_t j = 0; j < glist.size(); ++j)
+        for (int j = 0; j < pw_wfc_.npwk[only_k]; ++j)
         {
-            const double ph = ModuleBase::TWO_PI * (glist[j] * r_cart);
-            u += clist[j] * std::complex<double>(std::cos(ph), std::sin(ph));
+            const double ph = ModuleBase::TWO_PI * (pw_wfc_.gcar[j] * r_cart);
+            const std::complex<double> coeff = psi(only_k, first_band, j);
+            const double phase_cos = std::cos(ph);
+            const double phase_sin = std::sin(ph);
+            u += coeff * std::complex<double>(phase_cos, phase_sin);
         }
         std::complex<double> du(0.0, 0.0);
         for (size_t j = 0; j < dgl.size(); ++j)
@@ -271,54 +279,22 @@ TEST_F(DFPTRhoSerialTest, ComputeDrhoRealSpaceMatchesDirectSum)
         // manifest density 2 Re[e^{iqr} A(r)] with A carrying the band
         // weight w1 = 2 w / omega (spin factor 2, a915352cd): the outer 2
         // Re and the inner 2 w / omega combine to 4 w / omega
-        const double ref = 4.0 * (wg(0, 0) / pw_rho_.omega) * (std::conj(u) * du * eq).real();
+        const double ref = 4.0 * (occupation / pw_rho_.omega) * (std::conj(u) * du * eq).real();
         const int ir = (ix * pw_rho_.ny + iy) * pw_rho_.nz + iz;
         EXPECT_NEAR(drho_r[ir], ref, 1.0e-9);
     }
 }
 
-TEST_F(DFPTRhoSerialTest, ChargeConservationAtGamma)
+TEST_F(DFPTRhoTest, ChargeConservationAtGamma)
 {
-    // rebuild the fixture bases with q = k = 0
-    ModuleBase::Vector3<double> klist0[1] = {ModuleBase::Vector3<double>(0.0, 0.0, 0.0)};
-    ModulePW::PW_Basis_K pw_wfc0;
-    pw_wfc0.initgrids(dfpt_test::lat0, latvec_, pw_rho_.nx, pw_rho_.ny, pw_rho_.nz);
-    pw_wfc0.initparameters(false, dfpt_test::ecutwfc, 1, klist0);
-    pw_wfc0.fft_bundle.initfftmode(0);
-    pw_wfc0.setuptransform();
-    pw_wfc0.collect_local_pw();
-
-    ModuleCell::QList qlist0;
-    qlist0.nkstot = 1;
-    qlist0.kvec_d.push_back(ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
-
-    ModuleDFPT::DFPT_PW_Data data0;
-    data0.init(&qlist0, 1, nbands_, pw_wfc0.npwk_max, pw_rho_.nrxx, 1, 1, nullptr);
-    ModuleDFPT::DFPT_Rho rho0;
-    rho0.init({1, pw_rho_.nrxx, &pw_rho_, &pw_wfc0, ucell_.G, std::string("rho_plain"), 0.4, 0.0});
-
-    psi::Psi<std::complex<double>> psi(1, nbands_, pw_wfc0.npwk_max, pw_wfc0.npwk[0], true);
-    ModuleDFPT::DFPT_KQ_Basis kq0;
-    kq0.init(&pw_wfc0, &pw_rho_, ModuleBase::Vector3<double>(0.0, 0.0, 0.0), 0);
-    for (int ib = 0; ib < nbands_; ++ib)
-    {
-        for (int igl = 0; igl < pw_wfc0.npwk[0]; ++igl)
-        {
-            psi(0, ib, igl) = crand();
-        }
-        std::vector<std::complex<double>> dv(kq0.get_npwk());
-        for (int igl = 0; igl < kq0.get_npwk(); ++igl)
-        {
-            dv[igl] = crand();
-        }
-        data0.set_dpsi(0, 0, ib, dv);
-    }
-    ModuleBase::matrix wg(1, nbands_);
-    wg(0, 0) = 2.0;
-    wg(0, 1) = 0.0;
-
-    rho0.compute_drho(psi, wg, 0, data0);
-    const std::vector<std::complex<double>> drho_g = data0.get_drho_g(0, 0);
+    const ModuleBase::Vector3<double> gamma;
+    SetupRho(gamma, gamma);
+    const int npw_kq = kq_.get_npwk();
+    const unsigned pw_seed = 2615431871u;
+    const psi::Psi<std::complex<double>> psi = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, pw_seed);
+    const double occupation = 2.0;
+    occupied_drho(psi, occupation);
+    const std::vector<std::complex<double>> drho_g = data_.get_drho_g(0, 0);
     ASSERT_EQ(drho_g.size(), static_cast<size_t>(pw_rho_.npw));
     for (int ig = 0; ig < pw_rho_.npw; ++ig)
     {
@@ -328,7 +304,7 @@ TEST_F(DFPTRhoSerialTest, ChargeConservationAtGamma)
         }
     }
     // the manifest density integrates (grid-sums) to zero
-    const std::vector<double> drho_r = data0.get_drho_r(0, 0);
+    const std::vector<double> drho_r = data_.get_drho_r(0, 0);
     double sum = 0.0;
     double absmax = 0.0;
     for (int ir = 0; ir < pw_rho_.nrxx; ++ir)
@@ -339,21 +315,14 @@ TEST_F(DFPTRhoSerialTest, ChargeConservationAtGamma)
     EXPECT_LT(std::abs(sum) / (absmax * pw_rho_.nrxx), 1.0e-12);
 }
 
-TEST_F(DFPTRhoSerialTest, VHartreeQClosedFormAndZeroMode)
+TEST_F(DFPTRhoTest, VHartreeQClosedFormAndZeroMode)
 {
-    // single-G amplitude: dv_ha_g[ig] = e2 4 pi / (tpiba2 |G+q|^2) drho_g[ig]
-    const int ig_star = [this]()
+    int ig_star = 0;
+    while (ig_star < pw_rho_.npw && (pw_rho_.gcar[ig_star] + q_cart_).norm2() <= 1.0e-4)
     {
-        for (int ig = 0; ig < pw_rho_.npw; ++ig)
-        {
-            if ((pw_rho_.gcar[ig] + q_cart_) * (pw_rho_.gcar[ig] + q_cart_) > 1.0e-4)
-            {
-                return ig;
-            }
-        }
-        return -1;
-    }();
-    ASSERT_GE(ig_star, 0);
+        ++ig_star;
+    }
+    ASSERT_LT(ig_star, pw_rho_.npw);
 
     std::vector<std::complex<double>> drho_g(pw_rho_.npw, std::complex<double>(0.0, 0.0));
     drho_g[ig_star] = std::complex<double>(0.3, -0.7);
@@ -388,226 +357,69 @@ TEST_F(DFPTRhoSerialTest, VHartreeQClosedFormAndZeroMode)
     EXPECT_TRUE(dv0.empty());
 }
 
-// ---------------------------------------------------------------------------
-// nlcc phase regression: the first-order core response must localize at the
-// ATOM site, not its mirror. This is the anti-blind-spot test for the
-// structure-factor sign: exp(+i(G+q)tau) mirrors the response to -tau, a bug
-// every historical validation missed because the nlcc atom sat at the origin
-// (bn_cubic) where both conventions coincide. The wurtzite bn_hex comparison
-// against QE dyn.G pinned the sign: the mirror of B1 lands exactly on an N
-// site of the other layer, collapsing the interlayer shear to -399 cm^-1.
-// ---------------------------------------------------------------------------
-TEST_F(DFPTRhoSerialTest, DrhocLocalizesAtTheAtomNotItsMirror)
+TEST_F(DFPTRhoTest, DrhocLocalizesAtTheAtomNotItsMirror)
 {
     dfpt_test::make_nlcc_two_atom_cell(ucell_);
     SetupRho(k_d_, q_d_);
-    ModuleDFPT::DFPT_Rho::Config cfg;
-    cfg.nspin = 1;
-    cfg.nrxx = pw_rho_.nrxx;
-    cfg.pw_rho = &pw_rho_;
-    cfg.pw_wfc = &pw_wfc_;
-    cfg.recip_matrix = ucell_.G;
-    cfg.mix_type = "rho_plain";
-    cfg.mix_beta = 0.4;
-    cfg.kerker_a2 = 1.0;
-    cfg.broyden_ndim = 8;
-    ModuleDFPT::DFPT_Rho rho;
-    rho.init(cfg);
-
-    // atom 1 carries the nlcc at the non-origin tau_nlcc_; all three
-    // displacement directions must localize at the atom
     const int iat = 1;
-    const int it = ucell_.iat2it[iat];
-    ASSERT_TRUE(ucell_.atoms[it].ncpp.nlcc);
-    // tau is stored in lat0-cartesian units (fixture convention: cell edge
-    // a_ in lat0 units); the true fractional position divides by a_
-    const double inv_a = 1.0 / dfpt_test::cubic_edge;
-    const ModuleBase::Vector3<double> tau_frac(
-        ucell_.atoms[it].tau[ucell_.iat2ia[iat]].x * inv_a, ucell_.atoms[it].tau[ucell_.iat2ia[iat]].y * inv_a,
-        ucell_.atoms[it].tau[ucell_.iat2ia[iat]].z * inv_a);
-    // mirror position folded back into the cell
-    ModuleBase::Vector3<double> mirror_frac(1.0 - tau_frac.x, 1.0 - tau_frac.y, 1.0 - tau_frac.z);
-
-    const int nrxx = pw_rho_.nrxx;
-    std::vector<std::complex<double>> drhoc_g;
-    std::vector<std::complex<double>> drhoc_r(nrxx);
+    const Atom &atom = ucell_.atoms[ucell_.iat2it[iat]];
+    ASSERT_TRUE(atom.ncpp.nlcc);
+    const ModuleBase::Vector3<double> tau = atom.tau[ucell_.iat2ia[iat]];
+    const ModuleBase::Vector3<double> site = tau / dfpt_test::cubic_edge;
+    const ModuleBase::Vector3<double> gamma;
+    std::vector<std::complex<double>> gamma_fields[3];
     for (int dir = 0; dir < 3; ++dir)
     {
-        // q = 0 first: the amplitude is the plain derivative profile, its
-        // |.|^2 centroid is at the atom (up to the derivative skew)
-        const ModuleBase::Vector3<double> q_zero(0.0, 0.0, 0.0);
-        rho.compute_drhoc_g(ucell_, iat, dir, q_zero, drhoc_g);
-        ASSERT_EQ(static_cast<int>(drhoc_g.size()), pw_rho_.npw);
-        pw_rho_.recip2real(drhoc_g.data(), drhoc_r.data());
-        double wsum = 0.0;
-        double cx = 0.0;
-        double cy = 0.0;
-        double cz = 0.0;
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            const double wgt = std::norm(drhoc_r[ir]);
-            // fractional coordinates of the grid point via the FFT triple
-            const int iz = ir % pw_rho_.nz;
-            const int iy = (ir / pw_rho_.nz) % pw_rho_.ny;
-            const int ix = ir / (pw_rho_.ny * pw_rho_.nz);
-            // wrap-around: grid index -> fractional in [0, 1)
-            const double fx = static_cast<double>(ix) / pw_rho_.nx;
-            const double fy = static_cast<double>(iy) / pw_rho_.ny;
-            const double fz = static_cast<double>(iz) / pw_rho_.nz;
-            // weight by |field|^2, folding the +1 wrap for the periodic image
-            // closest to tau: the field is localized, so the unwrapped
-            // centroid near tau is what we need
-            double wx = fx;
-            double wy = fy;
-            double wz = fz;
-            if (std::abs(fx - tau_frac.x) > 0.5)
-            {
-                wx += (fx < tau_frac.x) ? 1.0 : -1.0;
-            }
-            if (std::abs(fy - tau_frac.y) > 0.5)
-            {
-                wy += (fy < tau_frac.y) ? 1.0 : -1.0;
-            }
-            if (std::abs(fz - tau_frac.z) > 0.5)
-            {
-                wz += (fz < tau_frac.z) ? 1.0 : -1.0;
-            }
-            wsum += wgt;
-            cx += wgt * wx;
-            cy += wgt * wy;
-            cz += wgt * wz;
-        }
-        ASSERT_GT(wsum, 0.0);
-        const ModuleBase::Vector3<double> com(cx / wsum, cy / wsum, cz / wsum);
-        // minimum-image distance: wrap each component into [-0.5, 0.5)
-        auto mindist2 = [](const ModuleBase::Vector3<double> &a, const ModuleBase::Vector3<double> &b)
-        {
-            double dx = a.x - b.x;
-            dx -= std::round(dx);
-            double dy = a.y - b.y;
-            dy -= std::round(dy);
-            double dz = a.z - b.z;
-            dz -= std::round(dz);
-            return dx * dx + dy * dy + dz * dz;
-        };
-        const double dist_atom = mindist2(com, tau_frac);
-        const double dist_mirror = mindist2(com, mirror_frac);
-        // the centroid of a derivative field sits at the atom up to the
-        // derivative skew; the mirror is a full half-cell away in the
-        // minimum-image sense, far beyond any tolerance that would admit
-        // the reflected profile
-        EXPECT_LT(dist_atom, 0.01) << "dir=" << dir;
-        EXPECT_GT(dist_mirror, 25.0 * dist_atom) << "dir=" << dir;
+        SCOPED_TRACE(dir);
+        rho_.compute_drhoc_g(ucell_, iat, dir, gamma, gamma_fields[dir]);
+        const double gamma_limit = 0.01;
+        check_centroid(gamma_fields[dir], site, gamma_limit);
     }
 
-    // non-zero q variant: the q-phase exp(-i q.tau) must not mirror either.
-    // Use a generic incommensurate q (the fixture default q_d_ is already
-    // generic); the real-space field of the q-shifted amplitude still
-    // localizes at the atom (the e^{iqr} carrier is smooth on the sigma
-    // scale of the core).
-    const ModuleBase::Vector3<double> q2 = q_d_ * 0.7 + ModuleBase::Vector3<double>(0.11, -0.07, 0.05);
-    const ModuleBase::Vector3<double> q2_cart = q2 * ucell_.G;
-    rho.compute_drhoc_g(ucell_, iat, 1, q2_cart, drhoc_g);
-    ASSERT_EQ(static_cast<int>(drhoc_g.size()), pw_rho_.npw);
-    pw_rho_.recip2real(drhoc_g.data(), drhoc_r.data());
-    double wsum = 0.0;
-    double cx = 0.0;
-    double cy = 0.0;
-    double cz = 0.0;
-    for (int ir = 0; ir < nrxx; ++ir)
+    // A uniform phase leaves the centroid unchanged. Compare the dominant
+    // y-derivative coefficient, where the shifted radial ratio stays positive.
+    const std::vector<std::complex<double>> &gamma_field = gamma_fields[1];
+    ASSERT_FALSE(gamma_field.empty());
+    size_t peak = 0;
+    for (size_t ig = 1; ig < gamma_field.size(); ++ig)
     {
-        const double wgt = std::norm(drhoc_r[ir]);
-        const int iz = ir % pw_rho_.nz;
-        const int iy = (ir / pw_rho_.nz) % pw_rho_.ny;
-        const int ix = ir / (pw_rho_.ny * pw_rho_.nz);
-        double wx = static_cast<double>(ix) / pw_rho_.nx;
-        double wy = static_cast<double>(iy) / pw_rho_.ny;
-        double wz = static_cast<double>(iz) / pw_rho_.nz;
-        if (std::abs(wx - tau_frac.x) > 0.5)
+        if (std::norm(gamma_field[ig]) > std::norm(gamma_field[peak]))
         {
-            wx += (wx < tau_frac.x) ? 1.0 : -1.0;
+            peak = ig;
         }
-        if (std::abs(wy - tau_frac.y) > 0.5)
-        {
-            wy += (wy < tau_frac.y) ? 1.0 : -1.0;
-        }
-        if (std::abs(wz - tau_frac.z) > 0.5)
-        {
-            wz += (wz < tau_frac.z) ? 1.0 : -1.0;
-        }
-        wsum += wgt;
-        cx += wgt * wx;
-        cy += wgt * wy;
-        cz += wgt * wz;
     }
-    ASSERT_GT(wsum, 0.0);
-    const ModuleBase::Vector3<double> com2(cx / wsum, cy / wsum, cz / wsum);
-    // same minimum-image comparison as above
-    auto mindist2 = [](const ModuleBase::Vector3<double> &a, const ModuleBase::Vector3<double> &b)
+    // The Gaussian core has a positive radial transform. Select a nonzero
+    // y derivative whose direction keeps its sign under both shifts.
+    const int y_axis = 1;
+    const double gy = pw_rho_.gcar[peak].y;
+    const double min_coeff = 1.0e-12;
+    const double gamma_amp = std::abs(gamma_field[peak]);
+    ASSERT_TRUE(std::isfinite(gamma_amp));
+    ASSERT_GT(gamma_amp, min_coeff);
+    const ModuleBase::Vector3<double> generic_q = q_d_ * 0.7 + ModuleBase::Vector3<double>(0.11, -0.07, 0.05);
+    const ModuleBase::Vector3<double> larger_q(0.3, 0.3, 0.3);
+    for (const ModuleBase::Vector3<double> &q_frac : {generic_q, larger_q})
     {
-        double dx = a.x - b.x;
-        dx -= std::round(dx);
-        double dy = a.y - b.y;
-        dy -= std::round(dy);
-        double dz = a.z - b.z;
-        dz -= std::round(dz);
-        return dx * dx + dy * dy + dz * dz;
-    };
-    const double d2a = mindist2(com2, tau_frac);
-    const double d2m = mindist2(com2, mirror_frac);
-    EXPECT_LT(d2a, 0.02);
-    EXPECT_GT(d2m, 25.0 * d2a);
+        const ModuleBase::Vector3<double> q_cart = q_frac * ucell_.G;
+        const double gy_shifted = gy + q_cart.y;
+        ASSERT_GT(gy * gy_shifted, 0.0);
+        std::vector<std::complex<double>> drhoc_g;
+        rho_.compute_drhoc_g(ucell_, iat, y_axis, q_cart, drhoc_g);
+        ASSERT_EQ(drhoc_g.size(), gamma_field.size());
+        const double q_limit = 0.02;
+        check_centroid(drhoc_g, site, q_limit);
 
-    // phase-sensitive check at generic q: the centroid via |field|^2 is
-    // invariant under a global phase rotation, so flipping the sign of
-    // exp(i q.tau) alone would leave it unchanged. Instead, verify the
-    // G-space coefficient phase directly: drhoc_g(G) must carry
-    // exp(-i(G+q).tau) (the QE addcore convention), not the conjugate.
-    // Compare the q=0 and q=q2 coefficients: their ratio at each G must
-    // be exp(-i q.cart . tau) * (ratio of the radial/Bessel factor at
-    // |G| vs |G+q|). For a single G with a dominant coefficient this
-    // isolates the structure-factor phase.
-    const ModuleBase::Vector3<double> q_zero_cart(0.0, 0.0, 0.0);
-    std::vector<std::complex<double>> drhoc_g0;
-    rho.compute_drhoc_g(ucell_, iat, 1, q_zero_cart, drhoc_g0);
-    ASSERT_EQ(static_cast<int>(drhoc_g0.size()), pw_rho_.npw);
-    // find the G with the largest |G|=0-adjacent coefficient (where the
-    // radial factor is comparable) and verify the phase relation
-    int ig_best = -1;
-    double best_mag = 0.0;
-    for (int ig = 0; ig < pw_rho_.npw; ++ig)
-    {
-        const double m = std::norm(drhoc_g0[ig]);
-        if (m > best_mag)
-        {
-            best_mag = m;
-            ig_best = ig;
-        }
+        // Fractional coordinates give q.tau in cycles without any lat0 factor.
+        const double shifted_amp = std::abs(drhoc_g[peak]);
+        ASSERT_TRUE(std::isfinite(shifted_amp));
+        ASSERT_GT(shifted_amp, min_coeff);
+        const double phase_rad = -ModuleBase::TWO_PI * (q_frac * site);
+        const std::complex<double> overlap = drhoc_g[peak] * std::conj(gamma_field[peak]);
+        const double delta_rad = std::arg(overlap) - phase_rad;
+        const double sine = std::sin(delta_rad);
+        const double cosine = std::cos(delta_rad);
+        const double error_rad = std::atan2(sine, cosine);
+        const double phase_tol = 1.0e-10;
+        EXPECT_NEAR(error_rad, 0.0, phase_tol) << "expected q phase in radians " << phase_rad;
     }
-    ASSERT_GE(ig_best, 0);
-    // the expected extra phase from q is exp(-i q_cart . tau_cart):
-    // drhoc_q(G) = -i|G+q| tpiba rho~(|G+q|) exp(-i(G+q).tau)
-    // drhoc_0(G) = -i|G|   tpiba rho~(|G|)   exp(-i G. tau)
-    // ratio = [|G+q|/|G| · rho~(|G+q|)/rho~(|G|)] · exp(-i q. tau)
-    // The bracket is positive real; the phase is exactly -q_cart . tau_cart.
-    // Use the full TWO_PI-scaled phase (the tau and q_cart are already in
-    // consistent units: tau in lat0-cartesian, q_cart in 2pi/lat0 units,
-    // so the dot product directly gives the phase in radians).
-    const std::complex<double> ratio = drhoc_g[ig_best] / drhoc_g0[ig_best];
-    const ModuleBase::Vector3<double> tau_cart_alat = ucell_.atoms[it].tau[ucell_.iat2ia[iat]];
-    const double expected_phase_arg = -ModuleBase::TWO_PI * (q2_cart * tau_cart_alat) / ucell_.lat0;
-    const double cos_arg = std::cos(expected_phase_arg);
-    const double sin_arg = std::sin(expected_phase_arg);
-    const std::complex<double> expected_phase(cos_arg, sin_arg);
-    // tight tolerance: the exact phase relation is exp(-i q.tau), so both
-    // omission (arg=0) and reversal (arg=+q.tau) must be rejected; the
-    // only residual is the positive-real radial-ratio bracket (which has
-    // zero phase contribution) and floating-point noise
-    // rule 14: named locals for computed function arguments
-    const std::complex<double> unit_phase_ratio = ratio / expected_phase;
-    const double phase_diff = std::arg(unit_phase_ratio);
-    const double sin_diff = std::sin(phase_diff);
-    const double cos_diff = std::cos(phase_diff);
-    const double phase_diff_wrapped = std::atan2(sin_diff, cos_diff);
-    EXPECT_NEAR(phase_diff_wrapped, 0.0, 0.05) << "phase of drhoc_q/drhoc_0 ratio vs expected exp(-i q.tau)";
 }

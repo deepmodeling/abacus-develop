@@ -22,7 +22,6 @@
 class unkOverlap_lcao
 {
   public:
-    ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
     ORB_gaunt_table MGT;
     Numerical_Orbital_Lm orb_r; // New r vector, exists in atomic orbital form, expanded in solid spherical function
 
@@ -72,6 +71,8 @@ class unkOverlap_lcao
                                         const Parallel_Orbitals& para_orb,
                                         const psi::Psi<std::complex<double>>* psi_in,
                                         const K_Vectors& kv);
+  private:
+    void init_orbitals(const LCAO_Orbitals& orb, const bool cal_force);
 };
 
 #endif

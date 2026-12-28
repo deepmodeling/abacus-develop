@@ -85,7 +85,6 @@ void test_deepks<T>::set_parameters()
 
     GlobalV::ofs_warning.open("warning.log");
     GlobalV::ofs_running.open("running.log");
-    GlobalV::KPAR = 1;
     GlobalV::MY_POOL = 0;
     GlobalV::RANK_IN_POOL = 0;
     GlobalV::NPROC_IN_POOL = 1;

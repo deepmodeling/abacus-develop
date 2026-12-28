@@ -1,0 +1,20 @@
+INPUT_PARAMETERS
+suffix                  autotest
+calculation             scf
+init_wfc                random
+pw_seed                 1
+ntype                   1
+symmetry                1
+pseudo_dir              ../../PP_ORB
+pseudo_rcut             16
+nbands                  30
+ecutwfc                 20
+scf_nmax                1
+scf_thr                 1e-6
+ks_solver               dav_subspace
+kpar                    2
+basis_type              pw
+smearing_method         gauss
+smearing_sigma          0.0074
+mixing_type             pulay
+mixing_beta             0.7
