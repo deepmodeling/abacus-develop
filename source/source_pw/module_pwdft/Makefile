@@ -55,7 +55,7 @@ ifeq ($(INTEL), ON)
     ##==========================
     ## MKL package
     ##==========================
-    HONG  += -D__FFTW3
+    HONG  += -D__FFTW3 -D__MKL
     LIBS += -L${MKLROOT}/lib/intel64 -lmkl_intel_lp64 -lmkl_intel_thread\
     				  -lmkl_core
     INCLUDES += -I${MKLROOT}/include/fftw
