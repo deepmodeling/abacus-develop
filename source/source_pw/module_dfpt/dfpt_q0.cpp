@@ -376,19 +376,20 @@ void DFPT_Q0::rotate_tensor(const ModuleBase::Matrix3 &r, const ModuleBase::matr
     ModuleBase::timer::end("DFPT_Q0", "rotate_tensor");
 }
 
-void DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
+bool DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 {
     ModuleBase::TITLE("DFPT_Q0", "compute_eps");
     ModuleBase::timer::Scope timer("DFPT_Q0", "compute_eps");
+    response.set_dielectric({});
     if (!ucell_ || !pw_wfc_)
     {
-        return;
+        return false;
     }
     const int nk = wg.nr;
     std::vector<KMeshCoeffs> pos(3);
     if (!load_pos_resp(*pw_wfc_, wg, response, pos))
     {
-        return;
+        return false;
     }
     std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
     for (int b = 0; b < 3; ++b)
@@ -396,7 +397,7 @@ void DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
         const KMeshCoeffs field = response.get_dpsi_efield(b);
         if (!add_column(*pw_wfc_, wg, pos, field, b, chi_k))
         {
-            return;
+            return false;
         }
     }
     build_stars(nk);
@@ -412,14 +413,20 @@ void DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
             // 16 pi / Omega: QE dielec.f90 form eps = 1 - 4*(4pi/Omega)*wk*
             // Re<Y^a|dpsi^E,b> (validated against QE 7.2 Si to 0.06%:
             // 23.6825 here vs 23.6685 QE)
-            eps(a, b) *= -16.0 * ModuleBase::PI / ucell_->omega;
+            double &epsilon = eps(a, b);
+            epsilon *= -16.0 * ModuleBase::PI / ucell_->omega;
             if (a == b)
             {
-                eps(a, b) += 1.0;
+                epsilon += 1.0;
+            }
+            if (!std::isfinite(epsilon))
+            {
+                return false;
             }
         }
     }
     response.set_dielectric(eps);
+    return true;
 }
 
 bool DFPT_Q0::compute_born(

@@ -173,7 +173,7 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
         data_.set_dpsi_efield(b, e);
     }
 
-    q0_.compute_eps(wg, data_);
+    ASSERT_TRUE(q0_.compute_eps(wg, data_));
     const ModuleBase::matrix eps = data_.get_dielectric();
 
     for (int a = 0; a < 3; ++a)
@@ -187,6 +187,19 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
             EXPECT_NEAR(eps(a, b), expect, 1.0e-12) << "a=" << a << " b=" << b;
         }
     }
+
+    const int field_z = 2;
+    std::vector<std::vector<std::vector<std::complex<double>>>> field = data_.get_dpsi_efield(field_z);
+    field[0][0].pop_back();
+    data_.set_dpsi_efield(field_z, field);
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
+
+    const double nonfinite = std::numeric_limits<double>::quiet_NaN();
+    field[0][0].push_back(nonfinite);
+    data_.set_dpsi_efield(field_z, field);
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
 }
 
 TEST_F(DFPTQ0SerialTest, BornRequiresCompleteOccupiedResponsesOnRetry)

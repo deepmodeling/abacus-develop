@@ -77,7 +77,8 @@ class DFPT_Q0
     /// consuming the converged E-field responses dpsi_efield and the bare
     /// position legs pos_resp stashed by DFPT_PW (solve_pos_resp /
     /// solve_efield_resp). Must run after both stashes are complete.
-    void compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response);
+    /// A failed contraction leaves no dielectric tensor from any attempt.
+    bool compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response);
 
     /// Require all occupied position and screened displacement responses.
     /// A failed contraction leaves no Born charges from this or a previous attempt.

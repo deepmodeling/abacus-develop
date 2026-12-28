@@ -40,7 +40,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     {
         return field;
     }
-    q0_.compute_eps(wg_, data_);
+    if (!q0_.compute_eps(wg_, data_))
+    {
+        return ResponseResult::failure("Incomplete or nonfinite dielectric response");
+    }
     return ResponseResult::success();
 }
 
