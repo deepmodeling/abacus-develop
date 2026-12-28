@@ -159,20 +159,15 @@ bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, co
     return true;
 }
 
-bool load_pos_resp(
-    const ModulePW::PW_Basis_K &wfc,
-    const ModuleBase::matrix &wg,
-    const DFPT_PW_Data &response,
-    std::vector<KMeshCoeffs> &pos)
+bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const std::vector<KMeshCoeffs> &pos)
 {
-    if (!valid_polar_gs(wfc, wg))
+    if (pos.size() != 3 || !valid_polar_gs(wfc, wg))
     {
         return false;
     }
-    for (int a = 0; a < 3; ++a)
+    for (const KMeshCoeffs &axis : pos)
     {
-        pos[a] = response.get_pos_resp(a);
-        if (!valid_leg(wfc, wg, pos[a]))
+        if (!valid_leg(wfc, wg, axis))
         {
             return false;
         }
@@ -413,16 +408,16 @@ bool DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
         return false;
     }
     const int nk = wg.nr;
-    std::vector<KMeshCoeffs> pos(3);
-    if (!load_pos_resp(*pw_wfc_, wg, response, pos))
+    const std::vector<KMeshCoeffs> &pos = response.position_legs();
+    const std::vector<KMeshCoeffs> &fields = response.field_legs();
+    if (fields.size() != 3 || !valid_position(*pw_wfc_, wg, pos))
     {
         return false;
     }
     std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
     for (int b = 0; b < 3; ++b)
     {
-        const KMeshCoeffs field = response.get_dpsi_efield(b);
-        if (!add_column(*pw_wfc_, wg, pos, field, b, chi_k))
+        if (!add_column(*pw_wfc_, wg, pos, fields[b], b, chi_k))
         {
             return false;
         }
@@ -469,21 +464,23 @@ bool DFPT_Q0::compute_born(
     const int nk = wg.nr;
     const bool basis_ok = psi.get_nbasis() >= pw_wfc_->npwk_max;
     const bool psi_ok = basis_ok && psi.get_nk() == nk && psi.get_nbands() == wg.nc;
-    std::vector<KMeshCoeffs> pos(3);
-    if (!psi_ok || !load_pos_resp(*pw_wfc_, wg, response, pos))
+    const int nat = ucell_->nat;
+    const size_t nmodes = 3 * static_cast<size_t>(nat);
+    const std::vector<KMeshCoeffs> &pos = response.position_legs();
+    const std::vector<KMeshCoeffs> &disp = response.disp_legs();
+    if (!psi_ok || disp.size() < nmodes || !valid_position(*pw_wfc_, wg, pos))
     {
         return false;
     }
     build_stars(nk);
-    const int nat = ucell_->nat;
     std::vector<ModuleBase::matrix> zacc(nat, ModuleBase::matrix(3, 3, true));
     for (int iat = 0; iat < nat; ++iat)
     {
         std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
         for (int idir = 0; idir < 3; ++idir)
         {
-            const KMeshCoeffs disp = response.get_dpsi_disp(iat, idir);
-            if (!add_column(*pw_wfc_, wg, pos, disp, idir, chi_k))
+            const size_t mode = 3 * static_cast<size_t>(iat) + idir;
+            if (!add_column(*pw_wfc_, wg, pos, disp[mode], idir, chi_k))
             {
                 return false;
             }

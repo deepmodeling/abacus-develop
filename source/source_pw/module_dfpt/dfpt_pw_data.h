@@ -250,6 +250,22 @@ class DFPT_PW_Data
     void set_dpsi_efield(int dir, const std::vector<std::vector<std::vector<std::complex<double>>>> &d);
     std::vector<std::vector<std::vector<std::complex<double>>>> get_dpsi_efield(int dir) const;
 
+    /// Borrow these rank-local columns for one polar contraction, before any
+    /// response is replaced or discarded. Position and field use [dir], and
+    /// displacement uses [3 * atom + dir]. A missing column can be empty.
+    const std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> &position_legs() const
+    {
+        return pos_resp_;
+    }
+    const std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> &field_legs() const
+    {
+        return dpsi_efield_;
+    }
+    const std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> &disp_legs() const
+    {
+        return dpsi_disp_;
+    }
+
   private:
     ModuleCell::QList *qlist_ = nullptr;
 

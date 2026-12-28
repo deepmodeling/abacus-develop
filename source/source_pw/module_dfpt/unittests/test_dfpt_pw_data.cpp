@@ -11,8 +11,10 @@
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <complex>
 #include <iostream>
 #include <streambuf>
+#include <vector>
 
 // ctor/dtor stubs for the cell/spepot link closures live in the shared
 // dfpt_test_mocks.cpp compiled into every DFPT test binary.
@@ -24,6 +26,8 @@
 
 /**
  * - Tested Functions:
+ *   - DFPT_PW_Data::position_legs() / field_legs() / disp_legs()
+ *     - borrow polar response columns, including missing entries
  *   - DFPT_PW_Data::get_nq() / get_nirr() / get_irrep_modes()
  *     - delegates to the QList irrep data
  *   - DFPT_PW_Data::set/get_dpsi, drho_r, drho_g, dv_r
@@ -266,4 +270,47 @@ TEST_F(DFPT_PW_DataTest, DftuReservationProviderUsability)
     EXPECT_TRUE(data.with_u());
 
     clear_qlist();
+}
+
+TEST(DFPTPolarData, BorrowsResponseColumnsUntilDiscarded)
+{
+    ModuleDFPT::DFPT_PW_Data response;
+    const ModuleDFPT::DFPT_PW_Data &polar = response;
+    EXPECT_TRUE(polar.position_legs().empty());
+    EXPECT_TRUE(polar.field_legs().empty());
+    EXPECT_TRUE(polar.disp_legs().empty());
+
+    const int x = 0;
+    const int y = 1;
+    const int z = 2;
+    const int atom = 1;
+    const size_t mode = 3 * atom + z;
+    const std::vector<std::vector<std::vector<std::complex<double>>>> position = {{{{1.0, 2.0}}}};
+    const std::vector<std::vector<std::vector<std::complex<double>>>> field = {{{{3.0, 4.0}}}};
+    const std::vector<std::vector<std::vector<std::complex<double>>>> displacement = {{{{5.0, 6.0}}}};
+    response.set_pos_resp(x, position);
+    response.set_dpsi_efield(y, field);
+    response.set_dpsi_disp(atom, z, displacement);
+    const std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> &pos = polar.position_legs();
+    const std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> &fields = polar.field_legs();
+    const std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> &disp = polar.disp_legs();
+    ASSERT_EQ(pos.size(), 3u);
+    ASSERT_EQ(fields.size(), 3u);
+    ASSERT_GT(disp.size(), mode);
+    EXPECT_TRUE(pos[z].empty());
+    EXPECT_TRUE(fields[x].empty());
+    EXPECT_TRUE(disp[z].empty());
+    EXPECT_EQ(pos[x], position);
+    EXPECT_EQ(fields[y], field);
+    EXPECT_EQ(disp[mode], displacement);
+    EXPECT_EQ(&pos, &polar.position_legs());
+    EXPECT_EQ(&fields, &polar.field_legs());
+    EXPECT_EQ(&disp, &polar.disp_legs());
+
+    const std::vector<std::vector<std::vector<std::complex<double>>>> snapshot = response.get_pos_resp(x);
+    response.discard_responses();
+    EXPECT_TRUE(polar.position_legs().empty());
+    EXPECT_TRUE(polar.field_legs().empty());
+    EXPECT_TRUE(polar.disp_legs().empty());
+    EXPECT_EQ(snapshot, position);
 }
