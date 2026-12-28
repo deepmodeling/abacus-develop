@@ -77,15 +77,11 @@ class DFPT_Q0
     /// consuming the converged E-field responses dpsi_efield and the bare
     /// position legs pos_resp stashed by DFPT_PW (solve_pos_resp /
     /// solve_efield_resp). Must run after both stashes are complete.
-    void compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &data);
+    void compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response);
 
-    void compute_born(
-        const psi::Psi<std::complex<double>> &psi,
-        const ModuleBase::matrix &wg,
-        const ModuleBase::matrix &eig,
-        DFPT_PW_Data &data);
-
-    void compute_q0_response(DFPT_PW_Data &data);
+    /// Require all occupied position and screened displacement responses.
+    /// A failed contraction leaves no Born charges from this or a previous attempt.
+    bool compute_born(const psi::Psi<std::complex<double>> &psi, const ModuleBase::matrix &wg, DFPT_PW_Data &response);
 
     /// position-operator matrix elements r_mat[ik][m][n].d =
     /// <u_{m,k}|r_d|u_{n,k}> (m != n), periodic gauge (velocity form);

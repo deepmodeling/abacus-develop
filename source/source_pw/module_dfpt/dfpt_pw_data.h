@@ -115,6 +115,7 @@ class DFPT_PW_Data
 
     void set_dielectric(const ModuleBase::matrix &eps);
     ModuleBase::matrix get_dielectric() const;
+    void clear_born() { born_.clear(); }
     void set_born(int atom_idx, const ModuleBase::matrix &z);
     ModuleBase::matrix get_born(int atom_idx) const;
 

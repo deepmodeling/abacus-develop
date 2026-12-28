@@ -41,7 +41,6 @@ class DFPTQ0SerialTest : public ::testing::Test
     ModuleDFPT::DFPT_Q0 q0_;
 
     const ModuleBase::Vector3<double> k_d_{0.0, 0.0, 0.0};
-    const ModuleBase::Vector3<double> gx_{0.1, 0.0, 0.0}; // 1/lat0 units
 
     void SetUp() override
     {
@@ -77,6 +76,7 @@ class DFPTQ0SerialTest : public ::testing::Test
 
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <vector>
 
 TEST_F(DFPTQ0SerialTest, BuildVkbDkMatchesFiniteDifference)
@@ -189,6 +189,79 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
     }
 }
 
+TEST_F(DFPTQ0SerialTest, BornRequiresCompleteOccupiedResponsesOnRetry)
+{
+    const int nk = 1;
+    const bool k_first = true;
+    const int nocc = 2;
+    const int npw = pw_wfc_.npwk[0];
+    const int atom = 0;
+    const int z = 2;
+    const int ik = 0;
+    const int last_occ = nocc - 1;
+    ASSERT_GT(npw, 1);
+    psi::Psi<std::complex<double>> psi(nk, nocc, npw, npw, k_first);
+    ModuleBase::matrix wg(nk, nocc);
+    std::vector<std::vector<std::vector<std::complex<double>>>> occupied(nk);
+    occupied[ik].resize(nocc);
+    for (int ib = 0; ib < nocc; ++ib)
+    {
+        wg(ik, ib) = 2.0;
+        occupied[ik][ib].assign(npw, 0.0);
+        occupied[ik][ib][ib] = 1.0;
+    }
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        data_.set_pos_resp(dir, occupied);
+        data_.set_dpsi_disp(atom, dir, occupied);
+    }
+    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
+    const ModuleBase::matrix initial = data_.get_born(atom);
+    ASSERT_EQ(initial.nr, 3);
+
+    data_.set_dpsi_disp(atom, z, {});
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+    EXPECT_EQ(data_.get_born(atom).nr, 0);
+    data_.set_dpsi_disp(atom, z, occupied);
+    data_.set_pos_resp(z, {});
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+
+    std::vector<std::vector<std::vector<std::complex<double>>>> bad_resp = occupied;
+    bad_resp[ik].pop_back();
+    data_.set_pos_resp(z, bad_resp);
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+    data_.set_pos_resp(z, occupied);
+    data_.set_dpsi_disp(atom, z, bad_resp);
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+
+    bad_resp = occupied;
+    bad_resp[ik][last_occ].clear();
+    data_.set_dpsi_disp(atom, z, bad_resp);
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+
+    bad_resp = occupied;
+    bad_resp[ik][last_occ][last_occ] = std::numeric_limits<double>::quiet_NaN();
+    data_.set_dpsi_disp(atom, z, bad_resp);
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+    EXPECT_EQ(data_.get_born(atom).nr, 0);
+
+    data_.set_dpsi_disp(atom, z, occupied);
+    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
+    const ModuleBase::matrix retried = data_.get_born(atom);
+    ASSERT_EQ(retried.nr, 3);
+    EXPECT_DOUBLE_EQ(retried(z, z), initial(z, z));
+
+    // Matching short legs must still be rejected against the actual PW basis.
+    occupied[ik][last_occ].pop_back();
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        data_.set_pos_resp(dir, occupied);
+        data_.set_dpsi_disp(atom, dir, occupied);
+    }
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+    EXPECT_EQ(data_.get_born(atom).nr, 0);
+}
+
 TEST_F(DFPTQ0SerialTest, ComputeBornTwoLevelAnalytic)
 {
     const int npwk = pw_wfc_.npwk[0];
@@ -197,19 +270,14 @@ TEST_F(DFPTQ0SerialTest, ComputeBornTwoLevelAnalytic)
     ASSERT_GE(ig0, 0);
     ASSERT_GE(igx, 0);
 
-    const double e1 = ucell_.tpiba2 * (gx_ * gx_);
-    psi::Psi<std::complex<double>> psi(1, 2, npwk, npwk, true);
-    psi.zero_out();
-    psi(0, 0, ig0) = std::sqrt(0.6);
-    psi(0, 0, igx) = std::sqrt(0.4);
-    psi(0, 1, ig0) = std::sqrt(0.2);
+    const int nk = 1;
+    const int nbands = 2;
+    const bool k_first = true;
+    psi::Psi<std::complex<double>> psi(nk, nbands, npwk, npwk, k_first);
 
     ModuleBase::matrix wg(1, 2);
     wg(0, 0) = 2.0;
     wg(0, 1) = 0.0;
-    ModuleBase::matrix eig(1, 2);
-    eig(0, 0) = 0.4 * e1;
-    eig(0, 1) = e1;
 
     // sentinel dpsi in the q = 0 slot: compute_born never touches the dpsi
     // slots, the sentinel must survive verbatim
@@ -248,7 +316,7 @@ TEST_F(DFPTQ0SerialTest, ComputeBornTwoLevelAnalytic)
         data_.set_pos_resp(a, y);
     }
 
-    q0_.compute_born(psi, wg, eig, data_);
+    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
     const ModuleBase::matrix zstar = data_.get_born(0);
 
     const double zion = ucell_.atoms[0].ncpp.zv;

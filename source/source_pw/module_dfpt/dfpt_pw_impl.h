@@ -133,7 +133,7 @@ class DFPT_PW::Impl
     std::vector<ModeOpImage> orbit_ops_;
     std::vector<int> orbit_ixyz2ipw_;
     bool orbit_ready_ = false;
-    void run_q0_post(int q_idx);
+    ResponseResult run_q0_post(int q_idx);
 
     /// Project the q=0 response tensors (epsilon_inf, Born charges) onto
     /// the crystal point-group form after compute_born and before the ASR

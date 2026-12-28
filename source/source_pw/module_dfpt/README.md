@@ -78,6 +78,13 @@ independent phases and unitary rotations inside equally occupied degenerate
 subspaces therefore cancel. Averaging individual response wavefunctions from
 different k points would require an additional band-gauge transformation.
 
+When polar response is enabled, the Born contraction requires all three
+position responses and every Cartesian displacement for each occupied
+band at each k point. Their lengths must match the local plane-wave count.
+Missing responses or nonfinite charges fail the run before tensor
+symmetrization, matrix assembly and LO–TO output. A retry discards any
+previous Born tensor before computing the new charges.
+
 After electronic and ionic matrix assembly, `reconstruct_gamma_matrix`
 completes the weighted Gamma matrix as
 

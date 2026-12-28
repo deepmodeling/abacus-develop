@@ -109,47 +109,86 @@ bool make_atom_map(
 /// [ik][v][ig] wave-function / response coefficients over the k mesh
 typedef std::vector<std::vector<std::vector<std::complex<double>>>> KMeshCoeffs;
 
-/// wg-weighted partial chi_k[ik](a, b) = sum_occ Re<Y^a|dpsi^E,b> at
-/// every stored k (QE dielec.f90: eps -= 4*(4pi/Omega)*wk*Re<dvpsi|dpsi>)
-void accumulate_chi_eps(
-    const ModuleBase::matrix &wg,
-    const std::vector<KMeshCoeffs> &yr,
-    const std::vector<KMeshCoeffs> &de,
-    int nk,
-    std::vector<ModuleBase::matrix> &chi_k)
+bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const KMeshCoeffs &leg)
 {
-    const int nbands = wg.nc;
-    for (int ik = 0; ik < nk; ++ik)
+    const bool k_count_ok = wfc.nks == wg.nr && static_cast<int>(leg.size()) == wg.nr;
+    if (!k_count_ok || !wfc.npwk || !wg.c || wg.nr <= 0 || wg.nc <= 0)
     {
-        for (int v = 0; v < nbands; ++v)
+        return false;
+    }
+    for (int ik = 0; ik < wg.nr; ++ik)
+    {
+        if (wfc.npwk[ik] <= 0 || wfc.npwk[ik] > wfc.npwk_max || static_cast<int>(leg[ik].size()) != wg.nc)
         {
-            if (!dfpt_band_occupied(wg, ik, v))
+            return false;
+        }
+        for (int ib = 0; ib < wg.nc; ++ib)
+        {
+            const int npw_k = static_cast<int>(leg[ik][ib].size());
+            const double weight = wg(ik, ib);
+            const bool occupied = dfpt_band_occupied(wg, ik, ib);
+            if (!std::isfinite(weight) || (occupied && npw_k != wfc.npwk[ik]))
             {
-                continue; // empty
-            }
-            for (int a = 0; a < 3; ++a)
-            {
-                const int npw = static_cast<int>(yr[a][ik][v].size());
-                if (npw <= 0)
-                {
-                    continue;
-                }
-                for (int b = 0; b < 3; ++b)
-                {
-                    if (static_cast<int>(de[b][ik][v].size()) != npw)
-                    {
-                        continue;
-                    }
-                    std::complex<double> dot(0.0, 0.0);
-                    for (int ig = 0; ig < npw; ++ig)
-                    {
-                        dot += std::conj(yr[a][ik][v][ig]) * de[b][ik][v][ig];
-                    }
-                    chi_k[ik](a, b) += wg(ik, v) * dot.real();
-                }
+                return false;
             }
         }
     }
+    return true;
+}
+
+bool load_pos_resp(
+    const ModulePW::PW_Basis_K &wfc,
+    const ModuleBase::matrix &wg,
+    const DFPT_PW_Data &response,
+    std::vector<KMeshCoeffs> &pos)
+{
+    for (int a = 0; a < 3; ++a)
+    {
+        pos[a] = response.get_pos_resp(a);
+        if (!valid_leg(wfc, wg, pos[a]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// One local Cartesian column, for either a field or an atomic displacement.
+/// Taking the real part makes the order of the two legs immaterial.
+bool add_column(
+    const ModulePW::PW_Basis_K &wfc,
+    const ModuleBase::matrix &wg,
+    const std::vector<KMeshCoeffs> &pos,
+    const KMeshCoeffs &dpsi,
+    int idir,
+    std::vector<ModuleBase::matrix> &chi_k)
+{
+    if (!valid_leg(wfc, wg, dpsi))
+    {
+        return false;
+    }
+    for (int ik = 0; ik < wg.nr; ++ik)
+    {
+        const int npw_k = wfc.npwk[ik];
+        for (int ib = 0; ib < wg.nc; ++ib)
+        {
+            if (!dfpt_band_occupied(wg, ik, ib))
+            {
+                continue;
+            }
+            for (int a = 0; a < 3; ++a)
+            {
+                const std::vector<std::complex<double>> &pos_g = pos[a][ik][ib];
+                std::complex<double> overlap(0.0, 0.0);
+                for (int ig = 0; ig < npw_k; ++ig)
+                {
+                    overlap += std::conj(pos_g[ig]) * dpsi[ik][ib][ig];
+                }
+                chi_k[ik](a, idir) += wg(ik, ib) * overlap.real();
+            }
+        }
+    }
+    return true;
 }
 
 /// star average of the partial tensors: eps += (1/n_star) R chi(k) R^T
@@ -171,49 +210,6 @@ void star_average_eps(
                 {
                     eps(a, b) += inv_nstar * rot[3 * a + b];
                 }
-            }
-        }
-    }
-}
-
-/// wg-weighted partial chi_k[ik](a, idir) of one atom displacement
-/// direction, paired with the position legs Y^a of the q = 0 mesh
-void accumulate_disp_chi(
-    const ModuleBase::matrix &wg,
-    const std::vector<KMeshCoeffs> &yr,
-    const KMeshCoeffs &disp,
-    int idir,
-    int nbasis,
-    std::vector<ModuleBase::matrix> &chi_k)
-{
-    const int nk = static_cast<int>(disp.size());
-    const int nbands = wg.nc;
-    for (int ik = 0; ik < nk; ++ik)
-    {
-        for (int v = 0; v < nbands; ++v)
-        {
-            if (!dfpt_band_occupied(wg, ik, v))
-            {
-                continue; // empty
-            }
-            const int npw = static_cast<int>(disp[ik][v].size());
-            if (npw <= 0 || npw > nbasis)
-            {
-                continue; // unsolved slot or inconsistent basis
-            }
-            // <dpsi^kappa_idir(scf)|Y^a_v> per field direction
-            for (int a = 0; a < 3; ++a)
-            {
-                if (static_cast<int>(yr[a][ik][v].size()) != npw)
-                {
-                    continue;
-                }
-                std::complex<double> dot(0.0, 0.0);
-                for (int ig = 0; ig < npw; ++ig)
-                {
-                    dot += std::conj(disp[ik][v][ig]) * yr[a][ik][v][ig];
-                }
-                chi_k[ik](a, idir) += wg(ik, v) * dot.real();
             }
         }
     }
@@ -248,29 +244,31 @@ void credit_star_born(
     }
 }
 
-/// assemble Z*_iat = -2 Zacc + Z_ion on the diagonal and stash per atom
-void set_born_charges(const UnitCell &ucell, const std::vector<ModuleBase::matrix> &zacc, DFPT_PW_Data &data)
+/// Finish all tensors before publishing any atom, including the ionic diagonal.
+bool store_born(const UnitCell &ucell, std::vector<ModuleBase::matrix> &zstar, DFPT_PW_Data &response)
 {
-    const int nat = ucell.nat;
-    for (int iat = 0; iat < nat; ++iat)
+    for (int iat = 0; iat < ucell.nat; ++iat)
     {
-        ModuleBase::matrix zstar(3, 3, true);
+        const int it = ucell.iat2it[iat];
+        const double zion = ucell.atoms[it].ncpp.zv;
         for (int a = 0; a < 3; ++a)
         {
             for (int d = 0; d < 3; ++d)
             {
-                zstar(a, d) = -2.0 * zacc[iat](a, d);
+                double &charge = zstar[iat](a, d);
+                charge = -2.0 * charge + (a == d ? zion : 0.0);
+                if (!std::isfinite(charge))
+                {
+                    return false;
+                }
             }
         }
-        // ionic rigid-ion charge on the diagonal (a == b directions)
-        const int it = ucell.iat2it[iat];
-        const double zion = ucell.atoms[it].ncpp.zv;
-        for (int d = 0; d < 3; ++d)
-        {
-            zstar(d, d) += zion;
-        }
-        data.set_born(iat, zstar);
     }
+    for (int iat = 0; iat < ucell.nat; ++iat)
+    {
+        response.set_born(iat, zstar[iat]);
+    }
+    return true;
 }
 
 } // namespace
@@ -378,35 +376,30 @@ void DFPT_Q0::rotate_tensor(const ModuleBase::Matrix3 &r, const ModuleBase::matr
     ModuleBase::timer::end("DFPT_Q0", "rotate_tensor");
 }
 
-void DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &data)
+void DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 {
     ModuleBase::TITLE("DFPT_Q0", "compute_eps");
-    ModuleBase::timer::start("DFPT_Q0", "compute_eps");
-    if (ucell_ == nullptr)
+    ModuleBase::timer::Scope timer("DFPT_Q0", "compute_eps");
+    if (!ucell_ || !pw_wfc_)
     {
-        ModuleBase::timer::end("DFPT_Q0", "compute_eps");
         return;
     }
     const int nk = wg.nr;
-
-    // bare position legs Y^a and converged E-field responses dpsi^E,b of
-    // the q = 0 mesh (DFPT_PW::solve_pos_resp / solve_efield_resp)
-    std::vector<KMeshCoeffs> yr(3);
-    std::vector<KMeshCoeffs> de(3);
-    for (int a = 0; a < 3; ++a)
+    std::vector<KMeshCoeffs> pos(3);
+    if (!load_pos_resp(*pw_wfc_, wg, response, pos))
     {
-        yr[a] = data.get_pos_resp(a);
-        de[a] = data.get_dpsi_efield(a);
-        if (static_cast<int>(yr[a].size()) != nk || static_cast<int>(de[a].size()) != nk)
+        return;
+    }
+    std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
+    for (int b = 0; b < 3; ++b)
+    {
+        const KMeshCoeffs field = response.get_dpsi_efield(b);
+        if (!add_column(*pw_wfc_, wg, pos, field, b, chi_k))
         {
-            ModuleBase::timer::end("DFPT_Q0", "compute_eps");
-            return; // responses not solved: nothing to accumulate
+            return;
         }
     }
-
     build_stars(nk);
-    std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
-    accumulate_chi_eps(wg, yr, de, nk, chi_k);
     ModuleBase::matrix eps(3, 3, true);
     // wg carries the full k weight (star size included) times the spin
     // factor 2, so the star-averaged partials sum to the complete
@@ -426,79 +419,45 @@ void DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &data)
             }
         }
     }
-    data.set_dielectric(eps);
-    ModuleBase::timer::end("DFPT_Q0", "compute_eps");
+    response.set_dielectric(eps);
 }
 
-void DFPT_Q0::compute_born(
-    const psi::Psi<std::complex<double>> &psi,
-    const ModuleBase::matrix &wg,
-    const ModuleBase::matrix &eig,
-    DFPT_PW_Data &data)
+bool DFPT_Q0::compute_born(
+    const psi::Psi<std::complex<double>> &psi, const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 {
     ModuleBase::TITLE("DFPT_Q0", "compute_born");
-    ModuleBase::timer::start("DFPT_Q0", "compute_born");
-    if (ucell_ == nullptr)
+    ModuleBase::timer::Scope timer("DFPT_Q0", "compute_born");
+    response.clear_born();
+    if (!ucell_ || !pw_wfc_ || ucell_->nat <= 0)
     {
-        ModuleBase::timer::end("DFPT_Q0", "compute_born");
-        return;
+        return false;
     }
-    const int nk = psi.get_nk();
-    const int nbasis = psi.get_nbasis();
-    (void)eig;
-
-    // solved position legs Y^a_{k,v} = P_c x_a|psi_v> of the q = 0 mesh
-    // (DFPT_PW::solve_pos_resp stashes them per direction)
-    std::vector<KMeshCoeffs> yr(3);
-    for (int a = 0; a < 3; ++a)
+    const int nk = wg.nr;
+    const bool basis_ok = psi.get_nbasis() >= pw_wfc_->npwk_max;
+    const bool psi_ok = basis_ok && psi.get_nk() == nk && psi.get_nbands() == wg.nc;
+    std::vector<KMeshCoeffs> pos(3);
+    if (!psi_ok || !load_pos_resp(*pw_wfc_, wg, response, pos))
     {
-        yr[a] = data.get_pos_resp(a);
-        if (static_cast<int>(yr[a].size()) != nk)
-        {
-            ModuleBase::timer::end("DFPT_Q0", "compute_born");
-            return; // position responses not solved: nothing to accumulate
-        }
+        return false;
     }
-
     build_stars(nk);
-    // star-rotated electronic partials, credited to the image atom under
-    // each star member: zacc[kappa](a, idir)
     const int nat = ucell_->nat;
     std::vector<ModuleBase::matrix> zacc(nat, ModuleBase::matrix(3, 3, true));
-
     for (int iat = 0; iat < nat; ++iat)
     {
-        // wg-weighted partial chi_k[ik](a, idir) of THIS atom at every k
         std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
         for (int idir = 0; idir < 3; ++idir)
         {
-            // converged screened displacement response dpsi(scf)/du of this
-            // mode, stashed by solve_displacement before compute_born runs
-            const KMeshCoeffs disp = data.get_dpsi_disp(iat, idir);
-            if (static_cast<int>(disp.size()) != nk)
+            const KMeshCoeffs disp = response.get_dpsi_disp(iat, idir);
+            if (!add_column(*pw_wfc_, wg, pos, disp, idir, chi_k))
             {
-                continue;
+                return false;
             }
-            accumulate_disp_chi(wg, yr, disp, idir, nbasis, chi_k);
         }
         credit_star_born(stars_, chi_k, iat, zacc);
     }
 
-    set_born_charges(*ucell_, zacc, data);
-    ModuleBase::timer::end("DFPT_Q0", "compute_born");
-}
-
-void DFPT_Q0::compute_q0_response(DFPT_PW_Data &data)
-{
-    ModuleBase::TITLE("DFPT_Q0", "compute_q0_response");
-    ModuleBase::timer::start("DFPT_Q0", "compute_q0_response");
-    // DFT+U reservation (U0): V_U is nonlocal (onsite projector), so the
-    // position operator does NOT commute with the DFT+U potential. The
-    // [r, V_U] commutator term must be handled separately in addition to
-    // the occupation-matrix response (docc) when u_active() runs; this is
-    // the hardest DFT+U piece and is deferred with the Plus_U wiring.
-    (void)data;
-    ModuleBase::timer::end("DFPT_Q0", "compute_q0_response");
+    return store_born(*ucell_, zacc, response);
 }
 
 } // namespace ModuleDFPT
