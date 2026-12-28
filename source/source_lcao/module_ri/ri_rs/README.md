@@ -20,14 +20,22 @@ A dense real Gamma calculation with screened exchange can use
 ```text
 symmetry -1
 exx_real_number 1
-exx_rirs alpha=6,compact=1,grid=60x974:0:1e-12:becke2:equal:tail=3.8
+exx_rirs alpha=6
 ```
 
-These values illustrate a grid. Converge the radial, angular and interpolation
-resolutions for the system being studied. The interpolation count per orbital
-(`alpha`) must be a positive integer. `grid` selects the atom-centred radial
-and Lebedev rules, weight cutoff and partition. The screened tail and the
-interpolation centres move with the geometry.
+Without an explicit `grid=`, RI-RS uses `48x974:0:1e-12:pruned:becke2:equal`;
+explicit `grid=` rules keep their own modifiers. Screened exchange always uses
+an extended short-range potential table (default `tail=4.4`) matched to the
+reciprocal metric, and automatically splits weak screening (`omega < 0.45`) at
+`gamma=0.45` inverse bohr unless `gamma`, `:tail`, `:smooth`, or `linear` is
+explicitly specified. For large real Gamma screened cells where a single dense
+Gram matrix exceeds 1 GiB, bare `exx_rirs alpha=6` automatically selects
+unclustered local domains (`linear=atom`); pass `linear=0` to keep the dense
+fit. Converge the radial, angular and interpolation resolutions for the system
+being studied. The interpolation count per orbital (`alpha`) must be a positive
+integer. `grid` selects the atom-centred radial and Lebedev rules, weight cutoff
+and partition. The screened tail and the interpolation centres move with the
+geometry.
 
 | Setting | Meaning |
 | --- | --- |
@@ -258,8 +266,11 @@ eigenvalues in Ry, occupation weights and all projected coefficients.
 
 ## Verification
 
-With `BUILD_TESTING=ON`, build `rirs_host` for input, mesh, quadrature,
-orbital and metric tests. CUDA builds also provide `rirs_gpu`. Run the GPU
+With `BUILD_TESTING=ON`, build `MODULE_RI_rirs_host` for input, mesh,
+quadrature, orbital and metric tests (matched by `ctest -R MODULE_RI`). CUDA
+builds also provide `rirs_gpu` and `rirs_gpu_mpi`, plus the `08_RI_rirs`
+integration test (`tests/08_RI/scf_hse_rirs`, which validates `--check-input`
+rejection on CPU builds and runs a full HSE SCF on CUDA builds). Run the GPU
 tests with one MPI process and with four processes on four GPUs. The tests
 exercise coupled local PCG, distributed fits and adjoints, real and complex
 transfers and boundary cases. Check the installed parameter description

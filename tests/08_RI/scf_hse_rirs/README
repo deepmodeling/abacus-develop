@@ -1,0 +1,2 @@
+HSE water with the CPU eigensolver and default real Gamma RI-RS exchange.
+The numerical fit requires CUDA. CPU-only builds must reject the request.

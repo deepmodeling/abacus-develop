@@ -6,7 +6,7 @@ addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
 if(ENABLE_LCAO)
   list(TRANSFORM rirs_host_sources PREPEND "../")
   addtest(
-    TARGET rirs_host
+    TARGET MODULE_RI_rirs_host
     LIBS base parameter device psi container
     SOURCES ${rirs_host_sources}
             ../../../source_basis/module_nao/real_gaunt_table.cpp

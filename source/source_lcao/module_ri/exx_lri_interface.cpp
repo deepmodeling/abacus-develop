@@ -133,10 +133,11 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
             if (!GlobalV::MY_RANK)
             {
                 const char* mode = ri_rs->bloch ? "Bloch" : (ri_rs->linear ? "local" : "Gamma");
-                GlobalV::ofs_running << " RI-RS " << mode << ", alpha " << ri_rs_config->alpha
-                                     << ", gamma " << ri_rs_config->gamma
+                const rirs::RirsConfig& fit = ri_rs->config;
+                GlobalV::ofs_running << " RI-RS " << mode << ", alpha " << fit.alpha << ", gamma " << fit.gamma
+                                     << ", tail " << fit.grid.tail << ", grid " << fit.grid.nr << "x" << fit.grid.na
                                      << ". For HSE gaps and empty bands use out_dmr 1, then NSCF with init_chg dmr.\n";
-                if (ri_rs->linear && ri_rs_config->linear.cluster)
+                if (ri_rs->linear && fit.linear.cluster)
                 {
                     const rirs::LinearLayout& layout = ri_rs->linear->layout;
                     const char* method = layout.clustered ? "spatial RCB" : "atom (no repeated grouping)";
@@ -149,11 +150,7 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
             ModuleBase::WARNING_QUIT("RI-RS", error.what());
         }
     }
-    else
-    {
-        ri_rs.reset();
-        ri_rs_config.reset();
-    }
+    else { ri_rs.reset(); ri_rs_config.reset(); }
     if (!ri_rs)
 #endif
         this->exx_ptr->cal_exx_ions(ucell, input, write_cv);

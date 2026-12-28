@@ -8,22 +8,26 @@ namespace rirs
 {
 enum class Partition { legacy, ssf, becke2, becke3 };
 
+/// Real-space support in screening lengths, including the final smooth taper.
+constexpr double screened_tail = 4.4;
+constexpr double taper_length = 0.4;
+
 // Parse one independent quadrature specification. The caller owns the
 // resulting rule for all real and reciprocal passes of a calculation.
 struct GridPlan
 {
     enum Mapping { cosine, quadratic, m4, mk };
-    int nr = 256;
-    int na = 3470;
+    int nr = 48;
+    int na = 974;
     int map = cosine;
-    double cut = 0.;
-    bool pruned = false;
+    double cut = 1.e-12;
+    bool pruned = true;
     bool smooth_aux = false;
     double tail = 0.;
     double radial_scale = 1.;
     double band_scale = 1.;
-    double bragg_fraction = 1.;
-    Partition partition = Partition::legacy;
+    double bragg_fraction = 0.;
+    Partition partition = Partition::becke2;
 
     GridPlan() = default;
     explicit GridPlan(const char* spec);
@@ -51,8 +55,10 @@ struct RirsConfig
 {
     explicit RirsConfig(const std::string& options);
     void validate(bool real_gamma, double omega) const;
+    /// Resolve geometry-dependent choices without mutating the parsed INPUT.
+    RirsConfig resolved(bool real_gamma, double omega, int orbitals) const;
 
-    GridPlan grid{nullptr};
+    GridPlan grid;
     LinearConfig linear{nullptr};
     int alpha = 0;
     bool atomic_grid = false; ///< Optimize one interpolation template per species.
@@ -63,6 +69,9 @@ struct RirsConfig
     bool ks_release = false;
     bool q_reuse = true;
     std::string q_group_size = "auto";
+
+  private:
+    bool linear_specified = false;
 };
 
 CoulombParam short_range_terms(double gamma);

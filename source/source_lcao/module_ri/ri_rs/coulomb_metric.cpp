@@ -168,27 +168,23 @@ void GammaProjector::describe(Row& columns, const Point& center, int atom, int t
     columns.insert(columns.end(), {center.x, center.y, center.z, angle, index, owner});
 }
 
+CoulombWave RangeSplit::metric(double q2) const
+{
+    if (omega > 0.) return short_range(q2, omega);
+    if (!q2) return {zero.value, 0.};
+    const double kernel = 4 * M_PI / q2;
+    return {kernel, -kernel / q2};
+}
+
 // Pack G, screened amplitudes and optionally the three Cartesian
 // derivatives. G.R stays invariant at fixed fractional coordinates.
 void GammaProjector::operator()(double* out, size_t k) const
 {
     const double q2 = waves.vectors[k].norm2();
     const double multiplicity = half && q2 ? 2. : 1.;
-    double kernel = split.zero.value;
-    double logk = 0.;
-    if (split.omega>0.)
-    {
-        const CoulombWave screened = short_range(q2,split.omega);
-        kernel = screened.value;
-        logk = screened.slope/kernel;
-    }
-    else if (q2)
-    {
-        kernel = 4*M_PI/q2;
-        logk = -1./q2;
-    }
-    const double scale = std::sqrt(multiplicity*kernel/volume);
-    const double slope = scale*logk;
+    const CoulombWave kernel = split.metric(q2);
+    const double scale = std::sqrt(multiplicity * kernel.value / volume);
+    const double slope = scale * (kernel.slope / kernel.value);
     amplitudes(out,k,scale,slope);
 }
 

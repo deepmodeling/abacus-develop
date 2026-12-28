@@ -197,6 +197,15 @@ class TransferMetrics
     }
 };
 
+/// A transfer is a squared norm. Zero is valid for an empty spin channel.
+inline void check_transfer_energy(double norm, double bound, int q)
+{
+    if (!std::isfinite(norm) || !std::isfinite(bound) || norm < 0. || norm > bound)
+        throw std::runtime_error("RI-RS invalid Bloch pair norm at q=" + std::to_string(q)
+                                 + " (norm=" + std::to_string(norm) + ", bound=" + std::to_string(bound)
+                                 + "). Check the Coulomb tail and integration grid.");
+}
+
 // The parent domain assembles spin densities and final observables. Each
 // q group owns its own sample slab and uses its communicator for the fit.
 struct TransferFit
@@ -274,6 +283,27 @@ struct TransferFit
     static constexpr size_t metric_bytes = size_t(64) << 20;
     TransferMetrics<double> real_metrics{metric_bytes};
     TransferMetrics<Complex> complex_metrics{metric_bytes};
+    std::map<int, double> norm_bounds;
+
+    // For each G, completeness bounds the sum of squared plane-wave
+    // overlaps per occupied state by one. Use the full AO dimension as
+    // a conservative upper bound on the number of states per spin.
+    double norm_bound(const BlochSamples& samples, int q, double volume)
+    {
+        const std::map<int, double>::const_iterator stored = norm_bounds.find(q);
+        if (stored != norm_bounds.end()) return stored->second;
+        const Point& shift = samples.mesh.transfers[q];
+        const GammaWaves waves = radial.sphere.enumerate(samples.g.lattice, shift, false);
+        double sum = 0.;
+        for (const Point& wave : waves.vectors)
+        {
+            const double q2 = wave.norm2();
+            sum += radial.split.metric(q2).value;
+        }
+        const double bound = samples.m * sum / volume;
+        norm_bounds.emplace(q, bound);
+        return bound;
+    }
 
     static size_t available_bytes()
     {
@@ -323,6 +353,8 @@ struct TransferFit
         });
         std::vector<T>* response = forces ? &adjoint : nullptr;
         const double value = distributed::solve_transfer(grid, n, p, scale, rows, packed, response);
+        const double bound = norm_bound(samples, q, cell.omega);
+        check_transfer_energy(value, bound, q);
         if (forces)
         {
             const Row grad = shifted_metric(cv, cell, grid, shift, radial, &adjoint, strain, scratch);

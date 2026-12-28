@@ -240,7 +240,7 @@ TEST(Partition, DeviceRuleExcludesBlochAndAdjustedRadii)
     const GridPlan equal("60x974:becke2:equal");
     const GridPlan adjusted("60x974:becke2:half");
     const GridPlan ssf("60x974:ssf:equal");
-    const GridPlan legacy(nullptr);
+    const GridPlan legacy("60x974");
     EXPECT_TRUE(device_partition(equal, false));
     EXPECT_FALSE(device_partition(equal, true));
     EXPECT_FALSE(device_partition(adjusted, false));

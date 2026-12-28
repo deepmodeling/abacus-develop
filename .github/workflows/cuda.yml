@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   test:
-    name: abacus_basic_gpu [build+test, GNU, MPI, OpenMP, CUDA]
+    name: abacus_std_gpu [build+test, GNU, MPI, OpenMP, CUDA]
     runs-on: gpu
     if: github.repository_owner == 'deepmodeling'
     container:
@@ -89,7 +89,7 @@ jobs:
           echo "Detected CUDA architectures: ${architectures}"
           rm -rf build
           cmake -B build -G Ninja -DUSE_CUDA=ON -DENABLE_LIBXC=ON -DBUILD_TESTING=ON -DENABLE_FLOAT_FFTW=ON \
-            -DENABLE_GOOGLEBENCH=OFF \
+            -DENABLE_GOOGLEBENCH=OFF -DENABLE_LIBRI=ON \
             -DCMAKE_CUDA_ARCHITECTURES="${architectures}"
           cmake --build build -j "$(nproc)"
           cmake --install build
@@ -110,6 +110,16 @@ jobs:
         with:
           path: ${{ env.CCACHE_DIR }}
           key: abacus-cuda-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.fingerprint }}-${{ github.sha }}
+
+      - name: RI-RS CUDA and HSE integration tests
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          ctest --test-dir build -V --no-tests=error --timeout 1700 -R '^(rirs_gpu|08_RI_rirs)$'
+          if [ "$(nvidia-smi -L | wc -l)" -ge 4 ]; then
+            ctest --test-dir build -V --no-tests=error --timeout 1700 -R '^rirs_gpu_mpi$'
+          fi
 
       - name: Module_LCAO CUDA Unittests
         env:

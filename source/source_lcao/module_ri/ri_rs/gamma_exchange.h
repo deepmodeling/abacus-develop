@@ -47,17 +47,19 @@ struct Kernel
     Basis extended;
     double tail_width=0.;
 
-    template<class CV>
-    const Basis& screened(const CV& cv) const
+    /// The finite LRI potential is inconsistent with the full reciprocal metric.
+    const Basis& screened() const
     {
-        return extended.empty() ? cv.raw_basis(true) : extended;
+        if (extended.empty()) throw std::logic_error("RI-RS requires an extended screened potential");
+        return extended;
     }
-
     // Own the extended tables for both integration passes and the ionic
     // adjoint. The LRI metric, image bounds and global input stay unchanged.
     void extend(const Basis& bare, const CoulombParam& settings, double omega, double lengths)
     {
-        tail_width=.4/omega;
+        if (!(omega > 0.) || !(lengths > taper_length))
+            throw std::invalid_argument("RI-RS requires nonzero screening and a matched Coulomb tail");
+        tail_width = config.grid.smooth_aux ? 0. : taper_length / omega;
         extended.resize(bare.size());
         for (size_t t=0;t<bare.size();++t)
         {
@@ -65,9 +67,7 @@ struct Kernel
             for (size_t l=0;l<bare[t].size();++l)
                 for (const Numerical_Orbital_Lm& f:bare[t][l])
                 {
-                    const int nr=f.getNr();
-                    const double dr=f.get_rab().back();
-                    const double ratio=screened_mesh_ratio(nr,dr,omega,lengths);
+                    const double ratio=screened_mesh_ratio(f.getNr(),f.get_rab().back(),omega,lengths);
                     extended[t][l].push_back(Conv_Coulomb_Pot_K::cal_orbs_ccp(f,settings,ratio));
                 }
         }
@@ -87,7 +87,7 @@ struct Kernel
         return distributed::fit_layout(rank,ranks,n,metric_width);
     }
     std::vector<int> rows;
-    const RirsConfig& config;
+    const RirsConfig config;
     Kernel(bool strain_in, const UnitCell& lattice, const RirsConfig& options)
         : reference(options.atomic_grid), config(options), strain(strain_in), cell(&lattice) {}
 
@@ -122,7 +122,7 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     const int nat=cell.nat;
     require_atoms(nat);
     const int alpha = k.config.alpha;
-    const Orbitals& auxiliary=k.screened(cv);
+    const Orbitals& auxiliary=k.screened();
     const Geometry g(cell,cv,basis,auxiliary,k.tail_width);
     const int m=g.ao.back();
     const int n=dimension(size_t(alpha)*m);
@@ -459,7 +459,7 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     }
     else
     {
-        const Basis& auxiliary = k.screened(cv);
+        const Basis& auxiliary = k.screened();
         const Geometry g(cell, cv, basis, auxiliary, k.tail_width);
         GPU gpu;
         for (const Row& d : k.densities)

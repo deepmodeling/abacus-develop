@@ -245,7 +245,7 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
     const BlochExchange* bloch = kernel.bloch.get();
     const int p = bloch ? bloch->g.aux.back() : kernel.metric_width;
     int n = bloch ? bloch->points.size() : kernel.points.size();
-    const Kernel::Basis& aux = kernel.screened(cv);
+    const Kernel::Basis& aux = kernel.screened();
     const UnitCell& cell = *kernel.cell;
     const Geometry g(cell, cv, basis, aux, kernel.tail_width);
     std::vector<Block> op(mesh.count);

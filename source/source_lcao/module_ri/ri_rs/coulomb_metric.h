@@ -85,6 +85,8 @@ struct RangeSplit
     double gamma = 0.;
     double omega = 0.;
     CoulombZero zero;
+    /// Physical Fourier kernel and derivative with respect to squared momentum.
+    CoulombWave metric(double q2) const;
     CoulombWave complement(double q2) const;
 };
 

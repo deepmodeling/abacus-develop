@@ -318,55 +318,48 @@ occupied_density(const BlochExchange* ex,const UnitCell& cell,const K_Vectors& k
 template<class CV,class Basis,class Input,class Settings>
 std::shared_ptr<Kernel> prepare_kernel(CV& cv,const UnitCell& cell,const Basis& basis,int lp,double cutoff,
                                       MPI_Comm comm,const K_Vectors& kv,const Settings& settings,const Input& input,
-                                      bool real,std::shared_ptr<Kernel>& previous,const RirsConfig& config)
+                                      bool real,std::shared_ptr<Kernel>& previous,const RirsConfig& options)
 {
+    if (settings.size() != 1) throw std::invalid_argument("RI-RS requires one Coulomb kernel");
+    const CoulombParam& terms = settings.begin()->second.second;
+    const bool fock = terms.count(Conv_Coulomb_Pot_K::Coulomb_Type::Fock);
+    if (fock && (terms.size() != 1 || terms.begin()->second.size() != 1 || terms.begin()->second.front().count("Rcut")))
+        throw std::invalid_argument("RI-RS requires one untruncated Fock kernel");
+    const double omega = fock ? 0. : screening(settings);
+    const bool real_gamma = use_gamma(kv, real);
+    int orbitals = 0;
+    for (int t = 0; t < cell.ntype; ++t) orbitals += cell.atoms[t].na * cell.atoms[t].nw;
+    const RirsConfig config = options.resolved(real_gamma, omega, orbitals);
     std::shared_ptr<Kernel> kernel=std::make_shared<Kernel>(input.cal_stress,cell,config);
     kernel->keep_density = input.cal_force || input.cal_stress;
     if (previous && previous->cell==&cell) kernel->reference=std::move(previous->reference);
     previous.reset();
     RangeSplit& split=kernel->radial.split;
-    const CoulombParam& terms=settings.begin()->second.second;
-    split.omega=terms.count(Conv_Coulomb_Pot_K::Coulomb_Type::Fock) ? 0. : screening(settings);
-    const bool real_gamma = use_gamma(kv, real);
-    config.validate(real_gamma, split.omega);
+    split.omega = omega;
     split.gamma = config.gamma;
     split.split_gmax = config.split_gmax;
-    const GridPlan& plan = config.grid;
-    if (config.linear.enabled)
+    // The same extended short-range table is used for B, its adjoint and forces.
+    const double screen = split.gamma ? split.gamma : omega;
+    const CoulombParam screened = short_range_terms(screen);
+    const Basis& bare = cv.raw_basis(false);
+    kernel->extend(bare, screened, screen, config.grid.tail);
+    if (fock)
     {
-        const Basis& bare = cv.raw_basis(false);
-        const CoulombParam screened = short_range_terms(split.omega);
-        kernel->extend(bare, screened, split.omega, config.linear.tail);
-    }
-    else if (split.gamma)
-    {
-        const double lengths=plan.tail ? plan.tail : 4.4;
-        const CoulombParam short_terms=short_range_terms(split.gamma);
-        const Basis& bare=cv.raw_basis(false);
-        kernel->extend(bare,short_terms,split.gamma,lengths);
-        if (!split.omega)
-        {
-            const CellIndex period=exchange_period(kv);
-            const ModuleBase::Matrix3 repeat(period[0],0,0,0,period[1],0,0,0,period[2]);
-            const ModuleBase::Matrix3 supercell=cell.lat0*repeat*cell.latvec;
-            split.zero.evaluate(supercell);
-            if (!(split.zero.value>0.))
-                throw std::invalid_argument("BvK cell has nonpositive Madelung mode for RI-RS whitening");
-        }
-    }
-    else if (plan.tail>0.)
-    {
-        const Basis& bare=cv.raw_basis(false);
-        kernel->extend(bare,terms,split.omega,plan.tail);
+        const CellIndex period=exchange_period(kv);
+        const ModuleBase::Matrix3 repeat(period[0],0,0,0,period[1],0,0,0,period[2]);
+        const ModuleBase::Matrix3 supercell=cell.lat0*repeat*cell.latvec;
+        split.zero.evaluate(supercell);
+        if (!(split.zero.value>0.))
+            throw std::invalid_argument("BvK cell has nonpositive Madelung mode for RI-RS whitening");
     }
     if (real_gamma)
         prepare(cv,cell,basis,lp,cutoff,comm,*kernel);
     else
     {
         const Mesh mesh=exchange_mesh(kv,input,real);
-        const Basis& auxiliary=kernel->screened(cv);
+        const Basis& auxiliary=kernel->screened();
         kernel->bloch=std::make_shared<BlochExchange>(cv,cell,basis,lp,cutoff,comm,mesh,split,
-                                                       real,input,kernel->reference,auxiliary,kernel->tail_width,config);
+                                                       real,input,kernel->reference,auxiliary,kernel->tail_width,kernel->config);
     }
     return kernel;
 }

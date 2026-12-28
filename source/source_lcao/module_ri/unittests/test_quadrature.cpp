@@ -9,12 +9,18 @@
 #include <string>
 #include <vector>
 
-TEST(GridPlan, PruningIsOptIn)
+TEST(GridPlan, DefaultIsPrunedButExplicitProductGridsKeepTheirModifiers)
 {
     const rirs::GridPlan defaults(nullptr);
-    EXPECT_FALSE(defaults.pruned);
-    EXPECT_EQ(defaults.nr, 256);
-    EXPECT_EQ(defaults.na, 3470);
+    EXPECT_TRUE(defaults.pruned);
+    EXPECT_EQ(defaults.nr, 48);
+    EXPECT_EQ(defaults.na, 974);
+    EXPECT_DOUBLE_EQ(defaults.cut, 1.e-12);
+    const rirs::GridPlan original("256x3470");
+    EXPECT_FALSE(original.pruned);
+    EXPECT_DOUBLE_EQ(original.cut, 0.);
+    EXPECT_DOUBLE_EQ(original.bragg_fraction, 1.);
+    EXPECT_EQ(original.partition, rirs::Partition::legacy);
     const rirs::GridPlan uniform("60x974:0:1e-12");
     EXPECT_FALSE(uniform.pruned);
     EXPECT_DOUBLE_EQ(uniform.cut, 1.e-12);
@@ -38,7 +44,7 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     using rirs::Partition;
     const GridPlan defaults(nullptr);
     EXPECT_EQ(defaults.map, GridPlan::cosine);
-    EXPECT_EQ(defaults.partition, Partition::legacy);
+    EXPECT_EQ(defaults.partition, Partition::becke2);
     EXPECT_FALSE(defaults.smooth_aux);
     EXPECT_FALSE(defaults.tail);
     EXPECT_DOUBLE_EQ(GridPlan("60x974:becke2:equal:tail").tail, 4.4);
@@ -57,7 +63,7 @@ TEST(GridPlan, IndependentRadialAndPartitionOptions)
     EXPECT_TRUE(GridPlan("60x974:mk:becke2:smooth").smooth_aux);
     EXPECT_THROW(GridPlan("60x974:smooth:smooth"), std::invalid_argument);
     EXPECT_THROW(GridPlan("60x974:anchored:becke2"), std::invalid_argument);
-    EXPECT_DOUBLE_EQ(defaults.bragg_fraction, 1.);
+    EXPECT_DOUBLE_EQ(defaults.bragg_fraction, 0.);
     EXPECT_DOUBLE_EQ(GridPlan("60x974:mk:becke2:equal").bragg_fraction, 0.);
     EXPECT_DOUBLE_EQ(GridPlan("60x1202:pruned:half:ssf").bragg_fraction, .5);
     EXPECT_THROW(GridPlan("60x974:equal"), std::invalid_argument);
@@ -214,7 +220,7 @@ TEST(RadialShells, RadialScaleAndAngularBandsAreIndependent)
     }
 }
 
-TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
+TEST(RadialShells, UnprunedGridKeepsLebedevPointsAndWeights)
 {
     const int nr = 60;
     const double extent = 8.;
@@ -224,9 +230,9 @@ TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
         original.generate_grid_points();
         for (const int mapping : {0, 1})
         {
-            rirs::GridPlan grid;
-            grid.nr = nr;
-            grid.na = peak;
+            const std::string spec = "60x" + std::to_string(peak);
+            const char* rule = spec.c_str();
+            rirs::GridPlan grid(rule);
             grid.map = mapping;
             const rirs::RadialShells shells(grid, extent, 0.);
             ASSERT_EQ(shells.size(), nr * peak);

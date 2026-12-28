@@ -359,6 +359,12 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         item.set_availability("basis_type==lcao");
         item.description = R"(Use off for LibRI or specify comma-separated RI-RS options without spaces.
 The required alpha is a positive interpolation-point count per orbital.
+The default grid is 48x974:0:1e-12:pruned:becke2:equal. Explicit grids
+keep their own modifiers. HSE uses an extended potential with a split at
+0.45 inverse bohr for weaker screening. Use :tail to extend directly.
+Real Gamma uses local domains above 1 GiB per dense Gram unless overridden
+by gamma, :tail, :smooth or linear. Use linear=0 to keep the dense fit.
+HF and PBE0 require a positive gamma and massidda singularity correction.
 Use grid_mode=stock (default) for geometry-dependent pivots or grid_mode=atomic
 to optimize one template per species from the numerical orbitals.
 For HSE empty bands, write out_dmr 1 14 and use a separate NSCF suffix with

@@ -54,7 +54,7 @@ TEST(RirsConfig, OptionsAreIndependentAndFullyConsumed)
     EXPECT_TRUE(rirs::RirsConfig("alpha=6,grid_mode=atomic").atomic_grid);
     EXPECT_THROW(rirs::RirsConfig("alpha=6,grid_mode=pair"), std::invalid_argument);
     EXPECT_EQ(64, split.grid.nr);
-    EXPECT_EQ(256, real.grid.nr);
+    EXPECT_EQ(48, real.grid.nr);
     EXPECT_NO_THROW(split.validate(true, 0.));
     EXPECT_THROW(split.validate(false, .5), std::invalid_argument);
     const rirs::RirsConfig local("alpha=4,linear=atom:it=100:ftol=1e-7");
@@ -64,6 +64,42 @@ TEST(RirsConfig, OptionsAreIndependentAndFullyConsumed)
     EXPECT_NO_THROW(local.validate(true, .11));
     EXPECT_THROW(local.validate(false, .11), std::invalid_argument);
     EXPECT_THROW(local.validate(true, 0.), std::invalid_argument);
+}
+
+TEST(RirsConfig, ScreenedRhsAlwaysCoversThePhysicalMetric)
+{
+    const rirs::RirsConfig bare("alpha=6");
+    for (const bool gamma_point : {true, false})
+    {
+        const rirs::RirsConfig split = bare.resolved(gamma_point, .11, 104);
+        EXPECT_DOUBLE_EQ(.45, split.gamma);
+        EXPECT_DOUBLE_EQ(4.4, split.grid.tail);
+        const rirs::RirsConfig short_kernel = bare.resolved(gamma_point, .5, 104);
+        EXPECT_DOUBLE_EQ(0., short_kernel.gamma);
+        EXPECT_DOUBLE_EQ(4.4, short_kernel.grid.tail);
+        const rirs::RirsConfig direct("alpha=6,grid=40x590:tail=3.8");
+        EXPECT_DOUBLE_EQ(0., direct.resolved(gamma_point, .11, 104).gamma);
+        EXPECT_DOUBLE_EQ(3.8, direct.resolved(gamma_point, .11, 104).grid.tail);
+        EXPECT_THROW(bare.resolved(gamma_point, 0., 104), std::invalid_argument);
+        const rirs::RirsConfig fock("alpha=6,gamma=.35");
+        EXPECT_DOUBLE_EQ(4.4, fock.resolved(gamma_point, 0., 104).grid.tail);
+    }
+}
+
+TEST(RirsConfig, LocalDomainsRequireLargeScreenedRealGammaUnlessExplicit)
+{
+    const rirs::RirsConfig bare("alpha=6");
+    const rirs::RirsConfig large = bare.resolved(true, .11, 2511);
+    EXPECT_TRUE(large.linear.enabled);
+    EXPECT_FALSE(large.linear.cluster);
+    EXPECT_DOUBLE_EQ(0., large.gamma);
+    EXPECT_DOUBLE_EQ(large.linear.tail, large.grid.tail);
+    EXPECT_FALSE(bare.resolved(false, .11, 2511).linear.enabled);
+    EXPECT_FALSE(bare.resolved(true, .11, 104).linear.enabled);
+    const rirs::RirsConfig dense("alpha=6,linear=0");
+    EXPECT_FALSE(dense.resolved(true, .11, 2511).linear.enabled);
+    const rirs::RirsConfig split("alpha=6,gamma=.4");
+    EXPECT_FALSE(split.resolved(true, 0., 2511).linear.enabled);
 }
 
 TEST(RirsConfig, RejectsInvalidSettings)

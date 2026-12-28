@@ -47,6 +47,16 @@ void check_metric(rirs::distributed::Grid& grid)
     }
 }
 
+TEST(TransferFit, RejectsNegativeAndExplodingPairNorms)
+{
+    constexpr double bound = 10.;
+    EXPECT_NO_THROW(rirs::check_transfer_energy(0., bound, 0));
+    EXPECT_NO_THROW(rirs::check_transfer_energy(1., bound, 1));
+    EXPECT_THROW(rirs::check_transfer_energy(-1., bound, 1), std::runtime_error);
+    EXPECT_THROW(rirs::check_transfer_energy(11., bound, 1), std::runtime_error);
+    EXPECT_THROW(rirs::check_transfer_energy(NAN, bound, 1), std::runtime_error);
+}
+
 TEST(TransferFit, GeometryScopedWhitening)
 {
     int rank;

@@ -61,6 +61,11 @@ double factor(const std::string& option)
 GridPlan::GridPlan(const char* spec)
 {
     if (!spec) return;
+    // A supplied rule starts with the original unmodified product grid.
+    cut = 0.;
+    pruned = false;
+    bragg_fraction = 1.;
+    partition = Partition::legacy;
     const std::string input(spec);
     const size_t split = input.find('x');
     if (split == std::string::npos)
@@ -107,11 +112,11 @@ GridPlan::GridPlan(const char* spec)
         if (threshold) cut = parse_number("cut", option);
         else if (option == "pruned" && !pruned) pruned = true;
         else if (option == "smooth" && !smooth_aux && !tail) smooth_aux = true;
-        else if (option == "tail" && !tail && !smooth_aux) tail = 4.4;
+        else if (option == "tail" && !tail && !smooth_aux) tail = screened_tail;
         else if (option.find("tail=") == 0 && !tail && !smooth_aux)
         {
             tail = factor(option);
-            if (tail <= .4) throw std::invalid_argument("screened extent must exceed taper width");
+            if (tail <= taper_length) throw std::invalid_argument("screened extent must exceed taper width");
         }
         else if (option.find("scale=") == 0 && !radial_set)
         {
@@ -180,8 +185,7 @@ LinearConfig::LinearConfig(const char* spec)
         else if (key == "it") max_iter = parse_count(key, value);
         else throw std::invalid_argument("unknown linear option " + key);
     }
-    const double taper = 0.4;
-    if (tail <= taper) throw std::invalid_argument("screened extent must exceed taper width");
+    if (tail <= taper_length) throw std::invalid_argument("screened extent must exceed taper width");
 }
 
 RirsConfig::RirsConfig(const std::string& options)
@@ -223,6 +227,7 @@ RirsConfig::RirsConfig(const std::string& options)
         else throw std::invalid_argument("unknown RI-RS option " + key);
     }
     if (!alpha) throw std::invalid_argument("exx_rirs requires alpha");
+    linear_specified = keys.count("linear") != 0;
     if (g_tol >= 1.) throw std::invalid_argument("g_tol must be smaller than one");
     if (gamma && linear.enabled) throw std::invalid_argument("linear does not support gamma splitting");
     if (gamma && grid.smooth_aux) throw std::invalid_argument("gamma requires a tail instead of smooth");
@@ -231,10 +236,37 @@ RirsConfig::RirsConfig(const std::string& options)
 
 void RirsConfig::validate(bool real_gamma, double omega) const
 {
+    if (!std::isfinite(omega) || omega < 0.) throw std::invalid_argument("invalid RI-RS screening parameter");
     if (linear.enabled && (!real_gamma || !(omega > 0.)))
         throw std::invalid_argument("linear requires real Gamma screened exchange");
     if (gamma && !(gamma > omega)) throw std::invalid_argument("gamma must be greater than omega");
     if (!gamma && !omega) throw std::invalid_argument("Fock exchange requires gamma splitting");
+}
+
+RirsConfig RirsConfig::resolved(bool real_gamma, double omega, int orbitals) const
+{
+    validate(real_gamma, omega);
+    RirsConfig fit = *this;
+    if (!linear.enabled && !gamma && !grid.tail && !grid.smooth_aux)
+    {
+        // Use local domains before a single dense Gram exceeds one GiB.
+        constexpr double dense_gram_bytes = 1024. * 1024. * 1024.;
+        constexpr double split_screening = 0.45; // inverse bohr
+        const double points = double(alpha) * orbitals;
+        if (real_gamma && !linear_specified && points * points * sizeof(double) > dense_gram_bytes)
+        {
+            fit.linear.enabled = true;
+            fit.linear.cluster = false;
+        }
+        // Shorter screening lengths can use the physical kernel directly.
+        else if (omega < split_screening)
+        {
+            fit.gamma = split_screening;
+        }
+    }
+    if (fit.linear.enabled) fit.grid.tail = fit.linear.tail;
+    if (!fit.grid.tail) fit.grid.tail = screened_tail;
+    return fit;
 }
 
 CoulombParam short_range_terms(double gamma)
