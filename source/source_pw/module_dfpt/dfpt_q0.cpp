@@ -110,35 +110,13 @@ bool make_atom_map(
 /// [ik][v][ig] wave-function / response coefficients over the k mesh
 typedef std::vector<std::vector<std::vector<std::complex<double>>>> KMeshCoeffs;
 
-bool finite_weights(const ModuleBase::matrix &wg)
+bool has_band_shape(const KMeshCoeffs &leg, const ModuleBase::matrix &wg)
 {
-    const size_t nweights = static_cast<size_t>(wg.nr) * wg.nc;
-    return std::all_of(wg.c, wg.c + nweights, [](double weight) { return std::isfinite(weight); });
-}
-
-bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const KMeshCoeffs &leg)
-{
-    if (static_cast<int>(leg.size()) != wg.nr)
-    {
-        return false;
-    }
-    for (int ik = 0; ik < wg.nr; ++ik)
-    {
-        if (static_cast<int>(leg[ik].size()) != wg.nc)
-        {
-            return false;
-        }
-        for (int ib = 0; ib < wg.nc; ++ib)
-        {
-            const int npw_k = static_cast<int>(leg[ik][ib].size());
-            const bool occupied = dfpt_band_occupied(wg, ik, ib);
-            if (occupied && npw_k != wfc.npwk[ik])
-            {
-                return false;
-            }
-        }
-    }
-    return true;
+    const bool mesh_ok = leg.size() == static_cast<size_t>(wg.nr);
+    const size_t nbands = static_cast<size_t>(wg.nc);
+    return mesh_ok && std::all_of(
+                          leg.begin(), leg.end(),
+                          [nbands](const KMeshCoeffs::value_type &bands) { return bands.size() == nbands; });
 }
 
 bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const std::vector<KMeshCoeffs> &pos)
@@ -147,13 +125,41 @@ bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &w
     {
         return false;
     }
-    return std::all_of(
-        pos.begin(), pos.end(), [&wfc, &wg](const KMeshCoeffs &axis) { return valid_leg(wfc, wg, axis); });
+    for (const KMeshCoeffs &axis : pos)
+    {
+        if (!has_band_shape(axis, wg))
+        {
+            return false;
+        }
+    }
+    for (int ik = 0; ik < wg.nr; ++ik)
+    {
+        for (int ib = 0; ib < wg.nc; ++ib)
+        {
+            // A nonfinite weight can otherwise look like an empty band.
+            const double weight = wg(ik, ib);
+            if (!std::isfinite(weight))
+            {
+                return false;
+            }
+            if (!dfpt_band_occupied(wg, ik, ib))
+            {
+                continue;
+            }
+            for (const KMeshCoeffs &axis : pos)
+            {
+                if (axis[ik][ib].size() != static_cast<size_t>(wfc.npwk[ik]))
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
-/// One local Cartesian column, for either a field or an atomic displacement.
-/// Taking the real part makes the order of the two legs immaterial.
-bool add_column(
+/// Accumulate one local column of chi_k for an electric field or an atomic displacement.
+bool add_chi_column(
     const ModulePW::PW_Basis_K &wfc,
     const ModuleBase::matrix &wg,
     const std::vector<KMeshCoeffs> &pos,
@@ -161,7 +167,7 @@ bool add_column(
     int idir,
     std::vector<ModuleBase::matrix> &chi_k)
 {
-    if (!valid_leg(wfc, wg, dpsi))
+    if (!has_band_shape(dpsi, wg))
     {
         return false;
     }
@@ -175,9 +181,14 @@ bool add_column(
                 continue;
             }
             const std::vector<std::complex<double>> &dpsi_g = dpsi[ik][ib];
+            if (dpsi_g.size() != static_cast<size_t>(npw_k))
+            {
+                return false;
+            }
             for (int a = 0; a < 3; ++a)
             {
                 const std::vector<std::complex<double>> &pos_g = pos[a][ik][ib];
+                // Re(conj(Y) * dpsi) = Re(Y) Re(dpsi) + Im(Y) Im(dpsi) for either order of the two responses.
                 double overlap = 0.0;
                 for (int ig = 0; ig < npw_k; ++ig)
                 {
@@ -395,19 +406,13 @@ bool DFPT_Q0::valid_basis(const ModuleBase::matrix &wg, const psi::Psi<std::comp
 
 bool DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 {
-    if (!valid_basis(wg, nullptr) || !finite_weights(wg))
-    {
-        response.set_dielectric({});
-        return false;
-    }
-    return contract_eps(wg, response);
-}
-
-bool DFPT_Q0::contract_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
-{
     ModuleBase::TITLE("DFPT_Q0", "compute_eps");
     ModuleBase::timer::Scope timer("DFPT_Q0", "compute_eps");
     response.set_dielectric({});
+    if (!valid_basis(wg, nullptr))
+    {
+        return false;
+    }
     const int nk = wg.nr;
     const std::vector<KMeshCoeffs> &pos = response.position_legs();
     const std::vector<KMeshCoeffs> &fields = response.field_legs();
@@ -418,7 +423,7 @@ bool DFPT_Q0::contract_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
     std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
     for (int b = 0; b < 3; ++b)
     {
-        if (!add_column(*pw_wfc_, wg, pos, fields[b], b, chi_k))
+        if (!add_chi_column(*pw_wfc_, wg, pos, fields[b], b, chi_k))
         {
             return false;
         }
@@ -455,19 +460,13 @@ bool DFPT_Q0::contract_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 bool DFPT_Q0::compute_born(
     const psi::Psi<std::complex<double>> &psi, const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 {
-    if (!valid_basis(wg, &psi) || !finite_weights(wg))
-    {
-        response.clear_born();
-        return false;
-    }
-    return contract_born(wg, response);
-}
-
-bool DFPT_Q0::contract_born(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
-{
     ModuleBase::TITLE("DFPT_Q0", "compute_born");
     ModuleBase::timer::Scope timer("DFPT_Q0", "compute_born");
     response.clear_born();
+    if (!valid_basis(wg, &psi))
+    {
+        return false;
+    }
     const int nk = wg.nr;
     const int nat = ucell_->nat;
     const size_t nmodes = 3 * static_cast<size_t>(nat);
@@ -485,7 +484,7 @@ bool DFPT_Q0::contract_born(const ModuleBase::matrix &wg, DFPT_PW_Data &response
         for (int idir = 0; idir < 3; ++idir)
         {
             const size_t mode = 3 * static_cast<size_t>(iat) + idir;
-            if (!add_column(*pw_wfc_, wg, pos, disp[mode], idir, chi_k))
+            if (!add_chi_column(*pw_wfc_, wg, pos, disp[mode], idir, chi_k))
             {
                 return false;
             }

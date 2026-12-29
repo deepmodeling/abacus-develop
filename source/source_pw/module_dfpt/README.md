@@ -78,11 +78,11 @@ independent phases and unitary rotations inside equally occupied degenerate
 subspaces therefore cancel. Averaging individual response wavefunctions from
 different k points would require an additional band-gauge transformation.
 
-The driver checks occupation weights at initialization, including bands
-at zero-weight k points. It checks the borrowed basis and wavefunction
-dimensions before the Gamma projection. The electric-field and displacement
-solves share these ground-state weights. Standalone calls to `compute_eps`
-and `compute_born` check the supplied basis and weights on every call.
+The driver checks occupations at initialization and verifies the borrowed
+basis and wavefunction dimensions before the Gamma projection. The driver
+and standalone callers use the same `compute_eps` and `compute_born` entry
+points. Each checks basis bounds and tests every band weight for finiteness
+while checking the three position responses, even at zero-weight k points.
 
 Both polar tensors require all three position responses for each occupied
 band at each k point. The dielectric tensor also needs the three electric

@@ -116,14 +116,11 @@ class DFPT_Q0
     /// partial tensor under a cartesian rotation
     static void rotate_tensor(const ModuleBase::Matrix3 &r, const ModuleBase::matrix &chi, double (&chi_rot)[9]);
 
-  private:
-    // Only the driver owns weights checked at initialization and prepares
-    // the Gamma basis before both contractions.
-    friend class DFPT_PW;
+    /// Check the k mesh and plane-wave bounds before projection or contraction.
+    /// The dielectric contraction needs no ground-state wavefunction coefficients.
     bool valid_basis(const ModuleBase::matrix &wg, const psi::Psi<std::complex<double>> *states) const;
-    bool contract_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response);
-    bool contract_born(const ModuleBase::matrix &wg, DFPT_PW_Data &response);
 
+  private:
     UnitCell *ucell_ = nullptr;
     ModulePW::PW_Basis *pw_rho_ = nullptr;
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;

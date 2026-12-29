@@ -186,11 +186,12 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
 
     // A zero reference weight must not hide a nonfinite weight in another band.
     const double nonfinite = std::numeric_limits<double>::quiet_NaN();
-    ModuleBase::matrix bad_weights = wg;
-    bad_weights(0, 0) = 0.0;
-    bad_weights(0, 1) = nonfinite;
-    EXPECT_FALSE(q0_.compute_eps(bad_weights, data_));
+    wg(0, 0) = 0.0;
+    wg(0, 1) = nonfinite;
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
     EXPECT_EQ(data_.get_dielectric().nr, 0);
+    wg(0, 0) = 2.0;
+    wg(0, 1) = 0.0;
     ASSERT_TRUE(q0_.compute_eps(wg, data_));
 
     const int npw_max = pw_wfc_.npwk_max;
