@@ -672,6 +672,10 @@ struct Input_para
     ModuleBase::Vector3<int> vdw_cutoff_period = {3, 3, 3}; ///< periods of periodic structure
 
     // ==============   #Parameters (15.exx) ====================
+    // ==========================================================
+    //  exx
+    //  Peize Lin add 2018-06-20
+    // ==========================================================
     std::string exx_method = "libri";         ///< LCAO exchange engine
     int exx_rirs_alpha = 16;                  ///< interpolation points per AO
     std::string exx_rirs_precision = "normal"; ///< atomic quadrature and fit support

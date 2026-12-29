@@ -22,7 +22,6 @@ if(ENABLE_LCAO)
     APPEND
     objects
     esolver_ks_lcao.cpp
-    esolver_ks_lcao_iter.cpp
     esolver_ks_lcao_tddft.cpp
     esolver_lr.cpp
     esolver_gets.cpp

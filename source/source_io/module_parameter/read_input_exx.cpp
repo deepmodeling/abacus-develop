@@ -53,8 +53,7 @@ void ReadInput::item_exx()
         read_sync_string(input.exx_method);
         item.domain.set_choices({"libri", "rirs"});
         item.check_value = [](const Input_Item&, const Parameter& para) {
-            const Input_para& inp = para.inp;
-            check_rirs(inp);
+            check_rirs(para.inp);
         };
         this->add_item(item);
     }

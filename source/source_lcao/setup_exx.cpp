@@ -223,52 +223,5 @@ void Exx_NAO<TK>::before_scf(
 }
 
 
-template <typename TK>
-int Exx_NAO<TK>::outer_step() const
-{
-#if defined(__CUDA) && defined(__MPI)
-    if (real_space) return real_space->step();
-#endif
-#ifdef __EXX
-    if (exd) return exd->two_level_step;
-    if (exc) return exc->two_level_step;
-#endif
-    return 0;
-}
-
-template <typename TK>
-void Exx_NAO<TK>::iter_init(int istep, const UnitCell& cell, const module_dm::DensityMatrix<TK, double>& dm,
-                            const K_Vectors& kv, const Parallel_Orbitals& pv, int iter, const elecstate::ElecState& state)
-{
-#if defined(__CUDA) && defined(__MPI)
-    if (real_space) real_space->iter_init(dm.get_dmk_vec());
-#endif
-#ifdef __EXX
-    if (exd) exd->exx_eachiterinit(istep, cell, dm, kv, pv, iter, state);
-    if (exc) exc->exx_eachiterinit(istep, cell, dm, kv, pv, iter, state);
-#endif
-}
-
-template <typename TK>
-void Exx_NAO<TK>::set_energy(elecstate::ElecState& state, const Parallel_Orbitals& pv, int iter,
-                             bool nscf, const General_Exx_Info& info)
-{
-#if defined(__CUDA) && defined(__MPI)
-    if (real_space) state.f_en.exx = real_space->energy();
-#endif
-#ifdef __EXX
-    if (!nscf)
-    {
-        if (exd) exd->exx_hamilt2rho(state, pv, iter);
-        if (exc) exc->exx_hamilt2rho(state, pv, iter);
-    }
-    else if (info.cal_exx)
-    {
-        if (exd) state.set_exx(exd->get_Eexx(), true, info.hybrid_alpha);
-        if (exc) state.set_exx(exc->get_Eexx(), true, info.hybrid_alpha);
-    }
-#endif
-}
-
 template class Exx_NAO<double>;
 template class Exx_NAO<std::complex<double>>;
