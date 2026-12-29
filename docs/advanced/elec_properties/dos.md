@@ -87,13 +87,14 @@ The `dos` column is a raw per-bin histogram, while `dos_smear` is the physically
 
 ## PDOS
 
-The experimental PW implementation is described in
-[Plane-wave PDOS with numerical atomic orbitals](pw_pdos.md).
-Set `out_dos 3` (text) or `out_dos 4` (NumPy) with `basis_type pw` to enable it.
-PW and LCAO use identical file formats. Modes `1/2` preserve LCAO Mulliken
-PDOS and PW total-DOS-only behavior. PW Direct weights
-can sum above total DOS because atomic orbitals overlap; compare projection
-definitions before comparing amplitudes with LCAO Mulliken PDOS.
+PW and LCAO support Direct, Mulliken and symmetric Löwdin projections.
+See [PDOS methods and their shared implementation](pw_pdos.md) for definitions,
+QE references, limitations and runnable cases. Use `out_dos 3/4` for Direct,
+`5/6` for Mulliken, or `7/8` for Löwdin; odd modes write text and even modes
+write NumPy. Modes `1/2` preserve LCAO Mulliken and PW total-DOS-only behavior.
+All methods use identical file names and schemas. Direct sums may exceed TDOS;
+Mulliken weights can be negative. Compare the same projection definition when
+comparing PW and LCAO amplitudes.
 
 Along with the DOS files, we also produce the projected density of states (PDOS) in files named pdoss{spin}.txt; with `out_app_flag = 2` a one-based `g{geom}` index is inserted, e.g., pdoss1g1.txt.
 
@@ -115,8 +116,9 @@ For nspin=2, two files are written (pdoss1* and pdoss2*), one per spin channel. 
 
 For a single-point PW or LCAO KSDFT SCF or NSCF calculation, set `out_dos 2`
 to write total DOS as a NumPy array, together with Mulliken PDOS for LCAO.
-PW `out_dos 4` additionally writes Direct PDOS in the same NumPy schema.
-Use `out_dos 1` for legacy text output, `out_dos 3` for PW Direct text output,
+Modes `4`, `6` and `8` write Direct, Mulliken and Löwdin PDOS respectively,
+with TDOS, for either basis in the same NumPy schema.
+Use `out_dos 1` for legacy text output, `3/5/7` for explicit projection text,
 or `out_dos 0` (the default) to disable DOS output.
 Older releases used `out_dos 2` to request text PDOS.
 

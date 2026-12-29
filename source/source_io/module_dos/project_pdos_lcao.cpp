@@ -33,10 +33,10 @@ void distributed_gemv(int n, const std::complex<double>* s, const std::complex<d
 {
     const char transpose = 'T';
     const int one = 1;
-    const std::complex<double> alpha(1.0, 0.0);
-    const std::complex<double> beta(0.0, 0.0);
-    pzgemv_(&transpose, &n, &n, reinterpret_cast<const double*>(&alpha), s, &one, &one, descriptor,
-        c, &one, &band, descriptor, &one, reinterpret_cast<const double*>(&beta), b, &one, &band, descriptor, &one);
+    const double alpha[2] = {1.0, 0.0};
+    const double beta[2] = {0.0, 0.0};
+    pzgemv_(&transpose, &n, &n, alpha, s, &one, &one, descriptor,
+        c, &one, &band, descriptor, &one, beta, b, &one, &band, descriptor, &one);
 }
 #endif
 

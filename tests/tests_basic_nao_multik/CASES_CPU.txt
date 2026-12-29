@@ -82,3 +82,5 @@ scf_nspin4_nsoc_hr
 scf_nspin4_soc_hr
 scf_sccs_pcc2d
 scf_u_occ
+scf_pdos_direct
+scf_pdos_lowdin

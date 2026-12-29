@@ -77,6 +77,19 @@ class PWDirectPDOSTest(unittest.TestCase):
                 expected = self.values[1][:, 8] + self.values[2][:, 8]
                 np.testing.assert_allclose(selected["Si"][2][-2][:, 0], expected)
 
+    def test_signed_mulliken_channels_survive_both_readers(self):
+        for row in self.lines:
+            row[3] = str(-float(row[3]))
+        for atom in (1, 2):
+            self.values[atom][:, 0] *= -1
+        self.write_formats(2)
+        for source in ("pdoss1.txt", "pdos.npy"):
+            reader = PDOS(self.root / source)
+            selected, _ = parse_projected_data(reader.orbitals, {"Si": [0]}, "species")
+            expected = self.values[1][:, 0] + self.values[2][:, 0]
+            np.testing.assert_allclose(selected["Si"][0][:, 0], expected)
+            self.assertLess(expected.min(), 0)
+
     def test_cli_text_numpy_spin_plot_and_projected_sum_label(self):
         self.write_formats(2)
         for source in ("pdoss1.txt", "pdos.npy"):
