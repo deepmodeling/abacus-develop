@@ -28,8 +28,7 @@ endif()
 addtest(
   TARGET MODULE_LR_davidson
   LIBS ${lr_davidson_test_libs}
-  SOURCES ${lr_davidson_test_sources}
-  KEEP_FEATURE_DEFINITIONS __CUDA __ROCM)
+  SOURCES ${lr_davidson_test_sources})
 if(ENABLE_MPI)
   add_test(
     NAME MODULE_LR_davidson_mpi

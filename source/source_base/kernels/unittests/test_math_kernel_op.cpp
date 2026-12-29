@@ -4,12 +4,31 @@
 #include <gtest/gtest.h>
 #include <vector>
 
+#if __UT_USE_CUDA
+#include <cuda_runtime_api.h>
+#elif __UT_USE_ROCM
+#include <hip/hip_runtime_api.h>
+#endif
+
 #if __UT_USE_CUDA || __UT_USE_ROCM
 namespace
 {
 template <typename T>
 void check_real_conjugate_transpose()
 {
+    int devices = 0;
+#if __UT_USE_CUDA
+    const cudaError_t status = cudaGetDeviceCount(&devices);
+    const bool available = status == cudaSuccess && devices > 0;
+#else
+    const hipError_t status = hipGetDeviceCount(&devices);
+    const bool available = status == hipSuccess && devices > 0;
+#endif
+    if (!available)
+    {
+        GTEST_SKIP() << "GPU unavailable";
+    }
+
     // A is 2 x 3 in column-major order. A^T x = (0,2,4),
     // and A A^T = [[35,44],[44,56]], so both GEMM transpose slots are checked.
     const std::vector<T> input{1, 2, 3, 4, 5, 6, 2, -1};
