@@ -15,11 +15,19 @@ namespace ModuleDFPT
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
 {
-    if (wired())
+    if (!wired())
     {
-        proj_gamma_occ(q_idx);
+        return ResponseResult::success();
     }
-    if (q_idx != 0 || !data_.get_compute_q0() || !wired())
+    // The basis is borrowed and polar response can be enabled after init.
+    // Check it once before projecting the initialized Gamma states.
+    const bool polar = q_idx == 0 && data_.get_compute_q0();
+    if (polar && !q0_.valid_basis(wg_, &gs_psi_))
+    {
+        return ResponseResult::failure("Inconsistent ground-state basis for polar response");
+    }
+    proj_gamma_occ(q_idx);
+    if (!polar)
     {
         return ResponseResult::success();
     }
@@ -40,7 +48,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     {
         return field;
     }
-    if (!q0_.compute_eps(wg_, data_))
+    if (!q0_.contract_eps(wg_, data_))
     {
         return ResponseResult::failure("Incomplete or nonfinite dielectric response");
     }
@@ -198,7 +206,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_post(int q_idx)
     {
         return ResponseResult::success();
     }
-    if (!q0_.compute_born(gs_psi_, wg_, data_))
+    if (!q0_.contract_born(wg_, data_))
     {
         return ResponseResult::failure("Incomplete or nonfinite Born-charge response");
     }
@@ -438,7 +446,11 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
         const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
         const bool use_finite_q = pimpl_->wired() && !is_gamma_q(q_frac);
         ResponseResult q_status = ResponseResult::success();
-        if (use_finite_q)
+        if (use_finite_q && q_idx == 0 && pimpl_->data_.get_compute_q0())
+        {
+            q_status = ResponseResult::failure("Polar response requires Gamma as the first q point");
+        }
+        else if (use_finite_q)
         {
             q_status = pimpl_->run_non_gamma(q_idx);
         }

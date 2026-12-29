@@ -193,6 +193,13 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
     EXPECT_EQ(data_.get_dielectric().nr, 0);
     ASSERT_TRUE(q0_.compute_eps(wg, data_));
 
+    const int npw_max = pw_wfc_.npwk_max;
+    pw_wfc_.npwk_max = npwk - 1;
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
+    pw_wfc_.npwk_max = npw_max;
+    ASSERT_TRUE(q0_.compute_eps(wg, data_));
+
     const int field_z = 2;
     std::vector<std::vector<std::vector<std::complex<double>>>> field = data_.get_dpsi_efield(field_z);
     field[0][0].pop_back();

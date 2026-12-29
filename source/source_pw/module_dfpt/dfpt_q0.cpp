@@ -3,6 +3,7 @@
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -109,29 +110,10 @@ bool make_atom_map(
 /// [ik][v][ig] wave-function / response coefficients over the k mesh
 typedef std::vector<std::vector<std::vector<std::complex<double>>>> KMeshCoeffs;
 
-bool valid_polar_gs(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg)
+bool finite_weights(const ModuleBase::matrix &wg)
 {
-    const bool has_weights = wg.c != nullptr && wg.nr > 0 && wg.nc > 0;
-    if (!has_weights || !wfc.npwk || wfc.nks != wg.nr)
-    {
-        return false;
-    }
-    for (int ik = 0; ik < wg.nr; ++ik)
-    {
-        if (wfc.npwk[ik] <= 0 || wfc.npwk[ik] > wfc.npwk_max)
-        {
-            return false;
-        }
-        for (int ib = 0; ib < wg.nc; ++ib)
-        {
-            const double weight = wg(ik, ib);
-            if (!std::isfinite(weight))
-            {
-                return false;
-            }
-        }
-    }
-    return true;
+    const size_t nweights = static_cast<size_t>(wg.nr) * wg.nc;
+    return std::all_of(wg.c, wg.c + nweights, [](double weight) { return std::isfinite(weight); });
 }
 
 bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const KMeshCoeffs &leg)
@@ -161,18 +143,12 @@ bool valid_leg(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, co
 
 bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const std::vector<KMeshCoeffs> &pos)
 {
-    if (pos.size() != 3 || !valid_polar_gs(wfc, wg))
+    if (pos.size() != 3)
     {
         return false;
     }
-    for (const KMeshCoeffs &axis : pos)
-    {
-        if (!valid_leg(wfc, wg, axis))
-        {
-            return false;
-        }
-    }
-    return true;
+    return std::all_of(
+        pos.begin(), pos.end(), [&wfc, &wg](const KMeshCoeffs &axis) { return valid_leg(wfc, wg, axis); });
 }
 
 /// One local Cartesian column, for either a field or an atomic displacement.
@@ -399,15 +375,39 @@ void DFPT_Q0::rotate_tensor(const ModuleBase::Matrix3 &r, const ModuleBase::matr
     ModuleBase::timer::end("DFPT_Q0", "rotate_tensor");
 }
 
+bool DFPT_Q0::valid_basis(const ModuleBase::matrix &wg, const psi::Psi<std::complex<double>> *states) const
+{
+    const bool has_weights = wg.c != nullptr && wg.nr > 0 && wg.nc > 0;
+    if (!has_weights || !ucell_ || !pw_wfc_ || !pw_wfc_->npwk || pw_wfc_->nks != wg.nr)
+    {
+        return false;
+    }
+    for (int ik = 0; ik < wg.nr; ++ik)
+    {
+        if (pw_wfc_->npwk[ik] <= 0 || pw_wfc_->npwk[ik] > pw_wfc_->npwk_max)
+        {
+            return false;
+        }
+    }
+    return !states ||
+           (states->get_nk() == wg.nr && states->get_nbands() == wg.nc && states->get_nbasis() >= pw_wfc_->npwk_max);
+}
+
 bool DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
+{
+    if (!valid_basis(wg, nullptr) || !finite_weights(wg))
+    {
+        response.set_dielectric({});
+        return false;
+    }
+    return contract_eps(wg, response);
+}
+
+bool DFPT_Q0::contract_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 {
     ModuleBase::TITLE("DFPT_Q0", "compute_eps");
     ModuleBase::timer::Scope timer("DFPT_Q0", "compute_eps");
     response.set_dielectric({});
-    if (!ucell_ || !pw_wfc_)
-    {
-        return false;
-    }
     const int nk = wg.nr;
     const std::vector<KMeshCoeffs> &pos = response.position_legs();
     const std::vector<KMeshCoeffs> &fields = response.field_legs();
@@ -455,21 +455,25 @@ bool DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 bool DFPT_Q0::compute_born(
     const psi::Psi<std::complex<double>> &psi, const ModuleBase::matrix &wg, DFPT_PW_Data &response)
 {
+    if (!valid_basis(wg, &psi) || !finite_weights(wg))
+    {
+        response.clear_born();
+        return false;
+    }
+    return contract_born(wg, response);
+}
+
+bool DFPT_Q0::contract_born(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
+{
     ModuleBase::TITLE("DFPT_Q0", "compute_born");
     ModuleBase::timer::Scope timer("DFPT_Q0", "compute_born");
     response.clear_born();
-    if (!ucell_ || !pw_wfc_ || ucell_->nat <= 0)
-    {
-        return false;
-    }
     const int nk = wg.nr;
-    const bool basis_ok = psi.get_nbasis() >= pw_wfc_->npwk_max;
-    const bool psi_ok = basis_ok && psi.get_nk() == nk && psi.get_nbands() == wg.nc;
     const int nat = ucell_->nat;
     const size_t nmodes = 3 * static_cast<size_t>(nat);
     const std::vector<KMeshCoeffs> &pos = response.position_legs();
     const std::vector<KMeshCoeffs> &disp = response.disp_legs();
-    if (!psi_ok || disp.size() < nmodes || !valid_position(*pw_wfc_, wg, pos))
+    if (nat <= 0 || disp.size() < nmodes || !valid_position(*pw_wfc_, wg, pos))
     {
         return false;
     }
