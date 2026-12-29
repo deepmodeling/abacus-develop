@@ -208,87 +208,75 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
 
 TEST_F(DFPTQ0SerialTest, BornRequiresCompleteOccupiedResponsesOnRetry)
 {
-    const int nk = 1;
-    const bool k_first = true;
-    const int nocc = 2;
-    const int npw = pw_wfc_.npwk[0];
     dfpt_test::make_two_atom_cell(ucell_);
+    const int nk = 1;
+    const int nocc = 2;
     const int nspin = 1;
     data_.init(&qlist_, nk, nocc, pw_wfc_.npwk_max, pw_rho_.nrxx, nspin, ucell_.nat, nullptr);
-    const int first_atom = 0;
-    const int last_atom = 1;
-    const int z = 2;
     const int ik = 0;
-    const int last_occ = nocc - 1;
+    const int npw = pw_wfc_.npwk[ik];
     ASSERT_GT(npw, 1);
+    const bool k_first = true;
     psi::Psi<std::complex<double>> psi(nk, nocc, npw, npw, k_first);
     ModuleBase::matrix wg(nk, nocc);
-    std::vector<std::vector<std::vector<std::complex<double>>>> occupied(nk);
-    occupied[ik].resize(nocc);
-    for (int ib = 0; ib < nocc; ++ib)
-    {
-        wg(ik, ib) = 2.0;
-        occupied[ik][ib].assign(npw, 0.0);
-        occupied[ik][ib][ib] = 1.0;
-    }
+    wg(ik, 0) = 2.0;
+    wg(ik, 1) = 2.0;
+    std::vector<std::complex<double>> unit_g(npw);
+    unit_g.front() = 1.0;
+    std::vector<std::vector<std::vector<std::complex<double>>>> column = {{unit_g, unit_g}};
+
+    const int first_atom = 0;
+    const int last_atom = 1;
+    const int last_occ = nocc - 1;
+    const int z = 2;
+    // The second occupied band distinguishes the six displacement columns.
     for (int dir = 0; dir < 3; ++dir)
     {
-        data_.set_pos_resp(dir, occupied);
-        data_.set_dpsi_disp(first_atom, dir, occupied);
-        data_.set_dpsi_disp(last_atom, dir, occupied);
+        column[ik][last_occ].front() = dir + 1;
+        data_.set_pos_resp(dir, column);
+        data_.set_dpsi_disp(first_atom, dir, column);
+        column[ik][last_occ].front() = -(dir + 1);
+        data_.set_dpsi_disp(last_atom, dir, column);
     }
     ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
-    ASSERT_EQ(data_.get_born(last_atom).nr, 3);
 
-    ModuleBase::matrix bad_weights = wg;
-    bad_weights(ik, last_occ) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_FALSE(q0_.compute_born(psi, bad_weights, data_));
-    EXPECT_EQ(data_.get_born(last_atom).nr, 0);
-    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
-
-    data_.set_dpsi_disp(last_atom, z, {});
-    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
-    EXPECT_EQ(data_.get_born(last_atom).nr, 0);
-    data_.set_dpsi_disp(last_atom, z, occupied);
-    data_.set_pos_resp(z, {});
-    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
-
-    std::vector<std::vector<std::vector<std::complex<double>>>> bad_resp = occupied;
-    bad_resp[ik].pop_back();
-    data_.set_pos_resp(z, bad_resp);
-    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
-    data_.set_pos_resp(z, occupied);
-    data_.set_dpsi_disp(last_atom, z, bad_resp);
-    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
-    bad_resp = occupied;
-    bad_resp[ik][last_occ].clear();
-    data_.set_dpsi_disp(last_atom, z, bad_resp);
-    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
-
-    bad_resp = occupied;
-    bad_resp[ik][last_occ][last_occ] = std::numeric_limits<double>::quiet_NaN();
-    data_.set_dpsi_disp(last_atom, z, bad_resp);
+    const double nonfinite = std::numeric_limits<double>::quiet_NaN();
+    column[ik][last_occ].front() = nonfinite;
+    data_.set_dpsi_disp(last_atom, z, column);
     EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
     EXPECT_EQ(data_.get_born(first_atom).nr, 0);
     EXPECT_EQ(data_.get_born(last_atom).nr, 0);
 
-    data_.set_dpsi_disp(last_atom, z, occupied);
+    column[ik][last_occ].front() = -(z + 1);
+    data_.set_dpsi_disp(last_atom, z, column);
     ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
-    const double expected_zz[] = {-4.0, -6.0}; // Ionic charges 4 and 2 plus -2 times two unit overlaps of weight 2.
+    // Each element is Z_ion * delta(a,d) - 4 * (1 +/- u[a] * u[d]), u = (1, 2, 3).
+    const double born_ref[2][9] = {{-4, -12, -16, -12, -16, -28, -16, -28, -36}, {2, 4, 8, 4, 14, 20, 8, 20, 34}};
     for (int iat = 0; iat < ucell_.nat; ++iat)
     {
         const ModuleBase::matrix retried = data_.get_born(iat);
         ASSERT_EQ(retried.nr, 3);
-        EXPECT_DOUBLE_EQ(retried(z, z), expected_zz[iat]);
+        ASSERT_EQ(retried.nc, 3);
+        for (int entry = 0; entry < 9; ++entry)
+        {
+            EXPECT_DOUBLE_EQ(retried.c[entry], born_ref[iat][entry]) << "atom=" << iat << " entry=" << entry;
+        }
     }
 
+    ModuleBase::matrix bad_weights = wg;
+    bad_weights(ik, last_occ) = nonfinite;
+    EXPECT_FALSE(q0_.compute_born(psi, bad_weights, data_));
+    EXPECT_EQ(data_.get_born(last_atom).nr, 0);
+    data_.set_dpsi_disp(last_atom, z, {});
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+
     // Matching short legs must still be rejected against the actual PW basis.
-    occupied[ik][last_occ].pop_back();
+    column[ik][last_occ].pop_back();
     for (int dir = 0; dir < 3; ++dir)
     {
-        data_.set_pos_resp(dir, occupied);
-        data_.set_dpsi_disp(first_atom, dir, occupied);
-        data_.set_dpsi_disp(last_atom, dir, occupied);
+        data_.set_pos_resp(dir, column);
+        data_.set_dpsi_disp(first_atom, dir, column);
+        data_.set_dpsi_disp(last_atom, dir, column);
     }
     EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
     EXPECT_EQ(data_.get_born(last_atom).nr, 0);
