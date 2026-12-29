@@ -2,13 +2,13 @@
 #define WRITE_DOS_H
 
 #include "cal_dos.h"
+#include "source_base/module_math/orbital_projection.h"
 #include <string>
 #include "source_cell/klist.h"
 
 namespace ModuleIO
 {
-/// Projection dispatch is internal; PW Mulliken has no public out_dos mode yet.
-enum class PdosMethod { None, Direct, Mulliken };
+using PdosMethod = ModuleBase::PdosMethod;
 struct DosOutput
 {
     int format; // 0: disabled, 1: text, 2: NumPy

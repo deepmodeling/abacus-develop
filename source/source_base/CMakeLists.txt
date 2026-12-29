@@ -30,6 +30,7 @@ add_library(
   module_math/math_ylmreal.cpp
   module_math/math_bspline.cpp
   module_math/math_chebyshev.cpp
+  module_math/orbital_projection.cpp
   mathzone_add1.cpp
   matrix.cpp
   matrix3.cpp

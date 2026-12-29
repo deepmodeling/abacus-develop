@@ -179,6 +179,7 @@ OBJS_BASE=assoc_laguerre.o\
     math_ylmreal.o\
     math_bspline.o\
     math_chebyshev.o\
+    orbital_projection.o\
     math_ylm_op.o\
     math_kernel_op.o\
     math_kernel_op_vec.o\
@@ -455,7 +456,7 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_vel.o\
     op_pw_proj.o\
     radial_proj.o\
-    direct_pdos.o\
+    project_pdos.o\
     nao_pdos.o\
     exx_helper.o\
     vec_mul_cx_op.o\

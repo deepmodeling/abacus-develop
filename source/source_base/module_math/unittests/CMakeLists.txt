@@ -66,3 +66,7 @@ if(ENABLE_GOOGLEBENCH)
     LIBS parameter
     SOURCES test_perf_sphbes.cpp ../math_sphbes.cpp)
 endif()
+
+addtest(TARGET MODULE_BASE_orbital_projection
+        SOURCES test_orbital_projection.cpp ../orbital_projection.cpp
+                ../../module_external/blas_connector_matrix.cpp)

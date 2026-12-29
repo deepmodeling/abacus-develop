@@ -10,7 +10,7 @@
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
-#include "source_pw/module_proj/direct_pdos.h"
+#include "source_pw/module_proj/project_pdos.h"
 #include "source_pw/module_proj/nao_pdos.h"
 
 #include <cmath>
@@ -30,11 +30,7 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
                             std::ofstream& log)
 {
     ModuleBase::timer::start("ModuleIO", "write_pdos_pw");
-    if (output.method == PdosMethod::Mulliken)
-    {
-        ModuleBase::WARNING_QUIT("write_pdos_pw", "PW Mulliken PDOS is not implemented.");
-    }
-    if (output.method != PdosMethod::Direct || system.use_uspp || basis.gamma_only || wavefunctions.get_npol() != 1
+    if (output.method == PdosMethod::None || system.use_uspp || basis.gamma_only || wavefunctions.get_npol() != 1
         || wavefunctions.get_nk() != kv.get_nks() || input.bndpar != 1)
     {
         ModuleBase::WARNING_QUIT("write_pdos_pw",
@@ -75,8 +71,8 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
         std::vector<ModuleBase::Vector3<double>> gk(npw);
         for (int ig = 0; ig < npw; ++ig) { gk[ig] = basis.getgpluskcar(ik, ig); }
         const std::vector<std::complex<double>> phi = nao_projectors.evaluate(cell, gk);
-        const std::vector<double> weights = projectors::direct_pdos(
-            phi, wavefunctions.get_pointer(), npw, norbitals, nbands, stride);
+        const std::vector<double> weights = projectors::project_pdos(
+            phi, wavefunctions.get_pointer(), npw, norbitals, nbands, stride, output.method);
         // Pool weights are replicated. Only one rank per pool accumulates
         // spectra before the world reduction, avoiding NPROC_IN_POOL factors.
         if (kv.para_k.rank_in_pool != 0) { continue; }
