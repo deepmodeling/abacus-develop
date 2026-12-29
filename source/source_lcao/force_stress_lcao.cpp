@@ -69,33 +69,35 @@ Force_Stress_LCAO<T>::~Force_Stress_LCAO()
 {
 }
 template <typename T>
-void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
-                                          const vdw::VdwResult* vdw_result,
-                                          const bool isforce,
-                                          const bool isstress,
-                                          const Grid_Driver& gd,
-                                          Parallel_Orbitals& pv,
-                                          const BasisFlattenedIndexing& basis,
-                                          const elecstate::ElecState* pelec,
-                                          module_dm::Setup_DM<T> &dmat, // mohan add 2025-11-03
-                                          const psi::Psi<T>* psi,
-                                          const TwoCenterBundle& two_center_bundle,
-                                          const LCAO_Orbitals& orb,
-                                          ModuleBase::matrix& fcs,
-                                          ModuleBase::matrix& scs,
-                                          const pseudopot_cell_vl& locpp,
-                                          const Structure_Factor& sf,
-                                          const K_Vectors& kv,
-                                          ModulePW::PW_Basis* rhopw,
-                                          surchem& solvent,
-                                          Plus_U_Base &dftu, // mohan add 2025-11-07
-                                          Setup_DeePKS<T>& deepks,
-                                          Exx_NAO<T> &exx_nao,
-                                          ModuleSymmetry::Symmetry* symm,
-                                          const Exx_Info& exx_info,
-                                          const FSCalcConfig& cfg,
-                                          TD_info* td_info,
-                                          hamilt::Hamilt<T>* p_hamilt)
+void Force_Stress_LCAO<T>::getForceStress(
+    UnitCell &ucell,
+    const vdw::VdwResult *vdw_result,
+    const bool isforce,
+    const bool isstress,
+    const Grid_Driver &gd,
+    Parallel_Orbitals &pv,
+    const BasisFlattenedIndexing &basis,
+    const elecstate::ElecState *pelec,
+    module_dm::Setup_DM<T> &dmat, // mohan add 2025-11-03
+    const psi::Psi<T> *psi,
+    const TwoCenterBundle &two_center_bundle,
+    const LCAO_Orbitals &orb,
+    ModuleBase::matrix &fcs,
+    ModuleBase::matrix &scs,
+    const pseudopot_cell_vl &locpp,
+    const Structure_Factor &sf,
+    const K_Vectors &kv,
+    ModulePW::PW_Basis *rhopw,
+    surchem &solvent,
+    Plus_U_Base &dftu, // mohan add 2025-11-07
+    Setup_DeePKS<T> &deepks,
+    Exx_NAO<T> &exx_nao,
+    ModuleSymmetry::Symmetry *symm,
+    const Exx_Info &exx_info,
+    const Force_Stress_LCAO<T> *exx_source,
+    const FSCalcConfig &cfg,
+    TD_info *td_info,
+    hamilt::Hamilt<T> *p_hamilt)
 {
     ModuleBase::TITLE("Force_Stress_LCAO", "getForceStress");
     ModuleBase::timer::start("Force_Stress_LCAO", "getForceStress");
@@ -209,8 +211,16 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
     // }
 
     // EXX force/stress
-    const bool is_rt = td_info != nullptr;
-    LCAO_domain::cal_exx_fs(ucell, isforce, isstress, is_rt, exx_info, exx_nao, parts, sparts);
+    if (exx_source)
+    {
+        parts.force_exx = exx_source->parts.force_exx;
+        sparts.stress_exx = exx_source->sparts.stress_exx;
+    }
+    else
+    {
+        const bool is_rt = td_info != nullptr;
+        LCAO_domain::cal_exx_fs(ucell, isforce, isstress, is_rt, exx_info, exx_nao, parts, sparts);
+    }
     if (isforce)
     {
         const bool dipole_gauge = td_field != nullptr && td_field->gauge() == 3;
