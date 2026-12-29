@@ -79,7 +79,7 @@ class PosOpBasis
     std::vector<int> iw2iN;
     std::vector<int> iw2it;
 
-    ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
+    Center2_Orb::RadialBesselTable bessel_table_{};
     ORB_gaunt_table MGT;
 
     Numerical_Orbital_Lm orb_r;

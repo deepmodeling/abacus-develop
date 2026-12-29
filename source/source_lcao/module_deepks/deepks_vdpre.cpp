@@ -74,6 +74,7 @@ void DeePKS_domain::cal_v_delta_precalc(const int nlocal,
                 return; // to next loop
             }
 
+            const ModuleBase::Vector3<int> dR = dR2 - dR1;
             for (int iw1 = 0; iw1 < nw1_tot; ++iw1)
             {
                 const int iw1_all = start1 + iw1; // this is \mu
@@ -101,8 +102,7 @@ void DeePKS_domain::cal_v_delta_precalc(const int nlocal,
                         std::complex<double> kphase = std::complex<double>(1.0, 0.0);
                         if (std::is_same<TK, std::complex<double>>::value)
                         {
-                            const double arg
-                                = (kvec_d[ik] * ModuleBase::Vector3<double>(dR1 - dR2)) * ModuleBase::TWO_PI;
+                            const double arg = (kvec_d[ik] * ModuleBase::Vector3<double>(dR)) * ModuleBase::TWO_PI;
                             kphase = std::complex<double>(cos(arg), sin(arg));
                         }
                         TK* kpase_ptr = reinterpret_cast<TK*>(&kphase);
