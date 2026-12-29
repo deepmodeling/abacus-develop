@@ -58,9 +58,9 @@ TEST(Precision, ShellsAndPhysicalRange)
     const double metal = compact.pair_cutoff(7.,7.,true);
     EXPECT_EQ(1.,compact.pair_window(5.551,metal).value);
     EXPECT_EQ(11,compact.shell_order(.8));
-    EXPECT_EQ(4,normal.shell_order(.61));
-    EXPECT_EQ(6,normal.shell_order(.55));
-    EXPECT_EQ(8,normal.shell_order(.35));
+    EXPECT_EQ(11,compact.shell_order(10.));
+    EXPECT_EQ(194,compact.shell_points(.1));
+    EXPECT_EQ(770,compact.shell_points(10.));
     const double reach = normal.pair_cutoff(7.,7.,false);
     EXPECT_EQ(1.,normal.pair_window(4.56,reach).value);
     const rirs::Switch transition = normal.pair_window(4.66,reach);
@@ -70,4 +70,37 @@ TEST(Precision, ShellsAndPhysicalRange)
     EXPECT_EQ(0.,normal.pair_window(4.72,reach).value);
     EXPECT_LT(rirs::sparse::interaction_radius(.2),normal.radius);
     EXPECT_THROW(StaticOptions("unknown",.11,128),std::invalid_argument);
+}
+
+TEST(Precision, AngularResolutionFollowsPhysicalRadius)
+{
+    using rirs::sparse::StaticOptions;
+    for (const char* preset : {"fast", "normal", "tight"})
+    {
+        const StaticOptions options(preset, .11, 128);
+        const StaticOptions screened(preset, .2, 0);
+        int order = options.shell_order(0.);
+        int points = options.shell_points(0.);
+        EXPECT_EQ(4, order);
+        EXPECT_EQ(110, points);
+        for (int i = 0; i < 64; ++i)
+        {
+            const double r = (i + .5) * options.radial_step;
+            const int next_order = options.shell_order(r);
+            const int next_points = options.shell_points(r);
+            EXPECT_GE(next_order, order);
+            EXPECT_GE(next_points, points);
+            EXPECT_EQ(next_order, screened.shell_order(r));
+            EXPECT_EQ(next_points, screened.shell_points(r));
+            order = next_order;
+            points = next_points;
+        }
+        EXPECT_EQ(options.multipoles, order);
+        EXPECT_EQ(options.angular, points);
+        EXPECT_EQ(options.multipoles, options.shell_order(1.8));
+    }
+    const StaticOptions normal("normal", .11, 128);
+    EXPECT_EQ(5, normal.shell_order(1.));
+    EXPECT_EQ(302, normal.shell_points(1.));
+    EXPECT_EQ(974, normal.shell_points(1.8));
 }

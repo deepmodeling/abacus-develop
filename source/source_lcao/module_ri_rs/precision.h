@@ -1,5 +1,6 @@
 #ifndef ABACUS_RIRS_PRECISION_H
 #define ABACUS_RIRS_PRECISION_H
+#include "source_base/constants.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -124,12 +125,30 @@ struct StaticOptions : Resolution
         return support_window(distance,reach,width);
     }
 
-    int shell_order(double u) const
+    // A shell of radius r has angular half-wavelength pi*r/l. Use pi*dr
+    // for the projection and a surface area dr^2 per fine quadrature node.
+    int shell_order(double r) const
     {
         if (!prune) return multipoles;
-        if (u < .10 || u > .60) return 4;
-        if (u < .18 || u > .50) return 6;
-        return multipoles;
+        constexpr int minimum = 4;
+        const double shells = r / radial_step;
+        if (shells >= multipoles) return multipoles;
+        const int order = std::ceil(shells);
+        return std::max(minimum, order);
+    }
+
+    int shell_points(double r) const
+    {
+        // Positive-weight Lebedev rules between the preset bounds.
+        constexpr int sizes[] = {110, 146, 170, 194, 302, 350, 434, 590, 770, 974, 1202};
+        const double shells = r / radial_step;
+        const double count = ModuleBase::FOUR_PI * shells * shells;
+        for (int n : sizes)
+        {
+            if (n >= angular) break;
+            if (n >= inner_rule && n >= count) return n;
+        }
+        return angular;
     }
 
     /// Resolve the sharper angular structure of compact, highly occupied valence shells.

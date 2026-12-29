@@ -65,33 +65,24 @@ struct AtomicGrid
         const Geometry& g = geometry;
         const int atoms = dimension(g.type.size());
         const double step = options.radial_step;
-        const int floor = angular_size_for_order(options.multipoles);
-        const int minimum = std::max(floor,options.inner_rule);
-        ModuleBase::Lebedev_laikov_grid inner_grid(minimum);
-        ModuleBase::Lebedev_laikov_grid full_grid(options.angular);
-        inner_grid.generate_grid_points();
-        full_grid.generate_grid_points();
         Row occupancy(size_t(nr+1)*atoms);
-        std::vector<FinePoints> templates(g.ao_radius.size());
+        FinePoints cloud;
+        // All species share the same atom-centred shell template.
+        for (int i = 0; rank < atoms && i < nr; ++i)
+        {
+            const double r = (i+.5)*step;
+            const int count = options.shell_points(r);
+            ModuleBase::Lebedev_laikov_grid sphere(count);
+            sphere.generate_grid_points();
+            for (int j = 0; j < count; ++j)
+            {
+                const Point v = r*sphere.get_grid_coor()[j];
+                const double measure = step*r*r*sphere.get_weight()[j];
+                cloud.push_back({v.x,v.y,v.z,measure,i});
+            }
+        }
         for (int a = rank; a < atoms; a += ranks)
         {
-            const int type = g.type[a];
-            FinePoints& cloud = templates[type];
-            if (cloud.empty())
-            {
-                for (int i = 0; i < nr; ++i)
-                {
-                    const double r = (i+.5)*step;
-                    const double u = r/g.ao_radius[type];
-                    const ModuleBase::Lebedev_laikov_grid& sphere = u < .15 ? inner_grid : full_grid;
-                    for (int j = 0; j < sphere.degree; ++j)
-                    {
-                        const Point v = r*sphere.get_grid_coor()[j];
-                        const double measure = step*r*r*sphere.get_weight()[j];
-                        cloud.push_back({v.x,v.y,v.z,measure,i});
-                    }
-                }
-            }
             const Point origin = g.centers[g.origins[a]];
             points[a] = cloud;
             for (ShellPoint& p : points[a])
@@ -119,13 +110,11 @@ struct AtomicGrid
         const int rules[] = {6,6,14,26,38,50,74,86,110,146,170,194};
         for (int a = 0; a < atoms; ++a)
         {
-            const double radius = geometry.ao_radius[geometry.type[a]];
             for (int i = 0; i < nr; ++i)
             {
                 if (!occupancy[a*(nr+1)+i]) continue;
                 const double r = (i+.5)*radial.step;
-                const double u = r/radius;
-                const int order = options.shell_order(u);
+                const int order = options.shell_order(r);
                 const int count = rules[order];
                 ModuleBase::Lebedev_laikov_grid sphere(count);
                 sphere.generate_grid_points();
