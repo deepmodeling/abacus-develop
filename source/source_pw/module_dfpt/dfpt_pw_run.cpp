@@ -451,6 +451,7 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
         }
         if (!q_status.ok)
         {
+            pimpl_->phon_.clear_elec_dyn();
             pimpl_->data_.discard_responses();
             return q_status;
         }

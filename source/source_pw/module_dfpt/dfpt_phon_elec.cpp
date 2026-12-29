@@ -1,7 +1,4 @@
-// Electronic (2n+1) contribution of DFPT_Phon::accumulate_electron,
-// split out of dfpt_phon.cpp: the converged-dpsi stash/restore, the
-// bare-potential cross sum and the same-atom second-order term. All
-// formulas are moved verbatim from the original body.
+// Electronic force constants from the converged displacement responses.
 
 #include "dfpt_phon.h"
 
@@ -249,24 +246,14 @@ void DFPT_Phon::accum_nlcc_kernel(
     }
     const int nat = ucell_->nat;
     const ModuleBase::Vector3<double> q_cart = data.get_qvec(q_idx) * ucell_->G;
-    // pool-global normalization: nrxx is the rank-local FFT slab size,
-    // so the raw sum needs a pool reduction (the mixing PR's convention)
+    // Sum local FFT slabs over the pool, normalizing by the global grid size.
     const double fac = ucell_->omega / static_cast<double>(pw_rho_->nxyz);
     const int rowb = 3 * atom_idx + dir;
     const double mass_row = ucell_->atoms[ucell_->iat2it[atom_idx]].mass;
-    // QE dynmat_nlcc semantics, pinned by the element-level comparison
-    // against QE dyn.G (bn_cubic): the raw matrix carries
-    //   X_ab = (Omega/nrxx) sum_r dvxc^a(r) conj(drhoc^b(r)),
-    // dvxc^a = f_xc.(drho_val^a + drhoc^a), once per element, and the
-    // effective Hermitian value is the symmetrized
-    //   S_ab = (1/2)(X_ab + conj(X_ba)).
-    // X_ab is two-sided only when BOTH displacements carry core response;
-    // for the one-sided cross blocks (e.g. B vs N: X_BN = 0 because N has
-    // no nlcc) this reduces to (1/2) X_NB. The column loop must therefore
-    // cover non-nlcc atoms too: their X_ab vanishes but the transposed
-    // piece conj(X_ba) = sum_r dvxc^b conj(drhoc^a) -- the column's
-    // valence-only dvaux against the ROW's core -- is exactly what the
-    // (nlcc-row, non-nlcc-column) element needs.
+    // X_ab = (Omega/nxyz) sum_r conj(dvxc^a(r)) drhoc^b(r), where
+    // dvxc^a = f_xc (drho_val^a + drhoc^a). Fill each row once with
+    // S_ab = (X_ab + conj(X_ba)) / 2. Include coreless columns because
+    // their valence response can still couple to the row's core in X_ba.
     std::vector<std::complex<double>> drhoc_g;
     std::vector<std::complex<double>> drhoc_r(nrxx);
     // row's own core response in real space (for the conj(X_ba) piece;
@@ -382,8 +369,11 @@ void DFPT_Phon::accum_nlcc_diag(int atom_idx, int q_idx)
             {
                 const ModuleBase::Vector3<double> &gv = pw_rho_->gcar[ig];
                 const double g2 = gv * gv;
-                // the G = 0 shell contributes nothing (G_i G_j factor)
-                if (g2 < 1.0e-12)
+                // The two displacements carry opposite q, so this term uses
+                // the unshifted core sphere. G = 0 vanishes by the G_i G_j factor.
+                const double zero_g2 = 1.0e-12;
+                const bool excluded = rho_ != nullptr && rho_->outside_core(g2);
+                if (g2 < zero_g2 || excluded)
                 {
                     continue;
                 }
@@ -392,7 +382,6 @@ void DFPT_Phon::accum_nlcc_diag(int atom_idx, int q_idx)
                     mesh, p.r.data(), p.rab.data(), p.rho_atc.data(), ucell_->omega, k_phys, scratch);
 
                 const double phase = ModuleBase::TWO_PI * (gv * tau_cart) / ucell_->lat0;
-                // AGENTS rule 14: named locals instead of computed ctor args
                 const double gtau_re = std::cos(phase);
                 const double gtau_im = -std::sin(phase);
                 const std::complex<double> gtau(gtau_re, gtau_im);
@@ -453,9 +442,7 @@ void DFPT_Phon::accum_d2_same_atom(
     // vkb_k and (k+G) factors (integer G, no q). The (+q,-q)
     // dressings collapse to an integer-G carrier for every q, so
     // this term is q-independent and must never be gated on 2q
-    // commensurability (the old gate silently dropped it for
-    // 2q not reciprocal, e.g. q=(0.25,0,0), and produced
-    // imaginary phonon branches).
+    // commensurability.
     const ModuleBase::Vector3<double> q_eff_cart(0.0, 0.0, 0.0);
     std::vector<std::complex<double>> dv2_r;
     pert_->d2vloc_r(atom_idx, idir, dir, dv2_r);

@@ -55,6 +55,51 @@ TEST_F(DFPTResponseTest, MissingSecondRawMatrixCannotBePublished)
     expect_failure(result, "Missing complete raw DFPT matrix");
 }
 
+TEST_F(DFPTResponseTest, RejectedBlockCannotContributeToQualifiedRetry)
+{
+    const int gamma = 0;
+    DFPT_PW_Data &responses = data();
+    const DFPT_PW::ResponseResult clean_run = driver_.run_report();
+    ASSERT_TRUE(clean_run.ok) << clean_run.message;
+    const DFPT_PW::ResponseResult clean_check = driver_.verify_response_qualification();
+    ASSERT_TRUE(clean_check.ok) << clean_check.message;
+    const ModuleBase::ComplexMatrix clean_dyn = responses.get_dynmat_raw(gamma);
+
+    // Keep a converged displacement block pending before assembly, then
+    // exhaust the next solve at the same q. The retry must not reuse it.
+    const DFPT_PW::ResponseResult pending = run_gamma_disp();
+    ASSERT_TRUE(pending.ok) << pending.message;
+    const int solve_budget = responses.get_max_iter();
+    const int one_step = 1;
+    driver_.set_max_iter(one_step);
+    const DFPT_PW::ResponseResult rejected = driver_.run_report();
+    expect_failure(rejected, "stage=displacement q_index=0");
+    const DFPT_PW::ResponseResult failed_check = driver_.verify_response_qualification();
+    EXPECT_FALSE(failed_check.ok);
+
+    driver_.set_max_iter(solve_budget);
+    const DFPT_PW::ResponseResult retry = driver_.run_report();
+    ASSERT_TRUE(retry.ok) << retry.message;
+    const DFPT_PW::ResponseResult retry_check = driver_.verify_response_qualification();
+    ASSERT_TRUE(retry_check.ok) << retry_check.message;
+    const ModuleBase::ComplexMatrix retry_dyn = responses.get_dynmat_raw(gamma);
+    const int modes = 3 * cell_.nat;
+    ASSERT_EQ(clean_dyn.nr, modes);
+    ASSERT_EQ(clean_dyn.nc, modes);
+    ASSERT_EQ(retry_dyn.nr, modes);
+    ASSERT_EQ(retry_dyn.nc, modes);
+    const double dyn_tol = 1.0e-12; // Ry / (bohr^2 amu), before ASR
+    for (int row = 0; row < modes; ++row)
+    {
+        for (int col = 0; col < modes; ++col)
+        {
+            const std::complex<double> dyn_diff = retry_dyn(row, col) - clean_dyn(row, col);
+            const double abs_diff = std::abs(dyn_diff);
+            EXPECT_LT(abs_diff, dyn_tol) << row << ", " << col;
+        }
+    }
+}
+
 TEST_F(DFPTResponseTest, DielectricAloneCannotQualifyPolarProducts)
 {
     seed_q_results();

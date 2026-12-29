@@ -1,4 +1,5 @@
-#include "dftu_nao_occ.h"
+#include "dftu_nao_occ_legacy.h"
+#include "dftu_occ_mix_legacy.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "dftu_nao_folding.h"
 #include "source_base/timer.h"
@@ -8,6 +9,8 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_cell/module_symmetry/symmetry.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
+
+#include <complex>
 
 // cal_occ_mat_k / cal_occ_mat_gamma take Plus_U_Base& dftu directly and read all
 // occupation-matrix state (occ/save arrays, lookup table, nspin/npol, and the
@@ -318,15 +321,13 @@ void acc_channel_gamma(OccupationMatrix& occmat,
     } // it
 }
 
-} // namespace
-
-namespace DFTU_LCAO {
-
+// File-local legacy projectors: dispatch only through cal_occ_mat_legacy().
 void cal_occ_mat_k(const Parallel_Orbitals* pv,
                    const UnitCell& ucell,
                    const std::vector<std::vector<std::complex<double>>>& dm_k,
                    const K_Vectors& kv,
                    const double& mixing_beta,
+                   const bool mixing_dftu,
                    hamilt::Hamilt<std::complex<double>>* p_ham,
                    const bool gamma_only_local,
                    Plus_U_Base& dftu,
@@ -429,9 +430,11 @@ void cal_occ_mat_k(const Parallel_Orbitals* pv,
     // MPI Allreduce + symmetrize per (iat, l, n=0) channel across all ranks
     reduce_symm(dftu.occmat(), ucell, l_channel);
 
-    if(dftu.has_occ_mixer() && dftu.is_occmat_ready())
+    if (mixing_dftu && dftu.is_occmat_ready())
     {
-        dftu.occ_mixer().mix_plain(dftu.occmat(), mixing_beta);
+        // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
+        DFTU_LCAO::detail::mix_plain(dftu.occmat().data(), dftu.occmat().data_save(),
+                  ucell, l_channel, nspin, mixing_beta);
     }
 
     dftu.set_occmat_ready();
@@ -443,6 +446,7 @@ void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
                        const UnitCell &ucell,
                        const std::vector<std::vector<double>> &dm_gamma,
                        const double& mixing_beta,
+                       const bool mixing_dftu,
                        hamilt::Hamilt<double>* p_ham,
                        Plus_U_Base& dftu)
 {
@@ -496,9 +500,11 @@ void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
         acc_channel_gamma(dftu.occmat(), ucell, *pv, srho.data(), is, l_channel);
     } // is
 
-    if(dftu.has_occ_mixer() && dftu.is_occmat_ready())
+    if (mixing_dftu && dftu.is_occmat_ready())
     {
-        dftu.occ_mixer().mix_plain(dftu.occmat(), mixing_beta);
+        // Legacy dft_plus_u=2 only; onsite dft_plus_u=1 uses its LCAO-owned block history.
+        DFTU_LCAO::detail::mix_plain(dftu.occmat().data(), dftu.occmat().data_save(),
+                  ucell, l_channel, nspin, mixing_beta);
     }
 
     dftu.set_occmat_ready();
@@ -506,58 +512,38 @@ void cal_occ_mat_gamma(const Parallel_Orbitals* pv,
     return;
 }
 
-} // namespace DFTU_LCAO
+} // namespace
 
 //! dftu occupation matrix for multi-k case using dm(double)
 template <>
-void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals* pv,
+void DFTU_LCAO::cal_occ_mat_legacy(const Parallel_Orbitals* pv,
                             const UnitCell& ucell,
                             const std::vector<std::vector<std::complex<double>>>& dm,
                             const K_Vectors& kv,
                             const double& mixing_beta,
+                            const bool mixing_dftu,
                             hamilt::Hamilt<std::complex<double>>* p_ham,
                             Plus_U_Base& dftu,
                             const bool gamma_only_local,
                             const int nspin,
                             const std::string& ks_solver)
 {
-    cal_occ_mat_k(pv, ucell, dm, kv, mixing_beta, p_ham, gamma_only_local, dftu, ks_solver);
+    cal_occ_mat_k(pv, ucell, dm, kv, mixing_beta, mixing_dftu, p_ham, gamma_only_local, dftu, ks_solver);
 }
 
 //! dftu occupation matrix for gamma only using dm(double)
 template <>
-void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals* pv,
+void DFTU_LCAO::cal_occ_mat_legacy(const Parallel_Orbitals* pv,
                             const UnitCell& ucell,
                             const std::vector<std::vector<double>>& dm,
                             const K_Vectors& kv,
                             const double& mixing_beta,
+                            const bool mixing_dftu,
                             hamilt::Hamilt<double>* p_ham,
                             Plus_U_Base& dftu,
                             const bool gamma_only_local,
                             const int nspin,
                             const std::string& ks_solver)
 {
-    cal_occ_mat_gamma(pv, ucell, dm, mixing_beta, p_ham, dftu);
+    cal_occ_mat_gamma(pv, ucell, dm, mixing_beta, mixing_dftu, p_ham, dftu);
 }
-
-template void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals*,
-                                     const UnitCell&,
-                                     const std::vector<std::vector<double>>&,
-                                     const K_Vectors&,
-                                     const double&,
-                                     hamilt::Hamilt<double>*,
-                                     Plus_U_Base&,
-                                     const bool,
-                                     const int,
-                                     const std::string&);
-
-template void DFTU_LCAO::cal_occ_mat(const Parallel_Orbitals*,
-                                     const UnitCell&,
-                                     const std::vector<std::vector<std::complex<double>>>&,
-                                     const K_Vectors&,
-                                     const double&,
-                                     hamilt::Hamilt<std::complex<double>>*,
-                                     Plus_U_Base&,
-                                     const bool,
-                                     const int,
-                                     const std::string&);

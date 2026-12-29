@@ -24,6 +24,56 @@
 namespace dfpt_test
 {
 
+namespace
+{
+double sample_part(unsigned &seed)
+{
+    // The original 32-bit congruential generator, retaining its high 24 bits.
+    const unsigned multiplier = 1664525u;
+    const unsigned increment = 1013904223u;
+    const double levels = 16777216.0;
+    seed = seed * multiplier + increment;
+    return ((seed >> 8) & 0xffffff) / levels * 2.0 - 1.0;
+}
+
+std::complex<double> sample_pw(unsigned &seed)
+{
+    // Match the imaginary-first evaluation of the original GCC samples.
+    const double imag_part = sample_part(seed);
+    const double real_part = sample_part(seed);
+    return std::complex<double>(real_part, imag_part);
+}
+
+} // namespace
+
+psi::Psi<std::complex<double>> sample_states(
+    const ModulePW::PW_Basis_K &pw_wfc,
+    int npw_kq,
+    int nbands,
+    ModuleDFPT::DFPT_PW_Data &response,
+    unsigned seed)
+{
+    const int nk = 1;
+    const int ik = 0;
+    const int iq = 0;
+    const bool k_first = true;
+    psi::Psi<std::complex<double>> states(nk, nbands, pw_wfc.npwk_max, pw_wfc.npwk[ik], k_first);
+    std::vector<std::complex<double>> dpsi(npw_kq);
+    for (int ib = 0; ib < nbands; ++ib)
+    {
+        for (int ig = 0; ig < pw_wfc.npwk[ik]; ++ig)
+        {
+            states(ik, ib, ig) = sample_pw(seed);
+        }
+        for (std::complex<double> &coeff : dpsi)
+        {
+            coeff = sample_pw(seed);
+        }
+        response.set_dpsi(iq, ik, ib, dpsi);
+    }
+    return states;
+}
+
 // nlcc Gaussian conventions of make_nlcc_two_atom_cell
 constexpr double nlcc_sigma = 1.5;        // bohr, grid-resolvable (spacing ~0.63 bohr)
 constexpr double nlcc_core_charge = 0.24; // e, integrated

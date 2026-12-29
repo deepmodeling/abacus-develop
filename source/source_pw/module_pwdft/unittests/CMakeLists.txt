@@ -53,6 +53,7 @@ addtest(
           test_dftu_base_write.cpp
           test_dftu_base_io.cpp
           ../dftu_base.cpp
+          ../dftu_base_uramping.cpp
           ../dftu_base_io.cpp
           ../dftu_base_read.cpp
           ../dftu_base_write.cpp
@@ -60,6 +61,7 @@ addtest(
           ../yukawa_screening.cpp
           ../../../source_estate/occ_matrix.cpp
           ../../../source_estate/occ_mixer.cpp
+          ../../../source_estate/u_ramping.cpp
           ../../../source_cell/unitcell.cpp
           ../../../source_cell/unitcell_index.cpp
           ../../../source_cell/unitcell_stats.cpp
@@ -137,6 +139,11 @@ addtest(
 # Match planewave_serial's class layout without changing MPI-enabled sibling tests.
 target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
 
+addtest(
+  TARGET MODULE_PW_setup_dftu_pw
+  KEEP_FEATURE_DEFINITIONS __MPI
+  LIBS mixing_test_support
+  SOURCES test_setup_dftu_pw.cpp ../../../source_base/test/mpi_test_main.cpp)
 addtest(
   TARGET MODULE_PW_op_pw_exx
   KEEP_FEATURE_DEFINITIONS __CUDA __ROCM

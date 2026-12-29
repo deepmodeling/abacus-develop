@@ -56,17 +56,11 @@ set(HEADERS
 
 add_library(${MODULE_NAME} ${SOURCES} ${HEADERS})
 
-# analytic libxc kernel for the DFPT first-order XC response; the source is
-# an empty translation unit without libxc, so an unconditional build keeps
-# every consumer linkable either way
 if(ENABLE_LIBXC)
   target_sources(${MODULE_NAME} PRIVATE dfpt_xc_analytic.cpp)
   target_link_libraries(${MODULE_NAME} PUBLIC Libxc::xc)
 endif()
 
-# ground-state extraction helpers (veff, XC guard, nlcc vxc); the non-libxc
-# build_xc_first_order path returns null (the ESolver layer constructs the
-# FDM kernel), so this file is always compiled
 target_sources(${MODULE_NAME} PRIVATE dfpt_gs_extract.cpp)
 
 target_include_directories(${MODULE_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -76,4 +70,11 @@ target_link_libraries(${MODULE_NAME} PUBLIC base cell psi elecstate
 
 if(BUILD_TESTING)
   add_subdirectory(unittests)
+
+  if(ENABLE_MPI)
+    addtest(
+      TARGET MODULE_DFPT_hamilt_shift_test
+      LIBS module_dfpt device planewave
+      SOURCES unittests/test_dfpt_hamilt_shift.cpp)
+  endif()
 endif()
