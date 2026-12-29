@@ -7,6 +7,8 @@
 #include <tuple>
 
 #include "source_base/kernels/math_kernel_op.h"
+#include "source_base/fs_compat.h"
+#include "source_base/parallel_cell.h"
 #include "source_base/module_out/orb_io.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -195,6 +197,8 @@ void projectors::OnsiteProjector<T, Device>::init_proj(
     const std::vector<int> &iproj, // index of projectors within the type (izeta)
     const std::vector<double> &onsite_r)
 {
+    const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
+    const int rank = world.rank();
     // extract the information from ucell
     const int ntype = nproj.size();
     assert(ntype == orb_files.size());
@@ -219,10 +223,13 @@ void projectors::OnsiteProjector<T, Device>::init_proj(
         {
             continue;
         }
-        std::ifstream ifs(orbital_dir + orb_files[it]);
-        if (!ifs)
+        const std::string filename = orbital_dir + orb_files[it];
+        const std::string path = ModuleBase::absolute_path_for_log(filename);
+        std::ifstream ifs;
+        if (rank == 0)
         {
-            ModuleBase::WARNING_QUIT("OnsiteProjector", "Cannot open orbital file: " + orbital_dir + orb_files[it]);
+            print::print_proj_orbital(path);
+            ifs.open(path);
         }
         std::string elem = "";
         double ecut = -1.0;
@@ -230,7 +237,7 @@ void projectors::OnsiteProjector<T, Device>::init_proj(
         double dr_ = -1.0;
         std::vector<int> nzeta;                   // number of radials for each l
         std::vector<std::vector<double>> radials; // radials arranged in serial
-        ModuleIO::read_abacus_orb(ifs, elem, ecut, nr_, dr_, nzeta, radials);
+        ModuleIO::read_abacus_orb(ifs, elem, ecut, nr_, dr_, nzeta, radials, rank);
         if (nr_ < 2 || !(dr_ > 0.0) || radials.empty())
         {
             ModuleBase::WARNING_QUIT("OnsiteProjector", "Invalid orbital radial grid.");

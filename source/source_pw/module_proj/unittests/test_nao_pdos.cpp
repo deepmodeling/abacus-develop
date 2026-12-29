@@ -1,8 +1,15 @@
 #include "../nao_pdos.h"
 #include "source_base/constants.h"
+#include "source_base/parallel_global.h"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <cstdio>
+
+namespace
+{
+int test_rank = 0;
+int test_processes = 1;
+}
 
 class NaoPdosTest : public testing::Test
 {
@@ -25,8 +32,9 @@ class NaoPdosTest : public testing::Test
         cell.orbital_fn = {"test_nao_pdos.orb"};
         cell.omega = 1000.0;
         cell.tpiba = 0.5;
+        if (test_rank != 0) { return; }
         std::ofstream out(path);
-        out << "Lmax 1\nNumber of Sorbital--> 2\nNumber of Porbital--> 1\nMesh 101\ndr 0.05\n";
+        out << "Element Si\nEnergy Cutoff(Ry) 100\nLmax 1\nNumber of Sorbital--> 2\nNumber of Porbital--> 1\nMesh 101\ndr 0.05\n";
         for (int irad = 0; irad < 3; ++irad)
         {
             const int l = irad == 2 ? 1 : 0;
@@ -41,13 +49,16 @@ class NaoPdosTest : public testing::Test
             out << '\n';
         }
     }
-    void TearDown() override { std::remove(path.c_str()); }
+    void TearDown() override
+    {
+        if (test_rank == 0) { std::remove(path.c_str()); }
+    }
 };
 
 TEST_F(NaoPdosTest, KeepsAllZetasAndRealHarmonicLabels)
 {
     projectors::NaoPdos nao;
-    nao.build(cell, directory, 2.0, 0.05, 0, log);
+    nao.build(cell, directory, 2.0, 0.05, test_rank, log);
     const std::vector<projectors::PdosOrbital>& orbitals = nao.orbitals();
     ASSERT_EQ(orbitals.size(), 10u);
     for (int atom = 0; atom < 2; ++atom)
@@ -68,7 +79,7 @@ TEST_F(NaoPdosTest, KeepsAllZetasAndRealHarmonicLabels)
 TEST_F(NaoPdosTest, FourierOrbitalsHaveAtomicPhaseAndCartesianPChannels)
 {
     projectors::NaoPdos nao;
-    nao.build(cell, directory, 2.0, 0.05, 0, log);
+    nao.build(cell, directory, 2.0, 0.05, test_rank, log);
     const std::vector<ModuleBase::Vector3<double>> gk = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}};
     const std::vector<std::complex<double>> phi = nao.evaluate(cell, gk);
     ASSERT_EQ(phi.size(), 30u);
@@ -87,15 +98,23 @@ TEST_F(NaoPdosTest, FourierOrbitalsHaveAtomicPhaseAndCartesianPChannels)
     EXPECT_NEAR(std::abs(phi[3 * 4 + 1]), 0.0, 1e-13); // py along Gx
 }
 
-TEST_F(NaoPdosTest, RejectsMalformedOrbitalFiles)
+// Orbital-format rejection is covered by the shared reader's own tests.
+int main(int argc, char** argv)
 {
-    std::ofstream out(path);
-    out << "Lmax 0\nNumber of Sorbital--> 1\nMesh 3\ndr 0.5\nType L N\n0 9 0\n1 1 1\n";
-    out.close();
-    projectors::NaoPdos nao;
-    EXPECT_EXIT(nao.build(cell, directory, 2.0, 0.05, 0, log), testing::ExitedWithCode(1), "");
-    std::ofstream truncated(path);
-    truncated << "Lmax 0\nNumber of Sorbital--> 1\nMesh 3\ndr 0.5\nType L N\n0 0 0\n1\n";
-    truncated.close();
-    EXPECT_EXIT(nao.build(cell, directory, 2.0, 0.05, 0, log), testing::ExitedWithCode(1), "");
+    testing::InitGoogleTest(&argc, argv);
+    int threads = 1;
+    Parallel_Global::read_pal_param(argc, argv, test_processes, threads, test_rank);
+#ifdef __MPI
+    GRID_WORLD = MPI_COMM_NULL;
+    DIAG_WORLD = MPI_COMM_NULL;
+    int pool_info[6] = {0};
+    const int one = 1;
+    Parallel_Global::init_pools(test_processes, test_rank, one, one,
+        pool_info[0], pool_info[1], pool_info[2], pool_info[3], pool_info[4], pool_info[5]);
+#endif
+    const int status = RUN_ALL_TESTS();
+#ifdef __MPI
+    Parallel_Global::finalize_mpi();
+#endif
+    return status;
 }

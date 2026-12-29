@@ -103,7 +103,10 @@ PW Mulliken and LCAO Direct are not implemented in this version.
 
 ## Module ownership and parallelism
 
-- `source_pw/module_proj/nao_pdos`: checked orbital loading, channel labels,
+- `source_base/module_out/orb_io`: shared checked `.orb` reader for PW NAO
+  initialization, DFT+U and PDOS. The root parses the complete file and
+  broadcasts either an error or validated original radial data.
+- `source_pw/module_proj/nao_pdos`: common-reader adaptation, channel labels,
   spherical Bessel transforms and atomic phases.
 - `source_pw/module_proj/direct_pdos`: PW overlaps, individual orbital norms,
   pool reductions, and normalized Direct weights.

@@ -1,111 +1,12 @@
 #include "nao_pdos.h"
 
 #include "source_base/constants.h"
+#include "source_base/module_out/orb_io.h"
 #include "source_base/fs_compat.h"
 #include "source_base/tool_quit.h"
 
 #include <cmath>
 #include <iostream>
-
-namespace
-{
-// A checked reader is needed here: malformed radial indices must be diagnosed
-// before indexing the arrays, and missing values must never become zeros.
-void read_radials(const std::string& path, std::vector<double>& rgrid,
-                  std::vector<int>& nzeta, std::vector<std::vector<double>>& radials)
-{
-    std::ifstream in(path.c_str());
-    if (!in)
-    {
-        ModuleBase::WARNING_QUIT("NaoPdos", "Cannot open orbital file: " + path);
-    }
-    std::string token;
-    int nr = 0;
-    double dr = 0.0;
-    bool grid_found = false;
-    while (in >> token)
-    {
-        if (token == "Lmax")
-        {
-            int lmax = -1;
-            if (!(in >> lmax) || lmax < 0 || lmax > 8)
-            {
-                ModuleBase::WARNING_QUIT("NaoPdos", "Invalid Lmax in " + path);
-            }
-            nzeta.resize(lmax + 1);
-            for (int l = 0; l <= lmax; ++l)
-            {
-                if (!(in >> token >> token >> token >> nzeta[l]) || nzeta[l] < 0)
-                {
-                    ModuleBase::WARNING_QUIT("NaoPdos", "Invalid orbital counts in " + path);
-                }
-            }
-        }
-        else if (token == "Mesh")
-        {
-            if (!(in >> nr) || nr < 2)
-            {
-                ModuleBase::WARNING_QUIT("NaoPdos", "Invalid radial mesh in " + path);
-            }
-        }
-        else if (token == "dr")
-        {
-            if (!(in >> dr) || !std::isfinite(dr) || dr <= 0.0)
-            {
-                ModuleBase::WARNING_QUIT("NaoPdos", "Invalid radial spacing in " + path);
-            }
-            grid_found = true;
-            break;
-        }
-    }
-    if (!grid_found || nr < 2 || nzeta.empty())
-    {
-        ModuleBase::WARNING_QUIT("NaoPdos", "Incomplete orbital header in " + path);
-    }
-    std::vector<int> offsets(nzeta.size());
-    int nradials = 0;
-    for (size_t l = 0; l < nzeta.size(); ++l)
-    {
-        offsets[l] = nradials;
-        nradials += nzeta[l];
-    }
-    if (nradials == 0)
-    {
-        ModuleBase::WARNING_QUIT("NaoPdos", "No atomic orbitals in " + path);
-    }
-    radials.resize(nradials);
-    for (int irad = 0; irad < nradials; ++irad)
-    {
-        int itype = -1;
-        int l = -1;
-        int zeta = -1;
-        if (!(in >> token) || token != "Type" || !(in >> token) || token != "L"
-            || !(in >> token) || token != "N" || !(in >> itype >> l >> zeta)
-            || l < 0 || l >= static_cast<int>(nzeta.size()) || zeta < 0 || zeta >= nzeta[l])
-        {
-            ModuleBase::WARNING_QUIT("NaoPdos", "Invalid orbital block in " + path);
-        }
-        std::vector<double>& radial = radials[offsets[l] + zeta];
-        if (!radial.empty())
-        {
-            ModuleBase::WARNING_QUIT("NaoPdos", "Duplicate orbital block in " + path);
-        }
-        radial.resize(nr);
-        for (int ir = 0; ir < nr; ++ir)
-        {
-            if (!(in >> radial[ir]) || !std::isfinite(radial[ir]))
-            {
-                ModuleBase::WARNING_QUIT("NaoPdos", "Missing or invalid radial value in " + path);
-            }
-        }
-    }
-    rgrid.resize(nr);
-    for (int ir = 0; ir < nr; ++ir)
-    {
-        rgrid[ir] = ir * dr;
-    }
-}
-} // namespace
 
 void projectors::NaoPdos::build(const UnitCell& cell, const std::string& orbital_dir,
                                double qmax, double dq, int rank, std::ofstream& log)
@@ -128,7 +29,15 @@ void projectors::NaoPdos::build(const UnitCell& cell, const std::string& orbital
         std::vector<double> rgrid;
         std::vector<int> nzeta;
         std::vector<std::vector<double>> radials;
-        read_radials(path, rgrid, nzeta, radials);
+        std::ifstream in;
+        if (rank == 0) { in.open(path); }
+        std::string element;
+        double cutoff = 0.0;
+        double dr = 0.0;
+        int nr = 0;
+        ModuleIO::read_abacus_orb(in, element, cutoff, nr, dr, nzeta, radials, rank);
+        rgrid.resize(nr);
+        for (int ir = 0; ir < nr; ++ir) { rgrid[ir] = ir * dr; }
         if (rank == 0)
         {
             std::cout << " Read PW PDOS orbitals from file: " << path << std::endl;
