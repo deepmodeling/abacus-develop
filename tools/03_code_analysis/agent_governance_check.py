@@ -300,6 +300,10 @@ PRAGMA_ONCE_RE = re.compile(r"^\s*#\s*pragma\s+once\b")
 
 # `auto` keyword in C++ declarations. See AGENTS.md rule 25.
 AUTO_KEYWORD_RE = re.compile(r"\bauto\b")
+AUTO_LAMBDA_RE = re.compile(
+    r"\bauto\s+(?:const\s+)?[A-Za-z_]\w*\s*=\s*\[[^;{}]*?\]\s*(?:\([^;{}]*)?\{"
+)
+CPP_DECL_END_RE = re.compile(r"\s*;")
 CPP_PREPROC_SKIP_RE = re.compile(r"^\s*#\s*(?:include|error|warning|pragma)\b")
 CPP_RAW_STRING_OPEN_RE = re.compile(r'R"([^ ()\\\t\r\n]{0,16})\(')
 CPP_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
@@ -564,13 +568,29 @@ def strip_cpp_comments_and_strings(content: str) -> str:
     return "".join(out)
 
 
+def _is_lambda_closure(stripped: str, start: int) -> bool:
+    """Only exempt the closure itself, not the result of calling a lambda."""
+    match = AUTO_LAMBDA_RE.match(stripped, start)
+    if not match:
+        return False
+    depth = 1
+    for i in range(match.end(), len(stripped)):
+        if stripped[i] == "{":
+            depth += 1
+        elif stripped[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return CPP_DECL_END_RE.match(stripped, i + 1) is not None
+    return False
+
+
 def check_no_auto(
     findings: List[Finding],
     root: Path,
     args: argparse.Namespace,
     added_lines: Iterable[DiffLine],
 ) -> None:
-    """Block newly added `auto` type deduction in C/C++/CUDA files (AGENTS.md rule 25)."""
+    """Block added auto declarations except direct lambda initializers (AGENTS.md rule 25)."""
     added_by_path: Dict[str, set] = {}
     for line in added_lines:
         if is_cpp_review_path(line.path) and line.line is not None:
@@ -583,14 +603,14 @@ def check_no_auto(
         content = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
         stripped = strip_cpp_comments_and_strings(content)
         in_skipped_preproc = False
+        line_start = 0
         for lineno, text in enumerate(stripped.split("\n"), start=1):
-            if in_skipped_preproc:
+            if in_skipped_preproc or CPP_PREPROC_SKIP_RE.match(text):
                 in_skipped_preproc = text.rstrip().endswith("\\")
-                continue
-            if CPP_PREPROC_SKIP_RE.match(text):
-                in_skipped_preproc = text.rstrip().endswith("\\")
-                continue
-            if lineno in added_line_nums and AUTO_KEYWORD_RE.search(text):
+            elif lineno in added_line_nums and any(
+                not _is_lambda_closure(stripped, line_start + match.start())
+                for match in AUTO_KEYWORD_RE.finditer(text)
+            ):
                 add_finding(
                     findings,
                     "Explicit types (no auto)",
@@ -600,6 +620,7 @@ def check_no_auto(
                     "Added C++ line uses `auto` type deduction.",
                     "Write the explicit type instead of `auto` (see AGENTS.md rule 25).",
                 )
+            line_start += len(text) + 1
 
 
 def is_file_length_check_path(path: str) -> bool:

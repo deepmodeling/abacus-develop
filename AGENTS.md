@@ -116,10 +116,10 @@ rules. Read the complete governance documents before making or reviewing changes
       `abacus_add_target_compile_requirements()`, and
       `cmake/CollectBuildInfoVars.cmake` in sync when adding options or
       external dependencies.
-  25. Do not use `auto` in C++ variable, loop, or return-type declarations;
-      write explicit types instead so code stays self-documenting during
-      review and debugging. The governance checker **blocks** newly added
-      `auto` keywords in C/C++/CUDA files.
+  25. Write explicit types in C++ variable, loop, and return-type declarations.
+      The governance checker **blocks** new `auto` declarations except when a
+      variable is initialized directly by a lambda (`const auto fn = [&] { ... };`).
+      Prefer a named file-local function when no captures are needed.
   26. Keep added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files at or below
       500 lines; the governance checker enforces a ratchet that **blocks**
       newly added files exceeding 500 lines, existing files crossing 500 lines,

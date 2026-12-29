@@ -1218,6 +1218,10 @@ class AgentGovernanceCheckTest(unittest.TestCase):
             ("source/source_base/case_char.cpp", "int f(char c) {\n    switch (c) { case'0': break; }\n    auto x = c;\n    return x != 0;\n}\n"),
             ("source/source_base/preproc_apos.cpp", "#warning don't rely on default behavior\nint f() {\n    auto x = 1;\n    return x;\n}\n"),
             ("source/source_base/str.cpp", 'int f() { const char* s = "/*"; auto z = s; return z != 0; }\n'),
+            ("source/source_base/subscript.cpp", 'auto n = "abc"[0] + int{1};\n'),
+            ("source/source_base/invoked.cpp", "auto n = [] { return 1; }();\n"),
+            ("source/source_base/inside.cpp", "auto f = [] { auto n = 1; return n; };\n"),
+            ("source/source_base/after.cpp", "auto f = [] {}; auto g = f;\n"),
             ("source/source_base/blk.cpp", "int f() { /* comment */ auto v = 0; return v; }\n"),
         )
         for path, content in cases:
@@ -1230,6 +1234,27 @@ class AgentGovernanceCheckTest(unittest.TestCase):
 
                 self.assert_blocked_by(result, "Explicit types (no auto)")
                 self.git("reset", "--hard", self.base)
+
+    def test_allows_auto_for_lambda_closures(self):
+        self.write(
+            "source/source_base/lambda.cpp",
+            "int f(int n) {\n"
+            "    auto zero = [] { return 0; };\n"
+            "    const auto scale = [&](int v) { return v * n; };\n"
+            "    auto clamp =\n"
+            "        [n](int v) -> int {\n"
+            "            if (v > n) { /* } */ return n; }\n"
+            "            return v;\n"
+            "        };\n"
+            "    return n < 0 ? zero() : clamp(scale(n));\n"
+            "}\n",
+        )
+        self.write("source/source_base/CMakeLists.txt", "add_library(example lambda.cpp)\n")
+        head = self.commit_change()
+
+        result = self.run_checker("--base", self.base, "--head", head)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_allows_auto_in_comments_strings_identifiers_and_non_cpp_files(self):
         self.write(

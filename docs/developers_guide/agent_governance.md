@@ -59,10 +59,11 @@ focused cleanup.
 - Keep default and general-purpose C++ changes compatible with the repository
   C++11 baseline. Backend-specific or dependency-constrained paths may use the
   higher standard already selected by existing CMake configuration.
-- Do not use `auto` in C++ variable, loop, or return-type declarations; write
-  explicit types instead so code stays self-documenting during review and
-  debugging. Newly added `auto` usages in C/C++/CUDA files are mechanically
-  blocked by the governance checker.
+- Write explicit types in C++ variable, loop, and return-type declarations.
+  A lambda has an unnamed closure type, so the checker allows `auto` when a
+  variable stores the lambda directly (`const auto fn = [&] { ... };`).
+  Use an explicit type for the result of invoking a lambda. Prefer a named
+  file-local function when no captures are needed.
 - Keep added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files at or below 500
   lines. The governance checker enforces a ratchet that mechanically blocks
   newly added files exceeding 500 lines, existing files crossing 500 lines, and
@@ -155,7 +156,7 @@ decisions.
 | Basic text format | LF line endings | phase-one mechanical | hook + CI | medium | block | full changed text file | `.bat` and `.cmd` keep CRLF |
 | Header include guard | New `#pragma once` in a header | phase-one mechanical | hook + CI | high | block | added header lines (`.h`/`.hh`/`.hpp`/`.hxx`/`.cuh`) | Use `#ifndef`/`#define`/`#endif` guards; no exception allowed |
 | Language baseline | C++11 compatibility | build/toolchain | CI | high | block | build/static tooling | Actual compiler/toolchain result wins |
-| Explicit types (no `auto`) | No `auto` in C++ variable, loop, or return-type declarations | phase-one mechanical | hook + CI | high | block | added C/C++/CUDA lines (excluding comments, string/char literals, and `#include`/`#error`/`#warning`/`#pragma`) | Write explicit types instead so declarations stay self-documenting during review and debugging |
+| Explicit types (no `auto`) | Require explicit types except for variables initialized directly by a lambda | phase-one mechanical | hook + CI | high | block | added C/C++/CUDA lines (excluding comments, string/char literals, and `#include`/`#error`/`#warning`/`#pragma`) | Write explicit types instead so declarations stay self-documenting during review and debugging |
 | Source file length limit | Added or modified `.cpp`, `.h`, `.hpp`, and `.cu` files stay at or below 500 lines (ratchet on legacy files) | phase-one mechanical | hook + CI | medium | block on new/crossing/growing >500-line files, warn on same-line-count legacy edits | added, modified, renamed, and copied `.cpp`/`.h`/`.hpp`/`.cu` files | Shrinking edits, deletions, docs, scripts, and other file extensions are exempt; split oversized files or record a Governance Exception |
 | Global dependency budget | Net increase of `GlobalV`/`GlobalC`/`PARAM` references in code diff | phase-one mechanical + AI review | CI + AI review | high | block on net increase, warn on non-increasing added usage | added and removed code lines | Historical untouched usage and documentation mentions are not blocked; migration-neutral moves require reviewer rationale |
 | New default parameter | Header declaration adds a default argument | phase-one mechanical warning + AI review | CI + AI review | high | warn | header diff | High misuse risk; the single-line heuristic is not reliable enough to block, so AI and human review confirm |

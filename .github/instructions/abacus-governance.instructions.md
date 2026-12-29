@@ -35,9 +35,9 @@ Apply these instructions when reviewing or changing ABACUS code:
   and the `test_` prefix; confirm in review that the rest of the name matches
   the file under test.
 - Keep default C++ changes compatible with the repository C++11 baseline.
-- Flag new `auto` type-deduction usages in C++ variable, loop, or return-type
-  declarations as a blocker-level governance issue (enforced by the governance
-  checker); require explicit types instead.
+- Flag new `auto` in C++ variable, loop, or return-type declarations as a
+  blocker unless the variable is initialized directly by a lambda. Prefer a
+  named file-local function when no captures are needed.
 - Flag newly added `.cpp`, `.h`, `.hpp`, and `.cu` files exceeding 500 lines,
   existing files crossing 500 lines, and net line-count growth in legacy
   oversized files as a blocker-level governance issue (enforced by the
