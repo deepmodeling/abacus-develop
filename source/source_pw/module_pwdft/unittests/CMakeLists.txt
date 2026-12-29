@@ -144,6 +144,11 @@ addtest(
   LIBS parameter base device planewave_serial
   SOURCES test_op_pw_veff.cpp ../op_pw_veff.cpp ../op_pw.cpp
           ../../../source_hamilt/operator.cpp ../../../source_psi/psi.cpp)
+# planewave_serial provides only double FFT definitions.
+if(ENABLE_FLOAT_FFTW)
+  target_sources(MODULE_PW_op_pw_veff
+                 PRIVATE ../../../source_base/module_fft/fft_cpu_float.cpp)
+endif()
 # Match planewave_serial's class layout without changing MPI-enabled sibling tests.
 target_compile_options(MODULE_PW_op_pw_veff PRIVATE -U__MPI)
 

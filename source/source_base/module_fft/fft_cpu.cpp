@@ -8,25 +8,22 @@ namespace ModuleBase
 namespace
 {
 #if defined(_OPENMP) && !defined(__KML) && !defined(__MKL) && !defined(__SW)
-// The y-direction plans are executed inside OpenMP loops over the x planes (and inside the
-// band-parallel Veff region), so they must be created single-threaded. Otherwise every
-// execution tries to spawn nested FFTW threads, which libgomp serializes through a futex
-// storm and slows down multi-threaded runs.
+// Y plans execute inside OpenMP loops over x planes, so create them single-threaded.
+// setupFFT owns the surrounding planner setting on all supported FFTW versions.
 class FFTWPlannerThreadGuard
 {
   public:
     explicit FFTWPlannerThreadGuard(const int nthreads)
     {
-        fftw_init_threads();
-        this->prev_nthreads_ = fftw_planner_nthreads();
         fftw_plan_with_nthreads(nthreads);
     }
-    ~FFTWPlannerThreadGuard() { fftw_plan_with_nthreads(this->prev_nthreads_); }
+    ~FFTWPlannerThreadGuard()
+    {
+        const int nthreads = omp_get_max_threads();
+        fftw_plan_with_nthreads(nthreads);
+    }
     FFTWPlannerThreadGuard(const FFTWPlannerThreadGuard &) = delete;
     FFTWPlannerThreadGuard &operator=(const FFTWPlannerThreadGuard &) = delete;
-
-  private:
-    int prev_nthreads_ = 1;
 };
 #else
 class FFTWPlannerThreadGuard
@@ -76,7 +73,12 @@ void FFT_CPU<FPTYPE>::initfft(int nx_in,
 template <>
 void FFT_CPU<double>::setupFFT()
 {
-    
+#if defined(_OPENMP) && !defined(__KML) && !defined(__MKL) && !defined(__SW)
+    // Initialize before creating any plans, including the first Z plans.
+    fftw_init_threads();
+    const int nthreads = omp_get_max_threads();
+    fftw_plan_with_nthreads(nthreads);
+#endif
     unsigned int flag = FFTW_ESTIMATE;
     switch (this->fft_mode)
     {
@@ -111,7 +113,6 @@ void FFT_CPU<double>::setupFFT()
                                         this->nz, 
                                         FFTW_FORWARD, 
                                         flag);
-
     this->planzbac = fftw_plan_many_dft(1, 
                                         &this->nz, 
                                         this->ns, 
@@ -126,11 +127,7 @@ void FFT_CPU<double>::setupFFT()
                                         FFTW_BACKWARD, 
                                         flag);
 
-    //---------------------------------------------------------
-    //                              2 D - XY
-    //---------------------------------------------------------
-    // 1D+1D is much faster than 2D FFT!
-    // in-place fft is better for c2c and out-of-place fft is better for c2r
+    // XY transforms use separable 1D FFTs and in-place c2c execution.
     int* embed = nullptr;
     int npy = this->nplane * this->ny;
     if (this->xprime)
@@ -277,9 +274,7 @@ void FFT_CPU<double>::setupFFT()
             }
         }
     }
-    return;
 }
-
 template <>
 void FFT_CPU<double>::clearfft(fftw_plan& plan)
 {

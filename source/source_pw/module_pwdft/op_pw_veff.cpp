@@ -12,6 +12,24 @@
 
 namespace hamilt
 {
+namespace
+{
+template <typename Real>
+std::shared_ptr<std::complex<Real>> allocate_fft_buffer(const std::size_t bytes)
+{
+    std::complex<Real> *buffer = static_cast<std::complex<Real> *>(fftw_malloc(bytes));
+    return std::shared_ptr<std::complex<Real>>(buffer, fftw_free);
+}
+
+#ifdef __FLOAT_FFTW
+template <>
+std::shared_ptr<std::complex<float>> allocate_fft_buffer<float>(const std::size_t bytes)
+{
+    std::complex<float> *buffer = static_cast<std::complex<float> *>(fftwf_malloc(bytes));
+    return std::shared_ptr<std::complex<float>>(buffer, fftwf_free);
+}
+#endif
+} // namespace
 
 template <typename T, typename Device>
 Veff<OperatorPW<T, Device>>::Veff(
@@ -104,7 +122,7 @@ void Veff<OperatorPW<T, Device>>::act(
 #if defined(_OPENMP) && !defined(__KML) && !defined(__MKL) && !defined(__SW)
         // Coarse-grained band-level OpenMP parallelism for single-rank-per-pool CPU PW calculations.
         // Each thread uses private aligned FFT scratch buffers with the shared thread-safe FFTW plans,
-        // eliminating per-band OpenMP barriers, serial X/Z FFT bottlenecks, and auxr<->porter copies.
+        // eliminating per-band OpenMP barriers and auxr<->porter copies.
         const int max_threads = omp_get_max_threads();
         // Small band groups leave too much work on the last occupied thread; use grid parallelism instead.
         if (std::is_same<Device, base_device::DEVICE_CPU>::value && wfcpw->poolnproc == 1 && !wfcpw->gamma_only &&
@@ -126,11 +144,9 @@ void Veff<OperatorPW<T, Device>>::act(
                 const std::size_t bytes = sizeof(T) * buf_len;
                 for (int tid = 0; tid < nthreads; ++tid)
                 {
-                    T *auxg = static_cast<T *>(fftw_malloc(bytes));
-                    T *auxr = static_cast<T *>(fftw_malloc(bytes));
-                    this->omp_auxg_pool_[tid] = std::shared_ptr<T>(auxg, fftw_free);
-                    this->omp_auxr_pool_[tid] = std::shared_ptr<T>(auxr, fftw_free);
-                    if (auxg == nullptr || auxr == nullptr)
+                    this->omp_auxg_pool_[tid] = allocate_fft_buffer<Real>(bytes);
+                    this->omp_auxr_pool_[tid] = allocate_fft_buffer<Real>(bytes);
+                    if (!this->omp_auxg_pool_[tid] || !this->omp_auxr_pool_[tid])
                     {
                         ModuleBase::WARNING_QUIT("VeffPW", "Failed to allocate aligned FFT scratch buffers");
                     }
@@ -146,6 +162,10 @@ void Veff<OperatorPW<T, Device>>::act(
 
 #pragma omp parallel num_threads(nthreads)
             {
+                // X/Z plans retain production FFTW threading. Limit active levels
+                // in each worker so FFTW cannot create another team per band.
+                const int previous_active_levels = omp_get_max_active_levels();
+                omp_set_max_active_levels(1);
                 const int tid = omp_get_thread_num();
                 T *t_auxg = this->omp_auxg_pool_[tid].get();
                 T *t_auxr = this->omp_auxr_pool_[tid].get();
@@ -198,6 +218,7 @@ void Veff<OperatorPW<T, Device>>::act(
                         hpsi_b[igl] += inv_nxyz * t_auxg[igl2isz_k[igl]];
                     }
                 }
+                omp_set_max_active_levels(previous_active_levels);
             }
         }
         else

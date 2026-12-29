@@ -7,6 +7,7 @@
 #include "source_pw/module_pwdft/kernels/veff_op.h"
 
 #include <source_base/macros.h>
+#include <cstddef>
 #include <memory>
 #include <vector>
 
