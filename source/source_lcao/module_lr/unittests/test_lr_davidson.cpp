@@ -50,17 +50,18 @@ template <typename T>
 class CoupledHamiltonian final : public hsolver::HSOperator<T>
 {
   public:
+    explicit CoupledHamiltonian(int first_row) : first_row_(first_row) {}
+
     void update_k(int) override {}
 
     void hpsi(const T* x, T* hx, const int ld, const int columns) const override
     {
         const int count = dimension * columns;
         std::vector<T> gathered(count, T(0));
-        const int begin = world_rank * ld;
-        for (int column = 0; column < columns; ++column)
+        for (int column = 0; ld > 0 && column < columns; ++column)
         {
             const T* input = x + column * ld;
-            T* output = gathered.data() + column * dimension + begin;
+            T* output = gathered.data() + column * dimension + first_row_;
             std::copy_n(input, ld, output);
         }
 #ifdef __MPI
@@ -74,7 +75,7 @@ class CoupledHamiltonian final : public hsolver::HSOperator<T>
             const T* input = gathered.data() + column * dimension;
             for (int row = 0; row < ld; ++row)
             {
-                const int global_row = begin + row;
+                const int global_row = first_row_ + row;
                 const T rotation = phase<T>(global_row);
                 T value = 4.0 * input[global_row];
                 if (global_row > 0)
@@ -97,14 +98,21 @@ class CoupledHamiltonian final : public hsolver::HSOperator<T>
         const int count = ld * columns;
         std::copy_n(x, count, sx);
     }
+
+  private:
+    const int first_row_;
 };
 
 template <typename T>
-void check_eigenpairs(const bool use_gpu, const bool exact_initial)
+void check_eigenpairs(const bool use_gpu,
+                      const bool exact_initial,
+                      const int rows_per_rank,
+                      const int subspace_multiplier)
 {
-    const int remainder = dimension % world_size;
-    ASSERT_EQ(remainder, 0);
-    const int ld = dimension / world_size;
+    const int offset = world_rank * rows_per_rank;
+    const int first_row = std::min(offset, dimension);
+    const int remaining = dimension - first_row;
+    const int ld = std::min(rows_per_rank, remaining);
     const int count = ld * roots;
     std::vector<T> vectors(count, T(0));
     const double pi = std::acos(-1.0);
@@ -115,7 +123,7 @@ void check_eigenpairs(const bool use_gpu, const bool exact_initial)
     {
         for (int row = 0; row < ld; ++row)
         {
-            const int global_row = world_rank * ld + row;
+            const int global_row = first_row + row;
             const double angle = (global_row + 1) * pi / (dimension + 1);
             const double low_mode = (column + 1) * angle;
             const double upper_mode = (column + roots + 1) * angle;
@@ -124,16 +132,17 @@ void check_eigenpairs(const bool use_gpu, const bool exact_initial)
         }
     }
 
-    const CoupledHamiltonian<T> op;
+    const CoupledHamiltonian<T> op(first_row);
     const hsolver::diag_comm_info comm = communicator();
     const std::vector<double> diagonal(ld, 4.0);
     std::vector<double> eigenvalues(roots, 0.0);
-    const LR::DavidsonSolveSettings settings{roots, ld, 10, 1e-12, 300, 0, 0};
+    const LR::DavidsonSolveSettings settings{roots, ld, subspace_multiplier, 1e-12, 300, 0, 0};
     const int iterations = LR::solve_dav_subspace<T>(
         op, vectors.data(), eigenvalues.data(), diagonal, settings, comm, use_gpu);
     if (!exact_initial)
     {
-        EXPECT_GT(iterations, 0);
+        // The mixed modes need a second iteration, after a restart for a two-block subspace.
+        EXPECT_GT(iterations, 1);
     }
 
     std::vector<T> images(count);
@@ -166,10 +175,30 @@ void check_eigenpairs(const bool use_gpu, const bool exact_initial)
         EXPECT_NEAR(squared_norms[roots + root], 1.0, 1e-10);
     }
 }
+
+template <typename T>
+void check_eigenpairs(const bool use_gpu, const bool exact_initial)
+{
+    const int rows_per_rank = (dimension + world_size - 1) / world_size;
+    check_eigenpairs<T>(use_gpu, exact_initial, rows_per_rank, 10);
+}
+
+void check_empty_rank(const bool use_gpu)
+{
+    if (world_size < 2)
+    {
+        GTEST_SKIP() << "Requires multiple MPI ranks";
+    }
+    // Four ranks own 17, 17, 14 and 0 rows. Two blocks force a restart after the first expansion.
+    const int rows_per_rank = dimension / (world_size - 1) + 1;
+    check_eigenpairs<double>(use_gpu, false, rows_per_rank, 2);
+    check_eigenpairs<std::complex<double>>(use_gpu, false, rows_per_rank, 2);
+}
 } // namespace
 
 TEST(LRDavidson, CpuRealCoupled) { check_eigenpairs<double>(false, false); }
 TEST(LRDavidson, CpuComplexCoupled) { check_eigenpairs<std::complex<double>>(false, false); }
+TEST(LRDavidson, CpuUnevenAndEmptyRank) { check_empty_rank(false); }
 TEST(LRDavidson, CpuExactInitial) { check_eigenpairs<double>(false, true); }
 
 #if defined(__CUDA) || defined(__ROCM)
@@ -195,6 +224,7 @@ class LRDavidsonGpu : public testing::Test
 
 TEST_F(LRDavidsonGpu, RealCoupled) { check_eigenpairs<double>(true, false); }
 TEST_F(LRDavidsonGpu, ComplexCoupled) { check_eigenpairs<std::complex<double>>(true, false); }
+TEST_F(LRDavidsonGpu, UnevenAndEmptyRank) { check_empty_rank(true); }
 TEST_F(LRDavidsonGpu, ExactInitial) { check_eigenpairs<std::complex<double>>(true, true); }
 #endif
 
