@@ -9,6 +9,7 @@
 #include "xc_functional.h"
 #include "xc_math.h"
 
+#include <cassert>
 #include <cmath>
 
 namespace
@@ -229,10 +230,13 @@ void XC_Functional::pbec(
     double &v1c,
     double &v2c)
 {
-    // Unpolarized PBE (iflag = 0) and PBEsol (iflag = 1) gradient correlation:
+    // Unpolarized PBE (iflag = 0) and PBEsol (iflag = 1) gradient correlation
+    // (note: pbec_spin uses 1-based iflag = 1 for PBE and 2 for PBEsol):
     //   gamma = (1 - ln 2) / pi^2,  beta_PBE = 0.06672455060314922,  beta_PBEsol = 0.046.
+    assert(iflag == 0 || iflag == 1);
     constexpr double gamma_pbe = 0.031090690869654895;
-    constexpr double beta_table[2] = {0.06672455060314922, 0.046};
+    constexpr double beta_pbe = 0.06672455060314922;
+    constexpr double beta_pbesol = 0.046;
 
     const double rho_cbrt = std::cbrt(rho);
     const double rs = WIGNER_SEITZ_PREFACTOR / rho_cbrt;
@@ -242,7 +246,7 @@ void XC_Functional::pbec(
     const int pw_flag = 0;
     XC_Functional::pw(rs, pw_flag, ec, vc);
 
-    const double beta_val = beta_table[iflag];
+    const double beta_val = (iflag == 0) ? beta_pbe : beta_pbesol;
     double h0 = 0.0;
     double dh0_term = 0.0;
     double v2_h0 = 0.0;
