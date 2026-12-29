@@ -472,17 +472,16 @@ void ESolver_DoubleXC<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix 
             const XC_Functional::ScopedType selection(this->functionals_[side]);
 #ifdef __EXX
             this->pair_exx_[side].set_xc_parameters();
-#endif
-            this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
-            Force_Stress_LCAO<TK> calculator(this->RA, ucell.nat);
-            const vdw::VdwResult *vdw_result = this->get_vdw_result();
-#ifdef __EXX
-            Exx_NAO<TK> &side_exx = this->pair_exx_[side].evaluator;
+            Exx_NAO<TK> &side_exx = this->pair_exx_[side].prepare_force_stress(
+                *this->deepks.ld.pair_dm.dm, ucell, this->kv, this->pv, this->inp_->nspin);
             const Exx_Info &side_info = this->pair_exx_[side].info;
 #else
             Exx_NAO<TK> &side_exx = this->exx_nao;
             const Exx_Info &side_info = this->exx_info_;
 #endif
+            this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
+            Force_Stress_LCAO<TK> calculator(this->RA, ucell.nat);
+            const vdw::VdwResult *vdw_result = this->get_vdw_result();
             calculator.getForceStress(
                 ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv,
                 *this->basis_index_, this->pelec_pair_.get(), this->deepks.ld.pair_dm, this->psi,
