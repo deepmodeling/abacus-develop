@@ -87,6 +87,7 @@ VPATH=./src_global:\
 ./source_io/module_json:\
 ./source_io/module_hs:\
 ./src_ri:\
+./source_lcao/module_ri_rs:\
 ./source_lcao/module_ri:\
 ./source_lcao/module_ri/module_exx_symmetry:\
 ./source_lcao/module_rpa:\
@@ -372,6 +373,7 @@ OBJS_ESOLVER=esolver_factory.o\
     pw_others.o\
 
 OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
+    esolver_ks_lcao_iter.o\
       esolver_ks_lcao_tddft.o\
       esolver_gets.o\
       lcao_others.o\
@@ -610,6 +612,7 @@ OBJS_HSOLVER_LCAO=hsolver_lcao.o\
 ifeq ($(GPU), CUDA)
 ifeq ($(MPI), ON)
 OBJS_HSOLVER_LCAO += dm_cusolver.o
+OBJS_HAMILT_LCAO += atomic_grid.o atomic_coulomb.o exchange.o sparse_grid.o shell_green.o orbital_grid.o partition.o
 endif
 endif
 

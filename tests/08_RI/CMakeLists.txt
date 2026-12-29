@@ -12,3 +12,14 @@ else()
     COMMAND ${BASH} ../integrate/Autotest.sh -a ${ABACUS_BIN_PATH} -n 4 -j auto
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/08_RI)
 endif()
+
+if(ENABLE_LCAO
+   AND ENABLE_MPI
+   AND USE_CUDA
+   AND ENABLE_LIBXC)
+  add_test(
+    NAME 08_RI_rirs
+    COMMAND ${BASH} ../integrate/Autotest.sh -a ${ABACUS_BIN_PATH} -n 1 -o 1 -f
+            CASES_GPU.txt -r "^scf_hse_rirs$"
+    WORKING_DIRECTORY ${ABACUS_TEST_DIR}/08_RI)
+endif()

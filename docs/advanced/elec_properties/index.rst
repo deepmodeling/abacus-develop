@@ -4,6 +4,7 @@ Electronic Properties and Outputs
 
 .. toctree::
    band
+   screened_exchange
    hybrid_nscf
    dos
    Mulliken

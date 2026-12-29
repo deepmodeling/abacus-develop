@@ -71,7 +71,8 @@ void cal_external_field_forces(UnitCell& ucell,
                                const elecstate::Potential& potential)
 {
     //! forces from E-field
-    if (PARAM.inp.efield_flag)
+    const Input_para& inp = PARAM.inp;
+    if (inp.efield_flag)
     {
         parts.fefield.create(ucell.nat, 3);
         elecstate::Efield::compute_force(ucell, parts.fefield);
@@ -85,17 +86,17 @@ void cal_external_field_forces(UnitCell& ucell,
     }
 
     //! atomic forces from gate field
-    if (PARAM.inp.gate_flag)
+    if (inp.gate_flag)
     {
         parts.fgate.create(ucell.nat, 3);
         elecstate::Gatefield::compute_force(ucell, parts.fgate);
     }
 
     //! atomic forces from implicit solvation model
-    if (PARAM.inp.imp_sol == 1)
+    if (inp.imp_sol == 1)
     {
         parts.fsol.create(ucell.nat, 3);
-        solvent.cal_force_sol(ucell, rhopw, locpp.vloc, PARAM.inp.nspin, parts.fsol);
+        solvent.cal_force_sol(ucell, rhopw, locpp.vloc, inp.nspin, parts.fsol);
     }
 }
 } // namespace
@@ -133,6 +134,13 @@ void cal_exx_fs(const UnitCell& ucell,
                 LCAOForceParts& parts,
                 LCAOStressParts& sparts)
 {
+#if defined(__CUDA) && defined(__MPI)
+    if (exx_nao.real_space)
+    {
+        exx_nao.real_space->compute_force_stress(parts.force_exx, sparts.stress_exx);
+        return;
+    }
+#endif
 #ifdef __EXX
     bool cal_exx = exx_info.info_global.cal_exx;
     bool real_number = exx_info.info_ri.real_number;
@@ -199,7 +207,8 @@ void cal_dftu_fs(UnitCell& ucell,
 {
     //! atomic forces from DFT+U (Quxin version)
 
-    if (PARAM.inp.dft_plus_u) // Quxin add for DFT+U on 20201029
+    const Input_para& inp = PARAM.inp;
+    if (inp.dft_plus_u) // Quxin add for DFT+U on 20201029
     {
         if (isforce)
         {
@@ -209,7 +218,7 @@ void cal_dftu_fs(UnitCell& ucell,
         {
             sparts.stress_u.create(3, 3);
         }
-        if (PARAM.inp.dft_plus_u == 2)
+        if (inp.dft_plus_u == 2)
         {
             // The legacy dft_plus_u==2 force/stress path is currently broken.
             //
@@ -242,7 +251,7 @@ void cal_dftu_fs(UnitCell& ucell,
             std::vector<std::vector<std::complex<double>>>* dmk_c = nullptr;
             assign_dmk_ptr<T>(dmat.dm, dmk_d, dmk_c);
             DFTU_LCAO::DftuFsEnv dftu_fs_env(dftu, ucell, gd, pv, fsr_dftu,
-                                             orb.cutoffs(), PARAM.inp.ks_solver);
+                                             orb.cutoffs(), inp.ks_solver);
             DFTU_LCAO::force_stress(dftu_fs_env, isforce, isstress,
                                     dmk_d, dmk_c, parts.force_u, sparts.stress_u, kv,
                                     PARAM.globalv.gamma_only_local);
@@ -252,13 +261,13 @@ void cal_dftu_fs(UnitCell& ucell,
             // Build DFT+U force/stress inputs directly without constructing a
             // full DFTU operator (hsk/hR are irrelevant for this path).
             std::vector<AdjacentAtomInfo> adjs_all = DFTU_LCAO::build_adjacent_atoms(
-                &ucell, &dftu, &gd, orb.cutoffs(), PARAM.inp.onsite_radius);
+                &ucell, &dftu, &gd, orb.cutoffs(), inp.onsite_radius);
 
             // The DensityMatrix holds nspin_dm = (nspin==2 ? 2 : 1) real-space DMR
             // channels: nspin=4 (non-collinear) packs all four Pauli components
             // into a single complex DMR, so only one channel exists (cf. allocate_dm.cpp
             // and the is0 = nspin==2 ? is : 0 indexing in cal_for/str_IJR_nao_r).
-            const int nspin_dm = (PARAM.inp.nspin == 2) ? 2 : 1;
+            const int nspin_dm = (inp.nspin == 2) ? 2 : 1;
             std::vector<const hamilt::HContainer<double>*> dmR_tmp(nspin_dm, nullptr);
             for (int is = 0; is < nspin_dm; ++is)
             {
@@ -267,7 +276,7 @@ void cal_dftu_fs(UnitCell& ucell,
 
             DFTU_LCAO::cal_fs_nao_r(&ucell, &dftu,
                                     two_center_bundle.overlap_orb_onsite.get(),
-                                    PARAM.inp.nspin,
+                                    inp.nspin,
                                     adjs_all, dmR_tmp,
                                     isforce, isstress, parts.force_u, sparts.stress_u);
         }
@@ -288,9 +297,10 @@ void cal_deepks_fs(const UnitCell& ucell,
 {
     // Handle DeePKS forces if enabled
 #ifdef __MLALGO
-    if (PARAM.inp.deepks_scf)
+    const Input_para& inp = PARAM.inp;
+    if (inp.deepks_scf)
     {
-        const int nks = (PARAM.inp.nspin == 1 || PARAM.inp.nspin == 2) ? 1 : kv.get_nks();
+        const int nks = (inp.nspin == 1 || inp.nspin == 2) ? 1 : kv.get_nks();
         if (PARAM.globalv.gamma_only_local)
         {
             DeePKS_domain::cal_f_delta<double>(
@@ -307,8 +317,8 @@ void cal_deepks_fs(const UnitCell& ucell,
                 sparts.svnl_dalpha,
                 deepks.ld.dm_r,
                 deepks.ld.gedm,
-                (PARAM.inp.nspin == 2 && !PARAM.inp.deepks_equiv) ? deepks.ld.dm_r_mag : nullptr,
-                (PARAM.inp.nspin == 2 && !PARAM.inp.deepks_equiv) ? deepks.ld.gedm_mag : nullptr);
+                (inp.nspin == 2 && !inp.deepks_equiv) ? deepks.ld.dm_r_mag : nullptr,
+                (inp.nspin == 2 && !inp.deepks_equiv) ? deepks.ld.gedm_mag : nullptr);
         }
         else
         {
@@ -326,8 +336,8 @@ void cal_deepks_fs(const UnitCell& ucell,
                 sparts.svnl_dalpha,
                 deepks.ld.dm_r,
                 deepks.ld.gedm,
-                (PARAM.inp.nspin == 2 && !PARAM.inp.deepks_equiv) ? deepks.ld.dm_r_mag : nullptr,
-                (PARAM.inp.nspin == 2 && !PARAM.inp.deepks_equiv) ? deepks.ld.gedm_mag : nullptr);
+                (inp.nspin == 2 && !inp.deepks_equiv) ? deepks.ld.dm_r_mag : nullptr,
+                (inp.nspin == 2 && !inp.deepks_equiv) ? deepks.ld.gedm_mag : nullptr);
         }
 
         if (isforce)

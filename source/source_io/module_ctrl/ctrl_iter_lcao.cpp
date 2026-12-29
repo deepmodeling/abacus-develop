@@ -43,6 +43,19 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     const bool inner_converged = conv_esolver;
     int exx_outer_step = -1;
 #endif
+#if defined(__CUDA) && defined(__MPI)
+    if (exx_nao.real_space && conv_esolver)
+    {
+        const bool first = exx_nao.real_space->step() == 0;
+        conv_esolver = exx_nao.real_space->converged(dm.get_dmk_vec(), iter, pelec->f_en.etot, scf_ene_thr);
+        if (!conv_esolver) iter = 0;
+        if (first)
+        {
+            if (!inp.exx_separate_loop) p_chgmix->close_kerker_gg0();
+            pelec->cal_converged();
+        }
+    }
+#endif
 #ifdef __EXX
     bool cal_exx = exx_info.info_global.cal_exx;
     bool real_number = exx_info.info_ri.real_number;

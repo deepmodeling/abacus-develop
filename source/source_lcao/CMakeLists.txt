@@ -68,6 +68,7 @@ if(ENABLE_LCAO)
     center2orb_orb22.cpp)
 
   add_library(hamilt_lcao OBJECT ${objects})
+  add_subdirectory(module_ri_rs)
 
   if(ENABLE_COVERAGE)
     add_coverage(hamilt_lcao)

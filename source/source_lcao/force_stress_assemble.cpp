@@ -48,13 +48,11 @@ void sum_force_terms(const int iat,
     {
         fcs(iat, i) += parts.force_dspin(iat, i);
     }
-#ifdef __EXX
     // Force contribution from exx
-    if (exx_info.info_global.cal_exx)
+    if (parts.force_exx.nr != 0)
     {
         fcs(iat, i) += parts.force_exx(iat, i);
     }
-#endif
     // VDW force of vdwd2 or vdwd3
     if (vdw_result != nullptr)
     {
@@ -118,13 +116,11 @@ void sum_stress_terms(const int i,
     {
         scs(i, j) += sparts.stress_dspin(i, j);
     }
-#ifdef __EXX
     // Stress contribution from exx
-    if (exx_info.info_global.cal_exx)
+    if (sparts.stress_exx.nr != 0)
     {
         scs(i, j) += sparts.stress_exx(i, j);
     }
-#endif
 #ifdef __MLALGO
     if (PARAM.inp.deepks_scf)
     {
@@ -410,12 +406,10 @@ void print_stress(
         {
             ModuleIO::print_stress("DeltaSpin  STRESS", sparts.stress_dspin, screen, ry, GlobalV::ofs_running);
         }
-#ifdef __EXX
-        if (exx_info.info_global.cal_exx)
+        if (sparts.stress_exx.nr != 0)
         {
             ModuleIO::print_stress("EXX      STRESS", sparts.stress_exx, screen, ry, GlobalV::ofs_running);
         }
-#endif
         ModuleIO::print_stress("TOTAL    STRESS", scs, screen, ry, GlobalV::ofs_running);
     } // end of test
 

@@ -7,12 +7,99 @@
 #include <limits>
 namespace ModuleIO
 {
+// Reject incompatible physical models before the LCAO solver is constructed.
+static void check_rirs(const Input_para& inp)
+{
+    if (inp.exx_method != "rirs") return;
+#if defined(__CUDA) && defined(__MPI)
+    const bool gpu = inp.device == "gpu";
+#else
+    const bool gpu = false;
+#endif
+    const std::string fallback = ". Use exx_method libri for other configurations.";
+    if (!gpu)
+        ModuleBase::WARNING_QUIT("ReadInput", "RI-RS requires device gpu and a CUDA + MPI build" + fallback);
+    const std::string& run = inp.calculation;
+    const bool ground_state = run == "scf" || run == "relax" || run == "cell-relax";
+    if (inp.basis_type != "lcao" || !ground_state || inp.esolver_type != "ksdft")
+        ModuleBase::WARNING_QUIT("ReadInput", "RI-RS requires LCAO scf, relax or cell-relax" + fallback);
+    if ((inp.nspin != 1 && inp.nspin != 2) || inp.kpar != 1 || inp.bndpar != 1)
+        ModuleBase::WARNING_QUIT("ReadInput", "RI-RS requires nspin=1 or 2, kpar=1 and bndpar=1" + fallback);
+    for (const std::string& alpha : inp.exx_fock_alpha)
+        if (std::stod(alpha) != 0.)
+            ModuleBase::WARNING_QUIT("ReadInput", "RI-RS requires zero unscreened exchange" + fallback);
+    if (inp.exx_erfc_omega.size() != 1 || !(std::stod(inp.exx_erfc_omega.front()) > 0.)
+        || inp.exx_erfc_alpha.size() != 1 || !(std::stod(inp.exx_erfc_alpha.front()) > 0.))
+        ModuleBase::WARNING_QUIT("ReadInput", "RI-RS requires one positive screened exchange term" + fallback);
+}
+
 void ReadInput::item_exx()
 {
     // NOTE: The order of add_item() calls below determines the parameter order
     // in the generated documentation (docs/advanced/input_files/input-main.md).
     // Please preserve this ordering when adding new parameters.
     // EXX
+    {
+        Input_Item item("exx_method");
+        item.annotation = "LCAO exact exchange engine";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "String";
+        item.description = "Select LibRI or atom-centred real-space resolution of the identity (rirs). RI-RS requires a "
+                           "screened hybrid, CUDA, nspin=1 or 2, one k-point pool and a Gamma-centred mesh. Both "
+                           "exx_separate_loop schedules are supported.";
+        item.default_value = "libri";
+        item.unit = "";
+        item.set_availability("");
+        read_sync_string(input.exx_method);
+        item.domain.set_choices({"libri", "rirs"});
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const Input_para& inp = para.inp;
+            check_rirs(inp);
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_rirs_alpha");
+        item.annotation = "local interpolation points per atomic orbital";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Integer";
+        item.description = "Positive interpolation point multiplier. Typical values are 12, 16, 20 and 24. Increase it to "
+                           "check convergence of forces.";
+        item.default_value = "16";
+        item.unit = "";
+        item.set_availability("exx_method==rirs");
+        read_sync_int(input.exx_rirs_alpha);
+        item.domain.set_rule("value>0");
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_rirs_precision");
+        item.annotation = "atomic quadrature and fitting support";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "String";
+        item.description = "Choose fast for exploratory calculations, normal for routine use or tight for denser shells and "
+                           "a larger fitting neighbourhood.";
+        item.default_value = "normal";
+        item.unit = "";
+        item.set_availability("exx_method==rirs");
+        read_sync_string(input.exx_rirs_precision);
+        item.domain.set_choices({"fast", "normal", "tight"});
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_rirs_gpu_cache_mb");
+        item.annotation = "GPU memory budget for resident interaction blocks";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Integer";
+        item.description = "Blocks beyond the budget are streamed from the host. Zero keeps all blocks on the GPU. This "
+                           "setting does not limit other workspaces.";
+        item.default_value = "128";
+        item.unit = "MiB";
+        item.set_availability("exx_method==rirs");
+        read_sync_int(input.exx_rirs_gpu_cache_mb);
+        item.domain.set_rule("value>=0");
+        this->add_item(item);
+    }
     {
         Input_Item item("exx_fock_alpha");
         item.annotation = "fraction of Fock exchange 1/r in hybrid functionals";

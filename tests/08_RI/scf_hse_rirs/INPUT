@@ -1,0 +1,19 @@
+INPUT_PARAMETERS
+suffix autotest
+calculation scf
+device gpu
+basis_type lcao
+ks_solver cusolver
+pseudo_dir ../../PP_ORB
+orbital_dir ../../PP_ORB
+symmetry 0
+ecutwfc 5
+scf_thr 1e-7
+mixing_beta 0.4
+smearing_method fixed
+dft_functional hse
+exx_method rirs
+exx_rirs_alpha 12
+exx_rirs_precision fast
+exx_rirs_gpu_cache_mb 1
+exx_separate_loop 0
