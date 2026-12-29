@@ -18,6 +18,7 @@ if(ENABLE_MPI)
     TARGET MODULE_DOS_write_dos_pw
     LIBS parameter base device symmetry
     SOURCES test_write_dos_pw.cpp
+            test_write_dos.cpp
             ../write_dos_pw.cpp
             ../write_dos.cpp
             ../cal_dos.cpp

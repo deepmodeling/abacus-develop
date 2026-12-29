@@ -25,11 +25,16 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
                             const elecstate::Efermi& fermi,
                             const Input_para& input,
                             const System_para& system,
+                            const DosOutput& output,
                             int istep,
                             std::ofstream& log)
 {
     ModuleBase::timer::start("ModuleIO", "write_pdos_pw");
-    if (input.pdos_method != "direct" || system.use_uspp || basis.gamma_only || wavefunctions.get_npol() != 1
+    if (output.method == PdosMethod::Mulliken)
+    {
+        ModuleBase::WARNING_QUIT("write_pdos_pw", "PW Mulliken PDOS is not implemented.");
+    }
+    if (output.method != PdosMethod::Direct || system.use_uspp || basis.gamma_only || wavefunctions.get_npol() != 1
         || wavefunctions.get_nk() != kv.get_nks() || input.bndpar != 1)
     {
         ModuleBase::WARNING_QUIT("write_pdos_pw",
@@ -112,7 +117,7 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
         }
         try
         {
-            if (input.out_dos[0] == 2)
+            if (output.format == 2)
             {
                 const std::string path = system.global_dos_dir + "pdos.npy";
                 write_pdos_npy(atoms, spectra, nspin, emin, input.dos_edelta_ev, path);

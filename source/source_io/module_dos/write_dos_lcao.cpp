@@ -67,8 +67,9 @@ void write_dos_lcao(
             dos_emin_ev,
             two_fermi);
 
+    const DosOutput dos = decode_dos_output(out_dos, "lcao");
     write_dos_spectra(kv, ekb, wg, nbands, nspin, emin, emax,
-                      dos_edelta_ev, bcoeff, out_dos, istep, out_app_flag,
+                      dos_edelta_ev, bcoeff, dos.format, istep, out_app_flag,
                       precision, bndpar, global_out_dir, GlobalV::MY_RANK, ofs_running);
 
     // out_dos >= 1: always compute PDOS alongside DOS (LCAO only)
@@ -91,7 +92,7 @@ void write_dos_lcao(
     {
         try
         {
-            if (out_dos == 2)
+            if (dos.format == 2)
             {
                 const std::string path = global_out_dir + "pdos.npy";
                 write_pdos_npy(ucell, pdos, nspin, emin, dos_edelta_ev, path);

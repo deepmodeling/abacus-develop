@@ -21,8 +21,7 @@ orbital_corr 2
 hubbard_u 4.0
 onsite_radius 3.0
 out_occ_mat 1
-out_dos 2 10
-pdos_method direct
+out_dos 4
 dos_emin_ev -30
 dos_emax_ev 40
 dos_edelta_ev 0.05

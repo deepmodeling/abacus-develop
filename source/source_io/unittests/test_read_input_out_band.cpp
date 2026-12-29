@@ -1,7 +1,6 @@
 #include "source_io/module_parameter/read_input.h"
 
 #include <gtest/gtest.h>
-
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -26,82 +25,90 @@ void read_scalar(const ModuleIO::ReadInput& reader, Parameter& parameter,
     item.read_value(item, parameter);
 }
 
-void enable_pw_pdos(const ModuleIO::ReadInput& reader, Parameter& parameter)
+void enable_pw_pdos(const ModuleIO::ReadInput& reader, Parameter& parameter, int mode)
 {
     read_scalar(reader, parameter, "basis_type", "pw");
     read_scalar(reader, parameter, "symmetry", "-1");
-    read_scalar(reader, parameter, "out_dos", "1");
-    read_scalar(reader, parameter, "pdos_method", "direct");
+    const std::string value = std::to_string(mode);
+    read_scalar(reader, parameter, "out_dos", value);
 }
 } // namespace
 
-TEST(ReadInputOutBand, PwPdosIsOptIn)
+TEST(ReadInputOutBand, LegacyModesAndDefaultArePreserved)
 {
     ModuleIO::ReadInput reader(0);
+    const ModuleIO::Input_Item item = input_item(reader, "out_dos");
     Parameter parameter;
-    const ModuleIO::Input_Item item = input_item(reader, "pdos_method");
-    EXPECT_EQ(parameter.inp.pdos_method, "default");
-    EXPECT_EQ(item.default_value, "default");
-    EXPECT_NO_THROW(item.check_value(item, parameter));
-}
-
-TEST(ReadInputOutBand, PwPdosAcceptsScfAndNscfCollinearModes)
-{
-    ModuleIO::ReadInput reader(0);
-    const ModuleIO::Input_Item item = input_item(reader, "pdos_method");
-    for (int nspin = 1; nspin <= 2; ++nspin)
+    EXPECT_EQ(parameter.inp.out_dos[0], 0);
+    EXPECT_THROW(input_item(reader, "pdos_method"), std::runtime_error);
+    for (const std::string& basis : {"pw", "lcao"})
     {
-        Parameter parameter;
-        enable_pw_pdos(reader, parameter);
-        const std::string spin = std::to_string(nspin);
-        read_scalar(reader, parameter, "nspin", spin);
-        EXPECT_NO_THROW(item.check_value(item, parameter));
-        read_scalar(reader, parameter, "calculation", "nscf");
-        EXPECT_NO_THROW(item.check_value(item, parameter));
+        read_scalar(reader, parameter, "basis_type", basis);
+        for (int mode = 0; mode <= 2; ++mode)
+        {
+            const std::string value = std::to_string(mode);
+            read_scalar(reader, parameter, "out_dos", value);
+            EXPECT_NO_THROW(item.check_value(item, parameter));
+        }
     }
 }
 
-TEST(ReadInputOutBand, PwPdosRejectsUnsupportedModesAndInvalidGaussian)
+TEST(ReadInputOutBand, PwDirectAcceptsBothFormatsScfNscfAndCollinearSpins)
 {
     ModuleIO::ReadInput reader(0);
-    const ModuleIO::Input_Item item = input_item(reader, "pdos_method");
+    const ModuleIO::Input_Item item = input_item(reader, "out_dos");
+    for (int mode = 3; mode <= 4; ++mode)
+    {
+        for (int nspin = 1; nspin <= 2; ++nspin)
+        {
+            Parameter parameter;
+            enable_pw_pdos(reader, parameter, mode);
+            const std::string spin = std::to_string(nspin);
+            read_scalar(reader, parameter, "nspin", spin);
+            EXPECT_NO_THROW(item.check_value(item, parameter));
+            read_scalar(reader, parameter, "calculation", "nscf");
+            EXPECT_NO_THROW(item.check_value(item, parameter));
+        }
+    }
+}
+
+TEST(ReadInputOutBand, PwDirectRejectsUnsupportedModesAndInvalidGaussian)
+{
+    ModuleIO::ReadInput reader(0);
+    const ModuleIO::Input_Item item = input_item(reader, "out_dos");
     const std::vector<std::pair<std::string, std::string>> invalid = {
         {"basis_type", "lcao"}, {"esolver_type", "sdft"}, {"calculation", "relax"},
-        {"out_dos", "0"}, {"out_dos", "3"}, {"nspin", "4"}, {"symmetry", "1"},
+        {"calculation", "get_wf"}, {"calculation", "get_pchg"},
+        {"out_dos", "-1"}, {"out_dos", "5"}, {"nspin", "4"}, {"symmetry", "1"},
         {"symmetry", "0"}, {"gamma_only", "true"}, {"mem_saver", "1"}, {"bndpar", "2"},
         {"dos_sigma", "0"}, {"dos_sigma", "nan"}, {"dos_edelta_ev", "-1"}};
-    for (const std::pair<std::string, std::string>& setting : invalid)
+    for (int mode = 3; mode <= 4; ++mode)
     {
-        Parameter parameter;
-        enable_pw_pdos(reader, parameter);
-        read_scalar(reader, parameter, setting.first, setting.second);
-        EXPECT_EXIT(item.check_value(item, parameter), ::testing::ExitedWithCode(1), "") << setting.first;
+        for (const std::pair<std::string, std::string>& setting : invalid)
+        {
+            Parameter parameter;
+            enable_pw_pdos(reader, parameter, mode);
+            read_scalar(reader, parameter, setting.first, setting.second);
+            item.reset_value(item, parameter);
+            EXPECT_EXIT(item.check_value(item, parameter), testing::ExitedWithCode(1), "") << setting.first;
+        }
     }
 }
 
-TEST(ReadInputOutBand, PwPdosNpyAndPrecisionUseExistingDosOption)
+TEST(ReadInputOutBand, PrecisionAndResetRetainOutputIntent)
 {
     ModuleIO::ReadInput reader(0);
     Parameter parameter;
-    enable_pw_pdos(reader, parameter);
-    ModuleIO::Input_Item format = input_item(reader, "out_dos");
-    format.str_values = {"2", "12"};
-    format.read_value(format, parameter);
+    enable_pw_pdos(reader, parameter, 3);
+    ModuleIO::Input_Item item = input_item(reader, "out_dos");
+    item.str_values = {"3", "12"};
+    item.read_value(item, parameter);
     EXPECT_EQ(parameter.inp.out_dos[1], 12);
-    EXPECT_NO_THROW(format.check_value(format, parameter));
-    const ModuleIO::Input_Item method = input_item(reader, "pdos_method");
-    EXPECT_NO_THROW(method.check_value(method, parameter));
-}
-
-TEST(ReadInputOutBand, MullikenInterfacePreservesLcaoAndRejectsPw)
-{
-    ModuleIO::ReadInput reader(0);
-    Parameter parameter;
-    const ModuleIO::Input_Item method = input_item(reader, "pdos_method");
-    read_scalar(reader, parameter, "basis_type", "lcao");
-    EXPECT_NO_THROW(method.check_value(method, parameter));
-    read_scalar(reader, parameter, "pdos_method", "mulliken");
-    EXPECT_NO_THROW(method.check_value(method, parameter));
-    read_scalar(reader, parameter, "basis_type", "pw");
-    EXPECT_EXIT(method.check_value(method, parameter), ::testing::ExitedWithCode(1), "");
+    EXPECT_NO_THROW(item.check_value(item, parameter));
+    read_scalar(reader, parameter, "calculation", "get_wf");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.out_dos[0], 3); // unsupported requests must reach validation
+    read_scalar(reader, parameter, "out_dos", "1");
+    item.reset_value(item, parameter);
+    EXPECT_EQ(parameter.inp.out_dos[0], 0); // legacy get_wf reset
 }

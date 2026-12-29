@@ -1,7 +1,7 @@
 # Experimental Direct PW PDOS
 
 Kohn–Sham states remain in the plane-wave basis. Numerical atomic orbitals
-(NAOs) are used only for postprocessing. Enable `pdos_method direct` with `out_dos 1` (text) or `out_dos 2` (NumPy).
+(NAOs) are used only for postprocessing. Enable `out_dos 3` (text) or `out_dos 4` (NumPy).
 This first version implements **Direct projection** only.
 
 ## Definition
@@ -52,8 +52,7 @@ Add to a valid PW KSDFT calculation:
 
 ```text
 basis_type       pw
-out_dos          1
-pdos_method      direct
+out_dos          3
 symmetry         -1
 nspin            1
 mem_saver        0
@@ -76,8 +75,8 @@ spin down.
 
 | `out_dos` | Output in the configured DOS directory | Layout |
 | --- | --- | --- |
-| `1 [precision]` | `doss1.txt`, `pdoss1.txt` (also spin 2 for `nspin 2`) | Existing LCAO text formats |
-| `2` | `dos.npy`, `pdos.npy` | Existing LCAO structured NumPy arrays, both spins together |
+| `3 [precision]` | `doss1.txt`, `pdoss1.txt` (also spin 2 for `nspin 2`) | Existing LCAO text formats |
+| `4` | `dos.npy`, `pdos.npy` | Existing LCAO structured NumPy arrays, both spins together |
 
 Both bases use the same [DOS/PDOS formats](dos.md), precision, energy limits,
 Gaussian width and output directory (`DOS/` for `out_app_flag 2`). Text PDOS
@@ -95,11 +94,12 @@ SCF/NSCF, so it does not add support for ionic trajectories. There are no
 separate `pw_pdos_*` files, residual DOS or spilling output. Direct weights
 from overlapping orbitals can sum above total DOS.
 
-`pdos_method default` leaves existing calculations unchanged: LCAO produces
-Mulliken PDOS alongside DOS, and PW produces only total DOS. Explicit
-`pdos_method mulliken` is supported for LCAO; the same PW method name is
-reserved and produces a clear unsupported-method diagnostic. PW Mulliken
-and LCAO Direct are not implemented in this version.
+Modes `0/1/2` retain their existing behavior: `0` disables DOS, `1` writes
+text and `2` writes NumPy. LCAO includes Mulliken PDOS in modes `1/2`, while
+PW writes total DOS only. Modes `3/4` enable PW Direct PDOS and are rejected
+for LCAO. Mode `3` no longer denotes the removed Fermi-surface output.
+PW Mulliken remains an internal extension point without a public INPUT mode;
+PW Mulliken and LCAO Direct are not implemented in this version.
 
 ## Module ownership and parallelism
 

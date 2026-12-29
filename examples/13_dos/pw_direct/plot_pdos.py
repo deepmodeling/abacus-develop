@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plot native LCAO/PW NumPy PDOS by atom, species and angular momentum.
 
-Run ABACUS with out_dos 2. --fermi is the Fermi energy from the running log (eV).
+Run PW ABACUS with out_dos 4 (LCAO: out_dos 2). --fermi is the Fermi energy from the running log (eV).
 """
 import argparse
 from pathlib import Path

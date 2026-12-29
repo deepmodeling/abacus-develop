@@ -1,3 +1,4 @@
+#include "source_io/module_dos/write_dos.h"
 #include "ctrl_output_pw.h"
 
 #include "../module_bessel/numerical_basis.h"
@@ -139,18 +140,19 @@ void ModuleIO::ctrl_scf_pw(
     const bool write_dos = inp.out_dos[0] != 0 && selected_step && inp.esolver_type != "sdft";
     if (write_dos)
     {
+        const ModuleIO::DosOutput dos = ModuleIO::decode_dos_output(inp.out_dos[0], inp.basis_type);
         const System_para& output = PARAM.globalv;
         const std::string global_dos_dir = output.global_dos_dir;
         // Mode-2 DOS/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_dos_dir);
         ModuleIO::write_dos_pw(
             ucell, ekb, wg, kv, inp.nbands, istep, eferm, inp.dos_edelta_ev, inp.dos_scale, inp.dos_sigma, inp.nspin,
-            inp.out_dos[0], output.dos_setemax, inp.dos_emax_ev, output.dos_setemin, inp.dos_emin_ev,
+            dos.format, output.dos_setemax, inp.dos_emax_ev, output.dos_setemin, inp.dos_emin_ev,
             output.two_fermi, inp.out_app_flag, inp.out_dos[1], inp.bndpar, global_dos_dir, output.myrank, ofs_running);
-        if (inp.pdos_method != "default")
+        if (dos.method != ModuleIO::PdosMethod::None)
         {
             stp.sync_cpu();
-            ModuleIO::write_pdos_pw(ucell, *stp.psi_cpu, *pw_wfc, kv, ekb, eferm, inp, output, istep, ofs_running);
+            ModuleIO::write_pdos_pw(ucell, *stp.psi_cpu, *pw_wfc, kv, ekb, eferm, inp, output, dos, istep, ofs_running);
         }
     }
 

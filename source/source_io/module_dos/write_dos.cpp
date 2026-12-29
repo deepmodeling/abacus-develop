@@ -3,12 +3,30 @@
 #include <exception>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include "source_base/parallel_common.h"
 #include "source_base/tool_quit.h"
 #include "source_io/module_output/write_notice.h"
 
 namespace ModuleIO
 {
+DosOutput decode_dos_output(int mode, const std::string& basis)
+{
+    if (mode < 0 || mode > 4 || (mode >= 3 && basis != "pw"))
+    {
+        throw std::invalid_argument("Unsupported DOS output mode for " + basis);
+    }
+    DosOutput output = {mode, PdosMethod::None};
+    if (mode == 0) { return output; }
+    if (mode >= 3)
+    {
+        output.format = mode - 2;
+        output.method = PdosMethod::Direct;
+    }
+    else if (basis == "lcao") { output.method = PdosMethod::Mulliken; }
+    return output;
+}
+
 void write_dos_npy(const std::string& path, const std::vector<DosSpectrum>& spectra)
 {
     const std::size_t npoints = spectra.front().size();

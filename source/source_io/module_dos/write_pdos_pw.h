@@ -1,6 +1,7 @@
 #ifndef WRITE_PDOS_PW_H
 #define WRITE_PDOS_PW_H
 
+#include "write_dos.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/klist.h"
 #include "source_cell/unitcell.h"
@@ -20,6 +21,7 @@ void write_pdos_pw(const UnitCell& cell,
                    const elecstate::Efermi& fermi,
                    const Input_para& input,
                    const System_para& system,
+                   const DosOutput& output,
                    int istep,
                    std::ofstream& log);
 } // namespace ModuleIO

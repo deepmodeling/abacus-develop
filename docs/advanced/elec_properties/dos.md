@@ -89,9 +89,9 @@ The `dos` column is a raw per-bin histogram, while `dos_smear` is the physically
 
 The experimental PW implementation is described in
 [Plane-wave PDOS with numerical atomic orbitals](pw_pdos.md).
-Set `pdos_method direct` with `basis_type pw` to enable it. PW and LCAO use
-identical file formats and output parameters. The default `pdos_method default`
-preserves LCAO Mulliken PDOS and PW total-DOS-only behavior. PW Direct weights
+Set `out_dos 3` (text) or `out_dos 4` (NumPy) with `basis_type pw` to enable it.
+PW and LCAO use identical file formats. Modes `1/2` preserve LCAO Mulliken
+PDOS and PW total-DOS-only behavior. PW Direct weights
 can sum above total DOS because atomic orbitals overlap; compare projection
 definitions before comparing amplitudes with LCAO Mulliken PDOS.
 
@@ -114,9 +114,10 @@ For nspin=2, two files are written (pdoss1* and pdoss2*), one per spin channel. 
 ### NumPy output
 
 For a single-point PW or LCAO KSDFT SCF or NSCF calculation, set `out_dos 2`
-to write total DOS as a NumPy array, together with PDOS for LCAO or PW
-`pdos_method direct`. Use `out_dos 1`
-for text output or `out_dos 0` (the default) to disable DOS output.
+to write total DOS as a NumPy array, together with Mulliken PDOS for LCAO.
+PW `out_dos 4` additionally writes Direct PDOS in the same NumPy schema.
+Use `out_dos 1` for legacy text output, `out_dos 3` for PW Direct text output,
+or `out_dos 0` (the default) to disable DOS output.
 Older releases used `out_dos 2` to request text PDOS.
 
 Total DOS is in `dos.npy`, with one record per energy point. The shared

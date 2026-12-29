@@ -480,7 +480,6 @@ struct Input_para
     int out_wfc_pw = 0;                       ///< 0: no; 1: txt; 2: dat
     std::vector<int> out_band = {0, 8};       ///< band calculation pengfei 2014-10-13
     std::vector<int> out_dos = {0, 6};        ///< DOS/PDOS output: [enable, precision]
-    std::string pdos_method = "default";      ///< default: LCAO Mulliken / PW DOS only; PW direct opt-in
     std::vector<int> out_ldos = {0, 3};       ///< ldos calculation
     bool out_mul = false;                     ///< qifeng add 2019-9-10
     bool out_proj_band = false;               ///< projected band structure calculation jiyy add 2022-05-11
