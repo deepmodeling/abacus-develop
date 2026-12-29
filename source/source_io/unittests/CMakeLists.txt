@@ -48,6 +48,31 @@ addtest(TARGET MODULE_IO_frame_append SOURCES test_frame_append.cpp)
 
 addtest(TARGET MODULE_IO_provenance_header SOURCES test_provenance_header.cpp)
 
+abacus_copy_test_files(../../../tests/PP_ORB/Ti_gga_10au_100Ry_4s2p2d1f.orb)
+addtest(
+  TARGET MODULE_IO_orb_io_test
+  LIBS parameter base device
+  SOURCES test_orb_io.cpp)
+set_tests_properties(MODULE_IO_orb_io_test PROPERTIES ENVIRONMENT
+                                                      "OMP_NUM_THREADS=1")
+if(ENABLE_MPI)
+  add_test(
+    NAME MODULE_IO_orb_io_test_parallel
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:MODULE_IO_orb_io_test> ${MPIEXEC_POSTFLAGS})
+  add_test(
+    NAME MODULE_IO_orb_io_invalid_parallel
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_IO_orb_io_test> ${MPIEXEC_POSTFLAGS}
+      --invalid-orbital)
+  set_tests_properties(
+    MODULE_IO_orb_io_test_parallel MODULE_IO_orb_io_invalid_parallel
+    PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 4 TIMEOUT 30)
+  set_tests_properties(MODULE_IO_orb_io_invalid_parallel PROPERTIES WILL_FAIL
+                                                                    TRUE)
+endif()
+
 if(NOT ENABLE_MPI)
   return()
 endif()
@@ -346,16 +371,6 @@ addtest(
 #)
 
 #endif()
-
-addtest(
-  TARGET MODULE_IO_orb_io_test
-  LIBS parameter base device
-  SOURCES test_orb_io.cpp)
-
-add_test(
-  NAME MODULE_IO_orb_io_test_parallel
-  COMMAND mpirun -np 4 "$<TARGET_FILE:MODULE_IO_orb_io_test>"
-  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 addtest(
   TARGET MODULE_IO_write_dmk
