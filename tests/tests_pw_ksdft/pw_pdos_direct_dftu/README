@@ -1,0 +1,8 @@
+PW Direct spin-2 NumPy PDOS with Fe 3d + U (4 eV), two atoms, 30 Ry,
+and a full 2x1x1 mesh. This DFT+U case requires an MPI build.
+Checks SCF convergence, energy, the native DOS/PDOS schemas and all s/p/d/f
+channel labels with spectral samples, and every element of the collinear
+occupation matrices. Spectra are from validated pre-review source 7e60cdd01;
+energy and occupation matrices are from the matching PDOS-disabled run.
+Use the shared abacus_plot tool; see docs/advanced/elec_properties/pw_pdos.md.
+Converge cutoff, k mesh, magnetic state and projector basis for materials work.

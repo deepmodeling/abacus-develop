@@ -73,6 +73,14 @@ run_basic_props() {
     record_compare_result "$props_result_file" "CompareOnsiteOccupations_pass" onsite_occupations.ref OUT.autotest/onsite_occupations.out 5
   fi
 
+  # Optional full occupation matrices: retain atom/spin labels and every matrix
+  # element; omit step metadata and runtime-dependent provenance comments.
+  if [ -f onsite_matrix.ref ]; then
+    awk '!/^#/' OUT.autotest/occ_mat.txt > OUT.autotest/onsite_matrix.out
+    record_compare_result "$props_result_file" "CompareOnsiteMatrix_pass" \
+      onsite_matrix.ref OUT.autotest/onsite_matrix.out 5
+  fi
+
   # Opt-in collinear magnetic-state check. Comparing both moments distinguishes
   # compensated AFM from NM; the reference tolerance is 1e-3 mu_B per cell.
   if [ "$nspin" = "2" ] && [ -f magnetism.ref ]; then

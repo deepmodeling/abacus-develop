@@ -3,8 +3,8 @@ suffix autotest
 calculation scf
 basis_type pw
 ks_solver cg
-pseudo_dir ../../../../tests/PP_ORB/
-orbital_dir ../../../../tests/PP_ORB/
+pseudo_dir ../../PP_ORB/
+orbital_dir ../../PP_ORB/
 nbands 28
 nspin 2
 symmetry -1

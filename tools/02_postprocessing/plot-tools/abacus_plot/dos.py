@@ -719,7 +719,7 @@ class PDOS(DOS):
 
         if not species:
             dosplot = DOSPlot(fig, ax[0], self.nspin, **kwargs)
-            dosplot.ax = self._plot(dosplot, energy_f, tdos, "TDOS")
+            dosplot.ax = self._plot(dosplot, energy_f, tdos, "Sum of PDOS")
             if "notes" in dosplot.plot_params.keys():
                 dosplot._set_figure(energy_range, dos_range,
                                     notes=dosplot.plot_params["notes"])
@@ -730,7 +730,7 @@ class PDOS(DOS):
 
         if isinstance(species, (list, tuple)):
             dosplot = DOSPlot(fig, ax[0], self.nspin, **kwargs)
-            self._plot(dosplot, energy_f, tdos, "TDOS")
+            self._plot(dosplot, energy_f, tdos, "Sum of PDOS")
             for elem in dos.keys():
                 self._plot(dosplot, energy_f, dos[elem], elem)
             if "notes" in dosplot.plot_params.keys():

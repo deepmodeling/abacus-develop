@@ -31,6 +31,7 @@ scf_out_band_dos_mem_saver
 scf_out_band_dos_wf
 pw_pdos_direct
 pw_pdos_direct_npy
+pw_pdos_direct_dftu
 scf_init_wfc_binary
 scf_in_wf_spin4
 relax_bfgs

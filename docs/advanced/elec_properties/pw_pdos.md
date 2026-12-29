@@ -68,10 +68,40 @@ usual converged charge restart (`init_chg file`, `scf_nmax 1`); PDOS does not
 change restart handling. The full Brillouin-zone integration mesh is required,
 rather than a symmetry-reduced list or a band path.
 
-The [Si example](https://github.com/deepmodeling/abacus-develop/tree/develop/examples/13_dos/pw_direct) includes a plotting
-script with atom/species selection. The [Fe example](https://github.com/deepmodeling/abacus-develop/tree/develop/examples/13_dos/pw_direct/Fe2)
-shows collinear PW DFT+U. Both spin spectra are positive; the plot may mirror
-spin down.
+Runnable Autotest cases are in `tests/tests_pw_ksdft`:
+[Si text](https://github.com/deepmodeling/abacus-develop/tree/develop/tests/tests_pw_ksdft/pw_pdos_direct),
+[Si NumPy](https://github.com/deepmodeling/abacus-develop/tree/develop/tests/tests_pw_ksdft/pw_pdos_direct_npy),
+and [Fe DFT+U](https://github.com/deepmodeling/abacus-develop/tree/develop/tests/tests_pw_ksdft/pw_pdos_direct_dftu).
+Their relative pseudopotential/orbital paths assume the repository layout.
+Copy `INPUT`, `STRU` and `KPT` into a working directory and set `pseudo_dir`
+and `orbital_dir` to absolute paths to `tests/PP_ORB` when running elsewhere.
+Use `OMP_NUM_THREADS=1`; the Fe DFT+U case requires an MPI build.
+
+Plot either basis with the existing
+[abacus_plot package](https://github.com/deepmodeling/abacus-develop/tree/develop/tools/02_postprocessing/plot-tools).
+Install it from the repository root with
+`python3 -m pip install ./tools/02_postprocessing/plot-tools`.
+For the Si NumPy output, save `config.json` in the calculation directory:
+
+```json
+{
+  "pdosfile": "OUT.autotest/pdos.npy",
+  "pdosfig": "Si_pdos.png",
+  "efermi": 0.0,
+  "energy_range": [-10, 15],
+  "species": {"Si": [0, 1, 2]}
+}
+```
+
+Run `abacus-plot -d -p -f config.json`. Replace `efermi` with the Fermi energy
+in eV from `running_scf.log`. For text output, set `pdosfile` to
+`OUT.autotest/pdoss1.txt`; the spin-2 file is paired automatically.
+For Fe use `"species": {"Fe": [0, 1, 2, 3]}` to include s/p/d/f.
+Use `"atom_index": {"1": [2]}` instead of `species` to select atom 1's d shell.
+Both spin spectra are positive in the files; the tool mirrors spin down.
+The aggregate curve labelled "Sum of PDOS" is a projected sum, which may
+exceed total DOS for Direct projection. Plot actual TDOS separately with
+`abacus-plot -d` and `tdosfile` set to `OUT.autotest/dos.npy`.
 
 | `out_dos` | Output in the configured DOS directory | Layout |
 | --- | --- | --- |

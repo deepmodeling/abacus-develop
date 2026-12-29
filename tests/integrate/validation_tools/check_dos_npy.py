@@ -1,4 +1,4 @@
-"""Collect the integrated DOS and check LCAO spectra against a text reference."""
+"""Check shared PW/LCAO NumPy schemas, labels and spectral references."""
 
 from pathlib import Path
 import sys
@@ -41,6 +41,16 @@ def check_pdos(path, ref):
     for field in ("nspin", "energy_min_eV", "energy_step_eV"):
         np.testing.assert_array_equal(rows[field], ref[field], err_msg=field)
 
+    if not np.all(np.isfinite(rows["pdos"])):
+        raise ValueError("Nonfinite PDOS values")
+    if np.any(rows["atom_index"] < 1) or np.any(rows["l"] < 0) or np.any(np.abs(rows["m"]) > rows["l"]):
+        raise ValueError("Invalid PDOS orbital labels")
+    keys = list(zip(rows["atom_index"], rows["l"], rows["m"]))
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate PDOS orbital labels")
+    if any(not label.strip(b"\0 ") for label in rows["species"]):
+        raise ValueError("Empty PDOS species label")
+
     for sample in ref["samples"]:
         match = ((rows["atom_index"] == sample["atom_index"])
                  & (rows["l"] == sample["l"]) & (rows["m"] == sample["m"]))
@@ -64,6 +74,9 @@ def collect_dos(directory, nspin, reference):
     np.testing.assert_equal(rows.dtype, dtype)
     if rows.ndim != 1 or not rows.size:
         raise ValueError("Expected one total DOS record per energy point")
+    for field in ("energy_eV",) + fields:
+        if not np.all(np.isfinite(rows[field])):
+            raise ValueError("Nonfinite total DOS field: " + field)
     if ref:
         grid = ref["energy_min_eV"] + np.arange(ref["npoints"]) * ref["energy_step_eV"]
         np.testing.assert_allclose(rows["energy_eV"], grid, atol=5e-7, rtol=0)
