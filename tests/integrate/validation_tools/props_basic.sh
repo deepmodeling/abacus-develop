@@ -250,10 +250,10 @@ run_basic_props() {
   #-------------------------------
   local dos_dir=OUT.autotest
   if [ "$out_app_flag" = 2 ]; then dos_dir+=/DOS; fi
-  if [ "$has_dos" = 1 ] || [ "$has_dos" = 3 ]; then
+  if [[ "$has_dos" =~ ^(1|3|5|7)$ ]]; then
     total_dos=$(cat "$dos_dir"/doss*.txt | awk 'END {print}' | awk '{print $3}')
     echo "totaldosref $total_dos" >> $props_result_file
-  elif [ "$has_dos" = 2 ] || [ "$has_dos" = 4 ]; then
+  elif [[ "$has_dos" =~ ^(2|4|6|8)$ ]]; then
     python3 "$PROPS_TOOLS_DIR/check_dos_npy.py" "$dos_dir" "${nspin:-1}" dos.ref >> "$props_result_file" || return 1
   fi
 

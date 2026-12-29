@@ -53,11 +53,11 @@ TEST(ReadInputOutBand, LegacyModesAndDefaultArePreserved)
     }
 }
 
-TEST(ReadInputOutBand, PwDirectAcceptsBothFormatsScfNscfAndCollinearSpins)
+TEST(ReadInputOutBand, PwProjectionAcceptsBothFormatsScfNscfAndCollinearSpins)
 {
     ModuleIO::ReadInput reader(0);
     const ModuleIO::Input_Item item = input_item(reader, "out_dos");
-    for (int mode = 3; mode <= 4; ++mode)
+    for (int mode = 3; mode <= 8; ++mode)
     {
         for (int nspin = 1; nspin <= 2; ++nspin)
         {
@@ -72,17 +72,17 @@ TEST(ReadInputOutBand, PwDirectAcceptsBothFormatsScfNscfAndCollinearSpins)
     }
 }
 
-TEST(ReadInputOutBand, PwDirectRejectsUnsupportedModesAndInvalidGaussian)
+TEST(ReadInputOutBand, PwProjectionRejectsUnsupportedModesAndInvalidGaussian)
 {
     ModuleIO::ReadInput reader(0);
     const ModuleIO::Input_Item item = input_item(reader, "out_dos");
     const std::vector<std::pair<std::string, std::string>> invalid = {
-        {"basis_type", "lcao"}, {"esolver_type", "sdft"}, {"calculation", "relax"},
+        {"basis_type", "lcao_in_pw"}, {"esolver_type", "sdft"}, {"calculation", "relax"},
         {"calculation", "get_wf"}, {"calculation", "get_pchg"},
-        {"out_dos", "-1"}, {"out_dos", "5"}, {"nspin", "4"}, {"symmetry", "1"},
+        {"out_dos", "-1"}, {"out_dos", "9"}, {"nspin", "4"}, {"symmetry", "1"},
         {"symmetry", "0"}, {"gamma_only", "true"}, {"mem_saver", "1"}, {"bndpar", "2"},
         {"dos_sigma", "0"}, {"dos_sigma", "nan"}, {"dos_edelta_ev", "-1"}};
-    for (int mode = 3; mode <= 4; ++mode)
+    for (int mode = 3; mode <= 8; ++mode)
     {
         for (const std::pair<std::string, std::string>& setting : invalid)
         {
@@ -111,4 +111,28 @@ TEST(ReadInputOutBand, PrecisionAndResetRetainOutputIntent)
     read_scalar(reader, parameter, "out_dos", "1");
     item.reset_value(item, parameter);
     EXPECT_EQ(parameter.inp.out_dos[0], 0); // legacy get_wf reset
+}
+
+TEST(ReadInputOutBand, LcaoAcceptsAllMethodsGammaAndSpinorWithoutPwRestrictions)
+{
+    ModuleIO::ReadInput reader(0);
+    const ModuleIO::Input_Item item = input_item(reader, "out_dos");
+    for (int mode = 3; mode <= 8; ++mode)
+    {
+        for (const std::string& spin : {"1", "2", "4"})
+        {
+            Parameter parameter;
+            const std::string value = std::to_string(mode);
+            read_scalar(reader, parameter, "basis_type", "lcao");
+            read_scalar(reader, parameter, "out_dos", value);
+            read_scalar(reader, parameter, "nspin", spin);
+            EXPECT_NO_THROW(item.check_value(item, parameter));
+            read_scalar(reader, parameter, "gamma_only", "true");
+            EXPECT_NO_THROW(item.check_value(item, parameter));
+            read_scalar(reader, parameter, "calculation", "nscf");
+            EXPECT_NO_THROW(item.check_value(item, parameter));
+            read_scalar(reader, parameter, "dos_sigma", "0");
+            EXPECT_EXIT(item.check_value(item, parameter), testing::ExitedWithCode(1), "");
+        }
+    }
 }

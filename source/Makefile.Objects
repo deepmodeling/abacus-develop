@@ -816,8 +816,8 @@ OBJS_IO=module_parameter/input_conv.o\
     module_dos/write_dos.o\
     module_dos/cal_pdos.o\
     module_dos/cal_dos.o\
-    module_dos/cal_pdos_gamma.o\
-    module_dos/cal_pdos_multik.o\
+    module_dos/cal_pdos_lcao.o\
+    module_dos/project_pdos_lcao.o\
     module_dos/write_pdos_text.o\
     module_dos/cal_ldos.o\
     module_bessel/numerical_descriptor.o\

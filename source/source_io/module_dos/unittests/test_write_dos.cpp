@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 
-TEST(DosOutput, LegacyAndDirectDispatch)
+TEST(DosOutput, LegacyAndExplicitProjectionDispatch)
 {
     using ModuleIO::PdosMethod;
     for (const std::string& basis : {"pw", "lcao"})
@@ -18,13 +18,17 @@ TEST(DosOutput, LegacyAndDirectDispatch)
             EXPECT_EQ(output.method, expected);
         }
     }
-    for (int mode = 3; mode <= 4; ++mode)
+    for (const std::string& basis : {"pw", "lcao"})
     {
-        const ModuleIO::DosOutput output = ModuleIO::decode_dos_output(mode, "pw");
-        EXPECT_EQ(output.format, mode - 2);
-        EXPECT_EQ(output.method, PdosMethod::Direct);
-        EXPECT_THROW(ModuleIO::decode_dos_output(mode, "lcao"), std::invalid_argument);
+        for (int mode = 3; mode <= 8; ++mode)
+        {
+            const ModuleIO::DosOutput output = ModuleIO::decode_dos_output(mode, basis);
+            EXPECT_EQ(output.format, (mode - 1) % 2 + 1);
+            const PdosMethod expected = mode <= 4 ? PdosMethod::Direct
+                : (mode <= 6 ? PdosMethod::Mulliken : PdosMethod::Lowdin);
+            EXPECT_EQ(output.method, expected);
+        }
     }
     EXPECT_THROW(ModuleIO::decode_dos_output(-1, "pw"), std::invalid_argument);
-    EXPECT_THROW(ModuleIO::decode_dos_output(5, "pw"), std::invalid_argument);
+    EXPECT_THROW(ModuleIO::decode_dos_output(9, "pw"), std::invalid_argument);
 }

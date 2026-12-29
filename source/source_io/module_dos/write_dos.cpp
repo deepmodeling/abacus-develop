@@ -12,7 +12,7 @@ namespace ModuleIO
 {
 DosOutput decode_dos_output(int mode, const std::string& basis)
 {
-    if (mode < 0 || mode > 4 || (mode >= 3 && basis != "pw"))
+    if (mode < 0 || mode > 8 || (mode >= 3 && basis != "pw" && basis != "lcao"))
     {
         throw std::invalid_argument("Unsupported DOS output mode for " + basis);
     }
@@ -20,8 +20,10 @@ DosOutput decode_dos_output(int mode, const std::string& basis)
     if (mode == 0) { return output; }
     if (mode >= 3)
     {
-        output.format = mode - 2;
-        output.method = PdosMethod::Direct;
+        output.format = (mode - 1) % 2 + 1;
+        if (mode <= 4) { output.method = PdosMethod::Direct; }
+        else if (mode <= 6) { output.method = PdosMethod::Mulliken; }
+        else { output.method = PdosMethod::Lowdin; }
     }
     else if (basis == "lcao") { output.method = PdosMethod::Mulliken; }
     return output;

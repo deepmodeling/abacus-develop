@@ -24,9 +24,11 @@ void ReadInput::item_output_band()
     NumPy output preserves double-precision (`float64`) spectral values.
     For large PDOS datasets, NumPy output can also reduce write time and file size.
     If an older input uses `out_dos 2` for text PDOS, change it to `out_dos 1` to keep text output.
-* 3: PW total DOS and Direct NAO PDOS in the same text formats as mode 1.
-* 4: PW total DOS and Direct NAO PDOS in the same NumPy formats as mode 2.
-Modes 3/4 require NUMERICAL_ORBITAL in STRU, orbital_dir, norm-conserving pseudopotentials, PW KSDFT SCF/NSCF, nspin 1/2, symmetry -1, mem_saver 0, bndpar 1 and full complex PW storage. They are not implemented for LCAO. Direct weights use squared NAO overlaps divided by individual finite-PW orbital norms; overlapping orbitals may double count. Empty states contribute without occupation weighting. dos_sigma, dos_edelta_ev and energy limits use eV; zeta components are summed. Mode 3 no longer denotes the removed Fermi-surface output.
+* 3: total DOS and Direct NAO PDOS in the same text formats as mode 1.
+* 4: total DOS and Direct NAO PDOS in the same NumPy formats as mode 2.
+* 5/6: total DOS and Mulliken PDOS, text/NumPy respectively.
+* 7/8: total DOS and symmetric Lowdin PDOS, text/NumPy respectively.
+Modes 3-8 support PW and LCAO single-point KSDFT SCF/NSCF. PW requires NUMERICAL_ORBITAL in STRU, orbital_dir, norm-conserving pseudopotentials, nspin 1/2, symmetry -1, mem_saver 0, bndpar 1 and full complex PW storage. LCAO also supports Gamma-only and nspin 4. Direct divides squared NAO overlaps by individual orbital norms; overlapping orbitals may double count. Mulliken uses dual orbitals and may give negative weights. Lowdin uses symmetric orthogonalization, following the projwfc.x convention in QE. Mulliken and Lowdin sum to the analyzed subspace weight; linearly dependent PW orbitals are rejected. Empty states contribute without occupation weighting. dos_sigma, dos_edelta_ev and energy limits use eV; zeta components are summed. Mode 3 no longer denotes the removed Fermi-surface output.
 The optional second integer controls the number of decimal places of the DOS and PDOS values in `doss{s}.txt` and `pdoss{s}.txt`, and defaults to 6.)";
         item.default_value = "0 6";
         item.unit = "";
@@ -64,23 +66,26 @@ The optional second integer controls the number of decimal places of the DOS and
                 ModuleBase::WARNING_QUIT("ReadInput",
                                          "out_dos = 2 requires a single-point PW or LCAO KSDFT SCF or NSCF calculation.");
             }
-            if (in.out_dos[0] < 0 || in.out_dos[0] > 4)
+            if (in.out_dos[0] < 0 || in.out_dos[0] > 8)
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_dos must be 0, 1, 2, 3 or 4.");
+                ModuleBase::WARNING_QUIT("ReadInput", "out_dos must be between 0 and 8.");
             }
             if (in.out_dos[0] < 3) { return; }
-            if (in.basis_type != "pw" || in.esolver_type != "ksdft"
-                || (in.calculation != "scf" && in.calculation != "nscf")
-                || (in.nspin != 1 && in.nspin != 2) || in.symmetry != "-1"
-                || in.mem_saver != 0 || in.bndpar != 1 || in.gamma_only)
+            if ((in.basis_type != "pw" && in.basis_type != "lcao") || in.esolver_type != "ksdft"
+                || (in.calculation != "scf" && in.calculation != "nscf"))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_dos 3-8 requires PW or LCAO KSDFT SCF/NSCF.");
+            }
+            if (in.basis_type == "pw" && ((in.nspin != 1 && in.nspin != 2) || in.symmetry != "-1"
+                || in.mem_saver != 0 || in.bndpar != 1 || in.gamma_only))
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
-                    "out_dos 3/4 requires PW KSDFT SCF/NSCF, nspin 1/2, symmetry -1, mem_saver 0, bndpar 1, gamma_only false; LCAO Direct PDOS is not implemented.");
+                    "PW PDOS requires nspin 1/2, symmetry -1, mem_saver 0, bndpar 1 and gamma_only false.");
             }
             if (!(in.dos_sigma > 0.0) || !std::isfinite(in.dos_sigma)
                 || !(in.dos_edelta_ev > 0.0) || !std::isfinite(in.dos_edelta_ev))
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "PW PDOS requires finite positive dos_sigma and dos_edelta_ev.");
+                ModuleBase::WARNING_QUIT("ReadInput", "PDOS requires finite positive dos_sigma and dos_edelta_ev.");
             }
         };
         this->add_item(item);

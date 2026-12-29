@@ -1,7 +1,6 @@
 #include "write_dos_lcao.h"
 #include "cal_dos.h"
-#include "cal_pdos_gamma.h"
-#include "cal_pdos_multik.h"
+#include "cal_pdos_lcao.h"
 #include "write_dos.h"
 #include "write_pdos_text.h"
 #include "source_base/global_variable.h"
@@ -85,7 +84,8 @@ void write_dos_lcao(
             dos_edelta_ev,
             bcoeff,
             nlocal,
-            nspin);
+            nspin,
+            dos.method);
 
     std::string error;
     if (GlobalV::MY_RANK == 0)

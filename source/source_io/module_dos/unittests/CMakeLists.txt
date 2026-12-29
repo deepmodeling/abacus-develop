@@ -52,3 +52,23 @@ if(ENABLE_MPI)
 endif()
 
 addtest(TARGET MODULE_DOS_cal_pdos SOURCES test_cal_pdos.cpp ../cal_pdos.cpp)
+
+if(ENABLE_LCAO)
+  addtest(
+    TARGET MODULE_DOS_project_pdos_lcao
+    LIBS parameter base device
+    KEEP_FEATURE_DEFINITIONS __MPI
+    SOURCES test_project_pdos_lcao.cpp ../project_pdos_lcao.cpp)
+  set_tests_properties(MODULE_DOS_project_pdos_lcao
+                       PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
+  if(ENABLE_MPI)
+    add_test(
+      NAME MODULE_DOS_project_pdos_lcao_mpi
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_DOS_project_pdos_lcao> ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(
+      MODULE_DOS_project_pdos_lcao_mpi
+      PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 3)
+  endif()
+endif()

@@ -77,8 +77,8 @@ if(ENABLE_LCAO)
     APPEND
     objects
     module_dos/write_dos_lcao.cpp
-    module_dos/cal_pdos_gamma.cpp
-    module_dos/cal_pdos_multik.cpp
+    module_dos/cal_pdos_lcao.cpp
+    module_dos/project_pdos_lcao.cpp
     module_output/write_orb_info.cpp
     module_energy/write_proj_band_lcao.cpp
     module_chgpot/get_pchg_lcao.cpp
