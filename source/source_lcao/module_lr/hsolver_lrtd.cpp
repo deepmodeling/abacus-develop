@@ -65,7 +65,7 @@ namespace LR
             const Real<T>& diag_ethr, ///< threshold for diagonalization
             const std::vector<Real<T>>& precondition,
             const bool use_gpu,
-            const int gpu_max_iterations,
+            const int dav_subspace_nmax,
             const bool hermitian)
         {
             ModuleBase::TITLE("HSolverLR", "solve");
@@ -149,9 +149,8 @@ namespace LR
                 }
                 else if (method == "dav_subspace")
                 {
-                    const int max_iterations = use_gpu ? gpu_max_iterations : maxiter;
                     const DavidsonSolveSettings settings{nband, dim, davidson_dimension, diag_ethr,
-                                                         max_iterations, PARAM.inp.diag_subspace, PARAM.inp.nb2d};
+                                                         dav_subspace_nmax, PARAM.inp.diag_subspace, PARAM.inp.nb2d};
                     double* const energies = eigenvalue.data();
                     hsolver::DiagoIterAssist<T>::avg_iter += static_cast<double>(
                         solve_dav_subspace<T>(op, psi, energies, precondition, settings, comm_info, use_gpu));

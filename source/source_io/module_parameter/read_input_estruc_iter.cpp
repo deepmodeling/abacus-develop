@@ -267,19 +267,19 @@ Use case: When experimental or high-level theoretical results suggest that the S
     }
     {
         Input_Item item("pw_diag_nmax");
-        item.annotation = "maximum iteration count for iterative PW diagonalization";
+        item.annotation = "iteration limit for PW diagonalization and LCAO LR Davidson subspace solves";
         item.category = "Plane wave related variables";
         item.type = "Integer";
         item.description =
-            "Sets the maximum number of iterations for the selected iterative PW diagonalization method. It is used by "
-            "CG, Davidson, Davidson-subspace, LOBPCG, and PPCG; the value is a solver-specific iteration limit and "
-            "does not "
-            "define a common number of operator applications or a convergence tolerance. Increasing it does not "
-            "guarantee convergence. BPCG currently does not use this parameter.";
+            "Sets the maximum iterations per diagonalization attempt. For PW, this applies to CG, Davidson, "
+            "Davidson-subspace, LOBPCG and PPCG. BPCG currently ignores it. For LCAO LR-TDDFT with "
+            "lr_solver=dav_subspace, both CPU and GPU use this limit in lr and ks-lr calculations. "
+            "The number of Hamiltonian applications depends on the solver. Increasing this limit does not guarantee convergence.";
         item.default_value = "50";
         item.domain.set_rule("value>0");
         item.unit = "";
-        item.set_availability("basis_type==pw and ks_solver in [cg, dav, dav_subspace, bpcg, ppcg, lobpcg]");
+        item.set_availability("(basis_type==pw and ks_solver in [cg, dav, dav_subspace, bpcg, ppcg, lobpcg]) or "
+                              "(basis_type==lcao and esolver_type in [lr, ks-lr] and lr_solver==dav_subspace)");
         read_sync_int(input.pw_diag_nmax);
         this->add_item(item);
     }

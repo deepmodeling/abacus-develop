@@ -27,7 +27,7 @@ namespace HSolver
             const Real<T>& diag_ethr, ///< threshold for diagonalization
             const std::vector<Real<T>>& precondition,
             bool use_gpu,
-            int gpu_max_iterations,
+            int dav_subspace_nmax,
             const bool hermitian);
 }
 }

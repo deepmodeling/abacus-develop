@@ -8,6 +8,23 @@
 #include <utility>
 #include <vector>
 
+TEST(DavidsonInput, IterationLimitIncludesLcaoLinearResponse)
+{
+    ModuleIO::ReadInput schema(0);
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : schema.get_input_lists())
+    {
+        if (entry.first == "pw_diag_nmax")
+        {
+            const std::string availability = entry.second.get_availability();
+            EXPECT_EQ(availability,
+                      "(basis_type==pw and ks_solver in [cg, dav, dav_subspace, bpcg, ppcg, lobpcg]) or "
+                      "(basis_type==lcao and esolver_type in [lr, ks-lr] and lr_solver==dav_subspace)");
+            return;
+        }
+    }
+    FAIL() << "pw_diag_nmax is missing from the INPUT schema";
+}
+
 TEST(LibxcDeviceInput, DefaultAndAllowedDevices)
 {
     ModuleIO::ReadInput schema(0);
