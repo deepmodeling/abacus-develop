@@ -73,7 +73,6 @@ TEST(XcGgaExchTest, UnpolarizedExchangeFunctionalsMatchLibxcAndDerivatives)
     ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_optx, XC_GGA_X_OPTX, XC_UNPOLARIZED), 0);
     ASSERT_EQ(XC_Functional_Libxc::init_func_host(&fn_wc, XC_GGA_X_WC, XC_UNPOLARIZED), 0);
 
-    // Include rho = 0.1, grho = 14.5 where PW91 numerator factor R(s) crosses zero (s ~ 8.28).
     const std::vector<double> densities = {0.1, 0.35, 1.5, 6.0};
     const std::vector<double> grad_sqs = {0.04, 0.8, 14.5, 36.0};
 
@@ -166,6 +165,35 @@ TEST(XcGgaExchTest, UnpolarizedExchangeFunctionalsMatchLibxcAndDerivatives)
             EXPECT_NEAR(v2x, v2x_wc, tol_wc_v2);
             expect_exch_partial_derivatives(&XC_Functional::wcx, rho, grho, 5.0e-6);
         }
+
+        // Exact PW91 R(s) == 0 zero-crossing check (p = a3 / b1 = 0.2743 / 0.004 = 68.575, s ~ 8.281):
+        // directly exercises the removable singularity where legacy ggax divided by R(s) == 0.
+        constexpr double fermi_prefactor = 3.0936677262801359;
+        constexpr double pw91_p_zero = 0.2743 / 0.004;
+        const double kf_rho = fermi_prefactor * std::cbrt(rho);
+        const double grho_zero_r = 4.0 * kf_rho * kf_rho * rho * rho * pw91_p_zero;
+        double sx_zr = 0.0;
+        double v1_zr = 0.0;
+        double v2_zr = 0.0;
+        XC_Functional::ggax(rho, grho_zero_r, sx_zr, v1_zr, v2_zr);
+        EXPECT_TRUE(std::isfinite(sx_zr));
+        EXPECT_TRUE(std::isfinite(v1_zr));
+        EXPECT_TRUE(std::isfinite(v2_zr));
+
+        double zk_zr = 0.0;
+        double vrho_zr = 0.0;
+        double vsigma_zr = 0.0;
+        xc_gga_exc_vxc(&fn_pw91, 1, &rho, &grho_zero_r, &zk_zr, &vrho_zr, &vsigma_zr);
+        const double sx_zr_ref = rho * (zk_zr - zk_lda);
+        const double v1_zr_ref = vrho_zr - vrho_lda;
+        const double v2_zr_ref = 2.0 * vsigma_zr;
+        const double tol_zr_s = 1.0e-10 * std::abs(sx_zr_ref) + 1.0e-13;
+        const double tol_zr_v1 = 1.0e-10 * std::abs(v1_zr_ref) + 1.0e-13;
+        const double tol_zr_v2 = 1.0e-10 * std::abs(v2_zr_ref) + 1.0e-13;
+        EXPECT_NEAR(sx_zr, sx_zr_ref, tol_zr_s);
+        EXPECT_NEAR(v1_zr, v1_zr_ref, tol_zr_v1);
+        EXPECT_NEAR(v2_zr, v2_zr_ref, tol_zr_v2);
+        expect_exch_partial_derivatives(&XC_Functional::ggax, rho, grho_zero_r, 5.0e-6);
 
         // Zero-gradient regularity check (no NaN / Inf at grho = 0).
         const double zero_grad = 0.0;

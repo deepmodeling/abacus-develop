@@ -1,5 +1,6 @@
 #include "../libxc_host.h"
 #include "../xc_functional.h"
+#include "source_base/constants.h"
 
 #include "gtest/gtest.h"
 #include <cmath>
@@ -138,16 +139,22 @@ TEST(XcGgaCorrTest, UnpolarizedP86Pw91PbeAndGlypMatchLibxcAndDerivatives)
             EXPECT_NEAR(v2c, v2c_p86, tol_p86_v2);
             expect_corr_partial_derivatives(&eval_p86_ref, rho, grho, 5.0e-6);
 
-            // PW91 correlation (ggac): LibXC XC_GGA_C_PW91 uses XC_LDA_C_PW as its baseline;
-            // LibXC 6.x used rounded nu = 15.7591 vs exact (16/pi)*(3*pi^2)^(1/3) = 15.75592035 (~1.1e-3 diff).
+            // PW91 correlation (ggac): LibXC XC_GGA_C_PW91 uses XC_LDA_C_PW as its baseline.
+            // Prior to LibXC 7.2.0 (LibXC issue #636 / MR !841), XC_GGA_C_PW91 omitted a denominator term
+            // in the Pade form of C_xc(rs), shifting sc/v1c/v2c by up to ~1.1e-3.
+#if (XC_MAJOR_VERSION > 7) || (XC_MAJOR_VERSION == 7 && XC_MINOR_VERSION >= 2)
+            constexpr double rel_tol_pw91 = 2.0e-4;
+#else
+            constexpr double rel_tol_pw91 = 2.5e-3;
+#endif
             XC_Functional::ggac(rho, grho, sc, v1c, v2c);
             xc_gga_exc_vxc(&fn_pw91, 1, &rho, &grho, &zk_gga, &vrho_gga, &vsigma_gga);
             const double sc_pw91 = rho * (zk_gga - zk_pw);
             const double v1c_pw91 = vrho_gga - vrho_pw;
             const double v2c_pw91 = 2.0 * vsigma_gga;
-            const double tol_pw91_s = 2.5e-3 * std::abs(sc_pw91) + 1.0e-8;
-            const double tol_pw91_v1 = 2.5e-3 * std::abs(v1c_pw91) + 1.0e-8;
-            const double tol_pw91_v2 = 2.5e-3 * std::abs(v2c_pw91) + 1.0e-8;
+            const double tol_pw91_s = rel_tol_pw91 * std::abs(sc_pw91) + 1.0e-8;
+            const double tol_pw91_v1 = rel_tol_pw91 * std::abs(v1c_pw91) + 1.0e-8;
+            const double tol_pw91_v2 = rel_tol_pw91 * std::abs(v2c_pw91) + 1.0e-8;
             EXPECT_NEAR(sc, sc_pw91, tol_pw91_s);
             EXPECT_NEAR(v1c, v1c_pw91, tol_pw91_v1);
             EXPECT_NEAR(v2c, v2c_pw91, tol_pw91_v2);
@@ -217,6 +224,18 @@ TEST(XcGgaCorrTest, UnpolarizedP86Pw91PbeAndGlypMatchLibxcAndDerivatives)
         EXPECT_DOUBLE_EQ(sc_z, 0.0);
         EXPECT_DOUBLE_EQ(v1_z, 0.0);
         EXPECT_TRUE(std::isfinite(v2_z));
+
+        const int zero_flag_pbe = 0;
+        XC_Functional::pbec(rho, zero_grad, zero_flag_pbe, sc_z, v1_z, v2_z);
+        EXPECT_DOUBLE_EQ(sc_z, 0.0);
+        EXPECT_DOUBLE_EQ(v1_z, 0.0);
+        EXPECT_TRUE(std::isfinite(v2_z));
+
+        const int zero_flag_pbesol = 1;
+        XC_Functional::pbec(rho, zero_grad, zero_flag_pbesol, sc_z, v1_z, v2_z);
+        EXPECT_DOUBLE_EQ(sc_z, 0.0);
+        EXPECT_DOUBLE_EQ(v1_z, 0.0);
+        EXPECT_TRUE(std::isfinite(v2_z));
     }
 
     xc_func_end(&fn_pz);
@@ -258,6 +277,39 @@ TEST(XcGgaCorrTest, SpinPolarizedPerdew86AndPbecSpinSatisfySymmetryAndDerivative
             EXPECT_NEAR(v1up_z0, v1_unp, 1.0e-12);
             EXPECT_NEAR(v1dw_z0, v1_unp, 1.0e-12);
             EXPECT_NEAR(v2_z0, v2_unp, 1.0e-12);
+
+            // Full spin polarization boundary (zeta = +1 and zeta = -1): d(+/-1) = 2^(1/3), no 0^(-1/3) NaN.
+            double sc_fp_pos = 0.0;
+            double v1up_fp_pos = 0.0;
+            double v1dw_fp_pos = 0.0;
+            double v2_fp_pos = 0.0;
+            XC_Functional::perdew86_spin(rho, 1.0, grho, sc_fp_pos, v1up_fp_pos, v1dw_fp_pos, v2_fp_pos);
+
+            double sc_fp_neg = 0.0;
+            double v1up_fp_neg = 0.0;
+            double v1dw_fp_neg = 0.0;
+            double v2_fp_neg = 0.0;
+            XC_Functional::perdew86_spin(rho, -1.0, grho, sc_fp_neg, v1up_fp_neg, v1dw_fp_neg, v2_fp_neg);
+
+            EXPECT_TRUE(std::isfinite(sc_fp_pos));
+            EXPECT_TRUE(std::isfinite(v1up_fp_pos));
+            EXPECT_TRUE(std::isfinite(v1dw_fp_pos));
+            EXPECT_TRUE(std::isfinite(v2_fp_pos));
+            EXPECT_DOUBLE_EQ(sc_fp_pos, sc_fp_neg);
+            EXPECT_DOUBLE_EQ(v1up_fp_pos, v1dw_fp_neg);
+            EXPECT_DOUBLE_EQ(v1dw_fp_pos, v1up_fp_neg);
+            EXPECT_DOUBLE_EQ(v2_fp_pos, v2_fp_neg);
+
+            const double two_cbrt = std::cbrt(2.0);
+            const double expected_sc_fp = sc_unp / two_cbrt;
+            const double expected_v1up_fp = v1_unp / two_cbrt;
+            const double expected_v1dw_fp = expected_v1up_fp + (5.0 / (6.0 * rho)) * sc_fp_pos;
+            const double expected_v2_fp = v2_unp / two_cbrt;
+            const double tol_fp = 1.0e-13 * std::abs(sc_unp) + 1.0e-15;
+            EXPECT_NEAR(sc_fp_pos, expected_sc_fp, tol_fp);
+            EXPECT_NEAR(v1up_fp_pos, expected_v1up_fp, 1.0e-12);
+            EXPECT_NEAR(v1dw_fp_pos, expected_v1dw_fp, 1.0e-12);
+            EXPECT_NEAR(v2_fp_pos, expected_v2_fp, 1.0e-13);
 
             for (std::size_t j = 0; j < polarizations.size(); ++j)
             {

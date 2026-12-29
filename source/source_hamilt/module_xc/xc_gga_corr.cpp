@@ -87,23 +87,24 @@ void eval_logarithmic_h0(
 {
     const double kf = KF_FROM_RS_PREFACTOR / rs;
     const double ks = KS_FROM_SQRT_KF_PREFACTOR * std::sqrt(kf);
-    const double t2 = grho / (4.0 * ks * ks * rho * rho);
+    const double t = std::sqrt(grho) / (2.0 * ks * rho);
 
     const double beta_over_gamma = beta_val / gamma_val;
     const double exp_arg_in = -ec / gamma_val;
     const double exp_arg = std::exp(exp_arg_in);
-    const double a_func = beta_over_gamma / (exp_arg - 1.0);
-    const double y = a_func * t2;
+    const double a_func = beta_over_gamma * (1.0 / (exp_arg - 1.0));
+    const double y = a_func * t * t;
 
     const double denom_pade = 1.0 + y + y * y;
     const double pade = (1.0 + y) / denom_pade;
     const double q_pade = y * y * (2.0 + y) / (denom_pade * denom_pade);
 
-    const double log_arg = 1.0 + beta_over_gamma * t2 * pade;
+    const double log_arg = 1.0 + beta_over_gamma * t * t * pade;
     h0 = gamma_val * std::log(log_arg);
 
-    const double da_term = (a_func / beta_val) * exp_arg * (vc - ec);
-    dh0_density_term = (beta_val * t2 / log_arg) * (-(7.0 / 3.0) * pade - q_pade * (da_term - (7.0 / 3.0)));
+    const double delta_vc_ec = exp_arg * (vc - ec);
+    const double da_term = (a_func * delta_vc_ec) / beta_val;
+    dh0_density_term = (beta_val * t * t / log_arg) * (-(7.0 / 3.0) * pade - q_pade * (da_term - (7.0 / 3.0)));
     v2_h0 = (beta_val / (2.0 * ks * ks * rho)) * (pade - q_pade) / log_arg;
 }
 
@@ -181,7 +182,8 @@ void XC_Functional::ggac(
     constexpr double b2 = 0.472;
     constexpr double b3 = 1.0e4 * a2;
 
-    const double rho_cbrt = std::cbrt(rho);
+    constexpr double one_third = 1.0 / 3.0;
+    const double rho_cbrt = std::pow(rho, one_third);
     const double rs = WIGNER_SEITZ_PREFACTOR / rho_cbrt;
 
     double ec = 0.0;
@@ -238,7 +240,8 @@ void XC_Functional::pbec(
     constexpr double beta_pbe = 0.06672455060314922;
     constexpr double beta_pbesol = 0.046;
 
-    const double rho_cbrt = std::cbrt(rho);
+    constexpr double one_third = 1.0 / 3.0;
+    const double rho_cbrt = std::pow(rho, one_third);
     const double rs = WIGNER_SEITZ_PREFACTOR / rho_cbrt;
 
     double ec = 0.0;
