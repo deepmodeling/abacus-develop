@@ -83,6 +83,9 @@ class DFPT_Phon
 
     void assemble(int q_idx, DFPT_PW_Data &data);
 
+    /// Release the pending electronic matrix after assembly or a failed q solve.
+    void clear_elec_dyn();
+
     /// Fill the D[b][*] row of the electronic dynamical-matrix contribution
     /// for the converged displacement (atom_idx, dir); psi/wg are the
     /// ground-state wavefunctions and occupations. dvxc_r is the first-order
@@ -225,8 +228,7 @@ class DFPT_Phon
     /// DFT+U contribution to the dynamical matrix (U0 reservation).
     void dftu_onsite(int q_idx, DFPT_PW_Data &data);
 
-    /// accumulated electronic rows of the current q (merged and cleared by
-    /// assemble)
+    /// All displacement blocks of one q attempt contribute to these rows.
     ModuleBase::ComplexMatrix dynmat_accum_;
     int accum_q_ = -1;
 };

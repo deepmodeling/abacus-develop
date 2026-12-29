@@ -175,6 +175,8 @@ DFPT_PW::ResponseResult DFPTResponseTest::run_gamma_disp()
 {
     const int gamma_q = 0;
     const int first_irrep = 0;
+    // A previous run may have ended at finite q. Restore the Gamma projector.
+    impl().proj_gamma_occ(gamma_q);
     return impl().run_displacement_irrep_pass(gamma_q, first_irrep, nullptr);
 }
 DFPT_PW::ResponseResult DFPTResponseTest::run_gamma_field()

@@ -1,10 +1,5 @@
-// Serial unit tests of DFPT_Phon::accumulate_electron (dfpt_phon_elec.cpp):
-// with an injected dpsi, the cross term 2 sum wg Re <dpsi | dV^a_ext | psi>
-// is validated against an analytic convolution (psi a single plane wave,
-// Coulomb local potential), and the same-atom anharmonic term
-// <psi|d2V|psi> against the closed-form coefficient at Delta = 0 (|u|^2
-// = 1 keeps only the G=0 harmonic); the dpsi slot is restored after the
-// accumulation. Plus the nlcc kernel fill-semantics regression.
+// Test the electronic dynamical matrix against analytic plane-wave
+// contractions, including the Hermitian NLCC kernel and core diagonal.
 
 #include "dfpt_test_tool.h"
 #include "source_base/complexmatrix.h"
@@ -18,16 +13,15 @@
 #include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_phon.h"
 #include "source_pw/module_dfpt/dfpt_pw_data.h"
-
-// only NlccDirectTermsFillSemantics instantiates DFPT_Rho
 #include "source_pw/module_dfpt/dfpt_rho.h"
 
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-// per-file self-contained fixture (gtest style): owns its objects and
-// calls the dfpt_test free-function utilities
-class DFPTPhonSerialTest : public ::testing::Test
+#include <cmath>
+#include <complex>
+#include <vector>
+
+class DFPTPhonElecTest : public ::testing::Test
 {
   protected:
     ModuleBase::Matrix3 latvec_;
@@ -119,20 +113,56 @@ class DFPTPhonSerialTest : public ::testing::Test
             const ModuleBase::Vector3<double> gpp = kq.get_gpluskq(igl);
             for (size_t ic = 0; ic < psi_coef.size(); ++ic)
             {
-                // dfpt_test::analytic_dvloc returns 0 at w = 0 (dVloc drop)
-                cross += psi_coef[ic] * std::conj(dpsi_inj[igl]) *
-                         dfpt_test::analytic_dvloc(ucell_, tau, adir, gpp - psi_gcart[ic] + q_cart_);
+                const ModuleBase::Vector3<double> shift = gpp - psi_gcart[ic] + q_cart_;
+                cross += psi_coef[ic] * std::conj(dpsi_inj[igl]) * dfpt_test::analytic_dvloc(ucell_, tau, adir, shift);
             }
         }
         return cross;
     }
+
+    // With one plane wave the second derivative samples only G = 0,
+    // where the G_i G_j factor vanishes for any q. Check every column
+    // of the remaining cross term and the restoration of the dpsi slots.
+    void CheckWaveRow(int row, const ModuleDFPT::DFPT_KQ_Basis &kq, const std::vector<std::complex<double>> &response)
+    {
+        psi::Psi<std::complex<double>> psi = MakeSinglePlaneWavePsi(k_d_);
+        const ModuleBase::matrix weights = MakeOccWeights();
+        const std::vector<std::complex<double>> no_core;
+        const int first_q = 0;
+        const int first_k = 0;
+        const int occupied_band = 0;
+        const int first_atom = 0;
+        data_.set_dpsi(first_q, first_k, occupied_band, response);
+        phon_.accumulate_electron(first_q, first_atom, row, psi, weights, data_, no_core);
+
+        const std::vector<ModuleBase::Vector3<double>> g0(1);
+        const std::vector<std::complex<double>> coefficients = {1.0};
+        for (int column = 0; column < 3; ++column)
+        {
+            std::complex<double> expected =
+                weights(first_k, occupied_band) * AnalyticCrossTerm(kq, coefficients, g0, response, column);
+            if (column == row)
+            {
+                expected = 2.0 * expected.real();
+            }
+            expected /= ucell_.atoms[first_atom].mass;
+            const std::complex<double> actual = phon_.dynmat_accum()(row, column);
+            const std::complex<double> difference = actual - expected;
+            const double tolerance = 1.0e-7 * (1.0 + std::abs(expected));
+            EXPECT_NEAR(std::abs(difference), 0.0, tolerance)
+                << "column " << column << " got " << actual << " expected " << expected;
+        }
+        const std::vector<std::complex<double>> restored = data_.get_dpsi(first_q, first_k, occupied_band);
+        ASSERT_EQ(restored.size(), response.size());
+        for (size_t i = 0; i < response.size(); ++i)
+        {
+            EXPECT_DOUBLE_EQ(restored[i].real(), response[i].real());
+            EXPECT_DOUBLE_EQ(restored[i].imag(), response[i].imag());
+        }
+    }
 };
 
-#include <cmath>
-#include <complex>
-#include <vector>
-
-TEST_F(DFPTPhonSerialTest, EqualOccupationSubspaceRotationPreservesTheBilinear)
+TEST_F(DFPTPhonElecTest, EqualOccupationSubspaceRotationPreservesTheBilinear)
 {
     const int npwk = pw_wfc_.npwk[0];
     psi::Psi<std::complex<double>> states(1, 2, npwk, npwk, true);
@@ -202,14 +232,8 @@ TEST_F(DFPTPhonSerialTest, EqualOccupationSubspaceRotationPreservesTheBilinear)
     EXPECT_LT(error / scale, 1.0e-24);
 }
 
-TEST_F(DFPTPhonSerialTest, AccumulateElectronAnalyticContraction)
+TEST_F(DFPTPhonElecTest, AccumulateElectronAnalyticContraction)
 {
-    // psi: band 0 = single plane wave at G'=0 (c=1, occupied, wg=2),
-    // band 1 unoccupied. k = -q so the k+q basis vectors are plain G''.
-    psi::Psi<std::complex<double>> psi = MakeSinglePlaneWavePsi(k_d_);
-    ModuleBase::matrix wg = MakeOccWeights();
-
-    // inject a known dpsi for displacement (atom 0, dir=1) on the k+q basis
     ModuleDFPT::DFPT_KQ_Basis kq;
     kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
     std::vector<std::complex<double>> dpsi_inj(kq.get_npwk(), std::complex<double>(0.0, 0.0));
@@ -218,51 +242,12 @@ TEST_F(DFPTPhonSerialTest, AccumulateElectronAnalyticContraction)
     {
         dpsi_inj[1] = std::complex<double>(-0.2, 0.05);
     }
-    data_.set_dpsi(0, 0, 0, dpsi_inj);
-
-    phon_.accumulate_electron(0, 0, 1, psi, wg, data_, std::vector<std::complex<double>>());
-
-    // expected: row 1 (atom 0, dir 1) of the Hermitian 2n+1 accumulation:
-    // the row element receives wg*<dpsi|dV^a|psi> once per off-diagonal
-    // column; the diagonal column additionally gets its own conjugate
-    // (2 Re). The same-atom anharmonic d2 term is gate-skipped here: at
-    // this q = (0.13, 0, 0.07) the second-order potential carries
-    // 2q = (0.26, 0, 0.14), which is NOT a reciprocal vector, so the
-    // same-k expectation is momentum-forbidden (see the commensurate
-    // test below for the gate-on branch)
-    const std::vector<ModuleBase::Vector3<double>> g0(1, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
-    for (int adir = 0; adir < 3; ++adir)
-    {
-        std::complex<double> expect =
-            wg(0, 0) * AnalyticCrossTerm(kq, {std::complex<double>(1.0, 0.0)}, g0, dpsi_inj, adir);
-        if (adir == 1)
-        {
-            expect = 2.0 * expect.real();
-        }
-        expect /= ucell_.atoms[0].mass;
-        EXPECT_NEAR(std::abs(phon_.dynmat_accum()(1, adir) - expect), 0.0, 1.0e-7 * (1.0 + std::abs(expect)))
-            << "adir " << adir << " got " << phon_.dynmat_accum()(1, adir) << " expect " << expect;
-    }
-
-    // the dpsi slot must be restored to the injected solution
-    const std::vector<std::complex<double>> restored = data_.get_dpsi(0, 0, 0);
-    ASSERT_EQ(restored.size(), dpsi_inj.size());
-    for (size_t i = 0; i < dpsi_inj.size(); ++i)
-    {
-        EXPECT_DOUBLE_EQ(restored[i].real(), dpsi_inj[i].real());
-        EXPECT_DOUBLE_EQ(restored[i].imag(), dpsi_inj[i].imag());
-    }
+    const int y_dir = 1;
+    CheckWaveRow(y_dir, kq, dpsi_inj);
 }
 
-TEST_F(DFPTPhonSerialTest, AccumulateElectronD2GateOffGenericQ)
+TEST_F(DFPTPhonElecTest, AccumulateElectronGenericQSingleWave)
 {
-    // row 0 of the same generic-q fixture: the same-atom d2 kernel would be
-    // nonzero here under the ungated convention (the (0,0) element involves
-    // q_x^2 != 0), so this row is a sharp probe that the 2q-reciprocal gate
-    // really suppresses the momentum-forbidden term at a generic q
-    psi::Psi<std::complex<double>> psi = MakeSinglePlaneWavePsi(k_d_);
-    ModuleBase::matrix wg = MakeOccWeights();
-
     ModuleDFPT::DFPT_KQ_Basis kq;
     kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
     std::vector<std::complex<double>> dpsi_inj(kq.get_npwk(), std::complex<double>(0.0, 0.0));
@@ -271,32 +256,14 @@ TEST_F(DFPTPhonSerialTest, AccumulateElectronD2GateOffGenericQ)
     {
         dpsi_inj[2] = std::complex<double>(0.4, 0.2);
     }
-    data_.set_dpsi(0, 0, 0, dpsi_inj);
-
-    phon_.accumulate_electron(0, 0, 0, psi, wg, data_, std::vector<std::complex<double>>());
-
-    const std::vector<ModuleBase::Vector3<double>> g0(1, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
-    for (int adir = 0; adir < 3; ++adir)
-    {
-        std::complex<double> expect =
-            wg(0, 0) * AnalyticCrossTerm(kq, {std::complex<double>(1.0, 0.0)}, g0, dpsi_inj, adir);
-        if (adir == 0)
-        {
-            expect = 2.0 * expect.real();
-        }
-        expect /= ucell_.atoms[0].mass;
-        EXPECT_NEAR(std::abs(phon_.dynmat_accum()(0, adir) - expect), 0.0, 1.0e-7 * (1.0 + std::abs(expect)))
-            << "adir " << adir << " got " << phon_.dynmat_accum()(0, adir) << " expect " << expect;
-    }
+    const int x_dir = 0;
+    CheckWaveRow(x_dir, kq, dpsi_inj);
 }
 
-TEST_F(DFPTPhonSerialTest, AccumulateElectronD2CommensurateQ)
+TEST_F(DFPTPhonElecTest, AccumulateElectronD2CommensurateQ)
 {
-    // k = (-0.5, 0, 0) and q = (0.5, 0, 0): the k+q ball is centered at 0
-    // (pure G'' harmonics for the cross term) and 2q = (1, 0, 0) IS a
-    // reciprocal vector, so the same-atom d2 gate passes: the second-order
-    // local operator is lattice-periodic on the integer G set (q_eff = 0)
-    // with kernel K_{da,db}(G) = -tpiba^2 G_da G_db Vloc(|G|^2) e^{-i2pi G.tau}
+    // k = -q keeps the cross term on the pure G basis. The second-order
+    // local kernel carries (+q,-q), so its Fourier harmonics are integer G.
     const ModuleBase::Vector3<double> k_d(-0.5, 0.0, 0.0);
     const ModuleBase::Vector3<double> q_d(0.5, 0.0, 0.0);
     SetupPhon(k_d, q_d);
@@ -360,7 +327,7 @@ TEST_F(DFPTPhonSerialTest, AccumulateElectronD2CommensurateQ)
         {
             expect = 2.0 * expect.real();
         }
-        // d2 term: gate passes at this q; the columns cola >= rowb = 1
+        // In the second derivative the columns cola >= rowb = 1
         // (adir 1 and 2) receive wg * <psi|K_{adir,1}|psi>. The |u|^2
         // harmonic at G'_j - G'_i probes the kernel at the NEGATIVE
         // harmonic, so the closed form runs over K(G'_i - G'_j) with
@@ -396,21 +363,9 @@ TEST_F(DFPTPhonSerialTest, AccumulateElectronD2CommensurateQ)
     }
 }
 
-// ---------------------------------------------------------------------------
-// nlcc direct-term fill-semantics regression: with a synthetic provider set
-// (all-atoms kernel table, ground-state XC vector, DFPT_Rho), the nlcc
-// kernel accumulation must satisfy the QE-pinned invariants:
-//   (1) the one-sided cross block (nlcc row, coreless column) receives
-//       (1/2)(X_ab + conj(X_ba)) = (1/2) X_ab  [X_ba = 0: coreless row]
-//   (2) every displacement slot's dvaux participates (the "dead row" bug
-//       dropped the entire X(N, B) cross block when the table left
-//       coreless atoms empty)
-//   (3) the matrix stays Hermitian
-// These pin the fill factor (the double-sided same-atom block would double
-// under a both-order fill; a lower-triangle-only fill halves the one-sided
-// cross blocks).
-// ---------------------------------------------------------------------------
-TEST_F(DFPTPhonSerialTest, NlccDirectTermsFillSemantics)
+// A coreless column contributes through its valence response alone.
+// Check the factor of one half and Hermiticity of the two-sided block.
+TEST_F(DFPTPhonElecTest, NlccDirectTermsFillSemantics)
 {
     dfpt_test::make_nlcc_two_atom_cell(ucell_);
     SetupPhon(k_d_, q_d_);
@@ -431,31 +386,18 @@ TEST_F(DFPTPhonSerialTest, NlccDirectTermsFillSemantics)
     }
     phon_.set_dvxc_core_table(&table);
 
-    // synthetic ground-state XC vector (only the diag term consumes it);
-    // zero it so the diag term's only effect is absent (this test targets
-    // the kernel fill)
+    // A zero ground-state XC potential suppresses the core diagonal term.
     const std::vector<double> vxc_zero(nrxx, 0.0);
     phon_.set_vxc_r(&vxc_zero);
 
     psi::Psi<std::complex<double>> psi = MakeSinglePlaneWavePsi(k_d_);
     ModuleBase::matrix wg = MakeOccWeights();
-    // NO dpsi injection: the bare cross term needs occupied dpsi entries
-    // and skips empty slots, so the accumulated matrix isolates the nlcc
-    // kernel contribution exactly
-
+    // Empty dpsi slots suppress the bare cross term.
     phon_.accumulate_electron(0, 1, 0, psi, wg, data_, table[3]);
 
     const ModuleBase::ComplexMatrix &m = phon_.dynmat_accum();
-    // row (1, dir 0) = 3*1+0 = 3; column (atom 0, dir j) = j (coreless)
-    // X_3j = sum_r table[3](r) * conj(drhoc(atom0, dir_j)(r)) = 0
-    //   (atom 0 has no nlcc: drhoc = empty -> the kernel term's x_ab arm
-    //    is zero for coreless COLUMNS)
-    // x_ba arm = sum_r table[j](r) * conj(drhoc(atom1, dir0)(r)) != 0
-    //   (row atom 1 has a core; the column's dvaux comes from the table)
-    // So the (3, j) element = (1/2)(0 + conj(x_ba)) = (1/2) conj(x_ba).
-    // The x_ba contraction runs over the actual Gaussian core field, so
-    // verify structurally: the one-sided block is NONZERO (dead-row bug
-    // gave exactly zero) and matches an independent recomputation.
+    // Atom 0 has no core, so X_3j vanishes. The other half of the
+    // Hermitian pair contracts table[j] against the row atom's core.
     const double fac = ucell_.omega / nrxx;
     std::vector<std::complex<double>> drhoc_g;
     rho.compute_drhoc_g(ucell_, 1, 0, q_cart_, drhoc_g);
@@ -477,16 +419,55 @@ TEST_F(DFPTPhonSerialTest, NlccDirectTermsFillSemantics)
             << "j=" << j << " got " << m(3, j) << " expect " << expect;
     }
 
-    // Hermiticity of the accumulated block so far: accumulate the column
-    // displacement (atom 1, dir 0 already done as row; do (atom 1, dir 1)
-    // to complete more of the same-atom block, then check the whole
-    // matrix is Hermitian within the accumulated rows
+    // The second displacement fills the transpose of the (3,4) entry.
     phon_.accumulate_electron(0, 1, 1, psi, wg, data_, table[4]);
-    // the (3, 4) and (4, 3) elements must be conjugate pairs: from row 3's
-    // pass, (3,4) = (1/2)(X_34 + conj(X_43)); from row 4's pass, (4,3) =
-    // (1/2)(X_43 + conj(X_34)) = conj((3,4))
     const std::complex<double> e34 = m(3, 4);
     const std::complex<double> e43 = m(4, 3);
     EXPECT_NEAR(e43.real(), e34.real(), 1.0e-12);
     EXPECT_NEAR(e43.imag(), -e34.imag(), 1.0e-12);
+}
+
+TEST_F(DFPTPhonElecTest, NlccDiagonalUsesUnshiftedCoreCutoff)
+{
+    dfpt_test::make_nlcc_two_atom_cell(ucell_);
+    SetupPhon(k_d_, q_d_);
+    const int first_q = 0;
+    const int x_dir = 0;
+    const std::vector<std::complex<double>> no_core;
+    const int core_atom = 1;
+    const int core_x = 3 * core_atom + x_dir;
+    // In the cubic cell, q moves the -x harmonic inside the first G shell.
+    const ModuleBase::Vector3<double> minus_x(-1.0, 0.0, 0.0);
+    const ModuleBase::Vector3<double> shell_g = minus_x * ucell_.G;
+    const ModuleBase::Vector3<double> shifted_g = shell_g + q_cart_;
+    const double shell_g2 = shell_g.norm2();
+    const double between = 0.5 * (shifted_g.norm2() + shell_g2);
+    const double below = 0.5 * shell_g2;
+    // A delta at the origin samples all harmonics. Zero occupations and
+    // no first-order potential leave only the core diagonal term.
+    std::vector<double> vxc_r(pw_rho_.nrxx, 0.0);
+    vxc_r[0] = 1.0;
+    const psi::Psi<std::complex<double>> psi_g = MakeSinglePlaneWavePsi(k_d_);
+    const ModuleBase::matrix wg(1, 2, true);
+    const ModuleDFPT::DFPT_Rho::Config config = {
+        1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, "rho_plain", 0.4, 0.0, 0};
+    ModuleDFPT::DFPT_Rho rho;
+    for (double cutoff : {below, between, shell_g2})
+    {
+        rho.init(config, cutoff);
+        ModuleDFPT::DFPT_Phon phon;
+        phon.init(ucell_, &pw_rho_, &pert_);
+        phon.set_rho(&rho);
+        phon.set_vxc_r(&vxc_r);
+        phon.accumulate_electron(first_q, core_atom, x_dir, psi_g, wg, data_, no_core);
+        const double diag_xx = phon.dynmat_accum()(core_x, core_x).real();
+        if (cutoff < shell_g2)
+        {
+            EXPECT_NEAR(diag_xx, 0.0, 1.0e-13) << "cutoff " << cutoff;
+        }
+        else
+        {
+            EXPECT_GT(std::abs(diag_xx), 1.0e-9);
+        }
+    }
 }
