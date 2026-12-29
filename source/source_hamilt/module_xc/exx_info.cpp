@@ -198,7 +198,7 @@ bool init_general_exx_info(General_Exx_Info &info, const Input_para &inp)
 bool init_exx_info(Exx_Info &exx_info, const Input_para &inp)
 {
     bool generate_opt_orb = init_general_exx_info(exx_info.info_global, inp);
-    const bool read_dmk = inp.esolver_type == "ksdft" && inp.init_chg == "dmk";
+    const bool read_dmk = inp.esolver_type != "tddft" && inp.init_chg == "dmk";
     exx_info.info_ri.has_initial_dm = exx_info.info_global.cal_exx && inp.basis_type == "lcao" &&
                                       inp.calculation != "nscf" && inp.init_exx != "file" &&
                                       (inp.init_wfc == "file" || read_dmk);

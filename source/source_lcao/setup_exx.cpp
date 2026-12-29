@@ -172,7 +172,7 @@ void Exx_NAO<TK>::before_scf(
     if (inp.calculation != "nscf")
     {
         // Coupled hybrid SCF mixes the initial density matrix from the first iteration.
-        if (istep == 0 && inp.esolver_type == "ksdft" && exx_info.info_ri.has_initial_dm &&
+        if (istep == 0 && inp.esolver_type != "tddft" && exx_info.info_ri.has_initial_dm &&
             !exx_info.info_global.separate_loop)
         {
             p_chgmix->close_kerker_gg0();
