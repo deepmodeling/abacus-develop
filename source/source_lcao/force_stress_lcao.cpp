@@ -213,8 +213,28 @@ void Force_Stress_LCAO<T>::getForceStress(
     // EXX force/stress
     if (exx_source)
     {
-        parts.force_exx = exx_source->parts.force_exx;
-        sparts.stress_exx = exx_source->sparts.stress_exx;
+        if (td_info != nullptr)
+        {
+            ModuleBase::WARNING_QUIT("Force_Stress_LCAO::getForceStress", "Cannot reuse EXX derivatives in RT-TDDFT.");
+        }
+        if (isforce)
+        {
+            const ModuleBase::matrix &force_exx = exx_source->parts.force_exx;
+            if (force_exx.nr != nat || force_exx.nc != 3)
+            {
+                ModuleBase::WARNING_QUIT("Force_Stress_LCAO::getForceStress", "EXX force matrix must be nat x 3.");
+            }
+            parts.force_exx = force_exx;
+        }
+        if (isstress)
+        {
+            const ModuleBase::matrix &stress_exx = exx_source->sparts.stress_exx;
+            if (stress_exx.nr != 3 || stress_exx.nc != 3)
+            {
+                ModuleBase::WARNING_QUIT("Force_Stress_LCAO::getForceStress", "EXX stress matrix must be 3 x 3.");
+            }
+            sparts.stress_exx = stress_exx;
+        }
     }
     else
     {
