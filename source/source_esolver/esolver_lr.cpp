@@ -162,6 +162,15 @@ void ModuleESolver::ESolver_LR<T, TR>::after_all_runners(BaseCell &basecell)
     {
         this->exx_lri->finish_cuda_pool();
     }
+    // KS can own the pool even after relaxation dropped the shared LR workspace.
+    if (this->ks_ && this->ks_->exx_nao.exd)
+    {
+        this->ks_->exx_nao.exd->exx_ptr->finish_cuda_pool();
+    }
+    if (this->ks_ && this->ks_->exx_nao.exc)
+    {
+        this->ks_->exx_nao.exc->exx_ptr->finish_cuda_pool();
+    }
 #endif
 }
 

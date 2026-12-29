@@ -129,6 +129,10 @@ template<typename T>
 void ExxProjectionWorkspace<T>::prepare(const T* h)
 {
     Storage& s = *storage_;
+    if (s.result.NumElements() == 0)
+    {
+        return;
+    }
     const std::int64_t size = s.h.NumElements();
 #ifdef __CUDA
     if (s.use_gpu)

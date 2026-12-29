@@ -328,6 +328,20 @@ TEST(ExxProjection, TransposedResponseMatchesSwappedCxcOProbe)
     EXPECT_GT(difference, 1e-6);
 }
 
+void check_empty_projection(const bool use_gpu)
+{
+    LR::ExxProjectionWorkspace<double> no_occupied(use_gpu, naos, 0, nvirt);
+    LR::ExxProjectionWorkspace<double> no_virtual(use_gpu, naos, nocc, 0);
+    double sentinel = 3.0;
+    for (LR::ExxProjectionWorkspace<double>* projection : {&no_occupied, &no_virtual})
+    {
+        projection->prepare(nullptr);
+        projection->accumulate(nullptr, nullptr, 1.0);
+        projection->download(&sentinel);
+        EXPECT_DOUBLE_EQ(sentinel, 3.0);
+    }
+}
+
 void check_exx_accumulation(const bool use_gpu, const double tolerance)
 {
     LR::ExxProjectionWorkspace<double> workspace(use_gpu, naos, nocc, nvirt);
@@ -399,6 +413,11 @@ void check_bloch_exx_projection(const bool use_gpu, const double tolerance)
 
 }
 
+TEST(ExxProjection, EmptyWorkspaceDoesNotAccessBuffers)
+{
+    check_empty_projection(false);
+}
+
 TEST(ExxProjection, WorkspaceAccumulationAndRefresh)
 {
     check_exx_accumulation(false, 1e-12);
@@ -424,6 +443,8 @@ TEST(ExxProjection, GpuWorkspaceAccumulationAndRefresh)
     const cudaError_t status = cudaGetDeviceCount(&devices);
     if (status != cudaSuccess || devices == 0) { GTEST_SKIP() << "CUDA device unavailable"; }
     BlasUtils::createGpuBlasHandle();
+    check_empty_projection(true);
+    EXPECT_EQ(cudaGetLastError(), cudaSuccess);
     check_exx_accumulation(true, 1e-11);
     check_bloch_exx_projection(true, 1e-11);
     BlasUtils::destoryBLAShandle();
