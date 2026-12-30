@@ -251,7 +251,22 @@ run_basic_props() {
   local dos_dir=OUT.autotest
   if [ "$out_app_flag" = 2 ]; then dos_dir+=/DOS; fi
   if [[ "$has_dos" =~ ^(1|3|5|7)$ ]]; then
-    total_dos=$(cat "$dos_dir"/doss*.txt | awk 'END {print}' | awk '{print $3}')
+    local dos_files=("$dos_dir"/doss*.txt)
+    if [ "$esolver_type" = sdft ]; then dos_files=("$dos_dir"/dos*_sdft.txt); fi
+    local dos_file
+    for dos_file in "${dos_files[@]}"; do
+      if [ ! -f "$dos_file" ] || [ ! -r "$dos_file" ] || [ ! -s "$dos_file" ]; then
+        echo "Error: Missing, unreadable or empty DOS file: $dos_file" >&2
+        return 1
+      fi
+      if ! total_dos=$(awk 'END {
+          if (NF < 3 || $3 !~ /^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$/) exit 1
+          print $3
+        }' "$dos_file"); then
+        echo "Error: Cannot read final DOS value from $dos_file" >&2
+        return 1
+      fi
+    done
     echo "totaldosref $total_dos" >> $props_result_file
   elif [[ "$has_dos" =~ ^(2|4|6|8)$ ]]; then
     python3 "$PROPS_TOOLS_DIR/check_dos_npy.py" "$dos_dir" "${nspin:-1}" dos.ref >> "$props_result_file" || return 1

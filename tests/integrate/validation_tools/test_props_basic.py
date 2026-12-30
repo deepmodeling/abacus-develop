@@ -193,6 +193,86 @@ class ForceCollectionTest(unittest.TestCase):
             self.assertFalse((case / "result.ref.new").exists())
 
 
+class DosCollectionTest(unittest.TestCase):
+    def collect(self, solver, mode, files, app_flag=0, unreadable=False):
+        with tempfile.TemporaryDirectory(prefix="abacus-dos-collector-") as scratch:
+            case = Path(scratch)
+            out = case / "OUT.autotest"
+            out.mkdir()
+            (case / "INPUT").write_text(
+                f"INPUT_PARAMETERS\ncalculation scf\nesolver_type {solver}\n"
+                f"out_dos {mode} 8\nout_app_flag {app_flag}\n", encoding="utf-8")
+            (out / "running_scf.log").write_text(
+                " TOTAL ATOM NUMBER = 2\nETOT_ -1.0\n", encoding="utf-8")
+            dos_dir = out / "DOS" if app_flag == 2 else out
+            dos_dir.mkdir(exist_ok=True)
+            for name, contents in files.items():
+                path = dos_dir / name
+                path.write_text(contents, encoding="utf-8")
+                if unreadable:
+                    path.chmod(0)
+            command = (
+                'source "$1/props_common.sh"; source "$1/props_basic.sh"; '
+                'calculation=scf; natom=2; is_lr=0; nspin=1; '
+                'running_path=OUT.autotest/running_scf.log; props_result_file=result.out; '
+                'esolver_type=$(get_input_key_value esolver_type INPUT); '
+                'has_dos=$(get_input_key_value out_dos INPUT); '
+                'out_app_flag=$(get_input_key_value out_app_flag INPUT); run_basic_props'
+            )
+            result = subprocess.run(
+                ["bash", "-c", command, "dos-test", str(TOOLS)],
+                cwd=case, capture_output=True, text=True, check=False)
+            output = (case / "result.out").read_text(encoding="utf-8")
+            return result, output
+
+    def test_solver_specific_filenames_and_output_directories(self):
+        for solver in ("ksdft", "sdft"):
+            for app_flag in (0, 1, 2):
+                for mode in ((1, 3, 5, 7) if solver == "ksdft" else (1,)):
+                    with self.subTest(solver=solver, app_flag=app_flag, mode=mode):
+                        geometry = "g1" if app_flag == 2 else ""
+                        files = {
+                            f"doss1{geometry}.txt": "0 1 2\n1 2 3.25e+01\n",
+                            f"dos{geometry}_sdft.txt": "0 1 2\n1 2 94.3632\n",
+                        }
+                        result, output = self.collect(solver, mode, files, app_flag)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        expected = "94.3632" if solver == "sdft" else "3.25e+01"
+                        self.assertIn(f"totaldosref {expected}\n", output)
+
+    def test_missing_empty_or_malformed_dos_fails(self):
+        for solver, filename in (("ksdft", "doss1.txt"), ("sdft", "dos_sdft.txt")):
+            for contents in (None, "", "# Header only\n", "1 2\n", "1 2 invalid\n",
+                             "1 2 NaN\n", "1 2 Inf\n"):
+                with self.subTest(solver=solver, contents=contents):
+                    files = {} if contents is None else {filename: contents}
+                    result, output = self.collect(solver, 1, files)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Error:", result.stderr)
+                    self.assertIn(filename if contents is not None else "*", result.stderr)
+                    self.assertNotIn("totaldosref", output)
+
+    @unittest.skipIf(os.geteuid() == 0, "Root can read files without read permission")
+    def test_unreadable_dos_fails(self):
+        for solver, filename in (("ksdft", "doss1.txt"), ("sdft", "dos_sdft.txt")):
+            with self.subTest(solver=solver):
+                result, output = self.collect(solver, 1, {filename: "1 2 3\n"}, unreadable=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(filename, result.stderr)
+                self.assertNotIn("totaldosref", output)
+
+    def test_multiple_spin_files_keep_last_channel_and_check_each_file(self):
+        files = {"doss1.txt": "1 2 3\n", "doss2.txt": "1 2 4\n"}
+        result, output = self.collect("ksdft", 1, files)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("totaldosref 4\n", output)
+        files["doss1.txt"] = ""
+        result, output = self.collect("ksdft", 1, files)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("doss1.txt", result.stderr)
+        self.assertNotIn("totaldosref", output)
+
+
 class PdosCollectionTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("numpy"), "PDOS validation requires NumPy")
     def test_missing_or_corrupt_pdos_fails_through_shell_entry(self):
