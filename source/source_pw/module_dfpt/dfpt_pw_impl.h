@@ -71,12 +71,10 @@ class DFPT_PW::Impl
     /// E-field SCF response dpsi^E,a of the q = 0 mesh
     ResponseResult solve_efield_resp(int q_idx);
 
-    /// per-iteration assembly of the screened response potential
-    /// v_sc^q = v_Hartree(drho_in) + xc(drho_in) on the shared grid;
-    /// shared by solve_displacement and solve_efield_resp so the
-    /// real-space Hartree+XC add loop is not duplicated
-    void assemble_v_sc(
+    /// Hartree acts on valence charge alone. A negative atom index denotes fixed ions.
+    ResponseResult assemble_v_sc(
         int q_idx,
+        int moved_atom,
         const ModuleBase::Vector3<double> &q_cart,
         const std::vector<std::complex<double>> &drho_in_g,
         std::vector<std::complex<double>> &v_sc_r) const;
@@ -84,6 +82,14 @@ class DFPT_PW::Impl
   private:
     friend class DFPT_PW;
     friend class DFPTResponseTest;
+
+    bool has_nlcc() const;
+    ResponseResult require_xc() const;
+    ResponseResult xc_potential(
+        const ModuleBase::Vector3<double> &q_cart,
+        const std::vector<std::complex<double>> &drho_g,
+        const std::vector<std::complex<double>> *drhoc_g,
+        std::vector<std::complex<double>> &dvxc_r) const;
 
     // ----- initialisation helpers (dfpt_pw_init.cpp) -----
     void setup_q_list(UnitCell &ucell);

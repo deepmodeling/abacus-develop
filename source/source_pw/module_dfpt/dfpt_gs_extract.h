@@ -4,7 +4,7 @@
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/module_charge/charge.h"
-#include "source_pw/module_dfpt/dfpt_rho.h"
+#include "source_pw/module_dfpt/dfpt_xc_response.h"
 
 #include <memory>
 #include <vector>
@@ -22,7 +22,7 @@ std::vector<double> extract_veff_smooth(const ModuleBase::matrix &veff_smooth, i
 void validate_xc_functional(const UnitCell &ucell);
 
 /// Linearize the XC potential at the converged valence plus core density.
-std::unique_ptr<XC_First_Order> build_xc_kernel(const Charge &charge, ModulePW::PW_Basis &rho_basis);
+std::unique_ptr<XC_First_Order> build_xc_kernel(const Charge &charge, const ModulePW::PW_Basis &rho_basis);
 
 /// Evaluate the ground-state XC potential on the rho grid (the same
 /// density the first-order kernel linearizes around) when some species
