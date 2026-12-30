@@ -166,6 +166,27 @@ TEST(ProjectPdos, DependentOrbitalsAreRejectedForMetricMethods)
     }
 }
 
+TEST(ProjectPdos, EveryMethodKeepsColumnMajorBandAndOrbitalWeights)
+{
+    const std::complex<double> imaginary(0.0, 1.0);
+    const std::vector<std::complex<double>> phi = {
+        2.0 * imaginary, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.5 * imaginary};
+    const std::vector<std::complex<double>> psi = {
+        std::sqrt(0.2), imaginary * std::sqrt(0.3), std::sqrt(0.5),
+        std::sqrt(0.6), imaginary * std::sqrt(0.1), -std::sqrt(0.3)};
+    const std::vector<double> expected = {0.2, 0.3, 0.5, 0.6, 0.1, 0.3};
+    for (ModuleBase::PdosMethod method : {ModuleBase::PdosMethod::Direct,
+         ModuleBase::PdosMethod::Mulliken, ModuleBase::PdosMethod::Lowdin})
+    {
+        const std::vector<double> weights = project(phi, psi, 3, 3, 2, method);
+        ASSERT_EQ(weights.size(), expected.size());
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            EXPECT_NEAR(weights[i], expected[i], 1.0e-14);
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
     testing::InitGoogleTest(&argc, argv);

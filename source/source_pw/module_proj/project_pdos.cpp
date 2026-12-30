@@ -22,13 +22,18 @@ std::vector<double> projectors::project_pdos(
     {
         ModuleBase::WARNING_QUIT("project_pdos", "Invalid PW projection dimensions.");
     }
-    std::vector<double> norms(norbitals, 0.0);
-    for (int io = 0; io < norbitals; ++io)
+    std::vector<double> norms;
+    if (method == ModuleBase::PdosMethod::Direct)
     {
-        for (int ig = 0; ig < npw; ++ig)
+        norms.assign(norbitals, 0.0);
+        for (int io = 0; io < norbitals; ++io)
         {
-            norms[io] += std::norm(phi[static_cast<size_t>(io) * npw + ig]);
+            for (int ig = 0; ig < npw; ++ig)
+            {
+                norms[io] += std::norm(phi[static_cast<size_t>(io) * npw + ig]);
+            }
         }
+        Parallel_Reduce::reduce_pool(norms.data(), norbitals);
     }
     const std::complex<double> one(1.0, 0.0);
     const std::complex<double> zero(0.0, 0.0);
@@ -39,14 +44,14 @@ std::vector<double> projectors::project_pdos(
                                wavefunctions, stride, zero, projections.data(), norbitals);
     }
     const int projection_count = count;
-    Parallel_Reduce::reduce_pool(norms.data(), norbitals);
     Parallel_Reduce::reduce_pool(projections.data(), projection_count);
 
-    std::vector<std::complex<double>> amplitudes = projections;
+    std::vector<std::complex<double>> amplitudes;
     try
     {
         if (method != ModuleBase::PdosMethod::Direct)
         {
+            amplitudes.resize(count);
             const size_t matrix_size = static_cast<size_t>(norbitals) * norbitals;
             if (matrix_size > static_cast<size_t>(std::numeric_limits<int>::max()))
             {
@@ -67,14 +72,17 @@ std::vector<double> projectors::project_pdos(
                 zero, amplitudes.data(), norbitals);
         }
         std::vector<double> weights(count);
-        for (int io = 0; io < norbitals; ++io)
+        for (int ib = 0; ib < nbands; ++ib)
         {
-            for (int ib = 0; ib < nbands; ++ib)
+            for (int io = 0; io < norbitals; ++io)
             {
                 const size_t index = static_cast<size_t>(ib) * norbitals + io;
                 const std::complex<double> projection = method == ModuleBase::PdosMethod::Lowdin
                     ? amplitudes[index] : projections[index];
-                weights[index] = ModuleBase::orbital_projection_weight(projection, amplitudes[index], norms[io], method);
+                const std::complex<double> coefficient = method == ModuleBase::PdosMethod::Mulliken
+                    ? amplitudes[index] : zero;
+                const double norm = method == ModuleBase::PdosMethod::Direct ? norms[io] : 1.0;
+                weights[index] = ModuleBase::orbital_projection_weight(projection, coefficient, norm, method);
                 if (method == ModuleBase::PdosMethod::Direct && weights[index] > 1.0 + 1.0e-5)
                 {
                     throw std::runtime_error("Invalid single-orbital weight; check PW normalization.");
