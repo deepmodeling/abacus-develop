@@ -409,7 +409,7 @@ void Pseudopot_upf::set_empty_element(Atom_pseudo& pp)
 // UPF PP_QIJ stores one radial table per unordered projector pair. Resolve
 // it into the allowed multipoles of the product of the two real harmonics.
 // PP_QIJL already supplies those channels and needs no conversion.
-void Pseudopot_upf::set_upf_q(Atom_pseudo& pp)
+void Pseudopot_upf::set_upf_q(Atom_pseudo &pp)
 {
     if (!pp.tvanp || q_with_l || pp.nbeta == 0)
     {
@@ -418,7 +418,7 @@ void Pseudopot_upf::set_upf_q(Atom_pseudo& pp)
 
     const int pairs = pp.nbeta * (pp.nbeta + 1) / 2;
     pp.qfuncl.create(pp.nqlc, pairs, pp.mesh);
-    const double* const radii = pp.r.data();
+    const double *const radii = pp.r.data();
     for (int l = 0; l < pp.nqlc; ++l)
     {
         // The inner sphere is open at rinner, even when a node is on it.
@@ -426,9 +426,12 @@ void Pseudopot_upf::set_upf_q(Atom_pseudo& pp)
         if (nqf > 0 && rinner[l] > 0.0)
         {
             const int support = std::min(pp.kkbeta, pp.mesh);
-            const double* const end = radii + support;
-            const double* const boundary = std::lower_bound(radii, end, rinner[l]);
-            inner_size = static_cast<int>(boundary - radii);
+            // Only the initial run of inner points belongs to the polynomial,
+            // even if a malformed radial grid crosses the cutoff again.
+            while (inner_size < support && radii[inner_size] < rinner[l])
+            {
+                ++inner_size;
+            }
         }
 
         int pair = 0;
@@ -443,16 +446,16 @@ void Pseudopot_upf::set_upf_q(Atom_pseudo& pp)
                     continue; // create() zeroes the forbidden channels.
                 }
 
-                double* const radial = &pp.qfuncl(l, pair, 0);
+                double *const radial = &pp.qfuncl(l, pair, 0);
                 if (inner_size > 0)
                 {
-                    const double* const coefficients = &qfcoef(i, j, l, 0);
+                    const double *const coefficients = &qfcoef(i, j, l, 0);
                     pseudopot::setqfnew(nqf, inner_size, l, 2, coefficients, radii, radial);
                 }
-                const double* const table = &qfunc(pair, 0);
-                const double* const outer_begin = table + inner_size;
-                const double* const outer_end = table + pp.mesh;
-                double* const outer = radial + inner_size;
+                const double *const table = &qfunc(pair, 0);
+                const double *const outer_begin = table + inner_size;
+                const double *const outer_end = table + pp.mesh;
+                double *const outer = radial + inner_size;
                 std::copy(outer_begin, outer_end, outer);
             }
         }
@@ -461,13 +464,14 @@ void Pseudopot_upf::set_upf_q(Atom_pseudo& pp)
 
 // The UPF inner expansion is r^(l+n) P(r^2). Evaluate P by Horner's rule
 // from the highest coefficient, with no integer powers inside the recurrence.
-void pseudopot::setqfnew(const int& nqf,
-                         const int& mesh,
-                         const int& l,
-                         const int& n,
-                         const double* qfcoef,
-                         const double* r,
-                         double* rho)
+void pseudopot::setqfnew(
+    const int &nqf,
+    const int &mesh,
+    const int &l,
+    const int &n,
+    const double *qfcoef,
+    const double *r,
+    double *rho)
 {
     const int exponent = l + n;
     for (int ir = 0; ir < mesh; ++ir)
