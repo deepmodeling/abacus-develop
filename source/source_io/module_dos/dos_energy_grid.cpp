@@ -18,7 +18,8 @@ int checked_dos_count(std::size_t rows, std::size_t columns)
     const std::size_t limit = std::min(int_limit, std::vector<double>().max_size());
     if (rows > limit / columns)
     {
-        throw std::overflow_error("DOS array or reduction count is too large; reduce the energy mesh or orbital basis.");
+        throw std::overflow_error(
+            "DOS array or reduction count is too large; reduce the energy mesh or orbital basis.");
     }
     const std::size_t count = rows * columns;
     return static_cast<int>(count);

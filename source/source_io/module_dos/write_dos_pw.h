@@ -9,7 +9,7 @@
 
 namespace ModuleIO
 {
-    /// @brief calculate density of states(DOS) for PW base
+    /// Calculate PW TDOS and return its prepared grid for subsequent PDOS output.
     DosEnergyGrid write_dos_pw(
             const UnitCell& ucell,
             const ModuleBase::matrix &ekb,

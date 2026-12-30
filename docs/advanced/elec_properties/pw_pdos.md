@@ -196,6 +196,19 @@ source_base/module_out/orb_io
   checked reader shared by PDOS, PW initialization and DFT+U
 ```
 
+The common `dos_energy_grid` utility checks finite energy limits, a finite
+positive interval, representable node/bin boundaries and integer/array extents
+before conversion or allocation. A failed TDOS calculation (including text
+file I/O failure) stops the output workflow before PDOS. PW prepares the
+energy range once and passes the validated `DosEnergyGrid` from TDOS to PDOS;
+the eigenvalue scan, global extrema reductions and range log are not repeated.
+The existing node-count formula and histogram/Gaussian arithmetic are retained.
+
+PW projection computes and reduces individual orbital norms only for Direct.
+Direct reads its original overlap buffer; Mulliken and Löwdin allocate the
+transformed-amplitude buffer without copying overlaps that GEMM will replace.
+Weight traversal follows column-major storage, with bands outside orbitals.
+
 PW reduces complex $B$ and $S$ inside each k pool before any nonlinear
 transformation. Direct reduces only $B$ and diagonal norms. Empty local G
 partitions participate; one rank per pool accumulates spectra before world
