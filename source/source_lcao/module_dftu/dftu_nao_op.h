@@ -98,10 +98,6 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     bool should_restore_symmetric_dmr() const;
 
-    void ensure_symmetry_rotation(const Parallel_Orbitals& pv);
-
-    std::vector<ModuleBase::Vector3<double>> build_full_bz_kvectors(const int nspin0) const;
-
     void contribute_from_symmetric_dmr(const Parallel_Orbitals& pv);
 
     void contribute_hubbard_atoms(const Parallel_Orbitals& pv,
