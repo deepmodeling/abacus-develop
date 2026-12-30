@@ -29,6 +29,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "ewald_tail_utils.h"
 
 template <typename Tdata>
 auto Ewald_Vq<Tdata>::cal_Vq_minus_gauss(const UnitCell& ucell,
@@ -170,10 +171,14 @@ auto Ewald_Vq<Tdata>::cal_Vq(const UnitCell& ucell,
     ModuleBase::TITLE("Ewald_Vq", "cal_Vq");
     ModuleBase::timer::start("Ewald_Vq", "cal_Vq");
 
-    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss = this->cal_Vs_minus_gauss(ucell,
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss = this->cal_Vs_minus_gauss_with_tail(ucell,
                                                                                              this->list_A0,
                                                                                              this->list_A1,
-                                                                                             Vs_in); //{ia0, {ia1, R}}
+                                                                                             Vs_in,
+                                                                                             this->tail_mode_
+                                                                                                 == EwaldVqDetail::TailMode::Enlarge
+                                                                                                 || this->tail_mode_
+                                                                                                        == EwaldVqDetail::TailMode::Strict); //{ia0, {ia1, R}}
     const T_func_DPcal_Vq_dVq_minus_gauss<RI::Tensor<std::complex<double>>, RI::Tensor<Tdata>> func_cal_Vq_minus_gauss
         = std::bind(&Ewald_Vq<Tdata>::cal_Vq_minus_gauss,
                     this,

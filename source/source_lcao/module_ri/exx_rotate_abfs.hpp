@@ -5,6 +5,8 @@
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "exx_rotate_abfs.h"
 
+#include <stdexcept>
+
 #include <cmath> // For std::erfc function used in smooth truncation
 #include <vector>
 
@@ -40,63 +42,9 @@ void Moment_abfs<Tdata>::cal_multipole(const std::vector<std::vector<std::vector
 template <typename Tdata>
 void Moment_abfs<Tdata>::rotate_abfs(std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& orb_in)
 {
-    ModuleBase::TITLE("Rotate_abfs", "rotate_abfs");
-    ModuleBase::timer::start("Rotate_abfs", "rotate_abfs");
-
-    // construct tranformation matrix A
-    for (int T = 0; T != orb_in.size(); ++T)
-    {
-        for (int L = 0; L != orb_in[T].size(); ++L)
-        {
-            for (int N = 0; N != orb_in[T][L].size(); ++N)
-            {
-                Numerical_Orbital_Lm& orb_lm_old = orb_in[T][L][N];
-                Numerical_Orbital_Lm orb_lm_mod = orb_lm_old * 0.0;
-                double square = 0.0;
-                for (int N2 = 0; N2 != orb_in[T][L].size(); ++N2)
-                {
-                    square += this->multipole[T][L][N2] * this->multipole[T][L][N2];
-                }
-                double norm = std::sqrt(square);
-                // change abfs
-                if (N == 0)
-                {
-                    for (int N2 = 0; N2 != orb_in[T][L].size(); ++N2)
-                        orb_lm_mod += orb_in[T][L][N2] * this->multipole[T][L][N2] / norm;
-                }
-                else
-                {
-                    for (int N2 = 0; N2 != orb_in[T][L].size(); ++N2)
-                    {
-                        if (N2 == N)
-                        {
-                            orb_lm_mod += (1.0 - this->multipole[T][L][N] * this->multipole[T][L][N2] / square)
-                                          * orb_in[T][L][N2];
-                        }
-                        else
-                        {
-                            orb_lm_mod
-                                += (-this->multipole[T][L][N] * this->multipole[T][L][N2] / square) * orb_in[T][L][N2];
-                        }
-                    }
-                }
-                orb_lm_old = orb_lm_mod;
-                // change moment
-                if (N == 0)
-                {
-                    this->multipole[T][L][N] = norm;
-                    std::cout << "Atom type " << T << ", L " << L << ", N " << N
-                              << ", multipole after rotation: " << this->multipole[T][L][N] << std::endl;
-                }
-                else
-                {
-                    this->multipole[T][L][N] = 0.0;
-                }
-            }
-        }
-    }
-
-    ModuleBase::timer::end("Rotate_abfs", "rotate_abfs");
+    // The former body multiplied a Numerical_Orbital_Lm by a double, which
+    // does not compile. The rotation of the auxiliary basis is done elsewhere.
+    throw std::logic_error("Moment_abfs::rotate_abfs is not implemented.");
 }
 
 template <typename Tdata>
@@ -188,7 +136,12 @@ void Moment_abfs<Tdata>::cal_VR(
     const std::vector<double>& orb_cutoff,
     const double Rc,
     LRI_CV<Tdata>& cv,
-    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_cut)
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_cut,
+    const bool apply_cutoff,
+    const bool write_vws,
+    const bool allow_insert,
+    const double value_scale,
+    const bool ignore_upper_coulomb_cutoff)
 {
     ModuleBase::TITLE("Rotate_abfs", "cal_VR");
     ModuleBase::timer::start("Rotate_abfs", "cal_VR");
@@ -238,8 +191,8 @@ void Moment_abfs<Tdata>::cal_VR(
             // Rcut_lcao: bohr, ucell.lat0 = 1.8897 transform angstrom to bohr
             double Rcut_lcao = orb_cutoff[T1] + orb_cutoff[T2];
             // Rcut_coul: bohr
-            double Rcut_coul = std::min(cv.cal_V_Rcut(T1, T2), cv.cal_V_Rcut(T2, T2));
-            if (distance < Rcut_lcao || distance >= Rcut_coul)
+            double Rcut_coul = std::min(cv.get_V_Rcut(T1, T2), cv.get_V_Rcut(T2, T1));
+            if (distance < Rcut_lcao || (!ignore_upper_coulomb_cutoff && distance >= Rcut_coul))
                 continue;
             const auto JR = std::make_pair(iat1, R);
             auto tmp_tensor = RI::Tensor<Tdata>({sizeA, sizeB});
@@ -351,7 +304,7 @@ void Moment_abfs<Tdata>::cal_VR(
                                         // cutoff_factor = (cutoff_factor > 0) ? cutoff_factor : 0.0;
                                     }
 
-                                    tmp_tensor(iA, iB) = value * cutoff_factor;
+                                    tmp_tensor(iA, iB) = value * (value_scale * (apply_cutoff ? cutoff_factor : 1.0));
                                 }
                             }
                             // if (iat0 == 0 && iat0 == 0 && R[0] == 2 && R[1] == 2 && R[2] == 1 && iat0 == 0 &&
@@ -377,9 +330,13 @@ void Moment_abfs<Tdata>::cal_VR(
                     }
                 }
             }
-            Vws[T1][T2][delta_R] = tmp_tensor;
+            if (write_vws)
+            {
+                Vws[T1][T2][delta_R] = tmp_tensor;
+            }
             // I must contain all atoms in unit cell
-            auto& target_inner = Vs_cut.at(iat0);
+            if (!allow_insert) continue;
+            std::map<TAC, RI::Tensor<Tdata>>& target_inner = Vs_cut[iat0];
             if (target_inner.find(JR) == target_inner.end())
             {
                 target_inner.emplace(JR, tmp_tensor);
@@ -442,7 +399,7 @@ void Moment_abfs<Tdata>::discard0_VR(
             const double distance = (distance_true >= tiny1) ? distance_true : distance_true + tiny1;
 
             double Rcut_lcao = orb_cutoff[T1] + orb_cutoff[T2];
-            double Rcut_coul = std::min(cv.cal_V_Rcut(T1, T2), cv.cal_V_Rcut(T2, T2));
+            double Rcut_coul = std::min(cv.get_V_Rcut(T1, T2), cv.get_V_Rcut(T2, T1));
 
             // Skip if not in moment method range
             if (distance < Rcut_lcao || distance >= Rcut_coul)
@@ -519,7 +476,7 @@ void Moment_abfs<Tdata>::discard0_VR(
             const double distance = (distance_true >= tiny1) ? distance_true : distance_true + tiny1;
 
             double Rcut_lcao = orb_cutoff[T1] + orb_cutoff[T2];
-            double Rcut_coul = std::min(cv.cal_V_Rcut(T1, T2), cv.cal_V_Rcut(T2, T2));
+            double Rcut_coul = std::min(cv.get_V_Rcut(T1, T2), cv.get_V_Rcut(T2, T1));
 
             // Skip if not in moment method range
             if (distance < Rcut_lcao || distance >= Rcut_coul)
