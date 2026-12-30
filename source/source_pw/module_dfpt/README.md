@@ -87,7 +87,13 @@ while checking the three position responses, even at zero-weight k points.
 Both polar tensors require all three position responses for each occupied
 band at each k point. The dielectric tensor also needs the three electric
 field responses, and Born charges need every Cartesian displacement.
-All response lengths must match the local plane-wave count. An incomplete
+Each contraction borrows one column per direction or displacement through
+`DFPT_PW_Data::DpsiView`. Access bands by k point and band index. A missing
+band returns a null pointer. An existing band can have zero local plane
+waves. Discard the view before changing or clearing the response. The
+existing snapshot getters still return copies.
+
+All occupied response lengths must match the local plane-wave count. An incomplete
 response or a nonfinite tensor stops the run before tensor symmetrization,
 matrix assembly and LO–TO output. Each contraction clears its previous
 tensor before retrying.

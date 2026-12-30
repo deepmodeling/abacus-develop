@@ -26,8 +26,8 @@
 
 /**
  * - Tested Functions:
- *   - DFPT_PW_Data::position_legs() / field_legs() / disp_legs()
- *     - borrow polar response columns, including missing entries
+ *   - DFPT_PW_Data::position_leg() / field_leg() / disp_leg()
+ *     - borrow response bands and distinguish missing bands from zero local width
  *   - DFPT_PW_Data::get_nq() / get_nirr() / get_irrep_modes()
  *     - delegates to the QList irrep data
  *   - DFPT_PW_Data::set/get_dpsi, drho_r, drho_g, dv_r
@@ -279,32 +279,39 @@ TEST(DFPTPolarData, BorrowsResponseColumnsUntilDiscarded)
     const int y = 1;
     const int z = 2;
     const int atom = 1;
-    const size_t mode = 3 * atom + y;
     const std::vector<std::vector<std::vector<std::complex<double>>>> position = {{{{1.0, 2.0}}}};
-    const std::vector<std::vector<std::vector<std::complex<double>>>> field = {{{{3.0, 4.0}}}};
+    const std::vector<std::vector<std::vector<std::complex<double>>>> field = {{{{3.0, 4.0}}}, {{}}};
     const std::vector<std::vector<std::vector<std::complex<double>>>> displacement = {{{{5.0, 6.0}}}};
-    response.set_pos_resp(x, position);
+    response.set_pos_resp(y, position);
     response.set_dpsi_efield(z, field);
-    response.set_dpsi_disp(atom, y, displacement);
+    response.set_dpsi_disp(atom, x, displacement);
 
     const ModuleDFPT::DFPT_PW_Data &polar = response;
-    ASSERT_EQ(polar.position_legs().size(), 3u);
-    ASSERT_EQ(polar.field_legs().size(), 3u);
-    ASSERT_GT(polar.disp_legs().size(), mode);
-    EXPECT_TRUE(polar.position_legs()[z].empty());
-    EXPECT_TRUE(polar.field_legs()[x].empty());
-    EXPECT_TRUE(polar.disp_legs()[y].empty());
-    EXPECT_EQ(polar.position_legs()[x], position);
-    EXPECT_EQ(polar.field_legs()[z], field);
-    EXPECT_EQ(polar.disp_legs()[mode], displacement);
-    EXPECT_EQ(polar.position_legs().data(), response.position_legs().data());
-    EXPECT_EQ(polar.field_legs().data(), response.field_legs().data());
-    EXPECT_EQ(polar.disp_legs().data(), response.disp_legs().data());
+    const ModuleDFPT::DFPT_PW_Data::DpsiView field_view = polar.field_leg(z);
+    const std::vector<std::complex<double>> *pos_band = polar.position_leg(y).band(0, 0);
+    const std::vector<std::complex<double>> *field_band = field_view.band(0, 0);
+    const std::vector<std::complex<double>> *disp_band = polar.disp_leg(atom, x).band(0, 0);
+    EXPECT_THAT(pos_band, ::testing::Pointee(position[0][0]));
+    EXPECT_THAT(field_band, ::testing::Pointee(field[0][0]));
+    EXPECT_THAT(disp_band, ::testing::Pointee(displacement[0][0]));
+    EXPECT_EQ(pos_band, polar.position_leg(y).band(0, 0));
+    EXPECT_EQ(field_band, polar.field_leg(z).band(0, 0));
+    EXPECT_EQ(disp_band, polar.disp_leg(atom, x).band(0, 0));
 
-    const std::vector<std::vector<std::vector<std::complex<double>>>> snapshot = response.get_pos_resp(x);
+    EXPECT_FALSE(polar.position_leg(z).has_shape(1, 1));
+    EXPECT_EQ(polar.field_leg(x).band(0, 0), nullptr);
+    EXPECT_EQ(polar.disp_leg(0, x).band(0, 0), nullptr);
+    EXPECT_EQ(polar.disp_leg(0, 3).band(0, 0), nullptr); // Must not alias atom 1, direction x.
+    EXPECT_TRUE(field_view.has_shape(2, 1));
+    EXPECT_FALSE(field_view.has_shape(2, 2));
+    EXPECT_THAT(field_view.band(1, 0), ::testing::Pointee(::testing::IsEmpty()));
+    EXPECT_EQ(field_view.band(2, 0), nullptr);
+    EXPECT_EQ(field_view.band(0, -1), nullptr);
+
+    const std::vector<std::vector<std::vector<std::complex<double>>>> snapshot = response.get_pos_resp(y);
     response.discard_responses();
-    EXPECT_TRUE(polar.position_legs().empty());
-    EXPECT_TRUE(polar.field_legs().empty());
-    EXPECT_TRUE(polar.disp_legs().empty());
+    EXPECT_EQ(polar.position_leg(y).band(0, 0), nullptr);
+    EXPECT_EQ(polar.field_leg(z).band(0, 0), nullptr);
+    EXPECT_EQ(polar.disp_leg(atom, x).band(0, 0), nullptr);
     EXPECT_EQ(snapshot, position);
 }

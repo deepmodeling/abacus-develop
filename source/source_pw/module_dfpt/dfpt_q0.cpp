@@ -3,7 +3,7 @@
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 
-#include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -107,27 +107,22 @@ bool make_atom_map(
     return true;
 }
 
-/// [ik][v][ig] wave-function / response coefficients over the k mesh
-typedef std::vector<std::vector<std::vector<std::complex<double>>>> KMeshCoeffs;
+/// The three Cartesian columns of the conduction-projected position operator.
+using PositionAxes = std::array<DFPT_PW_Data::DpsiView, 3>;
 
-bool has_band_shape(const KMeshCoeffs &leg, const ModuleBase::matrix &wg)
+PositionAxes position_axes(const DFPT_PW_Data &response)
 {
-    const bool mesh_ok = leg.size() == static_cast<size_t>(wg.nr);
-    const size_t nbands = static_cast<size_t>(wg.nc);
-    return mesh_ok && std::all_of(
-                          leg.begin(), leg.end(),
-                          [nbands](const KMeshCoeffs::value_type &bands) { return bands.size() == nbands; });
+    const int x = 0;
+    const int y = 1;
+    const int z = 2;
+    return {{response.position_leg(x), response.position_leg(y), response.position_leg(z)}};
 }
 
-bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const std::vector<KMeshCoeffs> &pos)
+bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &wg, const PositionAxes &pos)
 {
-    if (pos.size() != 3)
+    for (const DFPT_PW_Data::DpsiView &axis : pos)
     {
-        return false;
-    }
-    for (const KMeshCoeffs &axis : pos)
-    {
-        if (!has_band_shape(axis, wg))
+        if (!axis.has_shape(wg.nr, wg.nc))
         {
             return false;
         }
@@ -146,9 +141,9 @@ bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &w
             {
                 continue;
             }
-            for (const KMeshCoeffs &axis : pos)
+            for (const DFPT_PW_Data::DpsiView &axis : pos)
             {
-                if (axis[ik][ib].size() != static_cast<size_t>(wfc.npwk[ik]))
+                if (axis.band(ik, ib)->size() != static_cast<size_t>(wfc.npwk[ik]))
                 {
                     return false;
                 }
@@ -162,12 +157,12 @@ bool valid_position(const ModulePW::PW_Basis_K &wfc, const ModuleBase::matrix &w
 bool add_chi_column(
     const ModulePW::PW_Basis_K &wfc,
     const ModuleBase::matrix &wg,
-    const std::vector<KMeshCoeffs> &pos,
-    const KMeshCoeffs &dpsi,
+    const PositionAxes &pos,
+    const DFPT_PW_Data::DpsiView &dpsi,
     int idir,
     std::vector<ModuleBase::matrix> &chi_k)
 {
-    if (!has_band_shape(dpsi, wg))
+    if (!dpsi.has_shape(wg.nr, wg.nc))
     {
         return false;
     }
@@ -180,14 +175,14 @@ bool add_chi_column(
             {
                 continue;
             }
-            const std::vector<std::complex<double>> &dpsi_g = dpsi[ik][ib];
+            const std::vector<std::complex<double>> &dpsi_g = *dpsi.band(ik, ib);
             if (dpsi_g.size() != static_cast<size_t>(npw_k))
             {
                 return false;
             }
             for (int a = 0; a < 3; ++a)
             {
-                const std::vector<std::complex<double>> &pos_g = pos[a][ik][ib];
+                const std::vector<std::complex<double>> &pos_g = *pos[a].band(ik, ib);
                 // Re(conj(Y) * dpsi) = Re(Y) Re(dpsi) + Im(Y) Im(dpsi) for either order of the two responses.
                 double overlap = 0.0;
                 for (int ig = 0; ig < npw_k; ++ig)
@@ -414,16 +409,16 @@ bool DFPT_Q0::compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response)
         return false;
     }
     const int nk = wg.nr;
-    const std::vector<KMeshCoeffs> &pos = response.position_legs();
-    const std::vector<KMeshCoeffs> &fields = response.field_legs();
-    if (fields.size() != 3 || !valid_position(*pw_wfc_, wg, pos))
+    const PositionAxes pos = position_axes(response);
+    if (!valid_position(*pw_wfc_, wg, pos))
     {
         return false;
     }
     std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
     for (int b = 0; b < 3; ++b)
     {
-        if (!add_chi_column(*pw_wfc_, wg, pos, fields[b], b, chi_k))
+        const DFPT_PW_Data::DpsiView field = response.field_leg(b);
+        if (!add_chi_column(*pw_wfc_, wg, pos, field, b, chi_k))
         {
             return false;
         }
@@ -469,10 +464,8 @@ bool DFPT_Q0::compute_born(
     }
     const int nk = wg.nr;
     const int nat = ucell_->nat;
-    const size_t nmodes = 3 * static_cast<size_t>(nat);
-    const std::vector<KMeshCoeffs> &pos = response.position_legs();
-    const std::vector<KMeshCoeffs> &disp = response.disp_legs();
-    if (nat <= 0 || disp.size() < nmodes || !valid_position(*pw_wfc_, wg, pos))
+    const PositionAxes pos = position_axes(response);
+    if (nat <= 0 || !valid_position(*pw_wfc_, wg, pos))
     {
         return false;
     }
@@ -483,8 +476,8 @@ bool DFPT_Q0::compute_born(
         std::vector<ModuleBase::matrix> chi_k(nk, ModuleBase::matrix(3, 3, true));
         for (int idir = 0; idir < 3; ++idir)
         {
-            const size_t mode = 3 * static_cast<size_t>(iat) + idir;
-            if (!add_chi_column(*pw_wfc_, wg, pos, disp[mode], idir, chi_k))
+            const DFPT_PW_Data::DpsiView disp = response.disp_leg(iat, idir);
+            if (!add_chi_column(*pw_wfc_, wg, pos, disp, idir, chi_k))
             {
                 return false;
             }
