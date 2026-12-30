@@ -46,6 +46,9 @@ struct AugmentationGrid
         ModuleBase::ComplexMatrix &q) const;
 };
 
+// Rows contain the reciprocal-space potential for each spin.
+ModuleBase::ComplexMatrix fourier_potential(const ModulePW::PW_Basis &basis, const ModuleBase::matrix &potential);
+
 // Cartesian derivative with respect to the physical reciprocal vector.
 // angular_derivative is dY/dg_axis for the dimensionless input g.
 void gradient(
