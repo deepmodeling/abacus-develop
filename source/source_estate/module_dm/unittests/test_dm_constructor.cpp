@@ -1,5 +1,7 @@
 #include <chrono>
 #include <limits>
+#include <stdexcept>
+#include <utility>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -111,6 +113,36 @@ TEST_F(DMTest, DmkIndexUsesSizeT)
     const std::size_t index = module_dm::dmk_index(200000, 100000, 377884);
     const std::size_t expected = static_cast<std::size_t>(100000) * 377884 + 200000;
     EXPECT_EQ(index, expected);
+}
+
+TEST(DensityMatrixStorage, AdoptSpinMajorBlocks)
+{
+    Parallel_Orbitals pv;
+    pv.para_2d().set_serial(2, 2);
+    const std::vector<ModuleBase::Vector3<double>> kvec = {{0, 0, 0}, {0.5, 0, 0}};
+    using Complex = std::complex<double>;
+    std::vector<std::vector<Complex>> blocks(4, std::vector<Complex>(4));
+    blocks[3][2] = Complex(0.4, -0.2);
+    const Complex* const first = blocks.front().data();
+    const Complex* const last = blocks.back().data();
+    module_dm::DensityMatrix<Complex, double> dm(&pv, 2, kvec, std::move(blocks));
+    EXPECT_EQ(dm.get_dmk_nks(), 4);
+    EXPECT_EQ(dm.get_dmk_ptr(0), first);
+    EXPECT_EQ(dm.get_dmk_ptr(3), last);
+    EXPECT_EQ(dm.get_dmk(2, 1, 0, 1), Complex(0.4, -0.2));
+    EXPECT_FALSE(dm.is_dmr_ready());
+}
+
+TEST(DensityMatrixStorage, RejectInconsistentBlocks)
+{
+    Parallel_Orbitals pv;
+    pv.para_2d().set_serial(2, 2);
+    const std::vector<ModuleBase::Vector3<double>> kvec(1);
+    using DM = module_dm::DensityMatrix<double, double>;
+    std::vector<std::vector<double>> blocks(1, std::vector<double>(4));
+    EXPECT_THROW(DM(&pv, 2, kvec, std::move(blocks)), std::invalid_argument);
+    blocks[0].resize(3);
+    EXPECT_THROW(DM(&pv, 1, kvec, std::move(blocks)), std::invalid_argument);
 }
 
 TEST_F(DMTest, DMConstructor_GammaOnly)
