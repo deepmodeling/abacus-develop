@@ -1,5 +1,6 @@
 #ifndef ABACUS_RIRS_RADIAL_GREEN_H
 #define ABACUS_RIRS_RADIAL_GREEN_H
+#include "precision.h"
 #include "sparse_ao.h"
 #include "source_base/module_math/math_lebedev_laikov.h"
 #include "source_base/constants.h"
@@ -41,17 +42,6 @@ struct RadialGreen
     double omega;
     double gamma;
 };
-
-
-/// Enforce exact integration of a constant charge against every retained
-/// harmonic. A 50-point Lebedev rule ends at degree 11.
-inline int angular_size_for_order(int order)
-{
-    constexpr int minimum[] = {6,6,6,6,14,14,26,26,38,38,50,50,74,74,86,86,110,110};
-    if (order < 1 || order >= int(sizeof(minimum)/sizeof(int)))
-        throw std::invalid_argument("Invalid HSE harmonic order");
-    return minimum[order];
-}
 
 /// Integrate the short-range Green function against a local polynomial
 /// interpolant of each radial density. The angular change of variable
@@ -191,10 +181,9 @@ class EquivalentShells
     std::vector<ShellNode> nodes;
     EquivalentShells(int l, double boundary) : degree(l)
     {
-        constexpr int orders[] = {6,6,14,26,38,50,74,86,110,146,170,194};
-        if (l < 1 || l >= int(sizeof(orders)/sizeof(int)))
+        if (l < 1 || l > max_multipoles)
             throw std::invalid_argument("Invalid far-field multipoles");
-        const int count = orders[l];
+        const int count = lebedev_points_for_order(l);
         ModuleBase::Lebedev_laikov_grid rule(count);
         rule.generate_grid_points();
         outer = .40*boundary;

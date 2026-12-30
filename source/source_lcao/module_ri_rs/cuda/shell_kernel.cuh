@@ -7,7 +7,7 @@ namespace rirs
 {
 namespace sparse
 {
-namespace
+namespace shell_detail
 {
 /// Sum all BvK images in range. Reduce the negative energy derivative
 /// before the atomics, keeping each image's own lever arm for strain.

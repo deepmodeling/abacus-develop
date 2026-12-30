@@ -20,7 +20,7 @@ inline Switch partition_taper(double distance, double radius)
 {
     const double inv = 8. / radius;
     const double x = distance * inv - 7.;
-    Switch taper = smooth_switch(x, Partition::ssf);
+    Switch taper = smooth_switch(x, SwitchKind::ssf);
     taper.slope *= inv;
     return taper;
 }

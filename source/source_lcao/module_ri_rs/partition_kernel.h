@@ -8,6 +8,7 @@ namespace partition_detail
 {
 constexpr double inverse_width = 1. / partition_width;
 
+/// Periodic image and the atom that receives its force.
 struct Site
 {
     double x;
@@ -16,6 +17,7 @@ struct Site
     int owner;
 };
 
+/// One image's distance, support taper and product of pair weights at a grid point.
 struct Competitor
 {
     double r;
@@ -32,6 +34,7 @@ inline double distance(double x, double y, double z)
     return sqrt(x*x+y*y+z*z);
 }
 
+/// Directed pair weight, its slope in r_i - r_j and the radial contribution from j's taper.
 struct Factor
 {
     double value;
@@ -39,7 +42,6 @@ struct Factor
     double fade;
 };
 
-/// Derivatives with respect to r_i-r_j and the taper of j respectively.
 #ifdef __CUDACC__
 __host__ __device__
 #endif
@@ -47,7 +49,7 @@ inline Factor compare(const Competitor& i, const Competitor& j, double inv)
 {
     const double diff = i.r-j.r;
     const double mu = diff*inv;
-    const Switch s = smooth_switch(mu,Partition::becke2);
+    const Switch s = smooth_switch(mu,SwitchKind::becke2);
     const double value = becke_factor(j.taper,s);
     return {value,j.taper.value*s.slope*inv,(s.value-1.)*j.taper.slope};
 }

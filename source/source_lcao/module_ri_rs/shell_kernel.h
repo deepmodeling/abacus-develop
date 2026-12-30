@@ -7,7 +7,7 @@ namespace rirs
 {
 namespace sparse
 {
-namespace
+namespace shell_detail
 {
 /// Potential and derivative with respect to a rigid centre separation.
 struct Field
@@ -155,6 +155,7 @@ inline Field smooth_field(const RadialGreen& g, const ShellNode& s, const ShellN
     return {smooth,x*slope,y*slope,z*slope};
 }
 
+/// Combine the smooth interaction with both orientations of the near-field projection.
 template<bool gradient>
 #ifdef __CUDACC__
 __host__ __device__

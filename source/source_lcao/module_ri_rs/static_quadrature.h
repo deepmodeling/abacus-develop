@@ -37,6 +37,8 @@ struct AtomicGrid
         if (!(g.grid_radius > 0.) || !(omega > 0.)) throw std::invalid_argument("Invalid radial HSE range");
         constexpr double transition = 1.;
         inner = options.boundary;
+        // Within each retained block, converge the Green function sum over periodic
+        // images. Two grid points can be up to two support radii closer than their centres.
         constexpr double screened_tail = 4.4;
         cutoff = screened_tail/omega+2.*g.grid_radius;
         dual = g.lattice.Inverse().Transpose();
@@ -104,11 +106,11 @@ struct AtomicGrid
         return occupancy;
     }
 
+    /// Place charge nodes only on shells with surviving quadrature points.
     void place_charges(const RadialGreen& radial, const StaticOptions& options, const Row& occupancy)
     {
         const int atoms = dimension(offsets.size());
         const int nr = radial.shells;
-        const int rules[] = {6,6,14,26,38,50,74,86,110,146,170,194};
         for (int a = 0; a < atoms; ++a)
         {
             for (int i = 0; i < nr; ++i)
@@ -117,7 +119,7 @@ struct AtomicGrid
                 const double r = (i+.5)*radial.step;
                 const int species = geometry.type[a];
                 const int order = options.shell_order(r,geometry.orders[species]);
-                const int count = rules[order];
+                const int count = lebedev_points_for_order(order);
                 ModuleBase::Lebedev_laikov_grid sphere(count);
                 sphere.generate_grid_points();
                 for (int j = 0; j < count; ++j)

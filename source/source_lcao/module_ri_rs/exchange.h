@@ -24,8 +24,10 @@ class Exchange
     ~Exchange();
     /// Update the hybrid operator at every inner step of a non-separated loop.
     void iter_init(const Density& density);
-    /// Advance the exchange loop after electronic convergence. Return true at its fixed point.
-    bool converged(const Density& density, int iter, double energy, double threshold);
+    /// After inner SCF convergence, return true if the hybrid cycle is finished.
+    /// Otherwise activate hybrid XC on the first call, refresh EXX for a separate loop
+    /// and start the next outer iteration.
+    bool advance_exx_loop(const Density& density, int iter, double energy, double threshold);
     /// Number of exchange loops started after the semilocal stage.
     int step() const { return outer; }
     /// Exchange energy in Ry, including the functional coefficient.

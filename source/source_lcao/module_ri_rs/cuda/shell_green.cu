@@ -190,8 +190,8 @@ void ShellGreen<Cuda>::interact(const Panel<Cuda>& left, int d, bool distant, co
         const ShellNode* target = second.data+j;
         const dim3 threads(warp_width,block_size/warp_width);
         const dim3 panels((p+threads.x-1)/threads.x,(w+threads.y-1)/threads.y);
-        green_pair<false><<<panels,threads>>>(grid,radial.data,source,target,p,w,count,image,
-                                              distant,kernel.data,nullptr,left.atom,d,0);
+        shell_detail::green_pair<false><<<panels,threads>>>(grid,radial.data,source,target,p,w,count,image,
+                                                            distant,kernel.data,nullptr,left.atom,d,0);
         const double* z = distant ? left.equivalent.data : left.z.data;
         if (!reverse)
         {
@@ -211,8 +211,8 @@ void ShellGreen<Cuda>::interact(const Panel<Cuda>& left, int d, bool distant, co
                           kernel.data,p,&one,dz,m));
         check(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,p,w,m,&one,z,m,partial.data,m,
                           &zero,kernel.data,p));
-        green_pair<true><<<panels,threads>>>(grid,radial.data,source,target,p,w,count,image,
-                                             distant,kernel.data,forces.data,left.atom,d,virial);
+        shell_detail::green_pair<true><<<panels,threads>>>(grid,radial.data,source,target,p,w,count,image,
+                                                           distant,kernel.data,forces.data,left.atom,d,virial);
     }
 }
 

@@ -6,6 +6,15 @@ namespace
 using rirs::Row;
 using namespace rirs::sparse;
 
+/// Minimum Lebedev rule for a single harmonic of the requested degree.
+int angular_size_for_order(int order)
+{
+    constexpr int minimum[] = {6,6,6,6,14,14,26,26,38,38,50,50,74,74,86,86,110,110};
+    if (order < 1 || order >= int(sizeof(minimum)/sizeof(int)))
+        throw std::invalid_argument("Invalid HSE harmonic order");
+    return minimum[order];
+}
+
 TEST(RadialGreen, ShortRangeGaussianAndDipole)
 {
     // A unit spherical exp(-s^2) convolves to erf(r)/r - erf(beta*r)/r.
@@ -45,6 +54,8 @@ TEST(RadialGreen, InnerRuleIntegratesFirstMomentBeyondDegreeEleven)
 {
     const int order = 12;
     const int size = angular_size_for_order(order);
+    const int multipole = order / 2;
+    ASSERT_EQ(size, lebedev_points_for_order(multipole));
     ModuleBase::Lebedev_laikov_grid sphere(size);
     sphere.generate_grid_points();
     double integral = 0.;

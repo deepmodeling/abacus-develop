@@ -8,10 +8,11 @@
 
 namespace rirs
 {
+/// Upper bound in bohr on the Becke transition width for any pair of centres.
 constexpr double partition_width = 2.5;
 
-/// Smooth atomic partition and the interaction cutoff.
-enum class Partition { ssf, becke2 };
+/// SSF tapers finite supports. Two Becke iterations split the weight of an atom pair.
+enum class SwitchKind { ssf, becke2 };
 
 /// Value and derivative with respect to the switch argument.
 struct Switch
@@ -25,13 +26,13 @@ struct Switch
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline Switch smooth_switch(double u, Partition kind)
+inline Switch smooth_switch(double u, SwitchKind kind)
 {
     const double x = std::abs(u);
     if (x >= 1.) return {u < 0. ? 1. : 0., 0.};
     double tail = 1. - x;
     double slope = -.5;
-    if (kind == Partition::ssf)
+    if (kind == SwitchKind::ssf)
     {
         const double v = 1. - x * x;
         slope = -35. / 32. * v * v * v;
@@ -88,7 +89,16 @@ struct Resolution
 constexpr Resolution normal_resolution = {.225, 8,  974, 110, .33, .82, .003};
 constexpr int max_multipoles = 11;
 
-/// Choose the first whole bohr where the squared screened kernel is below tolerance.
+/// Products of two harmonics through order L require a Lebedev rule exact through 2L.
+inline int lebedev_points_for_order(int order)
+{
+    static constexpr int points[] = {6,6,14,26,38,50,74,86,110,146,170,194};
+    static_assert(sizeof(points) / sizeof(int) == max_multipoles + 1, "Missing shell quadrature rule");
+    return points[order];
+}
+
+/// Screen atom pairs before building interaction blocks. Use the first whole
+/// bohr where the squared screened kernel is at or below tolerance.
 inline double interaction_radius(double omega)
 {
     constexpr double squared_tolerance = 1.e-6;

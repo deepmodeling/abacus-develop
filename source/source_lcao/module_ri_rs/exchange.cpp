@@ -197,7 +197,7 @@ void Exchange<T>::iter_init(const Density& density)
 }
 
 template<class T>
-bool Exchange<T>::converged(const Density& density, int iter, double energy, double threshold)
+bool Exchange<T>::advance_exx_loop(const Density& density, int iter, double energy, double threshold)
 {
     const Input_para& inp = model->input;
     if (outer)

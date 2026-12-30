@@ -49,7 +49,7 @@ class PartitionPoint
         constexpr double k = 1. / partition_width;
         const double inv = std::sqrt(1./(d*d)+k*k);
         const double mu = (distances[i] - distances[j]) * inv;
-        const Switch factor = smooth_switch(mu, Partition::becke2);
+        const Switch factor = smooth_switch(mu, SwitchKind::becke2);
         const double strain = mu*inv/((1.+k*k*d*d)*(1.+k*k*d*d));
         return {inv, strain, factor};
     }

@@ -47,7 +47,8 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     if (exx_nao.real_space && conv_esolver)
     {
         const bool first = exx_nao.real_space->step() == 0;
-        conv_esolver = exx_nao.real_space->converged(dm.get_dmk_vec(), iter, pelec->f_en.etot, scf_ene_thr);
+        const typename rirs::Exchange<TK>::Density& density = dm.get_dmk_vec();
+        conv_esolver = exx_nao.real_space->advance_exx_loop(density, iter, pelec->f_en.etot, scf_ene_thr);
         if (!conv_esolver) iter = 0;
         if (first)
         {

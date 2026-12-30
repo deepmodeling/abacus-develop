@@ -7,6 +7,8 @@ namespace rirs
 {
 namespace sparse
 {
+using namespace shell_detail;
+
 template<>
 void ShellGreen<CPU>::load(int atom, int n, const double* z, const std::vector<ShellNode>& points,
                            const Row& transform, const std::vector<ShellNode>& equivalent)

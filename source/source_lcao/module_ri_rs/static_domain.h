@@ -14,7 +14,7 @@ inline Switch cutoff_window(double distance, double radius, double width)
 {
     if (!width) return {1., 0.};
     const double u = 1. + 2. * (distance - radius) / width;
-    Switch s = smooth_switch(u, Partition::ssf);
+    Switch s = smooth_switch(u, SwitchKind::ssf);
     s.slope *= 2. / width;
     return s;
 }
