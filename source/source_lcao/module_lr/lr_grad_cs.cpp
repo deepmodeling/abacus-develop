@@ -113,7 +113,11 @@ std::vector<ModuleBase::matrix> evaluate_closed_shell_force(
         {
             edm_k = edm_k + window.direct_edm[istate - ist_begin];
         }
-        if (inputs.test_force && include_transition_terms && inputs.nocc[0] == 1 && nvirt_g[0] == 1)
+        // The H2 diagnostics index complete AO matrices and both MO columns by global index.
+        const Parallel_Blkcyclic& ao = inputs.pmat.para_2d();
+        const bool serial_layout = ao.nrproc() == 1 && ao.ncproc() == 1
+                                   && inputs.pc.nrproc() == 1 && inputs.pc.ncproc() == 1;
+        if (inputs.test_force && include_transition_terms && serial_layout && inputs.nocc[0] == 1 && nvirt_g[0] == 1)
         {
             test_dm_diff_H2<T>(dm_diff_k[0].data<T>(), c, inputs.nbasis);
             test_edm_H2<T>(edm_k[0].data<T>(), inputs.eig_ks.c, c, inputs.nbasis);

@@ -78,6 +78,25 @@ public:
         return this->two_level_step;
     }
 
+    enum class OuterLoopStatus { iterate, converged, exhausted };
+
+    /// @brief Resolve the separate EXX loop after an inner SCF has converged.
+    /// A converged final step takes precedence over the iteration limit.
+    static OuterLoopStatus check_outer_loop(size_t step, size_t limit, int iter, double ediff_ev, double energy_thr_ev)
+    {
+        if (step != 0 && (iter == 1 || ediff_ev < energy_thr_ev))
+        {
+            return OuterLoopStatus::converged;
+        }
+        return step == limit ? OuterLoopStatus::exhausted : OuterLoopStatus::iterate;
+    }
+
+    /// @brief Whether the last outer loop stopped without satisfying either convergence criterion.
+    bool outer_loop_exhausted() const
+    {
+        return outer_loop_status_ == OuterLoopStatus::exhausted;
+    }
+
     /// @brief Mark that Hexx(R) and E_exx were loaded from file, and store E_exx.
     void set_hexx_loaded(const double eexx)
     {
@@ -232,6 +251,7 @@ private:
 
     Exx_Info_Global info_global;
     size_t hybrid_step_ = 1;
+    OuterLoopStatus outer_loop_status_ = OuterLoopStatus::iterate;
     // non-owning ptr to Charge_Mixing captured in exx_beforescf, used to refresh the
     // borrowed mixing pointer in exx_eachiterinit (mixing_restart reallocates it via init_mixing)
     const Charge_Mixing* p_chgmix_ = nullptr;

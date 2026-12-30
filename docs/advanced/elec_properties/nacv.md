@@ -39,8 +39,17 @@ the solver retains its accumulated solution and restarts a correction equation
 with the true residual. All correction updates count toward the same limit;
 this does not relax the requested accuracy.
 
-Use one real Gamma point, `kpar 1` and `vh_in_h 1`. Hartree-disabled debugging
-configurations are rejected because NAC orbital response includes the Hartree kernel. For a nonmagnetic closed-shell reference,
+Use one real Gamma point and `kpar 1`. Keep `t_in_h`, `vl_in_h`, `vnl_in_h`,
+`vion_in_h` and `vh_in_h` enabled. The derivatives include the kinetic,
+pseudopotential and Hartree terms. Set `gate_flag 0` and `imp_sol 0` because
+the response to gate fields and implicit solvent is not implemented.
+
+With `exx_separate_loop 1`, the outer EXX loop must satisfy its density or
+energy convergence criterion. Convergence on the last allowed step is valid.
+If the loop exhausts `exx_hybrid_step` without converging, the calculation
+stops before solving the LR states.
+
+For a nonmagnetic closed-shell reference,
 a run with `nspin 1` can request NACs only when `lr_target_spin singlet` (the
 default). Setting `lr_target_spin triplet` solves only triplet roots, so the
 default singlet NAC request cannot be evaluated. To calculate closed-shell

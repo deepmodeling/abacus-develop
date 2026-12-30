@@ -360,6 +360,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
 
         // for exx two_level scf
         this->two_level_step = 0;
+        this->outer_loop_status_ = OuterLoopStatus::iterate;
     }
 #endif // __MPI
 }
@@ -570,10 +571,8 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
         const double ediff = std::abs(etot - etot_last_outer_loop) * ModuleBase::Ry_to_eV;
         if (two_level_step)
             { std::cout << FmtCore::format(" deltaE (eV) from outer loop: %.8e \n", ediff); }
-        // exx converged or get max exx steps
-        if (this->two_level_step == this->hybrid_step_
-            || (iter == 1 && this->two_level_step != 0) // density convergence of outer loop
-            || (ediff < scf_ene_thr && this->two_level_step != 0))   //energy convergence of outer loop
+        this->outer_loop_status_ = check_outer_loop(two_level_step, hybrid_step_, iter, ediff, scf_ene_thr);
+        if (this->outer_loop_status_ != OuterLoopStatus::iterate)
         {
             restart_reset();
             return true;

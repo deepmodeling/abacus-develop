@@ -59,9 +59,7 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
     const bool nac_requested = !this->inp_->lr_nac_pairs.empty();
     if (this->ks_)
     {
-        // `init_pot_groundstate` leaves the global XC type on the LR kernel, so put it back before
-        // the ground-state SCF. `ESolver_KS::runner` is re-entrant: its `before_scf` rebuilds the
-        // neighbour lists, the grid tables and the Hamiltonian for the geometry of this step.
+        // Restore the KS functional after the previous LR step selected its kernel.
         XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
         this->ks_->runner(ucell, istep);
         this->conv_esolver = this->ks_->conv_esolver;
@@ -70,6 +68,15 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
             ModuleBase::WARNING_QUIT(
                 "ESolver_LR", "LR forces and derivative couplings require a converged ground-state SCF; ionic step rejected");
         }
+#ifdef __EXX
+        const Exx_NAO<T> &exx = this->ks_->exx_nao;
+        if (nac_requested && ((exx.exd && exx.exd->outer_loop_exhausted()) ||
+                              (exx.exc && exx.exc->outer_loop_exhausted())))
+        {
+            ModuleBase::WARNING_QUIT(
+                "ESolver_LR", "lr_nac_pairs requires a converged EXX outer loop. Increase exx_hybrid_step.");
+        }
+#endif
         this->lr_.relax.etot_gs = this->ks_->cal_energy();
         if (!this->ks_initialized_)
         {
@@ -82,7 +89,6 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         }
     }
 
-    // allocate 2-particle state and setup 2d division
     this->lr_.setup_x();
     this->pelec->ekb.create(this->lr_.dim.nspin, this->lr_.dim.nstates);
 
@@ -97,18 +103,14 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
 
     if (this->lr_.relax.target.active())
     {
-        // Re-select which root to follow BEFORE taking the gradient, so the force belongs to
-        // the same diabatic state as the previous step's.
+        // Follow the same diabatic state before evaluating its gradient.
         this->lr_.follow_target(this->pelec->ekb, this->ofs_running_);
 
-        // The LR terms only carry the Omega part of the force; the ground-state part is separate
-        // and comes straight from the KS solver.
+        // LR supplies only the excitation contribution to the force.
         this->ks_->cal_force(ucell, this->lr_.relax.force_gs);
         this->lr_.relax.lr_force = this->lr_.cal_lr_force(this->pelec->ekb, this->ofs_running_);
 
-        // One line per ionic step with the two halves of the energy and of the gradient. Without
-        // it the relaxation only reports a force, and whether E_gs + Omega actually goes down --
-        // the thing being minimised -- cannot be read off the log at all.
+        // Report both contributions to the minimized energy E_gs + Omega at each ionic step.
         const double omega = this->lr_.relax.target.omega(this->pelec->ekb.c, this->lr_.dim.nstates);
         this->ofs_running_ << std::setprecision(8) << std::fixed << " EXCITED-STATE RELAX step " << istep
                            << ": E_gs = " << this->lr_.relax.etot_gs * ModuleBase::Ry_to_eV
@@ -128,7 +130,6 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
     }
 
     ModuleBase::timer::end("ESolver_LR", "runner");
-    return;
 }
 
 template <typename T, typename TR>

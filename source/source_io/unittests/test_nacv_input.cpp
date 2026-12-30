@@ -331,16 +331,22 @@ TEST(LrNacInput, TwoSpinClosedShellCanRequestEitherSolvedChannel)
     EXPECT_NO_THROW(pairs.check_value(pairs, parameter));
 }
 
-TEST(LrNacInput, RejectsHartreeDisabledOnlyWhenNacIsRequested)
+TEST(LrNacInput, RejectsUnsupportedHamiltoniansOnlyWhenNacIsRequested)
 {
     const ModuleIO::ReadInput reader(0);
-    Parameter parameter;
-    prepare_nac_input(reader, parameter);
-    read_nac_item(reader, parameter, "vh_in_h", {"0"});
     const ModuleIO::Input_Item pairs = nac_input_item(reader, "lr_nac_pairs");
-    EXPECT_NE(pairs.get_availability().find("vh_in_h==1"), std::string::npos);
-    EXPECT_EXIT(pairs.check_value(pairs, parameter), ::testing::ExitedWithCode(1), "");
-    read_nac_item(reader, parameter, "lr_nac_pairs", {});
-    EXPECT_NO_THROW(pairs.check_value(pairs, parameter));
-    EXPECT_EQ(parameter.inp.vh_in_h, 0);
+    const std::vector<std::pair<std::string, std::string>> unsupported = {
+        {"vh_in_h", "0"}, {"t_in_h", "0"}, {"vl_in_h", "0"}, {"vnl_in_h", "0"},
+        {"vion_in_h", "0"}, {"gate_flag", "1"}, {"imp_sol", "1"}};
+    for (const std::pair<std::string, std::string> &setting : unsupported)
+    {
+        SCOPED_TRACE(setting.first);
+        Parameter parameter;
+        prepare_nac_input(reader, parameter);
+        read_nac_item(reader, parameter, setting.first, {setting.second});
+        EXPECT_NE(pairs.get_availability().find(setting.first + "=="), std::string::npos);
+        EXPECT_EXIT(pairs.check_value(pairs, parameter), ::testing::ExitedWithCode(1), "");
+        read_nac_item(reader, parameter, "lr_nac_pairs", {});
+        EXPECT_NO_THROW(pairs.check_value(pairs, parameter));
+    }
 }
