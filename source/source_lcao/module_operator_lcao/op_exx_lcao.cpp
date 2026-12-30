@@ -401,16 +401,11 @@ void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHR()
             this->initial_gga_done = true;
         }
 
-        // Check if we are in the pre-convergence stage of the two-level SCF (i.e., the pure GGA loop)
-        bool in_gga_pre_loop = (two_level_step == 0);
-
-        // Check if a high-quality initial guess is missing (neither reading wavefunctions from a file nor restarting)
-        bool lacks_good_guess = (PARAM.inp.init_wfc != "file" && !this->restart);
-
-        // If in the pre-convergence loop and lacking a good initial guess, skip adding the EXX contribution
-        if (in_gga_pre_loop && lacks_good_guess && !this->initial_gga_done)
+        // Outer loop zero can already use Hexx read from file or built from DM(k) or wavefunctions.
+        const bool direct_exx = this->restart || exx_info_ptr->info_ri.has_initial_dm;
+        if (two_level_step == 0 && !direct_exx && !this->initial_gga_done)
         {
-            return; // In the non-EXX loop, skip adding EXX contribution
+            return; // Skip EXX during semilocal preconvergence.
         }
     }
     // 3. For subsequent ionic steps (istep > 0), add EXX normally

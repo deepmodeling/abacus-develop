@@ -1,18 +1,223 @@
-// This file contains wrapper for the GGA functionals
-// it includes 4 subroutines:
-// 1. gcxc, which is the wrapper for gradient correction part
-// 2. gcx_spin, spin polarized, exchange only
-// 3. gcc_spin, spin polarized, correlation only
-// 4. gcxc_libxc, the entire GGA functional, LIBXC, for nspin=1 case
-// 5. gcxc_spin_libxc, the entire GGA functional, LIBXC, for nspin=2 case
-
-#include "source_base/global_function.h"
-#include "xc_functional.h"
-#include <stdexcept>
+// Pointwise dispatch wrappers for built-in GGA gradient-correction functionals:
+//   - XC_Functional::gcxc     : spin-unpolarized exchange + correlation gradient correction
+//   - XC_Functional::gcx_spin : spin-polarized exchange gradient correction
+//   - XC_Functional::gcc_spin : spin-polarized correlation gradient correction
 
 #ifdef __LIBXC
-#include "libxc_abacus.h"
+#include <xc_funcs.h>
 #endif
+
+#include "xc_functional.h"
+
+#include "source_base/global_function.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+
+namespace
+{
+
+bool try_eval_unpolarized_exchange(
+    const int id,
+    const double rho,
+    const double grho,
+    double &s,
+    double &v1,
+    double &v2)
+{
+    switch (id)
+    {
+    case XC_GGA_X_B88:
+    {
+        XC_Functional::becke88(rho, grho, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_X_PW91:
+    {
+        XC_Functional::ggax(rho, grho, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_X_PBE:
+    {
+        const int flag = 0;
+        XC_Functional::pbex(rho, grho, flag, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_X_PBE_R:
+    {
+        const int flag = 1;
+        XC_Functional::pbex(rho, grho, flag, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_X_PBE_SOL:
+    {
+        const int flag = 2;
+        XC_Functional::pbex(rho, grho, flag, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_X_WC:
+    {
+        XC_Functional::wcx(rho, grho, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_X_OPTX:
+    {
+        XC_Functional::optx(rho, grho, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_X_HCTH_A:
+    {
+        XC_Functional::hcth(rho, grho, s, v1, v2);
+        return true;
+    }
+    default:
+    {
+        return false;
+    }
+    }
+}
+
+bool try_eval_unpolarized_corr_or_hybrid(
+    const int id,
+    const double rho,
+    const double grho,
+    const double hybrid_alpha,
+    double &s,
+    double &v1,
+    double &v2)
+{
+    switch (id)
+    {
+    case XC_GGA_C_HCTH_A:
+    {
+        // HCTH/120 combines exchange and correlation inside XC_GGA_X_HCTH_A.
+        s = 0.0;
+        v1 = 0.0;
+        v2 = 0.0;
+        return true;
+    }
+    case XC_GGA_C_P86:
+    {
+        XC_Functional::perdew86(rho, grho, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_C_PW91:
+    {
+        XC_Functional::ggac(rho, grho, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_C_PBE:
+    {
+        const int flag = 0;
+        XC_Functional::pbec(rho, grho, flag, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_C_PBE_SOL:
+    {
+        const int flag = 1;
+        XC_Functional::pbec(rho, grho, flag, s, v1, v2);
+        return true;
+    }
+    case XC_GGA_C_LYP:
+    {
+        XC_Functional::glyp(rho, grho, s, v1, v2);
+        return true;
+    }
+    case XC_HYB_GGA_XC_PBEH:
+    {
+        const int flag = 0;
+        const double dft_exch_weight = 1.0 - hybrid_alpha;
+        double sx = 0.0;
+        double v1x = 0.0;
+        double v2x = 0.0;
+        double sc = 0.0;
+        double v1c = 0.0;
+        double v2c = 0.0;
+        XC_Functional::pbex(rho, grho, flag, sx, v1x, v2x);
+        XC_Functional::pbec(rho, grho, flag, sc, v1c, v2c);
+        s = dft_exch_weight * sx + sc;
+        v1 = dft_exch_weight * v1x + v1c;
+        v2 = dft_exch_weight * v2x + v2c;
+        return true;
+    }
+    default:
+    {
+        return false;
+    }
+    }
+}
+
+void eval_spin_exchange_channel(
+    const int id,
+    const double rho_s,
+    const double grho_s2,
+    const double hybrid_alpha,
+    double &sx_s,
+    double &v1x_s,
+    double &v2x_s)
+{
+    constexpr double channel_threshold = 1.0e-10;
+    const double abs_grho_s2 = std::abs(grho_s2);
+    const double grad_norm_s = std::sqrt(abs_grho_s2);
+    if (rho_s <= channel_threshold || grad_norm_s <= channel_threshold)
+    {
+        sx_s = 0.0;
+        v1x_s = 0.0;
+        v2x_s = 0.0;
+        return;
+    }
+
+    const double rho_scaled = 2.0 * rho_s;
+    const double grho_scaled = 4.0 * grho_s2;
+
+    switch (id)
+    {
+    case XC_GGA_X_B88:
+    {
+        XC_Functional::becke88_spin(rho_s, grho_s2, sx_s, v1x_s, v2x_s);
+        break;
+    }
+    case XC_GGA_X_PBE:
+    {
+        const int flag = 0;
+        XC_Functional::pbex(rho_scaled, grho_scaled, flag, sx_s, v1x_s, v2x_s);
+        break;
+    }
+    case XC_GGA_X_PBE_R:
+    {
+        const int flag = 1;
+        XC_Functional::pbex(rho_scaled, grho_scaled, flag, sx_s, v1x_s, v2x_s);
+        break;
+    }
+    case XC_GGA_X_PBE_SOL:
+    {
+        const int flag = 2;
+        XC_Functional::pbex(rho_scaled, grho_scaled, flag, sx_s, v1x_s, v2x_s);
+        break;
+    }
+    case XC_HYB_GGA_XC_PBEH:
+    {
+        const int flag = 0;
+        const double dft_exch_weight = 1.0 - hybrid_alpha;
+        XC_Functional::pbex(rho_scaled, grho_scaled, flag, sx_s, v1x_s, v2x_s);
+        sx_s *= dft_exch_weight;
+        v1x_s *= dft_exch_weight;
+        v2x_s *= dft_exch_weight;
+        break;
+    }
+    default:
+    {
+        sx_s = 0.0;
+        v1x_s = 0.0;
+        v2x_s = 0.0;
+        break;
+    }
+    }
+}
+
+} // namespace
 
 void XC_Functional::gcxc(
     const double &rho,
@@ -21,167 +226,43 @@ void XC_Functional::gcxc(
     double &v1xc,
     double &v2xc)
 {
-    //-----------------------------------------------------------------------
-    //     gradient corrections for exchange and correlation - Hartree a.u.
-    //     exchange  :  Becke88
-    //                  GGA (Generalized Gradient Approximation), PW91
-    //                  PBE
-    //                  revPBE
-    //     correlation: Perdew86
-    //                  GGA (PW91)
-    //                  Lee-Yang-Parr
-    //                  PBE
-    //
-    //     input:  rho, grho=|\nabla rho|^2
-    //     definition:  E_x = \int E_x(rho,grho) dr
-    //     output: sx = E_x(rho,grho)
-    //             v1x= D(E_x)/D(rho)
-    //             v2x= D(E_x)/D( D rho/D r_alpha ) / |\nabla rho|
-    //             sc, v1c, v2c as above for correlation
-    //
-    // use funct
-    // USE kinds
-    // implicit none
-    // real rho, grho, sx, sc, v1x, v2x, v1c, v2c;
-    const double small = 1.e-6;
-    const double smallg = 1.e-10;
-    double s = 0.0;
-    double v1 = 0.0;
-    double v2 = 0.0;
+    constexpr double rho_threshold = 1.0e-6;
+    constexpr double grho_threshold = 1.0e-10;
+
     sxc = 0.0;
     v1xc = 0.0;
     v2xc = 0.0;
 
-    if (rho <= small || grho < smallg)
+    if (rho <= rho_threshold || grho < grho_threshold)
     {
         return;
     }
 
-    for (int id : func_id)
+    const double alpha = XC_Functional::hybrid_alpha;
+    for (const int id : func_id)
     {
-        switch (id)
+        double s = 0.0;
+        double v1 = 0.0;
+        double v2 = 0.0;
+
+        const bool handled_exch = try_eval_unpolarized_exchange(id, rho, grho, s, v1, v2);
+        if (!handled_exch)
         {
-        case XC_GGA_X_B88:
-        {
-            // B88
-            XC_Functional::becke88(rho, grho, s, v1, v2);
-            break;
+            const bool handled_corr = try_eval_unpolarized_corr_or_hybrid(id, rho, grho, alpha, s, v1, v2);
+            if (!handled_corr)
+            {
+                const std::string err_msg
+                    = "functional unfinished in " + std::string(__FILE__) + " line " + std::to_string(__LINE__);
+                throw std::domain_error(err_msg);
+            }
         }
-        case XC_GGA_X_PW91:
-        {
-            // PW91_X
-            XC_Functional::ggax(rho, grho, s, v1, v2);
-            break;
-        }
-        case XC_GGA_X_PBE:
-        {
-            // PBX
-            XC_Functional::pbex(rho, grho, 0, s, v1, v2);
-            break;
-        }
-        case XC_GGA_X_PBE_R:
-        {
-            // revised PBX
-            XC_Functional::pbex(rho, grho, 1, s, v1, v2);
-            break;
-        }
-        case XC_GGA_X_HCTH_A:
-        {
-            // HCTH_X
-            XC_Functional::hcth(rho, grho, s, v1, v2);
-            break;
-        }
-        case XC_GGA_C_HCTH_A:
-        {
-            // HCTH_C
-            s = 0.0;
-            v1 = 0.0;
-            v2 = 0.0;
-            break;
-        }
-        case XC_GGA_X_OPTX:
-        {
-            // OPTX
-            XC_Functional::optx(rho, grho, s, v1, v2);
-            break;
-        }
-        case XC_GGA_X_PBE_SOL:
-        {
-            // PBXsol
-            XC_Functional::pbex(rho, grho, 2, s, v1, v2);
-            break;
-        }
-        case XC_GGA_X_WC:
-        {
-            // Wu-Cohen
-            XC_Functional::wcx(rho, grho, s, v1, v2);
-            break;
-        }
-        case XC_GGA_C_P86:
-        {
-            // P86
-            XC_Functional::perdew86(rho, grho, s, v1, v2);
-            break;
-        }
-        case XC_GGA_C_PW91:
-        {
-            // PW91_C
-            XC_Functional::ggac(rho, grho, s, v1, v2);
-            break;
-        }
-        case XC_GGA_C_PBE:
-        {
-            // PBC
-            XC_Functional::pbec(rho, grho, 0, s, v1, v2);
-            break;
-        }
-        case XC_GGA_C_PBE_SOL:
-        {
-            // PBCsol
-            XC_Functional::pbec(rho, grho, 1, s, v1, v2);
-            break;
-        }
-        case XC_GGA_C_LYP:
-        {
-            // BLYP
-            XC_Functional::glyp(rho, grho, s, v1, v2);
-            break;
-        }
-        case XC_HYB_GGA_XC_PBEH:
-        {
-            // PBE0
-            double sx = 0.0;
-            double v1x = 0.0;
-            double v2x = 0.0;
-            double sc = 0.0;
-            double v1c = 0.0;
-            double v2c = 0.0;
-            XC_Functional::pbex(rho, grho, 0, sx, v1x, v2x);
-            sx *= (1.0 - XC_Functional::hybrid_alpha);
-            v1x *= (1.0 - XC_Functional::hybrid_alpha);
-            v2x *= (1.0 - XC_Functional::hybrid_alpha);
-            XC_Functional::pbec(rho, grho, 0, sc, v1c, v2c);
-            s = sx + sc;
-            v1 = v1x + v1c;
-            v2 = v2x + v2c;
-            break;
-        }
-        default:
-        {
-            // SCAN_X,SCAN_C,HSE, and so on
-            throw std::domain_error(
-                "functional unfinished in " + std::string(__FILE__) + " line " + std::to_string(__LINE__));
-        }
-        }
+
         sxc += s;
         v1xc += v1;
         v2xc += v2;
     }
-
-    return;
 }
 
-//-----------------------------------------------------------------------
 void XC_Functional::gcx_spin(
     double rhoup,
     double rhodw,
@@ -193,149 +274,35 @@ void XC_Functional::gcx_spin(
     double &v2xup,
     double &v2xdw)
 {
-    //--------------------------------------------------------------------
-    //     gradient corrections for exchange - Hartree a.u.
-    //     Implemented:  Becke88, GGA (PW91), PBE, revPBE
-    //
-    // use funct
-    // USE kinds
-    // implicit none
+    constexpr double rho_threshold = 1.0e-10;
 
-    //     dummy arguments
+    sx = 0.0;
+    v1xup = 0.0;
+    v1xdw = 0.0;
+    v2xup = 0.0;
+    v2xdw = 0.0;
 
-    // real rhoup, rhodw, grhoup2, grhodw2, sx, v1xup, v1xdw,
-    //	v2xup, v2xdw;
-    // up and down charge
-    // up and down gradient of the charge
-    // exchange and correlation energies
-    // derivatives of exchange wr. rho
-    // derivatives of exchange wr. grho
+    const double rho_tot = rhoup + rhodw;
+    if (rho_tot <= rho_threshold || func_id.empty())
+    {
+        return;
+    }
 
-    // parameter :
-    double small = 1.e-10;
+    const int exch_id = func_id[0];
+    const double alpha = XC_Functional::hybrid_alpha;
     double sxup = 0.0;
     double sxdw = 0.0;
-    int iflag = 0;
+    eval_spin_exchange_channel(exch_id, rhoup, grhoup2, alpha, sxup, v1xup, v2xup);
+    eval_spin_exchange_channel(exch_id, rhodw, grhodw2, alpha, sxdw, v1xdw, v2xdw);
 
-    // exchange
-    double rho = rhoup + rhodw;
+    // Oliver-Perdew spin scaling E_x[rho_up, rho_dw] = 0.5 * (E_x[2*rho_up] + E_x[2*rho_dw])
+    // introduces a 0.5 factor on total energy density and a 2.0 chain-rule factor on d / d(|grad rho_s|^2).
+    // Note: XC_GGA_X_B88 historically passes through this shared post-scaling as well (covered by XCTest_BP_SPN).
+    sx = 0.5 * (sxup + sxdw);
+    v2xup *= 2.0;
+    v2xdw *= 2.0;
+}
 
-    sx = 0.00;
-    v1xup = 0.00;
-    v2xup = 0.00;
-    v1xdw = 0.00;
-    v2xdw = 0.00;
-    sxup = 0.00;
-    sxdw = 0.00;
-
-    if (rho <= small)
-    {
-        return;
-    }
-
-    if (func_id.empty())
-    {
-        return;
-    }
-    // not the correct way to do things, will change later
-    // should put exchange and correlation together
-    // like the others
-    // for(int id : func_id)
-    //{
-    int id = func_id[0];
-    switch (id)
-    {
-    case XC_GGA_X_B88:
-    {
-        // B88
-        if (rhoup > small && sqrt(fabs(grhoup2)) > small)
-        {
-            XC_Functional::becke88_spin(rhoup, grhoup2, sxup, v1xup, v2xup);
-        }
-        if (rhodw > small && sqrt(fabs(grhodw2)) > small)
-        {
-            XC_Functional::becke88_spin(rhodw, grhodw2, sxdw, v1xdw, v2xdw);
-        }
-        break;
-    }
-    case XC_GGA_X_PBE:
-    {
-        // PBX
-        if (rhoup > small && sqrt(fabs(grhoup2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhoup, 4.0 * grhoup2, 0, sxup, v1xup, v2xup);
-        }
-        if (rhodw > small && sqrt(fabs(grhodw2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhodw, 4.0 * grhodw2, 0, sxdw, v1xdw, v2xdw);
-        }
-        break;
-    }
-    case XC_GGA_X_PBE_R:
-    {
-        // revised PBX
-        if (rhoup > small && sqrt(fabs(grhoup2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhoup, 4.0 * grhoup2, 1, sxup, v1xup, v2xup);
-        }
-        if (rhodw > small && sqrt(fabs(grhodw2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhodw, 4.0 * grhodw2, 1, sxdw, v1xdw, v2xdw);
-        }
-        break;
-    }
-    case XC_HYB_GGA_XC_PBEH:
-    {
-        // PBE0
-        if (rhoup > small && sqrt(fabs(grhoup2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhoup, 4.0 * grhoup2, 0, sxup, v1xup, v2xup);
-            sxup *= (1.0 - XC_Functional::hybrid_alpha);
-            v1xup *= (1.0 - XC_Functional::hybrid_alpha);
-            v2xup *= (1.0 - XC_Functional::hybrid_alpha);
-        }
-        if (rhodw > small && sqrt(fabs(grhodw2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhodw, 4.0 * grhodw2, 0, sxdw, v1xdw, v2xdw);
-            sxdw *= (1.0 - XC_Functional::hybrid_alpha);
-            v1xdw *= (1.0 - XC_Functional::hybrid_alpha);
-            v2xdw *= (1.0 - XC_Functional::hybrid_alpha);
-        }
-        break;
-    }
-    case XC_GGA_X_PBE_SOL:
-    {
-        // PBXsol
-        if (rhoup > small && sqrt(fabs(grhoup2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhoup, 4.0 * grhoup2, 2, sxup, v1xup, v2xup);
-        }
-        if (rhodw > small && sqrt(fabs(grhodw2)) > small)
-        {
-            XC_Functional::pbex(2.0 * rhodw, 4.0 * grhodw2, 2, sxdw, v1xdw, v2xdw);
-        }
-        break;
-    }
-    default:
-    {
-        sxup = 0.0;
-        sxdw = 0.0;
-        v1xup = 0.0;
-        v2xup = 0.0;
-        v1xdw = 0.0;
-        v2xdw = 0.0;
-    }
-    }
-    sx = 0.50 * (sxup + sxdw);
-    v2xup = 2.0 * v2xup;
-    v2xdw = 2.0 * v2xdw;
-    //}
-
-    return;
-} // end subroutine gcx_spin
-
-//
-//-----------------------------------------------------------------------
 void XC_Functional::gcc_spin(
     double rho,
     double &zeta,
@@ -345,98 +312,69 @@ void XC_Functional::gcc_spin(
     double &v1cdw,
     double &v2c)
 {
-    //-------------------------------------------------------------------
-    //     gradient corrections for correlations - Hartree a.u.
-    //     Implemented:  Perdew86, GGA (PW91), PBE
+    constexpr double small_threshold = 1.0e-10;
+    constexpr double zeta_margin = 1.0e-6;
 
-    // use funct
-    // USE kinds
-    // implicit none
+    sc = 0.0;
+    v1cup = 0.0;
+    v1cdw = 0.0;
+    v2c = 0.0;
 
-    //     dummy arguments
-
-    // real(kind=DP) :: rho, zeta, grho, sc, v1cup, v1cdw, v2c
-    // the total charge
-    // the magnetization
-    // the gradient of the charge squared
-    // exchange and correlation energies
-    // derivatives of correlation wr. rho
-    // derivatives of correlation wr. grho
-
-    // parameter :
-    double small = 1.0e-10;
-    double epsr = 1.0e-6;
-    double x = 0.0;
-
-    sc = 0.00;
-    v1cup = 0.00;
-    v1cdw = 0.00;
-    v2c = 0.00;
-
-    if (std::abs(zeta) - 1.0 > small || rho <= small || sqrt(std::abs(grho)) <= small)
+    const double abs_zeta = std::abs(zeta);
+    const double abs_grho = std::abs(grho);
+    const double grad_norm = std::sqrt(abs_grho);
+    if (abs_zeta - 1.0 > small_threshold || rho <= small_threshold || grad_norm <= small_threshold)
     {
         return;
     }
-    else
-    {
-        // ... ( - 1.0 + epsr )  <  zeta  <  ( 1.0 - epsr )
-        // zeta = SIGN( MIN( ABS( zeta ), ( 1.D0 - epsr ) ) , zeta )
-        x = std::min(std::abs(zeta), (1.0 - epsr));
-        if (zeta > 0)
-        {
-            zeta = x;
-        }
-        else
-        {
-            zeta = -x;
-        }
-    } // endif
+
+    // Clamp |zeta| <= 1 - zeta_margin in place (callers reuse the clamped polarization).
+    const double max_abs_zeta = 1.0 - zeta_margin;
+    const double clamped_mag = std::min(abs_zeta, max_abs_zeta);
+    zeta = (zeta > 0.0) ? clamped_mag : -clamped_mag;
 
     if (func_id.empty())
     {
         return;
     }
-    if (!func_id.empty() && func_id[0] == XC_HYB_GGA_XC_PBEH)
+
+    if (func_id[0] == XC_HYB_GGA_XC_PBEH)
     {
-        XC_Functional::pbec_spin(rho, zeta, grho, 1, sc, v1cup, v1cdw, v2c);
+        const int pbe_flag = 1;
+        XC_Functional::pbec_spin(rho, zeta, grho, pbe_flag, sc, v1cup, v1cdw, v2c);
         return;
     }
 
-    // for(int id : func_id)
-    //{
-    //  gcc_spin handles the correlation half, which lives in func_id[1] for X+C pairs;
-    //  fall back to func_id[0] when only one functional is registered (correlation-only).
-    //  Example: PBE0
-    int id = (func_id.size() > 1) ? func_id[1] : func_id[0];
-    switch (id)
+    const int corr_id = (func_id.size() > 1) ? func_id[1] : func_id[0];
+    switch (corr_id)
     {
     case XC_GGA_C_P86:
     {
-        // P86
         XC_Functional::perdew86_spin(rho, zeta, grho, sc, v1cup, v1cdw, v2c);
         break;
     }
     case XC_GGA_C_PW91:
     {
-        // PW91_C
         ModuleBase::WARNING_QUIT(
-            "xc_wrapper_gcxc", "there seems to be something wrong with ggac_spin, better use libxc version instead");
+            "XC_Functional::gcc_spin",
+            "Spin-polarized built-in PW91 correlation is unsupported; please use LibXC instead.");
         break;
     }
     case XC_GGA_C_PBE:
     {
-        // PBC
-        XC_Functional::pbec_spin(rho, zeta, grho, 1, sc, v1cup, v1cdw, v2c);
+        const int pbe_flag = 1;
+        XC_Functional::pbec_spin(rho, zeta, grho, pbe_flag, sc, v1cup, v1cdw, v2c);
         break;
     }
     case XC_GGA_C_PBE_SOL:
     {
-        // PBCsol
-        XC_Functional::pbec_spin(rho, zeta, grho, 2, sc, v1cup, v1cdw, v2c);
+        const int pbesol_flag = 2;
+        XC_Functional::pbec_spin(rho, zeta, grho, pbesol_flag, sc, v1cup, v1cdw, v2c);
+        break;
+    }
+    default:
+    {
         break;
     }
     }
-
-    //}
-    return;
-} // end subroutine gcc_spin
+}

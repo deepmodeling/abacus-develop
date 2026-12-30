@@ -5,7 +5,7 @@
 #include "source_base/timer_wrapper.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
-#include "source_estate/module_charge/chg_dmr.h"
+#include "source_estate/mixing_driver.h"
 #include "source_estate/module_charge/chg_rhog_io.h"
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_estate/module_charge/chg_symm.h"
@@ -44,8 +44,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     ESolver_KS::iter_init(ucell, istep, iter);
 
     const int iter_limit = this->scf_iter_limit(istep);
-    const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
-    module_charge::chgmixing_ks_lcao(iter, iter_limit, this->p_chgmix, *this->dftu_, nnr, *this->inp_);
+    const u_ramping::State ramp = this->dftu_->uramping_state();
+    mixing_driver::prepare_mixing_lcao(iter, iter_limit, *this->p_chgmix, *this->dmat.dm, ramp, *this->inp_, std::cout);
 
     if (iter == 1)
     {
@@ -130,12 +130,6 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     {
         // Mark the real-space Hamiltonian for recalculation.
         this->p_hamilt->refresh();
-    }
-
-    // save density matrix DMR for mixing
-    if (this->inp_->mixing_restart > 0 && this->inp_->mixing_dmr && this->p_chgmix->mixing_restart_count > 0)
-    {
-        this->dmat.dm->save_dmr();
     }
 }
 
@@ -272,7 +266,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     const std::string &global_out_dir = system.global_out_dir;
     finish_dftu_lcao<TK>(
         conv_esolver, this->inp_->dft_plus_u, this->dftu_.get(), ucell, dm_vec, this->kv,
-        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, system.gamma_only_local);
+        this->p_chgmix->get_mixing_beta(), this->inp_->mixing_dftu, hamilt_lcao, this->inp_->nspin,
+        system.gamma_only_local);
 
     // mohan add 2025-11: push DFT+U energy from Plus_U_Base to ElecState.
     // Covers both dft_plus_u==1 (new method, energy accumulated by DFTU_onsite::contributeHR
@@ -396,28 +391,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         std::cout << " >> NOTICE: Gint grid-integration precision switched from fp32 to fp64" << std::endl;
     }
 
-    // Mix the density matrix after a mixing restart when mixing_dmr is enabled,
-    // except at convergence or the maximum iteration count.
-    if (iter != iter_limit && !conv_esolver)
-    {
-        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
-        {
-            // Extract the contiguous per-spin DMR buffers expected by the
-            // stateless mixing kernel.
-            const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
-            const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
-            std::vector<double *> dmr_out;
-            std::vector<const double *> dmr_in;
-            for (std::size_t is = 0; is < dmr_containers.size(); ++is)
-            {
-                dmr_out.push_back(dmr_containers[is]->get_wrapper());
-                dmr_in.push_back(dmr_save[is].data());
-            }
-            module_charge::mix_dmr(
-                dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
-                this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
-        }
-    }
+    mixing_driver::finish_mixing_lcao(
+        iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
     // control the output related to the finished iteration
     ModuleIO::ctrl_iter_lcao<TK, TR>(

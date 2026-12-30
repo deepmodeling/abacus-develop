@@ -1,0 +1,3 @@
+Restart HSE for H2O from a converged Gamma-point DM(k) in one SCF step.
+To regenerate dm_nao.txt and the exchange reference, omit init_chg and
+read_file_dir and set scf_nmax 100, scf_thr 1e-10 and out_dmk 1 17.

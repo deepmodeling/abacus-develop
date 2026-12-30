@@ -41,7 +41,15 @@ class PairExx
         const int nspin,
         hamilt::HContainer<double> &hr);
 
+    Exx_NAO<TK> &prepare_force_stress(
+        const module_dm::DensityMatrix<TK, double> &dm,
+        const UnitCell &ucell,
+        const K_Vectors &kv,
+        const Parallel_Orbitals &pv,
+        const int nspin);
+
   private:
+    Exx_NAO<TK> derivatives_;
     const Exx_NAO<TK> *geometry_source_ = nullptr;
     XCFunctionalParameters xc_parameters_;
 };

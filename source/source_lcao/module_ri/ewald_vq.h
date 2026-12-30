@@ -10,6 +10,8 @@
 #include "lri_cv.h"
 #include "gaussian_abfs.h"
 #include "source_base/element_basis_index.h"
+#include "source_base/tool_quit.h"
+#include "source_lcao/module_ri/ewald_tail_utils.h"
 #include "source_cell/klist.h"
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_lcao/module_ri/conv_coulomb_pot_k.h"
@@ -59,7 +61,8 @@ class Ewald_Vq
               std::shared_ptr<ORB_gaunt_table> MGT_in,
               const double &ccp_rmesh_times_in,
               const double &kmesh_times_in,
-              const int abfs_Lmax_in);
+              const int abfs_Lmax_in,
+              const Exx_Info_RI& info);
 
     void init_ions(const UnitCell& ucell, const TC& period_Vs_NAO, const ExxDistribution::Lists& partition);
 
@@ -95,6 +98,44 @@ class Ewald_Vq
     GradientWaves gradient_waves(const UnitCell& ucell, double chi, Gradients& residual);
     Gradients strain_column(const UnitCell& ucell, double chi, const Gaussian_Abfs::Strain& dchi,
                             size_t b, const Gradients& residual);
+
+    // The derivative of the bare blocks is only available inside the range of
+    // the bare products, so the adaptive modes cannot be used for derivatives.
+    void require_fixed_realspace_range_for_derivatives(const std::string& name) const
+    {
+        if (EwaldVqDetail::uses_adaptive_realspace_range(this->tail_mode_))
+        {
+            ModuleBase::WARNING_QUIT(
+                "Ewald_Vq::" + name,
+                "The modes enlarge and strict of the Ewald tail check support energy calculations "
+                "only; the check must run in the mode warn for force and stress.");
+        }
+    }
+
+  public:
+
+    /// Real-space difference V - V_gauss of the blocks (I, J, R) of list_A0 x list_A1.
+    /// With truncate_analytic_tail, blocks beyond the range of both the bare and
+    /// the Gaussian product are replaced by their analytic multipole limit.
+    inline std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> cal_realspace_difference(
+        const UnitCell& ucell,
+        const std::vector<TA>& list_A0,
+        const std::vector<TAC>& list_A1,
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
+        const bool truncate_analytic_tail);
+
+    /// Size of the bare-minus-Gaussian difference in the shells outside the
+    /// production range, reduced over all ranks.
+    inline EwaldVqDetail::TailStats cal_short_range_tail_stats(
+        const UnitCell& ucell,
+        const std::vector<EwaldVqDetail::TailKey>& local_keys,
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_bare,
+        const std::size_t local_production_blocks,
+        const double local_reference_norm);
+
+    const EwaldVqDetail::TailMode& tail_mode() const { return this->tail_mode_; }
+
+  private:
     double ccp_rmesh_times;
     int abfs_Lmax = 0;
     LRI_CV<Tdata> cv;
@@ -105,7 +146,13 @@ class Ewald_Vq
     MPI_Comm mpi_comm;
     ModuleBase::realArray gaunt;
     std::array<Tcell, Ndim> nmp;
-    const double ewald_lambda = 1.0;
+    double ewald_lambda = 1.0;
+    EwaldVqDetail::TailMode tail_mode_ = EwaldVqDetail::TailMode::Warn;
+    double bare_multipole_scale = 0.0;   ///< sum of the Fock alpha of the Coulomb settings
+    const Exx_Info_RI* p_info_ri = nullptr;
+    std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> abfs;
+    std::vector<double> abfs_rcut;
+    std::vector<double> g_abfs_rcut;
 
     std::vector<std::vector<std::vector<double>>> multipole;
     /// Second radial moment of the s auxiliary functions,
@@ -169,6 +216,31 @@ class Ewald_Vq
         const std::vector<TA>& list_A0,
         const std::vector<TAC>& list_A1,
         std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>& dVs_in);
+    /// Like cal_Vs_minus_gauss. With truncate_analytic_tail, blocks beyond
+    /// the range of both the bare and the Gaussian product are replaced by
+    /// their analytic multipole limit.
+    inline std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> cal_Vs_minus_gauss_with_tail(
+        const UnitCell& ucell,
+        const std::vector<TA>& list_A0,
+        const std::vector<TAC>& list_A1,
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
+        const bool truncate_analytic_tail);
+
+    template <typename Tresult>
+    std::map<TA, std::map<TAC, Tresult>> project_Vs_dVs_gauss(
+        const UnitCell& ucell,
+        const std::vector<TA>& list_A0,
+        const std::vector<TAC>& list_A1,
+        std::map<TA, std::map<TAC, Tresult>>& Vs_dVs_gauss_in);
+    inline std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> cal_analytic_multipole_Vs(
+        const UnitCell& ucell,
+        const std::vector<EwaldVqDetail::TailKey>& keys);
+    inline std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> set_Vs_minus_gauss_common_candidates(
+        const UnitCell& ucell,
+        const std::vector<TA>& list_A0,
+        const std::vector<TAC>& list_A1,
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
+        std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_gauss_in);
     template <typename Tresult>
     std::map<TA, std::map<TAC, Tresult>> set_Vs_dVs_minus_gauss(const UnitCell& ucell,
                                                                 const std::vector<TA>& list_A0,

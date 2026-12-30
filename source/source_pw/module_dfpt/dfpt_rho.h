@@ -24,25 +24,6 @@ namespace ModuleDFPT
 
 class DFPT_KQ_Basis;
 
-/// First-order XC potential induced by a complex density response.
-/// The solver supplies either an analytic kernel or a finite-difference adapter.
-class XC_First_Order
-{
-  public:
-    virtual ~XC_First_Order() = default;
-
-    /// Set q in Cartesian reciprocal coordinates before computing the
-    /// response. Analytic GGA derivatives use i(G + q) on the Bloch field.
-    virtual void set_context(const ModuleBase::Vector3<double> &q_cart) const { (void)q_cart; }
-
-    /// Compute delta V_xc on the shared real-space grid. The response
-    /// basis selects the Fourier components used for response gradients.
-    /// The output is overwritten and must not alias the input.
-    virtual void compute_dvxc(
-        const ModulePW::PW_Basis &response_basis, const std::vector<std::complex<double>> &drho_r,
-        std::vector<std::complex<double>> &dvxc_r) const = 0;
-};
-
 /**
  * @brief First-order density response (C3).
  *
@@ -94,7 +75,11 @@ class DFPT_Rho
     DFPT_Rho();
     ~DFPT_Rho();
 
+    static const double basis_only; ///< The density basis already bounds the core sphere.
     void init(const Config &cfg);
+    /// On a complete response grid, retain the ground-state core cutoff in units of (2 pi / lat0)^2.
+    void init(const Config &cfg, double core_ggecut);
+    bool outside_core(double g2) const { return g2 > core_ggecut_; }
 
     void compute_drho(
         const psi::Psi<std::complex<double>> &psi,
@@ -105,7 +90,7 @@ class DFPT_Rho
     /// q-shifted first-order core-density amplitude for an nlcc
     /// pseudopotential atom displaced along (iat, dir), in G space:
     ///   d rho_core/d tau_dir (G+q) = -i tpiba (G+q)_dir
-    ///       * rho_core~(|G+q|) * exp(i (G+q) tau_iat)
+    ///       * rho_core~(|G+q|) * exp(-i (G+q) tau_iat)
     /// where rho_core~ is the radial spherical-Bessel FT of the core
     /// charge (the same non_linear_core_correction used by the ground
     /// state). Non-nlcc atoms / types give zero. The result enters the
@@ -183,6 +168,7 @@ class DFPT_Rho
     int nspin_ = 1;
     int nrxx_ = 0;
     ModulePW::PW_Basis *pw_rho_ = nullptr;
+    double core_ggecut_ = basis_only;
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;
     ///< reciprocal lattice matrix in 1/lat0 (UnitCell::G convention)
     ModuleBase::Matrix3 recip_matrix_;

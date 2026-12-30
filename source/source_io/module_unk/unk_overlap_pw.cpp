@@ -42,7 +42,7 @@ std::complex<double> unkOverlap_pw::unkdotp_G(const ModulePW::PW_Basis_K* wfcpw,
     }
 
 #ifdef __MPI
-    // note: the mpi uses MPI_COMMON_WORLD,so you must make the GlobalV::KPAR = 1.
+    // note: the mpi uses MPI_COMMON_WORLD, so this requires a single k-point pool (kpar = 1).
     double in_date_real = result.real();
     double in_date_imag = result.imag();
     double out_date_real = 0.0;
@@ -100,7 +100,7 @@ std::complex<double> unkOverlap_pw::unkdotp_G0(const ModulePW::PW_Basis* rhopw,
     }
 
 #ifdef __MPI
-    // note: the mpi uses MPI_COMMON_WORLD,so you must make the GlobalV::KPAR = 1.
+    // note: the mpi uses MPI_COMMON_WORLD, so this requires a single k-point pool (kpar = 1).
     double in_date_real = result.real();
     double in_date_imag = result.imag();
     double out_date_real = 0.0;
@@ -152,7 +152,7 @@ std::complex<double> unkOverlap_pw::unkdotp_soc_G(const ModulePW::PW_Basis_K* wf
     }
 
 #ifdef __MPI
-    // note: the mpi uses MPI_COMMON_WORLD,so you must make the GlobalV::KPAR = 1.
+    // note: the mpi uses MPI_COMMON_WORLD, so this requires a single k-point pool (kpar = 1).
     double in_date_real = result.real();
     double in_date_imag = result.imag();
     double out_date_real = 0.0;
@@ -225,7 +225,7 @@ std::complex<double> unkOverlap_pw::unkdotp_soc_G0(const ModulePW::PW_Basis* rho
     }
 
 #ifdef __MPI
-    // note: the mpi uses MPI_COMMON_WORLD,so you must make the GlobalV::KPAR = 1.
+    // note: the mpi uses MPI_COMMON_WORLD, so this requires a single k-point pool (kpar = 1).
     double in_date_real = result.real();
     double in_date_imag = result.imag();
     double out_date_real = 0.0;

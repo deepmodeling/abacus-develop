@@ -1,4 +1,5 @@
 #include "esolver_ks_pw.h"
+#include "source_estate/mixing_driver.h"
 #include "source_io/module_output/output_log.h"
 #include "source_pw/module_pwdft/force_result.h"
 #include "source_pw/module_pwdft/pw_hybrid_nscf.h"
@@ -21,7 +22,6 @@
 #include "source_base/kernels/dsp/dsp_connector.h"
 #endif
 
-#include "source_estate/module_charge/chg_routine.h"  // use charge mixing, mohan add 20251006
 #include "source_hamilt/module_xc/general_exx_info.h" // for General_Exx_Info type used via general_exx_info_
 #include "source_io/module_ctrl/ctrl_output_pw.h"     // mohan add 20250927
 #include "source_lcao/module_deltaspin/spin_constrain.h"
@@ -198,7 +198,10 @@ void ESolver_KS_PW<T, Device>::iter_init(UnitCell &ucell, const int istep, const
     }
 
     const int iter_limit = this->scf_iter_limit(istep);
-    module_charge::chgmixing_ks_pw(iter, iter_limit, this->p_chgmix, *this->dftu_, mag_converged, *this->inp_);
+    const occupation_mixing::State occupation = this->dftu_->occupation_mixing_state();
+    const u_ramping::State ramp = this->dftu_->uramping_state();
+    mixing_driver::prepare_mixing_pw(
+        iter, istep, iter_limit, ucell, *this->p_chgmix, occupation, ramp, mag_converged, *this->inp_, std::cout);
 
     // mohan move harris functional here, 2012-06-05
     // use 'rho(in)' and 'v_h and v_xc'(in)
