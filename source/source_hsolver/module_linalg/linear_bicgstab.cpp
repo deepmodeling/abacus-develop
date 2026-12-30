@@ -209,7 +209,8 @@ LinearSolveResult LinearBiCGSTAB<T, Device>::solve(
         alpha_.assign(nband, T(1));
         omega_.assign(nband, T(1));
         work_.copy(ld, dim, nband, x, work_.data(solution_slot));
-        if (initial_residual && result.restarts == 0)
+        const bool use_initial = initial_residual && result.restarts == 0;
+        if (use_initial)
         {
             work_.copy(ld, dim, nband, initial_residual, work_.data(residual_slot));
         }
@@ -243,7 +244,7 @@ LinearSolveResult LinearBiCGSTAB<T, Device>::solve(
         }
         work_.verify(op, ld, dim, nband, x, b, original_threshold, work_.data(residual_slot), &result);
         if (result.status != LinearSolveStatus::residual_mismatch || result.iterations >= max_iterations ||
-            result.iterations == cycle_start || !std::isfinite(result.max_residual))
+            (result.iterations == cycle_start && !use_initial) || !std::isfinite(result.max_residual))
         {
             return result;
         }
