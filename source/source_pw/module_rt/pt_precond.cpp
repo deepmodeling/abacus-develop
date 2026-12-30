@@ -13,6 +13,8 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
+#include <string>
 
 namespace hsolver
 {
@@ -73,7 +75,8 @@ void cholesky(int n, Wide *a)
     ct::lapackConnector::potrf('U', n, a, n, info);
     if (info != 0)
     {
-        ModuleBase::WARNING_QUIT("PT-CN", "Cholesky factorization of the recycled Gram matrix failed.");
+        throw std::runtime_error(
+            "PT-CN: Cholesky factorization of the recycled Gram matrix failed with info = " + std::to_string(info));
     }
 }
 
@@ -88,14 +91,16 @@ void schur(int n, Wide *t, Wide *q)
     ct::lapackConnector::gees(n, t, values, q, &query, -1, rw, &info);
     if (info != 0)
     {
-        ModuleBase::WARNING_QUIT("PT-CN", "Schur workspace query failed.");
+        throw std::runtime_error("PT-CN: Schur workspace query failed with info = " + std::to_string(info));
     }
     const int size = static_cast<int>(query.real());
     ct::Tensor work(ct::DataType::DT_COMPLEX_DOUBLE, {size});
     ct::lapackConnector::gees(n, t, values, q, work.data<Wide>(), size, rw, &info);
     if (info != 0)
     {
-        ModuleBase::WARNING_QUIT("PT-CN", "Schur decomposition of the shifted least-squares system failed.");
+        throw std::runtime_error(
+            "PT-CN: Schur decomposition of the shifted least-squares system failed with info = " +
+            std::to_string(info));
     }
 }
 
