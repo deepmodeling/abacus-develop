@@ -14,7 +14,8 @@ namespace LR
 
 #ifdef __MPI
 /// @brief calculate the 2d-block transition density matrix in AO basis using p?gemm
-/// \f[ \tilde{\rho}_{\mu_j\mu_b}=\sum_{jb}c_{j,\mu_j}X_{jb}c^*_{b,\mu_b} \f]
+/// For the default VO block and unit prefactor,
+/// \f[ P^X = C_v X C_o^\dagger,\qquad P^X_{\mu\nu}=\sum_{bj} C_{\mu b} X_{bj} C_{\nu j}^* \f]
     template<typename T>
     std::vector<container::Tensor> cal_dm_trans_pblas(
         const T* const X_istate,

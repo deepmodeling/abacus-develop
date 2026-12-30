@@ -6,7 +6,7 @@
 
 #include "source_cell/klist.h"
 #include "source_base/global_variable.h"
-#include "source_base/parallel_reduce.h"
+#include "source_base/parallel_common.h"
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_hamilt/module_hcontainer/output_hcontainer.h"
@@ -56,57 +56,76 @@ bool is_gamma_centered_kmesh(const K_Vectors& kv)
     return !kv.kvec_d.empty() && kmesh_shift(kv).norm2() == 0.0;
 }
 
-bool dmr_matches_kmesh(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin)
+std::string dmr_restart_error(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin)
 {
     std::ifstream input(filename);
+    if (!input)
+    {
+        return "Cannot open DM(R) file.";
+    }
+    const char invalid[] = "Missing or invalid DM(R) metadata. Regenerate with out_dmr 1.";
     std::string line;
     if (!std::getline(input, line) || !std::getline(input, line))
     {
-        return false;
+        return invalid;
     }
     const std::size_t pos = line.find(kmesh_tag);
     if (pos == std::string::npos)
     {
-        return false;
+        return invalid;
     }
     std::istringstream data(line.substr(pos + sizeof(kmesh_tag) - 1));
     std::array<int, 3> source;
     ModuleBase::Vector3<double> shift;
     int source_nspin = 0;
-    if (!(data >> source[0] >> source[1] >> source[2] >> shift.x >> shift.y >> shift.z >> source_nspin)
-        || source != period || source_nspin != nspin || shift.x != 0.0 || shift.y != 0.0 || shift.z != 0.0)
-    {
-        return false;
-    }
-    data >> std::ws;
-    if (!data.eof())
-    {
-        return false;
-    }
     int channels = 0;
     int index = 0;
-    if (!(input >> channels))
+    if (!(data >> source[0] >> source[1] >> source[2] >> shift.x >> shift.y >> shift.z >> source_nspin))
     {
-        return false;
+        return invalid;
+    }
+    data >> std::ws;
+    if (!data.eof() || !(input >> channels))
+    {
+        return invalid;
     }
     std::getline(input, line);
-    return (input >> index) && index == spin + 1 && channels == nspin;
+    if (!(input >> index))
+    {
+        return invalid;
+    }
+
+    if (source != period || shift.x != 0.0 || shift.y != 0.0 || shift.z != 0.0)
+    {
+        std::ostringstream msg;
+        msg << "Incompatible k mesh. Expected " << period[0] << ' ' << period[1] << ' ' << period[2]
+            << " with shift (0, 0, 0), found " << source[0] << ' ' << source[1] << ' ' << source[2]
+            << " with shift (" << shift.x << ", " << shift.y << ", " << shift.z << ").";
+        return msg.str();
+    }
+    if (source_nspin != nspin || channels != nspin || index != spin + 1)
+    {
+        std::ostringstream msg;
+        msg << "Incompatible spin data. Expected nspin = " << nspin << ", channel " << spin + 1 << " of " << nspin
+            << ", found nspin = " << source_nspin << ", channel " << index << " of " << channels << '.';
+        return msg.str();
+    }
+    return {};
 }
 
 void check_dmr_restart(const std::string& filename, const std::array<int, 3>& period,
                        int nspin, int spin, int rank, std::ostream& log)
 {
-    int compatible = 1;
+    std::string error;
     if (rank == 0)
     {
         log << " Read density matrix for EXX from " << filename << std::endl;
-        compatible = dmr_matches_kmesh(filename, period, nspin, spin);
+        error = dmr_restart_error(filename, period, nspin, spin);
     }
-    Parallel_Reduce::reduce_min(compatible);
-    if (!compatible)
+    Parallel_Common::bcast_string(error);
+    if (!error.empty())
     {
-        const std::string message = "Missing or incompatible EXX restart header in " + filename
-            + ". Regenerate with out_dmr 1 using the same Gamma-centered mesh and spin setup.";
+        const std::string message = filename + ": " + error;
         ModuleBase::WARNING_QUIT("ModuleIO::check_dmr_restart", message);
     }
 }

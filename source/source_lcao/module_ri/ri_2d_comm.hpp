@@ -369,7 +369,7 @@ auto RI_2D_Comm::dm_container_to_Ds(
     ModuleBase::timer::start("RI_2D_Comm", "dm_container_to_Ds");
 
     const int nspin = static_cast<int>(dm_container.size());
-    // A scalar DM(R) contains both spins. LibRI expects the density per spin.
+    // Callers must exclude nspin=4. A single container here holds both spins, so LibRI takes half.
     const double spin_weight = nspin == 1 ? 0.5 : 1.0;
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds(nspin);
     for (int ic = 0; ic < nspin; ++ic)

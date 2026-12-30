@@ -68,8 +68,8 @@ inline void write_dmr_csr(std::string& fname,
 /// Test the actual sampling points, including the half-step of even MP meshes.
 bool is_gamma_centered_kmesh(const K_Vectors& kv);
 
-/// Check the first CSR frame against a Gamma-centered EXX mesh.
-bool dmr_matches_kmesh(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin);
+/// Return an empty string if the first CSR frame matches the EXX mesh and spin channel.
+std::string dmr_restart_error(const std::string& filename, const std::array<int, 3>& period, int nspin, int spin);
 
 /// Check the spin file on rank zero and propagate the result to all ranks.
 void check_dmr_restart(const std::string& filename, const std::array<int, 3>& period,
