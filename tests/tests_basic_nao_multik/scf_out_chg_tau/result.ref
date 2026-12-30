@@ -1,7 +1,7 @@
-etotref -196.4521135916975000
-etotperatomref -98.2260567958
+etotref -196.4521136019097298
+etotperatomref -98.2260568010
 totalforceref 0.000000
-totalstressref 1426.535286
+totalstressref 1426.531830
 chg.cube_pass 0
 tau.cube_pass 0
-totaltimeref 0.76
+totaltimeref 0.37

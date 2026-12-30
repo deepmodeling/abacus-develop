@@ -1,10 +1,11 @@
 #include "../potentials/xc_kernel.h"
 #include "../utils/lr_util.h"
+#include "source_base/parallel_cell.h"
 #include "source_hamilt/module_xc/libxc_abacus.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_output/cube_io.h"
+#include <cmath>
 #include <gtest/gtest.h>
-#include "source_base/parallel_cell.h"
 #include <limits>
 
 // Keep the actual LibXC evaluation and coefficient construction. Geometry ownership,
@@ -115,12 +116,21 @@ namespace XC_Functional_Libxc
 std::vector<double> cal_sgn(
     const double,
     const double,
-    const xc_func_type &,
+    const xc_func_type &func,
     const int nspin,
     const std::size_t nrxx,
     const std::vector<double> &,
-    const std::vector<double> &)
+    const std::vector<double> &sigma)
 {
+    // Libxc may sanitize NaN sigma. Inject non-finite HSE coefficients instead.
+    if (func.info->number == XC_HYB_GGA_XC_HSE06 && !sigma.empty() && std::isnan(sigma[0]))
+    {
+        EXPECT_NE(func.mix_coef, nullptr);
+        if (func.mix_coef != nullptr)
+        {
+            func.mix_coef[0] = std::numeric_limits<double>::quiet_NaN();
+        }
+    }
     return std::vector<double>(nrxx * nspin, 1.0);
 }
 } // namespace XC_Functional_Libxc
@@ -292,6 +302,7 @@ TEST_F(KernelXCTest, HseGroundResponseRetryFailsCollectivelyIfStillNonfinite)
     basis.npw = basis.nrxx;
     basis.nmaxgr = basis.nrxx;
     charge.nrxx = basis.nrxx;
+    // Trigger coefficient injection in the cal_sgn mock on the owning rank only.
     cell.tpiba = std::numeric_limits<double>::quiet_NaN();
     const std::vector<std::string> initialization = {"default"};
     EXPECT_THROW(LR::build_gs_xc_kernel(

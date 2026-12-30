@@ -66,12 +66,12 @@ case "$with_libxc" in
       cmake \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=${pkg_install_dir} \
-        -DBUILD_SHARED_LIBS=ON \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
-        -DENABLE_FORTRAN=ON \
-        -DENABLE_PYTHON=OFF \
-        -DBUILD_TESTING=OFF .. \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DBUILD_TESTING=OFF \
+        -DDISABLE_KXC=OFF \
+        -DMAXORDER=3 .. \
         > configure.log 2>&1 || tail -n ${LOG_LINES} configure.log
       make -j $(get_nprocs) > make.log 2>&1 || tail -n ${LOG_LINES} make.log
       make install > install.log 2>&1 || tail -n ${LOG_LINES} install.log
@@ -87,7 +87,6 @@ case "$with_libxc" in
       echo "--pack-run mode specified, skip system check"
       exit 0
     fi
-    check_lib -lxcf03 "libxc"
     check_lib -lxc "libxc"
     add_include_from_paths LIBXC_CFLAGS "xc.h" $INCLUDE_PATHS
     add_lib_from_paths LIBXC_LDFLAGS "libxc.*" $LIB_PATHS
@@ -104,7 +103,7 @@ case "$with_libxc" in
     ;;
 esac
 if [ "$with_libxc" != "__DONTUSE__" ]; then
-  LIBXC_LIBS="-lxcf03 -lxc"
+  LIBXC_LIBS="-lxc"
   if [ "$with_libxc" != "__SYSTEM__" ]; then
     cat << EOF > "${BUILDDIR}/setup_libxc"
 prepend_path LD_LIBRARY_PATH "${pkg_install_dir}/lib"

@@ -203,7 +203,7 @@ Mix online and offline packages as needed - the toolchain automatically detects 
 | ScaLAPACK | 2.2.3 / 2.2.1 | Parallel linear algebra | BSD-3-Clause | Install |
 | **Scientific Libraries** |||||
 | FFTW | 3.3.11 / 3.3.10 | Fast Fourier Transform | GPL-2.0-or-later | Install |
-| LibXC | 7.0.0 / 6.2.2 | Exchange-correlation | MPL-2.0 | Install |
+| LibXC | 7.2.2 / 7.0.0 | Exchange-correlation | MPL-2.0 | Install |
 | ELPA | 2026.02.001 / 2024.05.001 | Eigenvalue solver | LGPL-3.0-only | Install |
 | **Advanced Features** |||||
 | Cereal | pinned commit | C++ Serialization | BSD | Install |
@@ -254,6 +254,27 @@ LIBTORCH_VERSION="main"     # main=2.1.2, alt=1.12.1 (use alt for older GLIBC)
 ```
 
 and other `toolchain_*.sh` scripts share the same version selection.
+
+> [!NOTE]
+>
+> **LibXC KXC and HSE excited-state forces**
+>
+> The default LibXC `main` version is 7.2.2; `alt` selects 7.0.0. The installer enables third
+> derivatives (KXC) with `-DMAXORDER=3` for LibXC 7.1 and newer, or
+> `-DDISABLE_KXC=OFF -DDISABLE_LXC=ON` for older versions, which is required for LR-TDDFT
+> analytical forces. Using an externally linked library may not provide this feature.
+>
+> Starting with LibXC 7.1.0, the standard omega-PBEH (WPBEH) functional and its HSE03/HSE06
+> combinations provide derivatives only through second order (FXC) , and enabling KXC at build
+> time does not restore KXC for those functionals. Upstream restricted their derivative order
+> because of insufficient smoothness at piecewise junctions and numerical stability issues; see the
+> [upstream change](https://gitlab.com/libxc/libxc/-/commit/df265b822368651dce578707bd5753d015480feb).
+> This makes HSE LR-TDDFT analytical excited-state forces unavailable. Users requiring the existing
+> HSE LR-TDDFT force path can select the older version when installing dependencies:
+>
+> ```bash
+> ./toolchain_gnu.sh --package-version libxc:alt
+> ```
 
 #### Global Version Strategy
 
@@ -487,35 +508,7 @@ export DOWNLOAD_CERT_POLICY=skip
 ./toolchain_gnu.sh
 ```
 
-**Smart Mode Behavior**: The default `smart` mode first attempts downloads with
-certificate verification. Only a certificate verification failure (Wget exit 5)
-triggers a warning and a retry without certificate verification. Network and HTTP
-errors do not disable verification. Use `strict` to require verified TLS for all
-attempts; `skip` retains the explicit legacy opt-out.
-
-Downloads retain Wget's error output and report its final exit code. Each Wget
-request asks caches to revalidate responses (`Cache-Control: no-cache`), avoiding
-stale redirects to expired signed release-asset URLs when caches honor that
-directive. GitHub release entry points also receive a fresh `abacus_download`
-query parameter, because some intermediaries still return expired redirects
-despite revalidation headers. Existing query parameters are preserved; the
-signed redirect URL itself is not modified. Package sources, versions and
-checksums are unchanged, as is the local archive/checksum cache. Each Wget
-invocation allows up to three attempts, including retries for connection refusal,
-host lookup errors, and HTTP 429/500/502/503/504 responses. Retry delays use Wget's
-linear backoff capped at two seconds. DNS, connection and idle-read timeouts are
-30 seconds each, not a total download deadline. Other HTTP failures such as 404
-are not retried. The certificate fallback, when applicable, starts a separate
-invocation with the same limits.
-
-Exhausted downloads remove partial files and return failure, including in
-`--pack-run` mode. Successful downloads still require the configured checksum;
-checksum mismatches remove the file and fail without retrying. These retries
-can tolerate short interruptions but do not guarantee recovery from an outage.
-
-The download regression tests use local HTTP/HTTPS servers and real Wget:
-`python3 toolchain/tests/test_download.py` (requires Python 3, Bash, GNU Wget
-1.19.1 or newer, OpenSSL and SHA256 tooling).
+**Smart Mode Behavior**: The default `smart` mode first attempts secure downloads with certificate verification. If this fails (e.g., due to corporate firewalls or outdated certificates), it automatically falls back to skipping certificate verification while providing clear user feedback.
 
 #### Parallel Compilation Control
 

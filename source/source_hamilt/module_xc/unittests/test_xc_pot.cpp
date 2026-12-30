@@ -4,8 +4,8 @@
 #include "../xc_functional.h"
 #include "source_base/matrix.h"
 #include "source_cell/cal_ux.h"
-#include "xc3_mock.h"
-#include "xctest.h"
+#include "../test/xc3_mock.h"
+#include "../test/xctest.h"
 #include "gtest/gtest.h"
 
 #include <cstdlib>
@@ -289,13 +289,9 @@ class XCTest_VXC_meta : public XCTest
         }
 
         chr.kin_r = new double *[2];
-        chr.kin_r[0] = new double[5];
+        // With the mock FFT, tau_W = 3 rho / 8 and Libxc receives kin_r / 2.
+        chr.kin_r[0] = new double[5]{0, 1, 2, 3, 4};
         chr.kin_r[1] = new double[5];
-        chr.kin_r[0][0] = 0;
-        chr.kin_r[0][1] = 0.02403590412;
-        chr.kin_r[0][2] = 0.01672229351;
-        chr.kin_r[0][3] = 0.01340429824;
-        chr.kin_r[0][4] = 0.01141731056;
         chr.kin_r[1][0] = 0.5;
         chr.kin_r[1][1] = 0.52403590412;
         chr.kin_r[1][2] = 0.51672229351;
@@ -348,41 +344,41 @@ class XCTest_VXC_meta : public XCTest
 TEST_F(XCTest_VXC_meta, set_xc_type)
 {
 
-    EXPECT_NEAR(et1, -25.13065363, 1.0e-8);
-    EXPECT_NEAR(vt1, -33.13880774, 1.0e-8);
+    EXPECT_NEAR(et1, -25.08830911, 1.0e-8);
+    EXPECT_NEAR(vt1, -33.03784138, 1.0e-8);
     EXPECT_NEAR(v1(0, 0), 0, 1.0e-8);
-    EXPECT_NEAR(v1(0, 1), -2.336719556, 1.0e-8);
-    EXPECT_NEAR(v1(0, 2), -2.942649664, 1.0e-8);
-    EXPECT_NEAR(v1(0, 3), -3.36679035, 1.0e-8);
-    EXPECT_NEAR(v1(0, 4), -3.704104452, 1.0e-8);
+    EXPECT_NEAR(v1(0, 1), -2.323669296, 1.0e-8);
+    EXPECT_NEAR(v1(0, 2), -2.931690647, 1.0e-8);
+    EXPECT_NEAR(v1(0, 3), -3.356942121, 1.0e-8);
+    EXPECT_NEAR(v1(0, 4), -3.694991108, 1.0e-8);
     EXPECT_NEAR(vtau1(0, 0), 0, 1.0e-8);
-    EXPECT_NEAR(vtau1(0, 1), 0.0187099814, 1.0e-8);
-    EXPECT_NEAR(vtau1(0, 2), 0.01578002561, 1.0e-8);
-    EXPECT_NEAR(vtau1(0, 3), 0.01423896928, 1.0e-8);
-    EXPECT_NEAR(vtau1(0, 4), 0.01321861589, 1.0e-8);
+    EXPECT_NEAR(vtau1(0, 1), 0.02030619312, 1.0e-8);
+    EXPECT_NEAR(vtau1(0, 2), 0.01666350329, 1.0e-8);
+    EXPECT_NEAR(vtau1(0, 3), 0.01485859873, 1.0e-8);
+    EXPECT_NEAR(vtau1(0, 4), 0.01369878423, 1.0e-8);
 
-    EXPECT_NEAR(et2, -32.72218711, 1.0e-8);
-    EXPECT_NEAR(vt2, -43.31358017, 1.0e-8);
+    EXPECT_NEAR(et2, -32.68354383, 1.0e-8);
+    EXPECT_NEAR(vt2, -43.22612138, 1.0e-8);
     EXPECT_NEAR(v2(0, 0), 0, 1.0e-8);
-    EXPECT_NEAR(v2(0, 1), -2.901190807, 1.0e-8);
-    EXPECT_NEAR(v2(0, 2), -3.662642983, 1.0e-8);
-    EXPECT_NEAR(v2(0, 3), -4.196098173, 1.0e-8);
-    EXPECT_NEAR(v2(0, 4), -4.620454375, 1.0e-8);
+    EXPECT_NEAR(v2(0, 1), -2.889702722, 1.0e-8);
+    EXPECT_NEAR(v2(0, 2), -3.652890799, 1.0e-8);
+    EXPECT_NEAR(v2(0, 3), -4.187371292, 1.0e-8);
+    EXPECT_NEAR(v2(0, 4), -4.612420202, 1.0e-8);
     EXPECT_NEAR(v2(1, 0), 0, 1.0e-8);
-    EXPECT_NEAR(v2(1, 1), -1.285513329, 1.0e-8);
-    EXPECT_NEAR(v2(1, 2), -1.795172177, 1.0e-8);
-    EXPECT_NEAR(v2(1, 3), -2.064035864, 1.0e-8);
-    EXPECT_NEAR(v2(1, 4), -2.275487119, 1.0e-8);
+    EXPECT_NEAR(v2(1, 1), -1.287747358, 1.0e-8);
+    EXPECT_NEAR(v2(1, 2), -1.79721568, 1.0e-8);
+    EXPECT_NEAR(v2(1, 3), -2.06586874, 1.0e-8);
+    EXPECT_NEAR(v2(1, 4), -2.277159713, 1.0e-8);
     EXPECT_NEAR(vtau2(0, 0), 0, 1.0e-8);
-    EXPECT_NEAR(vtau2(0, 1), 0.01677946177, 1.0e-8);
-    EXPECT_NEAR(vtau2(0, 2), 0.01410816304, 1.0e-8);
-    EXPECT_NEAR(vtau2(0, 3), 0.01263339482, 1.0e-8);
-    EXPECT_NEAR(vtau2(0, 4), 0.01165715023, 1.0e-8);
+    EXPECT_NEAR(vtau2(0, 1), 0.01782754643, 1.0e-8);
+    EXPECT_NEAR(vtau2(0, 2), 0.01468020576, 1.0e-8);
+    EXPECT_NEAR(vtau2(0, 3), 0.01303171053, 1.0e-8);
+    EXPECT_NEAR(vtau2(0, 4), 0.01196434411, 1.0e-8);
     EXPECT_NEAR(vtau2(1, 0), 0, 1.0e-8);
-    EXPECT_NEAR(vtau2(1, 1), 0.01591158497, 1.0e-8);
-    EXPECT_NEAR(vtau2(1, 2), 0.07990709956, 1.0e-8);
-    EXPECT_NEAR(vtau2(1, 3), 0.04145463825, 1.0e-8);
-    EXPECT_NEAR(vtau2(1, 4), 0.0311787189, 1.0e-8);
+    EXPECT_NEAR(vtau2(1, 1), 0.01689162392, 1.0e-8);
+    EXPECT_NEAR(vtau2(1, 2), 0.08046129905, 1.0e-8);
+    EXPECT_NEAR(vtau2(1, 3), 0.0418444766, 1.0e-8);
+    EXPECT_NEAR(vtau2(1, 4), 0.03148082976, 1.0e-8);
 }
 
 /************************************************
