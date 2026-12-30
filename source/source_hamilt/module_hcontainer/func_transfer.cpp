@@ -2,6 +2,8 @@
 #include "./transfer.h"
 
 #ifdef __MPI
+#include <cstddef>
+#include <memory>
 #include <mpi.h>
 
 // #include <chrono>
@@ -217,331 +219,140 @@ void transferParallels2Serial(const hamilt::HContainer<TR> &hR_p, hamilt::HConta
 }
 
 // transferSerials2Parallels
+namespace
+{
+// The two directions share the same handshake. Keep all MPI buffers disjoint
+// and send the original ordered list (including signed translations).
+std::size_t offsets(const std::vector<int> &counts, std::vector<int> &starts)
+{
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < counts.size(); ++i)
+    {
+        starts[i] = static_cast<int>(total);
+        total += counts[i];
+    }
+    return total;
+}
+
+void exchange_indices(
+    const std::vector<int> &outgoing,
+    const std::vector<int> &sendcounts,
+    const std::vector<int> &sdispls,
+    std::vector<int> &incoming,
+    std::vector<int> &recvcounts,
+    std::vector<int> &rdispls)
+{
+    MPI_Alltoall(sendcounts.data(), 1, MPI_INT, recvcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    incoming.resize(offsets(recvcounts, rdispls));
+    MPI_Alltoallv(
+        outgoing.data(), sendcounts.data(), sdispls.data(), MPI_INT,
+        incoming.data(), recvcounts.data(), rdispls.data(), MPI_INT, MPI_COMM_WORLD);
+}
+
+template <typename TR>
+void exchange_maps(HTransSerial<TR> &serial, HTransPara<TR> &distributed, int size)
+{
+    std::vector<int> outgoing;
+    std::vector<int> incoming;
+    std::vector<int> sendcounts(size);
+    std::vector<int> recvcounts(size);
+    std::vector<int> sdispls(size);
+    std::vector<int> rdispls(size);
+    std::vector<int> indices;
+    for (int peer = 0; peer < size; ++peer)
+    {
+        // This map is local to the serial owner, independent of the peer.
+        if (peer == 0)
+        {
+            serial.cal_ap_indexes(peer, &indices);
+            outgoing.reserve(indices.size() * static_cast<std::size_t>(size));
+        }
+        sendcounts[peer] = static_cast<int>(indices.size());
+        sdispls[peer] = static_cast<int>(outgoing.size());
+        outgoing.insert(outgoing.end(), indices.begin(), indices.end());
+    }
+    exchange_indices(outgoing, sendcounts, sdispls, incoming, recvcounts, rdispls);
+
+    outgoing.clear();
+    for (int peer = 0; peer < size; ++peer)
+    {
+        // The reverse lists depend on the distribution and on each source.
+        const int *recv_ptr = incoming.data() + rdispls[peer];
+        distributed.receive_ap_indexes(peer, recv_ptr, recvcounts[peer]);
+        distributed.cal_orb_indexes(peer, &indices);
+        sendcounts[peer] = static_cast<int>(indices.size());
+        sdispls[peer] = static_cast<int>(outgoing.size());
+        outgoing.insert(outgoing.end(), indices.begin(), indices.end());
+    }
+    exchange_indices(outgoing, sendcounts, sdispls, incoming, recvcounts, rdispls);
+    for (int peer = 0; peer < size; ++peer)
+    {
+        const int *recv_ptr = incoming.data() + rdispls[peer];
+        serial.receive_orb_indexes(peer, recv_ptr, recvcounts[peer]);
+    }
+}
+
+template <typename T, typename Source, typename Destination>
+void exchange_values(Source &from, Destination &to, int size)
+{
+    std::vector<int> sendcounts(size);
+    std::vector<int> recvcounts(size);
+    std::vector<int> sdispls(size);
+    std::vector<int> rdispls(size);
+    from.get_value_size(sendcounts.data());
+    to.get_value_size(recvcounts.data());
+    const std::size_t out_total = offsets(sendcounts, sdispls);
+    const std::size_t in_total = offsets(recvcounts, rdispls);
+    // Scalar entries are fully written before the first read, so default
+    // initialization avoids redundant zero-fill while class types still construct.
+    std::unique_ptr<T[]> outgoing(new T[out_total]);
+    std::unique_ptr<T[]> incoming(new T[in_total]);
+    for (int peer = 0; peer < size; ++peer)
+    {
+        if (sendcounts[peer])
+        {
+            T *send_ptr = outgoing.get() + sdispls[peer];
+            from.pack_data(peer, send_ptr);
+        }
+    }
+    MPI_Alltoallv(
+        outgoing.get(), sendcounts.data(), sdispls.data(), MPITraits<T>::datatype(),
+        incoming.get(), recvcounts.data(), rdispls.data(), MPITraits<T>::datatype(), MPI_COMM_WORLD);
+
+    // Multiple serial owners can add to one distributed image. Preserve
+    // sender order, even when the receiver has only a subset of its columns.
+    for (int peer = 0; peer < size; ++peer)
+    {
+        if (recvcounts[peer])
+        {
+            const T *recv_ptr = incoming.get() + rdispls[peer];
+            to.receive_data(peer, recv_ptr);
+        }
+    }
+}
+} // namespace
+
 template <typename TR>
 void transferSerials2Parallels(const hamilt::HContainer<TR> &hR_s, hamilt::HContainer<TR> *hR_p)
 {
-    int my_rank, size;
-    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
+    int size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-
-    hamilt::HTransSerial<TR> trans_s(size, const_cast<hamilt::HContainer<TR> *>(&hR_s));
-    hamilt::HTransPara<TR> trans_p(size, hR_p);
-    // plan indexes
-    // std::chrono::high_resolution_clock::time_point start_time = std::chrono::high_resolution_clock::now();
-    // transfer indexes with other ranks
-
-    { // begin of indexes_transfer
-        // -----------------------------------
-        // int tools for MPI_alltoallv
-        std::vector<int> sendbuf, receivebuf;
-        std::vector<int> sendcounts(size), recvcounts(size), sdispls(size), rdispls(size);
-        // -----------------------------------
-        // prepare sendbuf and sendcounts and sdispls and size of receivebuf
-        for (int i = 0; i < size; ++i)
-        { // transfer in same process
-            std::vector<int> tmp_indexes;
-            trans_s.cal_ap_indexes(i, &tmp_indexes);
-            sendcounts[i] = tmp_indexes.size();
-            sdispls[i] = sendbuf.size();
-            sendbuf.insert(sendbuf.end(), tmp_indexes.begin(), tmp_indexes.end());
-        }
-
-        MPI_Alltoall(sendcounts.data(), 1, MPI_INT, recvcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-
-        // resize the receivebuf
-        long recvbuf_size = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            recvbuf_size += recvcounts[i];
-        }
-        receivebuf.resize(recvbuf_size);
-        rdispls[0] = 0;
-        for (int i = 1; i < size; ++i)
-        {
-            rdispls[i] = rdispls[i - 1] + recvcounts[i - 1];
-        }
-
-        // MPI_Alltoallv to send indexes
-        MPI_Alltoallv(
-            sendbuf.data(), sendcounts.data(), sdispls.data(), MPI_INT, receivebuf.data(), recvcounts.data(),
-            rdispls.data(), MPI_INT, MPI_COMM_WORLD);
-
-        // receive indexes from other ranks
-        sendbuf.clear();
-        for (int i = 0; i < size; ++i)
-        {
-            trans_p.receive_ap_indexes(i, &receivebuf[rdispls[i]], recvcounts[i]);
-            std::vector<int> tmp_indexes;
-            trans_p.cal_orb_indexes(i, &tmp_indexes);
-            sendcounts[i] = tmp_indexes.size();
-            sdispls[i] = sendbuf.size();
-            sendbuf.insert(sendbuf.end(), tmp_indexes.begin(), tmp_indexes.end());
-        }
-
-        MPI_Alltoall(sendcounts.data(), 1, MPI_INT, recvcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-
-        // resize the receivebuf
-        recvbuf_size = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            recvbuf_size += recvcounts[i];
-        }
-        receivebuf.resize(recvbuf_size);
-        rdispls[0] = 0;
-        for (int i = 1; i < size; ++i)
-        {
-            rdispls[i] = rdispls[i - 1] + recvcounts[i - 1];
-        }
-
-        // MPI_Alltoallv to send indexes
-        MPI_Alltoallv(
-            sendbuf.data(), sendcounts.data(), sdispls.data(), MPI_INT, receivebuf.data(), recvcounts.data(),
-            rdispls.data(), MPI_INT, MPI_COMM_WORLD);
-
-        // receive indexes from other ranks
-        for (int i = 0; i < size; ++i)
-        {
-            trans_s.receive_orb_indexes(i, &receivebuf[rdispls[i]], recvcounts[i]);
-        }
-
-    } // end of indexes_transfer
-
-    { // begin of data_transfer
-        // -----------------------------------
-        // TR tools for MPI_alltoallv
-        std::vector<TR> sendbuf, receivebuf;
-        std::vector<int> sendcounts(size), recvcounts(size), sdispls(size), rdispls(size);
-        // -----------------------------------
-        // prepare sendbuf and sendcounts and sdispls and size of receivebuf
-
-        trans_s.get_value_size(sendcounts.data());
-        sdispls[0] = 0;
-        long sendbuf_size = sendcounts[0];
-        for (int i = 1; i < size; ++i)
-        {
-            sdispls[i] = sdispls[i - 1] + sendcounts[i - 1];
-            sendbuf_size += sendcounts[i];
-        }
-        sendbuf.resize(sendbuf_size);
-        trans_p.get_value_size(recvcounts.data());
-
-        long recvbuf_size = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            rdispls[i] = recvbuf_size;
-            recvbuf_size += recvcounts[i];
-        }
-        receivebuf.resize(recvbuf_size);
-
-        /*std::chrono::high_resolution_clock::time_point end_time = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double> elapsed_time0
-            = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-        start_time = std::chrono::high_resolution_clock::now();*/
-
-        // send data
-        for (int i = 0; i < size; ++i)
-        {
-            if (sendcounts[i] > 0)
-            {
-                trans_s.pack_data(i, (sendbuf.data() + sdispls[i]));
-            }
-        }
-
-        /*end_time = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double> pre_scatter_time
-            = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-        start_time = std::chrono::high_resolution_clock::now();*/
-
-        // MPI_Alltoallv to send values
-        MPI_Alltoallv(
-            sendbuf.data(), sendcounts.data(), sdispls.data(), MPITraits<TR>::datatype(), receivebuf.data(),
-            recvcounts.data(), rdispls.data(), MPITraits<TR>::datatype(), MPI_COMM_WORLD);
-
-        /*end_time = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double> scatter_time
-            = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-        start_time = std::chrono::high_resolution_clock::now();*/
-
-        // receive data
-        for (int i = 0; i < size; ++i)
-        {
-            if (recvcounts[i] > 0)
-            {
-                trans_p.receive_data(i, (receivebuf.data() + rdispls[i]));
-            }
-        }
-    } // end of data_transfer
-
-    /*end_time = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<double> post_scatter_time
-        = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-    std::cout << " S2P: my_rank = " << my_rank << " indexes_time = " << elapsed_time0.count()
-              << " data_trans_time = " << pre_scatter_time.count()<<" "<<scatter_time.count()
-              <<" "<<post_scatter_time.count() << std::endl;*/
+    HTransSerial<TR> serial(size, const_cast<HContainer<TR> *>(&hR_s));
+    HTransPara<TR> distributed(size, hR_p);
+    exchange_maps(serial, distributed, size);
+    exchange_values<TR>(serial, distributed, size);
 }
 
 // transferParallels2Serials
 template <typename TR>
 void transferParallels2Serials(const hamilt::HContainer<TR> &hR_p, hamilt::HContainer<TR> *hR_s)
 {
-    int my_rank, size;
-    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
+    int size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-
-    hamilt::HTransPara<TR> trans_p(size, const_cast<hamilt::HContainer<TR> *>(&hR_p));
-    hamilt::HTransSerial<TR> trans_s(size, hR_s);
-    // plan indexes
-    // std::chrono::high_resolution_clock::time_point start_time = std::chrono::high_resolution_clock::now();
-    // transfer indexes with other ranks
-
-    { // begin of indexes_transfer
-        // -----------------------------------
-        // int tools for MPI_alltoallv
-        std::vector<int> sendbuf, receivebuf;
-        std::vector<int> sendcounts(size), recvcounts(size), sdispls(size), rdispls(size);
-        // -----------------------------------
-
-        for (int i = 0; i < size; ++i)
-        { // transfer in same process
-            std::vector<int> tmp_indexes;
-            trans_s.cal_ap_indexes(i, &tmp_indexes);
-            sendcounts[i] = tmp_indexes.size();
-            sdispls[i] = sendbuf.size();
-            sendbuf.insert(sendbuf.end(), tmp_indexes.begin(), tmp_indexes.end());
-        }
-
-        MPI_Alltoall(sendcounts.data(), 1, MPI_INT, recvcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-
-        // resize the receivebuf
-        long recvbuf_size = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            recvbuf_size += recvcounts[i];
-        }
-        receivebuf.resize(recvbuf_size);
-        rdispls[0] = 0;
-        for (int i = 1; i < size; ++i)
-        {
-            rdispls[i] = rdispls[i - 1] + recvcounts[i - 1];
-        }
-
-        // MPI_Alltoallv to send indexes
-        MPI_Alltoallv(
-            sendbuf.data(), sendcounts.data(), sdispls.data(), MPI_INT, receivebuf.data(), recvcounts.data(),
-            rdispls.data(), MPI_INT, MPI_COMM_WORLD);
-
-        // receive indexes from other ranks
-        sendbuf.clear();
-        for (int i = 0; i < size; ++i)
-        {
-            trans_p.receive_ap_indexes(i, &receivebuf[rdispls[i]], recvcounts[i]);
-            std::vector<int> tmp_indexes;
-            trans_p.cal_orb_indexes(i, &tmp_indexes);
-            sendcounts[i] = tmp_indexes.size();
-            sdispls[i] = sendbuf.size();
-            sendbuf.insert(sendbuf.end(), tmp_indexes.begin(), tmp_indexes.end());
-        }
-
-        MPI_Alltoall(sendcounts.data(), 1, MPI_INT, recvcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-
-        // resize the receivebuf
-        recvbuf_size = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            recvbuf_size += recvcounts[i];
-        }
-        receivebuf.resize(recvbuf_size);
-        rdispls[0] = 0;
-        for (int i = 1; i < size; ++i)
-        {
-            rdispls[i] = rdispls[i - 1] + recvcounts[i - 1];
-        }
-
-        // MPI_Alltoallv to send indexes
-        MPI_Alltoallv(
-            sendbuf.data(), sendcounts.data(), sdispls.data(), MPI_INT, receivebuf.data(), recvcounts.data(),
-            rdispls.data(), MPI_INT, MPI_COMM_WORLD);
-
-        // receive indexes from other ranks
-        for (int i = 0; i < size; ++i)
-        {
-            trans_s.receive_orb_indexes(i, &receivebuf[rdispls[i]], recvcounts[i]);
-        }
-
-    } // end of indexes_transfer
-
-    { // begin of data_transfer
-        // -----------------------------------
-        // TR tools for MPI_alltoallv
-        std::vector<TR> sendbuf, receivebuf;
-        std::vector<int> sendcounts(size), recvcounts(size), sdispls(size), rdispls(size);
-        // -----------------------------------
-        // prepare sendbuf and sendcounts and sdispls and size of receivebuf
-
-        trans_p.get_value_size(sendcounts.data());
-        sdispls[0] = 0;
-        long sendbuf_size = sendcounts[0];
-        for (int i = 1; i < size; ++i)
-        {
-            sdispls[i] = sdispls[i - 1] + sendcounts[i - 1];
-            sendbuf_size += sendcounts[i];
-        }
-        sendbuf.resize(sendbuf_size);
-        trans_s.get_value_size(recvcounts.data());
-
-        long recvbuf_size = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            rdispls[i] = recvbuf_size;
-            recvbuf_size += recvcounts[i];
-        }
-        receivebuf.resize(recvbuf_size);
-
-        /*std::chrono::high_resolution_clock::time_point end_time = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double> elapsed_time0
-            = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-        start_time = std::chrono::high_resolution_clock::now();*/
-
-        // send data
-        for (int i = 0; i < size; ++i)
-        {
-            if (sendcounts[i] > 0)
-            {
-                trans_p.pack_data(i, (sendbuf.data() + sdispls[i]));
-            }
-        }
-
-        /*end_time = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double> pre_scatter_time
-            = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-        start_time = std::chrono::high_resolution_clock::now();*/
-
-        // MPI_Alltoallv to send values
-        MPI_Alltoallv(
-            sendbuf.data(), sendcounts.data(), sdispls.data(), MPITraits<TR>::datatype(), receivebuf.data(),
-            recvcounts.data(), rdispls.data(), MPITraits<TR>::datatype(), MPI_COMM_WORLD);
-
-        /*end_time = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double> scatter_time
-            = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-        start_time = std::chrono::high_resolution_clock::now();*/
-
-        // receive data
-        for (int i = 0; i < size; ++i)
-        {
-            if (recvcounts[i] > 0)
-            {
-                trans_s.receive_data(i, (receivebuf.data() + rdispls[i]));
-            }
-        }
-    } // end of data_transfer
-
-    /*end_time = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<double> post_scatter_time
-        = std::chrono::duration_cast<std::chrono::duration<double>>(end_time - start_time);
-    std::cout << " S2P: my_rank = " << my_rank << " indexes_time = " << elapsed_time0.count()
-              << " data_trans_time = " << pre_scatter_time.count()<<" "<<scatter_time.count()
-              <<" "<<post_scatter_time.count() << std::endl;*/
+    HTransPara<TR> distributed(size, const_cast<HContainer<TR> *>(&hR_p));
+    HTransSerial<TR> serial(size, hR_s);
+    exchange_maps(serial, distributed, size);
+    exchange_values<TR>(distributed, serial, size);
 }
 
 template <typename TR>
