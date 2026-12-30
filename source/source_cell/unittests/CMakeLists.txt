@@ -151,7 +151,7 @@ addtest(
        domain_decomposition
        neighbor
        symmetry
-  SOURCES test_cal_nwfc.cpp ../module_neighlist/neighbor_search.cpp
+  SOURCES test_cal_wfc.cpp ../module_neighlist/neighbor_search.cpp
           ../module_neighlist/bin_manager.cpp
           ../module_neighlist/page_allocator.cpp)
 
