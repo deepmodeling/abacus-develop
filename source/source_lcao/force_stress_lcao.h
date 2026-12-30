@@ -107,33 +107,36 @@ class Force_Stress_LCAO
     Force_Stress_LCAO(Record_adj& ra, const int nat_in);
     ~Force_Stress_LCAO();
 
-    void getForceStress(UnitCell& ucell,
-                        const vdw::VdwResult* vdw_result,
-                        const bool isforce,
-                        const bool isstress,
-                        const Grid_Driver& gd,
-                        Parallel_Orbitals& pv,
-                        const BasisFlattenedIndexing& basis,
-                        const elecstate::ElecState* pelec,
-                        module_dm::Setup_DM<T> &dmat, // mohan add 2025-11-03
-                        const psi::Psi<T>* psi,
-                        const TwoCenterBundle& two_center_bundle,
-                        const LCAO_Orbitals& orb,
-                        ModuleBase::matrix& fcs,
-                        ModuleBase::matrix& scs,
-                        const pseudopot_cell_vl& locpp,
-                        const Structure_Factor& sf,
-                        const K_Vectors& kv,
-                        ModulePW::PW_Basis* rhopw,
-						surchem& solvent,
-						Plus_U_Base &dftu, // mohan add 2025-11-07
-                        Setup_DeePKS<T> &deepks,
-                        Exx_NAO<T> &exx_nao,
-                        ModuleSymmetry::Symmetry* symm,
-                        const Exx_Info& exx_info,
-                        const FSCalcConfig& cfg,
-                        TD_info* td_info,
-                        hamilt::Hamilt<T>* p_hamilt);
+    // exx_source may supply the EXX terms already evaluated for this geometry and functional.
+    void getForceStress(
+        UnitCell &ucell,
+        const vdw::VdwResult *vdw_result,
+        const bool isforce,
+        const bool isstress,
+        const Grid_Driver &gd,
+        Parallel_Orbitals &pv,
+        const BasisFlattenedIndexing &basis,
+        const elecstate::ElecState *pelec,
+        module_dm::Setup_DM<T> &dmat, // mohan add 2025-11-03
+        const psi::Psi<T> *psi,
+        const TwoCenterBundle &two_center_bundle,
+        const LCAO_Orbitals &orb,
+        ModuleBase::matrix &fcs,
+        ModuleBase::matrix &scs,
+        const pseudopot_cell_vl &locpp,
+        const Structure_Factor &sf,
+        const K_Vectors &kv,
+        ModulePW::PW_Basis *rhopw,
+        surchem &solvent,
+        Plus_U_Base &dftu, // mohan add 2025-11-07
+        Setup_DeePKS<T> &deepks,
+        Exx_NAO<T> &exx_nao,
+        ModuleSymmetry::Symmetry *symm,
+        const Exx_Info &exx_info,
+        const Force_Stress_LCAO<T> *exx_source,
+        const FSCalcConfig &cfg,
+        TD_info *td_info,
+        hamilt::Hamilt<T> *p_hamilt);
 
     void printForceStress(
         const UnitCell &ucell,
