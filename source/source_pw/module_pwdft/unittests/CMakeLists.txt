@@ -226,6 +226,7 @@ addtest(
        symmetry
        container
   SOURCES test_op_pw_vel.cpp
+          test_vnl_pw_qrad.cpp
           ../op_pw_vel.cpp
           ../op_pw_ekin.cpp
           ../op_pw_meta.cpp

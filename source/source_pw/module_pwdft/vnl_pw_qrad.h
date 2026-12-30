@@ -1,0 +1,67 @@
+#ifndef ABACUS_VNL_PW_QRAD_H
+#define ABACUS_VNL_PW_QRAD_H
+
+#include "vnl_pw.h"
+
+#include <complex>
+#include <vector>
+
+namespace pw
+{
+namespace uspp
+{
+// The UPF radial table packs by the larger index. The angular-pair
+// density matrix instead traverses rows of its upper triangle.
+int radial_pair(int first, int second);
+
+struct RadialSample
+{
+    double value;
+    double slope;
+};
+
+RadialSample interpolate(
+    const double *samples,
+    int count,
+    double spacing,
+    double momentum);
+
+struct AugmentationGrid
+{
+    int npw;
+    double tpiba;
+    const ModuleBase::Vector3<double> *g;
+    ModuleBase::matrix harmonics;
+    std::vector<double> lengths;
+
+    AugmentationGrid(
+        int channels,
+        int npw,
+        double tpiba,
+        const ModuleBase::Vector3<double> *g);
+    void transform_pairs(
+        const pseudopot_cell_vnl &projectors,
+        int type,
+        int nh,
+        ModuleBase::ComplexMatrix &q) const;
+};
+
+// Cartesian derivative with respect to the physical reciprocal vector.
+// angular_derivative is dY/dg_axis for the dimensionless input g.
+void gradient(
+    const pseudopot_cell_vnl &projectors,
+    int type,
+    int first,
+    int second,
+    int axis,
+    int npw,
+    const ModuleBase::Vector3<double> *g,
+    const double *lengths,
+    double tpiba,
+    const ModuleBase::matrix &harmonics,
+    const ModuleBase::matrix &angular_derivative,
+    std::complex<double> *out);
+} // namespace uspp
+} // namespace pw
+
+#endif // ABACUS_VNL_PW_QRAD_H
