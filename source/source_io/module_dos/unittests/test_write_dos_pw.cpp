@@ -71,7 +71,7 @@ TEST_F(DosPWTest,Dos1)
     const int bndpar = 1;
     const std::string global_out_dir = "./";
 
-	ModuleIO::write_dos_pw(
+	const ModuleIO::DosEnergyGrid grid = ModuleIO::write_dos_pw(
             ucell, // this should be unitcell, 2025-04-12
             dosp.ekb,
 			dosp.wg,
@@ -95,6 +95,10 @@ TEST_F(DosPWTest,Dos1)
 			global_out_dir,
             0,
 			ofs);
+    EXPECT_EQ(grid.npoints, 4801);
+    EXPECT_DOUBLE_EQ(grid.emin, -6.0);
+    EXPECT_DOUBLE_EQ(grid.emax, 18.0);
+    EXPECT_DOUBLE_EQ(grid.step, 0.005);
     ofs.close();
     remove("write_dos_pw.log");
 

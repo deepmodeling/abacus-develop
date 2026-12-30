@@ -13,6 +13,7 @@ list(
   module_output/cal_test.cpp
   module_dos/cal_pdos.cpp
   module_dos/cal_dos.cpp
+  module_dos/dos_energy_grid.cpp
   module_dos/cal_ldos.cpp
   module_ml/cal_mlkedf_desc.cpp
   module_dos/write_dos_pw.cpp

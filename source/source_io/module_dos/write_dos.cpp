@@ -87,9 +87,9 @@ void write_dos_spectra(const K_Vectors& kv, const ModuleBase::matrix& eigenvalue
                 kv.get_nks(), kv.get_nkstot(), kv.wk, kv.isk, nbands,
                 eigenvalues, occupations, istep, out_app_flag, precision,
                 bndpar, kv.para_k.kpar, spectrum);
-        if (format == 2 && !calculated)
+        if (!calculated)
         {
-            ModuleBase::WARNING_QUIT("write_dos_spectra", "Cannot calculate total DOS for dos.npy");
+            ModuleBase::WARNING_QUIT("write_dos_spectra", "Cannot calculate total DOS; PDOS output is cancelled.");
         }
         if (format != 2 && rank == 0) { write_notice(log, "DOS", is, nspin, path.str()); }
     }

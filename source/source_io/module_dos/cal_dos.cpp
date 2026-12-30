@@ -1,4 +1,7 @@
 #include "cal_dos.h"
+#include "dos_energy_grid.h"
+#include "source_base/parallel_common.h"
+#include "source_base/tool_quit.h"
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
@@ -7,8 +10,10 @@
 #include "source_io/module_output/provenance_header.h"
 
 #include <cmath>
+#include <exception>
+#include <stdexcept>
 
-void ModuleIO::prepare_dos(std::ofstream& ofs_running,
+ModuleIO::DosEnergyGrid ModuleIO::prepare_dos(std::ofstream& ofs_running,
         const elecstate::Efermi &energy_fermi,
         const ModuleBase::matrix& ekb,
         const int nks,
@@ -87,12 +92,14 @@ void ModuleIO::prepare_dos(std::ofstream& ofs_running,
         emin = emin - delta / 2.0;
     }
 
-    assert(dos_edelta_ev>0.0);
+    DosEnergyGrid grid = {};
+    try { grid = make_dos_energy_grid(emin, emax, dos_edelta_ev); }
+    catch (const std::exception& e) { ModuleBase::WARNING_QUIT("prepare_dos", e.what()); }
 
     ModuleBase::GlobalFunc::OUT(ofs_running, "Minimal energy (eV)", emin);
     ModuleBase::GlobalFunc::OUT(ofs_running, "Maximal energy (eV)", emax);
     ModuleBase::GlobalFunc::OUT(ofs_running, "Energy interval (eV)", dos_edelta_ev);
-
+    return grid;
 }
 
 bool ModuleIO::cal_dos(const int& is,  // index for spin
@@ -117,6 +124,29 @@ bool ModuleIO::cal_dos(const int& is,  // index for spin
 {
     ModuleBase::TITLE("ModuleIO", "cal_dos");
 
+    int npoints = 0;
+    try
+    {
+        const DosEnergyGrid grid = make_dos_energy_grid(emin_ev, emax_ev, de_ev);
+        npoints = grid.npoints;
+        if (spectrum && static_cast<std::size_t>(npoints) > spectrum->max_size())
+        {
+            throw std::overflow_error("DOS spectrum allocation is too large.");
+        }
+        if (!(bcoeff > 0.0) || !std::isfinite(bcoeff))
+        {
+            throw std::invalid_argument("DOS requires finite positive dos_sigma.");
+        }
+#ifdef __MPI
+        checked_dos_count(kpar, bndpar);
+#endif
+    }
+    catch (const std::exception& e)
+    {
+        ModuleBase::WARNING("ModuleIO::cal_dos", e.what());
+        return false;
+    }
+
     std::ofstream ofs_dos;
     const bool root = GlobalV::MY_RANK == 0;
     if (root && !spectrum)
@@ -139,25 +169,17 @@ bool ModuleIO::cal_dos(const int& is,  // index for spin
     MPI_Barrier(MPI_COMM_WORLD);
 #endif
 
-    if (de_ev <= 0)
+    bool io_ok = !root || spectrum || ofs_dos.good();
+#ifdef __MPI
+    Parallel_Common::bcast_bool(io_ok);
+#endif
+    if (!io_ok)
     {
-        ModuleBase::WARNING("ModuleIO::cal_dos", "de <= 0 ");
-        return false;
-    }
-    else if (emax_ev < emin_ev)
-    {
-        ModuleBase::WARNING("ModuleIO::cal_dos", "emax_ev < emin_ev");
+        ModuleBase::WARNING("ModuleIO::cal_dos", "Cannot open DOS output file.");
         return false;
     }
 
-    const int npoints = static_cast<int>(std::floor((emax_ev - emin_ev) / de_ev))+1;
 
-    if (npoints <= 0)
-    {
-        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "npoints", npoints);
-        ModuleBase::WARNING("ModuleIO::cal_dos", "npoints <= 0");
-        return false;
-    }
     if (root && !spectrum)
     {
         ofs_dos << npoints << " # number of points" << std::endl;
@@ -252,6 +274,16 @@ bool ModuleIO::cal_dos(const int& is,  // index for spin
                  << " " << std::setw(14) << sum2 << std::endl;
         }
         if (!spectrum) { ofs_dos.close(); }
+    }
+
+    io_ok = !root || spectrum || ofs_dos.good();
+#ifdef __MPI
+    Parallel_Common::bcast_bool(io_ok);
+#endif
+    if (!io_ok)
+    {
+        ModuleBase::WARNING("ModuleIO::cal_dos", "Cannot write DOS output file.");
+        return false;
     }
 
     ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Number of bands", nbands);

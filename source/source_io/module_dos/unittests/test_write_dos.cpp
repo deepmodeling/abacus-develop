@@ -1,5 +1,6 @@
 #include "../write_dos.h"
 #include <gtest/gtest.h>
+#include <fstream>
 #include <stdexcept>
 
 TEST(DosOutput, LegacyAndExplicitProjectionDispatch)
@@ -31,4 +32,25 @@ TEST(DosOutput, LegacyAndExplicitProjectionDispatch)
     }
     EXPECT_THROW(ModuleIO::decode_dos_output(-1, "pw"), std::invalid_argument);
     EXPECT_THROW(ModuleIO::decode_dos_output(9, "pw"), std::invalid_argument);
+}
+
+TEST(DosOutput, BothFormatsStopWhenTotalDosFails)
+{
+    const ModuleBase::matrix eigenvalues(1, 1);
+    K_Vectors kv;
+    kv.set_nks(1);
+    kv.set_nkstot(1);
+    kv.wk = {1.0};
+    kv.isk = {0};
+    for (int format : {1, 2})
+    {
+        const std::string prefix = testing::TempDir() + "failed_dos_" + std::to_string(format) + "_";
+        EXPECT_EXIT({
+            std::ofstream log;
+            ModuleIO::write_dos_spectra(kv, eigenvalues, eigenvalues, 1, 1,
+                0.0, 1.0, 0.1, 0.0, format, -1, 0, 6, 1, prefix, 0, log);
+        }, testing::ExitedWithCode(1), "");
+        EXPECT_FALSE(std::ifstream(prefix + "doss1.txt").is_open());
+        EXPECT_FALSE(std::ifstream(prefix + "dos.npy").is_open());
+    }
 }

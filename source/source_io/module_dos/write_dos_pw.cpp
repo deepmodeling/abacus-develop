@@ -2,7 +2,7 @@
 #include "cal_dos.h"
 #include "write_dos.h"
 
-void ModuleIO::write_dos_pw(
+ModuleIO::DosEnergyGrid ModuleIO::write_dos_pw(
         const UnitCell& ucell,
         const ModuleBase::matrix& ekb,
         const ModuleBase::matrix& wg,
@@ -32,7 +32,7 @@ void ModuleIO::write_dos_pw(
     double emax = 0.0;
     double emin = 0.0;
 
-    prepare_dos(ofs_running,
+    const DosEnergyGrid grid = prepare_dos(ofs_running,
             energy_fermi,
             ekb,
             kv.get_nks(),
@@ -52,4 +52,5 @@ void ModuleIO::write_dos_pw(
                       precision, bndpar, global_out_dir, rank, ofs_running);
 
     ofs_running << " #DOS CALCULATION ENDS# " << std::endl;
+    return grid;
 }

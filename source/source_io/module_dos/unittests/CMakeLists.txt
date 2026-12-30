@@ -12,7 +12,23 @@ if(ENABLE_MPI)
   addtest(
     TARGET MODULE_DOS_cal_dos
     LIBS parameter base device
-    SOURCES test_cal_dos.cpp ../cal_dos.cpp)
+    SOURCES test_cal_dos.cpp ../cal_dos.cpp ../dos_energy_grid.cpp)
+
+  addtest(
+    TARGET MODULE_DOS_cal_dos_parallel
+    LIBS parameter base device
+    KEEP_FEATURE_DEFINITIONS __MPI
+    SOURCES test_cal_dos.cpp ../cal_dos.cpp ../dos_energy_grid.cpp)
+  add_test(
+    NAME MODULE_DOS_cal_dos_failures_mpi
+    COMMAND
+      ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
+      $<TARGET_FILE:MODULE_DOS_cal_dos_parallel>
+      --gtest_filter=DosTest.InvalidGridFailureDoesNotCreateOutput:DosTest.OutputFailureIsReturnedOnEveryRank
+      ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(
+    MODULE_DOS_cal_dos_failures_mpi PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1"
+                                               PROCESSORS 3 TIMEOUT 30)
 
   addtest(
     TARGET MODULE_DOS_write_dos_pw
@@ -22,6 +38,7 @@ if(ENABLE_MPI)
             ../write_dos_pw.cpp
             ../write_dos.cpp
             ../cal_dos.cpp
+            ../dos_energy_grid.cpp
             ../../../source_cell/parallel_kpoints.cpp
             ../../../source_cell/klist.cpp
             ../../../source_cell/klist_io.cpp
@@ -68,3 +85,6 @@ if(ENABLE_MPI)
   set_tests_properties(MODULE_DOS_project_pdos_lcao_mpi
                        PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1" PROCESSORS 3)
 endif()
+
+addtest(TARGET MODULE_DOS_dos_energy_grid SOURCES test_dos_energy_grid.cpp
+                                                  ../dos_energy_grid.cpp)

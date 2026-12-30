@@ -4,6 +4,7 @@
 #include "source_base/constants.h"
 #include "source_base/global_variable.h"
 #include <cmath>
+#include <limits>
 #include <fstream>
 #include <string>
 #include <sstream>
@@ -409,6 +410,40 @@ TEST_F(DosTest, PrecisionControlsDecimals)
     ifs.close();
     remove(fname.c_str());
     EXPECT_GT(rows, 0);
+}
+
+TEST_F(DosTest, InvalidGridFailureDoesNotCreateOutput)
+{
+    const std::string path = testing::TempDir() + "invalid_dos_" + std::to_string(getpid()) + ".txt";
+    const ModuleBase::matrix empty;
+    const std::vector<double> weights;
+    const std::vector<int> spins;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    const std::vector<std::array<double, 3>> grids = {
+        {0.0, 1.0, 0.0}, {0.0, 1.0, nan}, {0.0, inf, 0.1},
+        {nan, 1.0, 0.1}, {1.0, 0.0, 0.1}, {0.0, 1.0, 1.0e-300}};
+    for (const std::array<double, 3>& grid : grids)
+    {
+        EXPECT_FALSE(ModuleIO::cal_dos(0, path, grid[2], grid[1], grid[0], 0.1,
+            0, 1, weights, spins, 0, empty, empty, -1, 0, 6, 1, 1, nullptr));
+        EXPECT_FALSE(std::ifstream(path).is_open());
+    }
+}
+
+TEST_F(DosTest, OutputFailureIsReturnedOnEveryRank)
+{
+    const ModuleBase::matrix eigenvalues(1, 1);
+    const std::vector<double> weights = {1.0};
+    const std::vector<int> spins = {0};
+    const std::string directory = testing::TempDir();
+    EXPECT_FALSE(ModuleIO::cal_dos(0, directory, 0.5, 0.5, 0.0, 0.1,
+        1, 1, weights, spins, 1, eigenvalues, eigenvalues, -1, 0, 6, 1, 1, nullptr));
+#ifdef __linux__
+    const std::string full_device = "/dev/full";
+    EXPECT_FALSE(ModuleIO::cal_dos(0, full_device, 0.5, 0.5, 0.0, 0.1,
+        1, 1, weights, spins, 1, eigenvalues, eigenvalues, -1, 0, 6, 1, 1, nullptr));
+#endif
 }
 
 #ifdef __MPI

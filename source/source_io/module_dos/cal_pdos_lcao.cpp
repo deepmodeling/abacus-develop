@@ -1,5 +1,6 @@
 #include "cal_pdos_lcao.h"
 #include "cal_pdos.h"
+#include "dos_energy_grid.h"
 #include "project_pdos_lcao.h"
 #include "source_base/constants.h"
 #include "source_base/module_external/blas_connector.h"
@@ -43,7 +44,16 @@ std::vector<ModuleBase::matrix> cal_pdos(
     const double& de, const double& sigma, int nlocal, int nspin,
     ModuleBase::PdosMethod method)
 {
-    const int npoints = static_cast<int>(std::floor((emax - emin) / de)) + 1;
+    int npoints = 0;
+    int count = 0;
+    try
+    {
+        const DosEnergyGrid grid = make_dos_energy_grid(emin, emax, de);
+        npoints = grid.npoints;
+        count = checked_dos_count(nlocal, npoints);
+        checked_dos_count(nspin0, count);
+    }
+    catch (const std::exception& e) { ModuleBase::WARNING_QUIT("cal_pdos", e.what()); }
     std::vector<ModuleBase::matrix> spectra(nspin0);
     for (ModuleBase::matrix& spectrum : spectra) { spectrum.create(nlocal, npoints, true); }
     const Parallel_Blkcyclic& layout = pv.para_2d();
@@ -77,7 +87,6 @@ std::vector<ModuleBase::matrix> cal_pdos(
     }
     catch (const std::exception& e) { ModuleBase::WARNING_QUIT("cal_pdos", e.what()); }
     psi->fix_k(saved_k);
-    const int count = nlocal * npoints;
     for (ModuleBase::matrix& spectrum : spectra) { Parallel_Reduce::reduce_all(spectrum.c, count); }
     return spectra;
 }

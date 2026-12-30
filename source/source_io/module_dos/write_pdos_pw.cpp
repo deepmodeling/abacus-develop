@@ -1,6 +1,6 @@
 #include "write_pdos_pw.h"
 
-#include "cal_dos.h"
+#include "dos_energy_grid.h"
 #include "cal_pdos.h"
 #include "write_pdos_text.h"
 #include "source_base/parallel_common.h"
@@ -15,14 +15,13 @@
 
 #include <cmath>
 #include <exception>
-#include <limits>
 
 void ModuleIO::write_pdos_pw(const UnitCell& cell,
                             const psi::Psi<std::complex<double>>& wavefunctions,
                             const ModulePW::PW_Basis_K& basis,
                             const K_Vectors& kv,
                             const ModuleBase::matrix& eigenvalues,
-                            const elecstate::Efermi& fermi,
+                            const DosEnergyGrid& grid,
                             const Input_para& input,
                             const System_para& system,
                             const DosOutput& output,
@@ -36,29 +35,24 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
         ModuleBase::WARNING_QUIT("write_pdos_pw",
             "PW PDOS requires norm-conserving collinear wavefunctions, full G storage, mem_saver 0 and bndpar 1.");
     }
-    double emin = 0.0;
-    double emax = 0.0;
+    const double emin = grid.emin;
+    const double de = grid.step;
+    const int npoints = grid.npoints;
     const int nbands = wavefunctions.get_nbands();
     const int nks = kv.get_nks();
-    prepare_dos(log, fermi, eigenvalues, nks, nbands, input.dos_edelta_ev, input.dos_scale,
-                emax, emin, system.dos_setemax, input.dos_emax_ev, system.dos_setemin,
-                input.dos_emin_ev, system.two_fermi);
-    if (!std::isfinite(emin) || !std::isfinite(emax) || emax < emin)
-    {
-        ModuleBase::WARNING_QUIT("write_pdos_pw", "Invalid PDOS energy range.");
-    }
-    const int npoints = static_cast<int>(std::floor((emax - emin) / input.dos_edelta_ev)) + 1;
     const double qmax = std::sqrt(basis.gk_ecut) * cell.tpiba;
     projectors::NaoPdos nao_projectors;
     nao_projectors.build(cell, input.orbital_dir, qmax, system.dq, system.myrank, log);
     const std::vector<projectors::PdosOrbital>& orbitals = nao_projectors.orbitals();
-    const int norbitals = orbitals.size();
     const int nspin = input.nspin;
-    const size_t spectra_count = static_cast<size_t>(nspin) * norbitals * npoints;
-    if (spectra_count > static_cast<size_t>(std::numeric_limits<int>::max()))
+    int spectrum_size = 0;
+    try
     {
-        ModuleBase::WARNING_QUIT("write_pdos_pw", "PDOS array is too large; reduce the energy mesh or orbital basis.");
+        spectrum_size = checked_dos_count(orbitals.size(), npoints);
+        checked_dos_count(nspin, spectrum_size);
     }
+    catch (const std::exception& e) { ModuleBase::WARNING_QUIT("write_pdos_pw", e.what()); }
+    const int norbitals = orbitals.size();
     std::vector<ModuleBase::matrix> spectra(nspin);
     for (ModuleBase::matrix& spectrum : spectra) { spectrum.create(norbitals, npoints, true); }
     const int saved_k = wavefunctions.get_current_k();
@@ -80,7 +74,7 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
         for (int ib = 0; ib < nbands; ++ib)
         {
             const double eigenvalue = eigenvalues(ik, ib) * ModuleBase::Ry_to_eV;
-            cal_pdos_gaussian(gaussian, eigenvalue, emin, input.dos_edelta_ev,
+            cal_pdos_gaussian(gaussian, eigenvalue, emin, de,
                               input.dos_sigma, kv.wk[ik]);
             for (int io = 0; io < norbitals; ++io)
             {
@@ -91,7 +85,6 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
         }
     }
     wavefunctions.fix_k(saved_k);
-    const int spectrum_size = norbitals * npoints;
     for (ModuleBase::matrix& spectrum : spectra)
     {
         Parallel_Reduce::reduce_all(spectrum.c, spectrum_size);
@@ -116,13 +109,13 @@ void ModuleIO::write_pdos_pw(const UnitCell& cell,
             if (output.format == 2)
             {
                 const std::string path = system.global_dos_dir + "pdos.npy";
-                write_pdos_npy(atoms, spectra, nspin, emin, input.dos_edelta_ev, path);
+                write_pdos_npy(atoms, spectra, nspin, emin, de, path);
                 write_notice(log, "PDOS", path);
             }
             else
             {
                 write_pdos_text(atoms, spectra.data(), nspin, npoints, emin,
-                    input.dos_edelta_ev, system.global_dos_dir, istep,
+                    de, system.global_dos_dir, istep,
                     input.out_app_flag, input.out_dos[1], log);
             }
         }

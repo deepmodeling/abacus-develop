@@ -1,6 +1,7 @@
 #ifndef WRITE_DOS_PW_H
 #define WRITE_DOS_PW_H
 
+#include "dos_energy_grid.h"
 #include "source_base/matrix.h"
 #include "source_cell/unitcell.h"
 #include "source_cell/klist.h"
@@ -9,7 +10,7 @@
 namespace ModuleIO
 {
     /// @brief calculate density of states(DOS) for PW base
-    void write_dos_pw(
+    DosEnergyGrid write_dos_pw(
             const UnitCell& ucell,
             const ModuleBase::matrix &ekb,
             const ModuleBase::matrix &wg,
