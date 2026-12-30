@@ -381,7 +381,7 @@ OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
 OBJS_GINT=batch_biggrid.o\
       big_grid.o\
       biggrid_info.o\
-      divide_info.o\
+      gint_slab_layout.o\
       gint_atom.o\
       gint_common.o\
       gint_dvlocal.o\
@@ -505,6 +505,7 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_run_session.o\
     dfpt_stern.o\
     dfpt_write_dyn.o\
+    dfpt_xc_response.o\
     dfpt_xc_analytic.o\
     dfpt_gs_extract.o
 

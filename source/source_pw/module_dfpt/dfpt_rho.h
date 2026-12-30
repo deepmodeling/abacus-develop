@@ -24,25 +24,6 @@ namespace ModuleDFPT
 
 class DFPT_KQ_Basis;
 
-/// First-order XC potential induced by a complex density response.
-/// The solver supplies either an analytic kernel or a finite-difference adapter.
-class XC_First_Order
-{
-  public:
-    virtual ~XC_First_Order() = default;
-
-    /// Set q in Cartesian reciprocal coordinates before computing the
-    /// response. Analytic GGA derivatives use i(G + q) on the Bloch field.
-    virtual void set_context(const ModuleBase::Vector3<double> &q_cart) const { (void)q_cart; }
-
-    /// Compute delta V_xc on the shared real-space grid. The response
-    /// basis selects the Fourier components used for response gradients.
-    /// The output is overwritten and must not alias the input.
-    virtual void compute_dvxc(
-        const ModulePW::PW_Basis &response_basis, const std::vector<std::complex<double>> &drho_r,
-        std::vector<std::complex<double>> &dvxc_r) const = 0;
-};
-
 /**
  * @brief First-order density response (C3).
  *

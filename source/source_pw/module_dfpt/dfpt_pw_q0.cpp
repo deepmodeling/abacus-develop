@@ -347,7 +347,12 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_efield_resp(int q_idx)
             // (shared Impl::assemble_v_sc from dfpt_pw_solve.cpp)
             std::vector<std::complex<double>> v_sc_r;
             const std::vector<std::complex<double>> drho_in_g = data_.get_drho_g(q_idx, 0);
-            assemble_v_sc(q_idx, q_cart, drho_in_g, v_sc_r);
+            const int fixed_ions = -1;
+            const ResponseResult screening = assemble_v_sc(q_idx, fixed_ions, q_cart, drho_in_g, v_sc_r);
+            if (!screening.ok)
+            {
+                return screening;
+            }
             for (int ik = 0; ik < nk; ++ik)
             {
                 const ResponseResult projector = require_projector(q_idx, ik);

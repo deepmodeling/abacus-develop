@@ -45,6 +45,7 @@ set(driver_sources
     ../dfpt_hamilt_shift.cpp)
 
 dfpt_test_objects(dfpt_ut_pert ${pert_sources})
+dfpt_test_objects(dfpt_ut_xc ../dfpt_xc_response.cpp)
 dfpt_test_objects(dfpt_ut_rho ${rho_sources})
 dfpt_test_objects(dfpt_ut_validation ../dfpt_validation.cpp)
 dfpt_test_objects(dfpt_ut_phon ${phon_sources})
@@ -54,8 +55,14 @@ set(symm_sources
     ../dfpt_symm.cpp ../dfpt_symm_modes.cpp ../dfpt_symm_rotate.cpp
     ../dfpt_symm_q.cpp ../dfpt_response_mesh.cpp)
 dfpt_test_objects(dfpt_ut_symm ${symm_sources})
-set(serial_kernels dfpt_ut_pert dfpt_ut_rho dfpt_ut_phon dfpt_ut_q0
-                   dfpt_ut_session dfpt_ut_symm)
+set(serial_kernels
+    dfpt_ut_pert
+    dfpt_ut_rho
+    dfpt_ut_phon
+    dfpt_ut_q0
+    dfpt_ut_session
+    dfpt_ut_symm
+    dfpt_ut_xc)
 
 dfpt_test_objects(dfpt_ut_config_mocks test_dfpt_mocks.cpp)
 dfpt_test_objects(dfpt_ut_config_kq ../dfpt_kq_basis.cpp)
@@ -84,6 +91,7 @@ if(ENABLE_MPI)
       ${rho_sources}
       ${phon_sources}
       ${q0_sources}
+      ../dfpt_xc_response.cpp
       ../dfpt_run_session.cpp
       ${symm_sources})
 else()
@@ -134,11 +142,16 @@ addtest(
   LIBS ${serial_data} ${fft_libs}
   SOURCES test_dfpt_write_dyn.cpp ../dfpt_write_dyn.cpp)
 
+addtest(
+  TARGET MODULE_DFPT_xc_response_serial
+  LIBS dfpt_ut_xc ${fft_libs}
+  SOURCES test_dfpt_xc_response.cpp)
+
 if(ENABLE_LIBXC)
   # Libxc::xc supplies its own include search path for this target.
   addtest(
     TARGET MODULE_DFPT_xc_analytic_serial
-    LIBS dfpt_ut_rho ${serial_basis} ${fft_libs} Libxc::xc
+    LIBS dfpt_ut_xc ${fft_libs} Libxc::xc
     SOURCES test_dfpt_xc_analytic.cpp ../dfpt_xc_analytic.cpp)
 endif()
 
