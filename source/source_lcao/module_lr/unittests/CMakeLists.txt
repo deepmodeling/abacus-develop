@@ -256,9 +256,18 @@ addtest(
   TARGET MODULE_LR_nacv_tools
   LIBS base parameter device container psi
   SOURCES test_nacv_tools.cpp
+          test_nacv.cpp
+          test_nacv_ao.cpp
+          test_nacv_response.cpp
           test_lr_state_io.cpp
           test_nacv_solver.cpp
           test_nacv_factor.cpp
+          ../nacv_ao.cpp
+          ../cal_edm.cpp
+          ../dm_trans/dm_diff_ser.cpp
+          ../dm_trans/dm_diff_par.cpp
+          ../dm_trans/dm_trans_serial.cpp
+          ../dm_trans/dm_trans_parallel.cpp
           ../nacv_tools.cpp
           ../lr_state_io.cpp
           ../nacv_factor.cpp
@@ -283,7 +292,7 @@ if(ENABLE_MPI)
     set_tests_properties(${name} PROPERTIES PROCESSORS ${ranks})
   endfunction()
 
-  set(nacv_mpi2 "ZeqCgMpi.*:NacvIoMpi.*")
+  set(nacv_mpi2 "ZeqCgMpi.*:NacvIoMpi.*:NacvAo.*:NacvEigenpairs.Distributed*")
   set(nacv_mpi4 "NacvFactorization.Distributed*")
   set_tests_properties(
     MODULE_LR_nacv_tools PROPERTIES ENVIRONMENT

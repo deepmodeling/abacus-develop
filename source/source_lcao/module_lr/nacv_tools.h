@@ -111,8 +111,16 @@ double nacv_gap_resolution(
 void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_correction, double resolution);
 
 /**
+ * @brief Reduce the squared norms for each root and return normalized residuals in Ry.
+ * @param[in,out] norm_sums Interleaved squared residual and eigenvector norms on this rank.
+ * @return One global residual per eigenpair.
+ */
+std::vector<double> normalize_nac_residuals(std::vector<double> &norm_sums);
+
+/**
  * @brief Log operator-reapplied LR residuals for coupling and overlap validation.
- * @param[in,out] output Open running log on the writer rank;formatting is restored.
+ * @param[in,out] output Running log on rank zero. Formatting is restored.
+ * @param[in] rank World rank. All ranks participate in the write status check.
  * @param[in] ionic_step One-based geometry index.
  * @param[in] spin_name LR adaptation label, or updown for the unrestricted channel.
  * @param[in] energies_ry Excitation energies in Ry;one entry per residual.
@@ -122,6 +130,7 @@ void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_
  */
 void print_nac_eigenpairs(
     std::ostream &output,
+    int rank,
     int ionic_step,
     const std::string &spin_name,
     const double *energies_ry,
@@ -135,7 +144,8 @@ void reverse_nac_pair(NacvResult &pair_nac);
 
 /**
  * @brief Write one self-describing NAC record to an already-open output stream.
- * @param[in,out] output Caller-owned running log; precision and flags are restored.
+ * @param[in,out] output Running log on rank zero. Formatting is restored.
+ * @param[in] rank World rank. All ranks participate in the write status check.
  * @param[in] pair_nac Couplings and resolution diagnostics for this geometry.
  * @param[in] ionic_step One-based geometry index used in user-facing output.
  * @param[in] bra_state Surface index with zero representing S0.
@@ -147,6 +157,7 @@ void reverse_nac_pair(NacvResult &pair_nac);
  */
 void print_nac_result(
     std::ostream &output,
+    int rank,
     const NacvResult &pair_nac,
     int ionic_step,
     int bra_state,

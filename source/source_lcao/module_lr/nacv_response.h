@@ -3,6 +3,9 @@
 
 #include <memory>
 #include <string>
+#include <vector>
+
+class Parallel_Blkcyclic;
 
 namespace LR
 {
@@ -14,6 +17,53 @@ struct NacvResponseControls
     double tolerance;
     int max_iterations;
 };
+/**
+ * @brief Fill local particle-hole gaps in the spin and k-point order of the response.
+ * @param[in] layouts Virtual-by-occupied transition layouts per spin.
+ * @param[in] energies Spin-major KS eigenvalues in Ry.
+ * @param[in] nocc Occupied band counts.
+ * @param[in] nbands Full orbital window per spin and k point.
+ * @param[in] nk Number of k points per spin.
+ * @param[in] spin_count Number of response spin channels.
+ * @param[out] diagonal_gaps Preallocated local diagonal in Ry.
+ */
+void prepare_nac_diagonal(
+    const std::vector<Parallel_Blkcyclic> &layouts,
+    const double *energies,
+    const std::vector<int> &nocc,
+    int nbands,
+    int nk,
+    int spin_count,
+    std::vector<double> &diagonal_gaps);
+
+/**
+ * @brief Solve both polarized rows for diagnostics or only their half-difference.
+ * @param[in,out] rhs Two packed rows. The fast path replaces the first row.
+ * @param[out] solution Two local response rows.
+ * @param[in] ld Local row length.
+ * @param[in] diagnostic Keep the two individual responses for force diagnostics.
+ * @param[in] solve Linear response solve accepting the number of RHS rows.
+ */
+template <typename Solve>
+void solve_polarized_rhs(double *rhs, double *solution, int ld, bool diagnostic, Solve solve)
+{
+    if (diagnostic)
+    {
+        solve(rhs, solution, 2);
+        return;
+    }
+    // Only the force half-difference survives polarization. The Z contribution is linear.
+    for (int i = 0; i < ld; ++i)
+    {
+        rhs[i] = 0.5 * (rhs[i] - rhs[ld + i]);
+    }
+    solve(rhs, solution, 1);
+    for (int i = 0; i < ld; ++i)
+    {
+        solution[ld + i] = -solution[i];
+    }
+}
+
 /**
  * @brief Reuse orbital-response operators and direct factors within one NAC geometry.
  * @details The object is owned by a single run_nac_requests call and borrows

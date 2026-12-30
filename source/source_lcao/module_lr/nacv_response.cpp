@@ -69,29 +69,7 @@ struct NacvResponse::Impl
         const GradientInputs<double> &g = lr_grad;
         const int nbands = g.nocc[0] + g.nvirt[0];
         const int spin_count = open_shell ? 2 : 1;
-        int offset = 0;
-        for (int spin = 0; spin < spin_count; ++spin)
-        {
-            const Parallel_Blkcyclic &px = g.px[spin];
-            const double *eig_spin = g.eig_ks.c + spin * g.nk * nbands;
-            const int px_size = static_cast<int>(px.size());
-            for (int ik = 0; ik < g.nk; ++ik)
-            {
-                const int start = ik * nbands;
-                const int k_offset = offset + ik * px_size;
-                for (int io = 0; io < px.ncloc(); ++io)
-                {
-                    const int occ = px.icglb(io);
-                    for (int iv = 0; iv < px.nrloc(); ++iv)
-                    {
-                        const int virt = px.irglb(iv);
-                        diagonal_gaps[k_offset + io * px.nrloc() + iv] =
-                            eig_spin[start + g.nocc[spin] + virt] - eig_spin[start + occ];
-                    }
-                }
-            }
-            offset += g.nk * px_size;
-        }
+        prepare_nac_diagonal(g.px, g.eig_ks.c, g.nocc, nbands, g.nk, spin_count, diagonal_gaps);
     }
 
     void prepare_fused_open_left()
@@ -458,21 +436,11 @@ void NacvResponse::solve_polarized(const double *pol_amp, double *solution)
     {
         impl_->closed_right->hPsi(pol_amp, rhs.data<double>(), ld, count);
     }
-    if (impl_->lr_grad.test_force)
-    {
-        solve(rhs.data<double>(), solution, count);
-        return;
-    }
-    // Only the force half-difference survives polarization. The Z contribution is linear.
-    double *difference = rhs.data<double>();
-    for (int i = 0; i < ld; ++i)
-    {
-        difference[i] = 0.5 * (difference[i] - difference[ld + i]);
-    }
-    solve(difference, solution, 1);
-    for (int i = 0; i < ld; ++i)
-    {
-        solution[ld + i] = -solution[i];
-    }
+    solve_polarized_rhs(
+        rhs.data<double>(), solution, ld, impl_->lr_grad.test_force,
+        [this](double *source, double *response, int rows)
+        {
+            solve(source, response, rows);
+        });
 }
 } // namespace LR

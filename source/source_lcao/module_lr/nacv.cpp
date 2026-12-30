@@ -4,14 +4,12 @@
 #include "nacv.h"
 #include "cal_edm.h"
 #include "gradient_inputs.h"
-#include "hamilt_casida.h"
-#include "hamilt_ulr.h"
 #include "lr_amp.h"
 #include "lr_force.h"
 #include "nacv_ao.h"
 #include "nacv_response.h"
 #include "nacv_tools.h"
-#include "source_base/parallel_reduce.h"
+#include "pulay_hc.h"
 #include "source_base/tool_quit.h"
 #include "window_response.h"
 #include <algorithm>
@@ -63,6 +61,47 @@ ct::Tensor ground_adjoint(
 
 namespace LR
 {
+namespace
+{
+/**
+ * @brief Construct sparse real-space density blocks for existing force contractions.
+ * @param[in] orb_ctx Borrowed geometry, neighbor lists and parallel AO layout.
+ * @param[in] matrix Local AO coefficient tensor in orb_ctx.pmat's layout.
+ * @param[in] symmetrize True to apply the existing symmetric-density convention.
+ * @return Density matrix with owned values and borrowed parallel-layout context.
+ * @pre The referenced context remains valid while the returned matrix is used.
+ */
+module_dm::DensityMatrix<double, double> sparse_density(
+    const LR::GradientInputs<double> &orb_ctx, const ct::Tensor &matrix, bool symmetrize)
+{
+    const std::vector<ct::Tensor> blocks{matrix};
+    return LR_Util::build_dm_from_dmk<double, double>(
+        blocks, orb_ctx.pmat, orb_ctx.nk, orb_ctx.kv.kvec_d, orb_ctx.ucell, orb_ctx.gd, orb_ctx.orb_cutoff, symmetrize);
+}
+
+/**
+ * @brief Contract the antisymmetric moving-AO connection for an auxiliary state pair.
+ * @param[in] orb_ctx Borrowed current geometry and validated parallel AO layout.
+ * @param[in] density Local interstate AO coefficient tensor, including spin factors.
+ * @param[in] overlap_derivatives Borrowed overlap derivatives for this geometry.
+ * @return Owned atom-major nat-by-3 connection in bohr^-1.
+ * @details Contracts the antisymmetric density with the bra-center overlap
+ * derivative; the symmetric metric-response term is handled separately.
+ */
+ModuleBase::matrix antisymmetric_ao_connection(
+    const GradientInputs<double> &orb_ctx, const ct::Tensor &density,
+    const std::vector<hamilt::HContainer<double>> &overlap_derivatives)
+{
+    const ct::Tensor difference = antisymmetric_ao_density(density, orb_ctx.pmat.para_2d());
+    const module_dm::DensityMatrix<double, double> dm = sparse_density(orb_ctx, difference, false);
+    // cal_hs_grad stores the separation derivative, minus the bra-center derivative.
+    // The Pulay contraction contributes 2*factor*D*dHS. Thus -1/4 gives
+    // Gamma : (B-B^T)/2 from D-D^T, with Gamma=D^T. No symmetric metric term is added here.
+    const double contraction_factor = -0.25;
+    return PulayForceStress::cal_pulay_fs(dm, orb_ctx.ucell, overlap_derivatives, contraction_factor);
+}
+} // namespace
+
 /**
  * @brief Evaluate a real-Gamma auxiliary-TDA analytic derivative coupling.
  * @param[in] lr_grad Explicit ground-state geometry, orbital layouts, kernel and log.
@@ -116,7 +155,9 @@ NacvResult evaluate_aux_tda_nac(
     const WindowResponse<double> full_window{};
     const bool emit_state_forces = false;
     ModuleBase::matrix pair_force(lr_grad.ucell.nat, 3);
-    const ct::Tensor density = nac_density_ao(lr_grad, bra_ground, open_shell, bra, ket, spin_channel);
+    const NacvOrbitals orbitals{lr_grad.pmat.para_2d(), lr_grad.pc, lr_grad.px, lr_grad.psi_ks,
+                                lr_grad.nocc, lr_grad.nvirt, lr_grad.nk, lr_grad.nbasis};
+    const ct::Tensor density = nac_density_ao(orbitals, bra_ground, open_shell, bra, ket, spin_channel);
     if (bra_ground)
     {
         const ct::Tensor response = ground_adjoint(lr_grad, ket, ket_energy_ry, open_shell, z_resp);
@@ -190,66 +231,6 @@ NacvResult evaluate_aux_tda_nac(
 
 namespace
 {
-/**
- * @brief Reapply the LR operator and measure global eigenpair residual norms.
- * @param[in] hamiltonian Distributed operator for the current geometry.
- * @param[in] tda_amp State-major local eigenvectors.
- * @param[in] omega_ry One excitation energy per LR root in Ry.
- * @param[in] nloc Local entries per root, possibly zero on empty ranks.
- * @param[in] nstates Number of solved roots.
- * @return One global normalized Euclidean residual per root in Ry.
- */
-template <typename T, typename THamilt>
-std::vector<double> nac_eigenpair_residuals(
-    const THamilt &hamiltonian,
-    const T *tda_amp,
-    const double *omega_ry,
-    int nloc,
-    int nstates)
-{
-    const NacvTimerScope timer("LR", "nac_eigenpair_residuals");
-    const std::size_t total_size = static_cast<std::size_t>(nloc) * nstates;
-    const std::size_t storage_size = std::max<std::size_t>(1, total_size);
-    const T zero = T(0);
-    std::vector<T> applied(storage_size, zero);
-    hamiltonian.hPsi(tda_amp, applied.data(), nloc, nstates);
-    std::vector<double> residuals(nstates);
-    const int reduction_count = 2 * nstates;
-    std::vector<double> norm_sums(static_cast<std::size_t>(std::max(1, reduction_count)), 0.0);
-    for (int state = 0; state < nstates; ++state)
-    {
-        double residual_square = 0.0;
-        double norm_square = 0.0;
-        for (int row = 0; row < nloc; ++row)
-        {
-            const std::size_t index = static_cast<std::size_t>(state) * nloc + row;
-            const T response_residual = applied[index] - omega_ry[state] * tda_amp[index];
-            const double residual = std::abs(response_residual);
-            const double magnitude = std::abs(tda_amp[index]);
-            residual_square += residual * residual;
-            norm_square += magnitude * magnitude;
-        }
-        norm_sums[2 * state] = residual_square;
-        norm_sums[2 * state + 1] = norm_square;
-    }
-    if (reduction_count > 0)
-    {
-        Parallel_Reduce::reduce_all(norm_sums.data(), reduction_count);
-    }
-    for (int state = 0; state < nstates; ++state)
-    {
-        const double residual_square = norm_sums[2 * state];
-        const double norm_square = norm_sums[2 * state + 1];
-        if (!std::isfinite(residual_square) || !std::isfinite(norm_square) || norm_square <= 0.0)
-        {
-            ModuleBase::WARNING_QUIT("LR::nac_eigenpair_residuals", "Invalid LR eigenpair residual for analytic NAC");
-        }
-        const double normalized_square = residual_square / norm_square;
-        residuals[state] = std::sqrt(normalized_square);
-    }
-    return residuals;
-}
-
 /**
  * @brief Widen one root using the existing shared amplitude-distribution helper.
  * @param[in] nac_batch Borrowed original and response-window distributions.
@@ -369,31 +350,6 @@ void validate_nac_data(const NacvInputs<double> &nac_batch)
 }
 } // namespace
 
-template <typename T, typename THamilt>
-std::vector<double> collect_nac_eigenpairs(
-    const THamilt &hamiltonian,
-    const T *tda_amp,
-    const double *omega_ry,
-    int nloc,
-    int nstates,
-    bool need_nac,
-    int ionic_step,
-    const std::string &spin_name,
-    int rank,
-    std::ostream &output)
-{
-    if (!need_nac)
-    {
-        return {};
-    }
-    std::vector<double> residuals = nac_eigenpair_residuals(hamiltonian, tda_amp, omega_ry, nloc, nstates);
-    if (rank == 0)
-    {
-        print_nac_eigenpairs(output, ionic_step, spin_name, omega_ry, residuals);
-    }
-    return residuals;
-}
-
 template <typename T>
 void run_nac_requests(const NacvInputs<T> &nac_batch, int ionic_step)
 {
@@ -440,61 +396,10 @@ void run_nac_requests<double>(const NacvInputs<double> &nac_batch, int ionic_ste
         const int bra = request.state_pairs[pair];
         const int ket = request.state_pairs[pair + 1];
         const NacvResult coupling = evaluate_nac_pair(nac_batch, bra, ket, channel, force_terms, z_resp);
-        if (lr_grad.my_rank == 0)
-        {
-            print_nac_result(lr_grad.ofs, coupling, ionic_step, bra, ket, request.spin_name);
-        }
+        print_nac_result(lr_grad.ofs, lr_grad.my_rank, coupling, ionic_step, bra, ket, request.spin_name);
     }
 }
 
 template void run_nac_requests<std::complex<double>>(const NacvInputs<std::complex<double>> &nac_batch, int ionic_step);
-
-template std::vector<double> collect_nac_eigenpairs<double, HamiltLR<double>>(
-    const HamiltLR<double> &hamiltonian,
-    const double *tda_amp,
-    const double *omega_ry,
-    int nloc,
-    int nstates,
-    bool need_nac,
-    int ionic_step,
-    const std::string &spin_name,
-    int rank,
-    std::ostream &output);
-
-template std::vector<double> collect_nac_eigenpairs<double, HamiltULR<double>>(
-    const HamiltULR<double> &hamiltonian,
-    const double *tda_amp,
-    const double *omega_ry,
-    int nloc,
-    int nstates,
-    bool need_nac,
-    int ionic_step,
-    const std::string &spin_name,
-    int rank,
-    std::ostream &output);
-
-template std::vector<double> collect_nac_eigenpairs<std::complex<double>, HamiltLR<std::complex<double>>>(
-    const HamiltLR<std::complex<double>> &hamiltonian,
-    const std::complex<double> *tda_amp,
-    const double *omega_ry,
-    int nloc,
-    int nstates,
-    bool need_nac,
-    int ionic_step,
-    const std::string &spin_name,
-    int rank,
-    std::ostream &output);
-
-template std::vector<double> collect_nac_eigenpairs<std::complex<double>, HamiltULR<std::complex<double>>>(
-    const HamiltULR<std::complex<double>> &hamiltonian,
-    const std::complex<double> *tda_amp,
-    const double *omega_ry,
-    int nloc,
-    int nstates,
-    bool need_nac,
-    int ionic_step,
-    const std::string &spin_name,
-    int rank,
-    std::ostream &output);
 
 } // namespace LR

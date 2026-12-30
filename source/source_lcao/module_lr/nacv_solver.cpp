@@ -2,6 +2,7 @@
  * @brief Solve NAC orbital responses with the shared CG optimizer.
  */
 #include "nacv_solver.h"
+#include "nacv_response.h"
 #include "nacv_tools.h"
 #include "source_base/opt_cg.h"
 #include "source_base/parallel_reduce.h"
@@ -152,6 +153,40 @@ void solve_z_system(
     std::cout << " true residual=" << norm << " tolerance=" << tolerance << std::endl;
 }
 } // namespace
+
+void prepare_nac_diagonal(
+    const std::vector<Parallel_Blkcyclic> &layouts,
+    const double *energies,
+    const std::vector<int> &nocc,
+    int nbands,
+    int nk,
+    int spin_count,
+    std::vector<double> &diagonal_gaps)
+{
+    int offset = 0;
+    for (int spin = 0; spin < spin_count; ++spin)
+    {
+        const Parallel_Blkcyclic &px = layouts[spin];
+        const double *eig_spin = energies + spin * nk * nbands;
+        const int px_size = static_cast<int>(px.size());
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const int start = ik * nbands;
+            const int k_offset = offset + ik * px_size;
+            for (int io = 0; io < px.ncloc(); ++io)
+            {
+                const int occ = px.icglb(io);
+                for (int iv = 0; iv < px.nrloc(); ++iv)
+                {
+                    const int virt = px.irglb(iv);
+                    diagonal_gaps[k_offset + io * px.nrloc() + iv] =
+                        eig_spin[start + nocc[spin] + virt] - eig_spin[start + occ];
+                }
+            }
+        }
+        offset += nk * px_size;
+    }
+}
 
 void solve_nac_cg(
     double *const z_vec,

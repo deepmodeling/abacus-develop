@@ -36,7 +36,10 @@ std::vector<ModuleBase::matrix> evaluate_open_shell_force(
         c_spin.push_back(LR_Util::get_psi_spin(inputs.psi_ks, is, inputs.nk));
     }
 
-    inputs.ofs << "Start to calculate excited-state force of updown (open shell)" << std::endl;
+    if (emit_state_forces)
+    {
+        inputs.ofs << "Start to calculate excited-state force of updown (open shell)" << std::endl;
+    }
 
     const int ist_begin = ist_begin_;
     const int ist_end = ist_end_;

@@ -182,7 +182,7 @@ TEST(NacvResult, OutputConvertsNumeratorsToHartreeAndRestoresStream)
     std::ostringstream output;
     output << std::fixed << std::setprecision(3);
     const std::ios::fmtflags flags = output.flags();
-    LR::print_nac_result(output, result, 1, 0, 1, "singlet");
+    LR::print_nac_result(output, 0, result, 1, 0, 1, "singlet");
     EXPECT_EQ(output.flags(), flags);
     EXPECT_EQ(output.precision(), 3);
     std::istringstream input(output.str());
@@ -228,7 +228,7 @@ TEST(NacvResult, OutputReportsStreamFailure)
     LR::assemble_nacv_result(result, force, 1e-8);
     std::ostringstream output;
     output.setstate(std::ios::badbit);
-    EXPECT_EXIT(LR::print_nac_result(output, result, 1, 0, 1, "singlet"), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(LR::print_nac_result(output, 0, result, 1, 0, 1, "singlet"), ::testing::ExitedWithCode(1), "");
 }
 
 TEST(NacvResult, EigenpairDiagnosticsKeepPhysicalUnitsAndStreamFormat)
@@ -238,7 +238,7 @@ TEST(NacvResult, EigenpairDiagnosticsKeepPhysicalUnitsAndStreamFormat)
     std::ostringstream output;
     output << std::fixed << std::setprecision(4);
     const std::ios::fmtflags flags = output.flags();
-    LR::print_nac_eigenpairs(output, 3, "singlet", energies, residuals);
+    LR::print_nac_eigenpairs(output, 0, 3, "singlet", energies, residuals);
     EXPECT_EQ(output.flags(), flags);
     EXPECT_EQ(output.precision(), 4);
     std::istringstream input(output.str());

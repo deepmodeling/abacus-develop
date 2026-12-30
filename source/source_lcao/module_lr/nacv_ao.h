@@ -1,31 +1,29 @@
 #ifndef ABACUS_LR_NACV_AO_H
 #define ABACUS_LR_NACV_AO_H
 
+#include "source_psi/psi.h"
 #include <vector>
 
-namespace ModuleBase
-{
-class matrix;
-}
+class Parallel_Blkcyclic;
 namespace container
 {
 class Tensor;
 }
-namespace hamilt
-{
-template <typename T>
-class HContainer;
-}
-namespace module_dm
-{
-template <typename TK, typename TR>
-class DensityMatrix;
-}
 
 namespace LR
 {
-template <typename T>
-struct GradientInputs;
+/// Borrow the dense orbital data for one Gamma-point transition, without the force grid.
+struct NacvOrbitals
+{
+    const Parallel_Blkcyclic &ao;
+    const Parallel_Blkcyclic &pc;
+    const std::vector<Parallel_Blkcyclic> &px;
+    const psi::Psi<double> &psi_ks;
+    const std::vector<int> &nocc;
+    const std::vector<int> &nvirt;
+    int nk;
+    int nbasis;
+};
 
 /**
  * @brief Sum the spin-resolved interstate AO densities for an auxiliary CIS pair.
@@ -38,7 +36,7 @@ struct GradientInputs;
  * @return Owned spin-summed AO coefficients for the orbital connection.
  */
 container::Tensor nac_density_ao(
-    const LR::GradientInputs<double> &orb_ctx,
+    const NacvOrbitals &orb_ctx,
     bool ground,
     bool open_shell,
     const double *bra,
@@ -46,28 +44,12 @@ container::Tensor nac_density_ao(
     int spin_channel);
 
 /**
- * @brief Construct sparse real-space density blocks for existing force contractions.
- * @param[in] orb_ctx Borrowed geometry, neighbor lists and parallel AO layout.
- * @param[in] matrix Local AO coefficient tensor in orb_ctx.pmat's layout.
- * @param[in] symmetrize True to apply the existing symmetric-density convention.
- * @return Density matrix with owned values and borrowed parallel-layout context.
- * @pre The referenced context remains valid while the returned matrix is used.
+ * @brief Form D - D^T in the same distributed layout as the AO density.
+ * @param[in] density Local column-major interstate density.
+ * @param[in] ao Square AO matrix distribution.
+ * @return Antisymmetric density for the moving-basis contraction.
  */
-module_dm::DensityMatrix<double, double> sparse_density(
-    const LR::GradientInputs<double> &orb_ctx, const container::Tensor &matrix, bool symmetrize);
-
-/**
- * @brief Contract the antisymmetric moving-AO connection for an auxiliary state pair.
- * @param[in] orb_ctx Borrowed current geometry and validated parallel AO layout.
- * @param[in] density Local interstate AO coefficient tensor, including spin factors.
- * @param[in] overlap_derivatives Borrowed overlap derivatives for this geometry.
- * @return Owned atom-major nat-by-3 connection in bohr^-1.
- * @details Contracts the antisymmetric density with the bra-center overlap
- * derivative; the symmetric metric-response term is handled separately.
- */
-ModuleBase::matrix antisymmetric_ao_connection(
-    const GradientInputs<double> &orb_ctx, const container::Tensor &density,
-    const std::vector<hamilt::HContainer<double>> &overlap_derivatives);
+container::Tensor antisymmetric_ao_density(const container::Tensor &density, const Parallel_Blkcyclic &ao);
 } // namespace LR
 
 #endif

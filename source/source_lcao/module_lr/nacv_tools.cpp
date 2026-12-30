@@ -2,22 +2,17 @@
  * @brief Assemble NAC results and report pair and eigenvalue diagnostics.
  */
 #include "nacv_tools.h"
+#include "source_base/parallel_cell.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "utils/lr_util.h"
 #include <algorithm>
-#include <array>
-#include <cassert>
 #include <cmath>
 #include <iomanip>
-#include <iostream>
 #include <limits>
-#include <map>
 #include <ostream>
-#include <sstream>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace LR
@@ -186,24 +181,56 @@ void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_
     }
 }
 
+std::vector<double> normalize_nac_residuals(std::vector<double> &norm_sums)
+{
+    const int reduction_count = static_cast<int>(norm_sums.size());
+    if (reduction_count > 0)
+    {
+        const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
+        domain.sum(norm_sums.data(), reduction_count);
+    }
+    const int nstates = reduction_count / 2;
+    std::vector<double> residuals(nstates);
+    for (int state = 0; state < nstates; ++state)
+    {
+        const double residual_square = norm_sums[2 * state];
+        const double norm_square = norm_sums[2 * state + 1];
+        if (!std::isfinite(residual_square) || !std::isfinite(norm_square) || norm_square <= 0.0)
+        {
+            ModuleBase::WARNING_QUIT("LR::normalize_nac_residuals", "Invalid LR eigenpair residual for analytic NAC");
+        }
+        const double normalized_square = residual_square / norm_square;
+        residuals[state] = std::sqrt(normalized_square);
+    }
+    return residuals;
+}
+
 void print_nac_eigenpairs(
     std::ostream &output,
+    int rank,
     int ionic_step,
     const std::string &spin_name,
     const double *energies_ry,
     const std::vector<double> &residuals_ry)
 {
-    const std::streamsize precision = output.precision();
-    const std::ios::fmtflags flags = output.flags();
-    output << std::scientific << std::setprecision(17);
-    for (std::size_t state = 0; state < residuals_ry.size(); ++state)
+    int write_failed = 0;
+    if (rank == 0)
     {
-        output << "LR_EIGENPAIR " << ionic_step << ' ' << spin_name << ' ' << state + 1 << ' '
-               << 0.5 * energies_ry[state] << ' ' << 0.5 * residuals_ry[state] << '\n';
+        const std::streamsize precision = output.precision();
+        const std::ios::fmtflags flags = output.flags();
+        output << std::scientific << std::setprecision(17);
+        for (std::size_t state = 0; state < residuals_ry.size(); ++state)
+        {
+            output << "LR_EIGENPAIR " << ionic_step << ' ' << spin_name << ' ' << state + 1 << ' '
+                   << 0.5 * energies_ry[state] << ' ' << 0.5 * residuals_ry[state] << '\n';
+        }
+        output.flags(flags);
+        output.precision(precision);
+        output.flush();
+        write_failed = !output.good();
     }
-    output.flags(flags);
-    output.precision(precision);
-    if (!output.good())
+    const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
+    if (domain.max(write_failed) != 0)
     {
         ModuleBase::WARNING_QUIT("LR::print_nac_eigenpairs", "Could not write LR eigenpair diagnostics");
     }
@@ -219,33 +246,41 @@ void reverse_nac_pair(NacvResult &pair_nac)
 
 void print_nac_result(
     std::ostream &output,
+    int rank,
     const NacvResult &pair_nac,
     int ionic_step,
     int bra_state,
     int ket_state,
     const std::string &spin_name)
 {
-    const std::streamsize precision = output.precision();
-    const std::ios::fmtflags flags = output.flags();
-    output << std::scientific << std::setprecision(17);
-    const double gap_hartree = 0.5 * pair_nac.gap_rydberg;
-    output << "NACV_BEGIN " << ionic_step << ' ' << bra_state << ' ' << ket_state << ' ' << spin_name << ' '
-           << pair_nac.gap_resolved << ' ' << gap_hartree << '\n';
-    output << "NACV_DEFINITION auxiliary_TDA_determinant raw_and_ETF\n";
-    for (int atom = 0; atom < pair_nac.raw.nr; ++atom)
+    int write_failed = 0;
+    if (rank == 0)
     {
-        for (int axis = 0; axis < 3; ++axis)
+        const std::streamsize precision = output.precision();
+        const std::ios::fmtflags flags = output.flags();
+        output << std::scientific << std::setprecision(17);
+        const double gap_hartree = 0.5 * pair_nac.gap_rydberg;
+        output << "NACV_BEGIN " << ionic_step << ' ' << bra_state << ' ' << ket_state << ' ' << spin_name << ' '
+               << pair_nac.gap_resolved << ' ' << gap_hartree << '\n';
+        output << "NACV_DEFINITION auxiliary_TDA_determinant raw_and_ETF\n";
+        for (int atom = 0; atom < pair_nac.raw.nr; ++atom)
         {
-            output << "NACV_COMPONENT " << atom << ' ' << axis << ' ' << pair_nac.raw(atom, axis) << ' '
-                   << pair_nac.etf(atom, axis) << ' ' << pair_nac.ao_connection(atom, axis) << ' '
-                   << 0.5 * pair_nac.numerator_raw(atom, axis) << ' ' << 0.5 * pair_nac.numerator_etf(atom, axis)
-                   << '\n';
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                output << "NACV_COMPONENT " << atom << ' ' << axis << ' ' << pair_nac.raw(atom, axis) << ' '
+                       << pair_nac.etf(atom, axis) << ' ' << pair_nac.ao_connection(atom, axis) << ' '
+                       << 0.5 * pair_nac.numerator_raw(atom, axis) << ' ' << 0.5 * pair_nac.numerator_etf(atom, axis)
+                       << '\n';
+            }
         }
+        output << "NACV_END\n";
+        output.flags(flags);
+        output.precision(precision);
+        output.flush();
+        write_failed = !output.good();
     }
-    output << "NACV_END\n";
-    output.flags(flags);
-    output.precision(precision);
-    if (!output.good())
+    const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
+    if (domain.max(write_failed) != 0)
     {
         ModuleBase::WARNING_QUIT("LR::print_nac_result", "Could not write the analytic NAC record");
     }

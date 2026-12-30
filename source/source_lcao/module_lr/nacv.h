@@ -4,6 +4,10 @@
 #ifndef ABACUS_LR_NACV_H
 #define ABACUS_LR_NACV_H
 
+#include "nacv_tools.h"
+#include <algorithm>
+#include <cmath>
+#include <complex>
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -103,7 +107,39 @@ std::vector<double> collect_nac_eigenpairs(
     int ionic_step,
     const std::string &spin_name,
     int rank,
-    std::ostream &output);
+    std::ostream &output)
+{
+    if (!need_nac)
+    {
+        return {};
+    }
+    const NacvTimerScope timer("LR", "nac_eigenpair_residuals");
+    const std::size_t total_size = static_cast<std::size_t>(nloc) * nstates;
+    const std::size_t storage_size = std::max<std::size_t>(1, total_size);
+    const T zero = T(0);
+    std::vector<T> applied(storage_size, zero);
+    hamiltonian.hPsi(tda_amp, applied.data(), nloc, nstates);
+    std::vector<double> norm_sums(2 * static_cast<std::size_t>(nstates), 0.0);
+    for (int state = 0; state < nstates; ++state)
+    {
+        double residual_square = 0.0;
+        double norm_square = 0.0;
+        for (int row = 0; row < nloc; ++row)
+        {
+            const std::size_t index = static_cast<std::size_t>(state) * nloc + row;
+            const T response_residual = applied[index] - omega_ry[state] * tda_amp[index];
+            const double residual = std::abs(response_residual);
+            const double magnitude = std::abs(tda_amp[index]);
+            residual_square += residual * residual;
+            norm_square += magnitude * magnitude;
+        }
+        norm_sums[2 * state] = residual_square;
+        norm_sums[2 * state + 1] = norm_square;
+    }
+    std::vector<double> residuals = normalize_nac_residuals(norm_sums);
+    print_nac_eigenpairs(output, rank, ionic_step, spin_name, omega_ry, residuals);
+    return residuals;
+}
 
 /**
  * @brief Evaluate and log a complete real-Gamma NAC batch in input pair order.
