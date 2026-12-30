@@ -87,6 +87,85 @@ void ShellGreen<CPU>::start(int d, bool distant, const std::vector<int>& slots)
 namespace
 {
 using Derivative = std::array<double,12>;
+constexpr int band = 96;
+
+// The radius and spline are common to a whole shell. Evaluate its Legendre
+// recurrence across angles, preserving the scalar summation order in l.
+void project_shell(const RadialGreen& grid, const double* radial, const ShellNode* s, int count,
+                   double x, double y, double z, double* values)
+{
+    const RadialSpline spline = radial_spline(grid,radial,*s,x,y,z);
+    double mu[band];
+    double prev[band];
+    double p[band];
+    for (int i = 0; i < count; ++i)
+    {
+        mu[i] = (x*s[i].x+y*s[i].y+z*s[i].z)*spline.inv/spline.rho;
+        prev[i] = 0.;
+        p[i] = 1.;
+        values[i] = 0.;
+    }
+    for (int l = 0; l <= s->order; ++l)
+    {
+        const double coefficient = spline.value(l);
+        const double reciprocal = 1./(l+1.);
+#pragma omp simd
+        for (int i = 0; i < count; ++i)
+        {
+            values[i] += p[i]*coefficient;
+            const double next = ((2*l+1)*mu[i]*p[i]-l*prev[i])*reciprocal;
+            prev[i] = p[i];
+            p[i] = next;
+        }
+    }
+}
+
+int shell_span(const ShellNode* nodes, int remaining)
+{
+    int n = 1;
+    while (n < remaining && n < band && nodes[n].shell == nodes->shell && nodes[n].order == nodes->order) ++n;
+    return n;
+}
+
+void near_kernel(const RadialGreen& grid, const double* radial, const ShellNode* source,
+                 const ShellNode* target, const std::vector<Separation>& shifts, int p, int q, double* kernel)
+{
+    double forward[band][band];
+    double backward[band];
+    std::fill_n(kernel,size_t(p)*q,0.);
+    for (const Separation& h : shifts)
+        for (int j = 0; j < q;)
+        {
+            const ShellNode* t = target+j;
+            const int cols = shell_span(t,q-j);
+            for (int i = 0; i < p;)
+            {
+                const ShellNode* s = source+i;
+                const int rows = shell_span(s,p-i);
+                for (int b = 0; b < cols; ++b)
+                {
+                    const double x = h.x+t[b].x;
+                    const double y = h.y+t[b].y;
+                    const double z = h.z+t[b].z;
+                    project_shell(grid,radial,s,rows,x,y,z,forward[b]);
+                }
+                for (int a = 0; a < rows; ++a)
+                {
+                    const double x = s[a].x-h.x;
+                    const double y = s[a].y-h.y;
+                    const double z = s[a].z-h.z;
+                    project_shell(grid,radial,t,cols,x,y,z,backward);
+                    for (int b = 0; b < cols; ++b)
+                    {
+                        const double smooth = smooth_field<false>(grid,s[a],t[b],h,false).value;
+                        kernel[size_t(j+b)*p+i+a] += h.scale*(smooth+.5*(forward[b][a]+backward[b]));
+                    }
+                }
+                i += rows;
+            }
+            j += cols;
+        }
+}
 
 // Project one band of source rows against all targets. Each band owns
 // disjoint charge derivatives. The pair force and virial are thread-local.
@@ -95,17 +174,24 @@ void contract_band(const RadialGreen& grid, const double* radial, const ShellNod
                    int m, int p, int q, const double* z, double* potential, double* dz,
                    double* kernel, Derivative& gradient, bool stress)
 {
-    for (int j = 0; j < q; ++j)
-        for (int i = 0; i < p; ++i)
-        {
-            double sum = 0.;
-            for (const Separation& h : shifts)
+    if (!distant)
+    {
+        near_kernel(grid,radial,source,target,shifts,p,q,kernel);
+    }
+    else
+    {
+        for (int j = 0; j < q; ++j)
+            for (int i = 0; i < p; ++i)
             {
-                const Field f = screened_field<false>(grid,radial,source[i],target[j],h,distant);
-                sum += h.scale*f.value;
+                double sum = 0.;
+                for (const Separation& h : shifts)
+                {
+                    const Field f = smooth_field<false>(grid,source[i],target[j],h,true);
+                    sum += h.scale*f.value;
+                }
+                kernel[size_t(j)*p+i] = sum;
             }
-            kernel[size_t(j)*p+i] = sum;
-        }
+    }
     if (!dz)
     {
         BlasConnector::gemm('N','N',q,m,p,1.,kernel,p,z,m,1.,potential,m);
@@ -147,7 +233,6 @@ void ShellGreen<CPU>::interact(const Panel<CPU>& left, int d, bool distant,
     const ShellNode* dest = distant ? far.offsets.data : fine[d].offsets.data;
     const double* z = distant ? left.equivalent.data : left.z.data;
     double* dz = distant ? left.distant.data : left.bar.data;
-    constexpr int band = 96;
     const int workers = std::min(cpu::threads(),std::max(1,p/16));
     const int tile = std::min(q,256);
     const size_t stride = size_t(m)*tile;

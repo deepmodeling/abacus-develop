@@ -32,7 +32,7 @@ struct SharedSupport
     std::vector<std::vector<Boundary>> boundary;
 
     SharedSupport(const Geometry& g, const Mesh& mesh, const ImageCells& images, const Points& points,
-                  int alpha, const StaticOptions& options, const std::vector<bool>& compact)
+                  int alpha, const StaticOptions& options)
     {
         const int nat = dimension(g.type.size());
         domain.resize(nat);
@@ -44,13 +44,15 @@ struct SharedSupport
             const Point origin = g.centers[g.origins[a]];
             const double r0 = g.ao_radius[g.type[a]];
             const double cut = options.share_fraction*r0;
-            const double radius = options.pair_cutoff(r0,g.grid_radius,compact[g.type[a]]);
+            const int ta = g.type[a];
+            const double radius = options.pair_cutoff(r0,g.grid_radius,g.orders[ta]);
             std::map<Site,std::map<int,Window>> candidates;
             for (size_t id : images.within(g.centers, origin, radius))
             {
                 const int b = g.images[id].first;
-                const bool dense = compact[g.type[a]] && compact[g.type[b]];
-                const double reach = options.pair_cutoff(r0,g.ao_radius[g.type[b]],dense);
+                const int tb = g.type[b];
+                const int extra = std::min(g.orders[ta],g.orders[tb]);
+                const double reach = options.pair_cutoff(r0,g.ao_radius[tb],extra);
                 const Point bond = g.centers[id]-origin;
                 const double distance = bond.norm();
                 const Switch pair = options.pair_window(distance,reach);

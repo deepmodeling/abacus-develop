@@ -17,7 +17,7 @@ constexpr int warps = 4;
 constexpr unsigned mask = 0xffffffffu;
 
 /// One warp per point, with a bounded scratch slab shared across launches.
-__global__ void partition(int n, ShellPoint* points, int m, const Site* sites, Partition rule, double radius,
+__global__ void partition(int n, ShellPoint* points, int m, const Site* sites, double radius,
                           Competitor* scratch, const double* seed, double* forces, int stress)
 {
     const int p = blockIdx.x*warps+threadIdx.y;
@@ -27,25 +27,23 @@ __global__ void partition(int n, ShellPoint* points, int m, const Site* sites, P
     const ShellPoint q = points[p];
     const Site origin = sites[0];
     const double own = distance(q.x-origin.x,q.y-origin.y,q.z-origin.z);
-    const bool fixed = rule == Partition::distance;
-    const double bound = fixed ? own+2.*partition_width : radius;
+    if (own >= radius)
+    {
+        if (!lane) points[p].shell = -1;
+        return;
+    }
     int count = 0;
     for (int start = 0; start < m; start += warpSize)
     {
         const int j = start+lane;
         const Site s = j < m ? sites[j] : origin;
         const double r = distance(q.x-s.x,q.y-s.y,q.z-s.z);
-        if (__any_sync(mask,fixed ? own >= r+partition_width : own >= radius))
-        {
-            if (!lane) points[p].shell = -1;
-            return;
-        }
-        const bool keep = j < m && r < bound;
+        const bool keep = j < m && r < radius;
         const unsigned active = __ballot_sync(mask,keep);
         if (keep)
         {
             const int pos = count+__popc(active & ((1u<<lane)-1));
-            const Switch fade = fixed ? Switch{1.,0.} : partition_taper(r,radius);
+            const Switch fade = partition_taper(r,radius);
             list[pos] = {r,fade,0.,j};
         }
         count += __popc(active);
@@ -61,8 +59,8 @@ __global__ void partition(int n, ShellPoint* points, int m, const Site* sites, P
         {
             if (i == j) continue;
             const Competitor b = list[j];
-            const double inv = inverse_bond(s,sites[b.id],rule);
-            product *= compare(a,b,inv,rule).value;
+            const double inv = inverse_bond(s,sites[b.id]);
+            product *= compare(a,b,inv).value;
         }
         list[i].product = product;
         total += product;
@@ -74,7 +72,7 @@ __global__ void partition(int n, ShellPoint* points, int m, const Site* sites, P
     {
         if (w)
             for (int i = lane+1; i < count; i += warpSize)
-                pullback(i,count,list,sites,rule,q,total,seed[p],forces,stress,AtomicSum());
+                pullback(i,count,list,sites,q,total,seed[p],forces,stress,AtomicSum());
     }
     else if (!lane)
     {
@@ -100,7 +98,7 @@ void launch(const PartitionSites& sites, ShellPoint* points, int n, const double
     {
         const int length = std::min(tile,n-first);
         const double* bar = seed ? seed+first : nullptr;
-        partition<<<(length+warps-1)/warps,threads>>>(length,points+first,m,device,sites.kind,sites.radius,
+        partition<<<(length+warps-1)/warps,threads>>>(length,points+first,m,device,sites.radius,
                                                        scratch,bar,forces,stress);
     }
     distributed::check(cudaGetLastError(),"RI-RS partition");

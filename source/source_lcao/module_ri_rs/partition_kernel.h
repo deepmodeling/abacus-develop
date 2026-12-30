@@ -6,6 +6,8 @@ namespace rirs
 {
 namespace partition_detail
 {
+constexpr double inverse_width = 1. / partition_width;
+
 struct Site
 {
     double x;
@@ -41,18 +43,11 @@ struct Factor
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline Factor compare(const Competitor& i, const Competitor& j, double inv, Partition rule)
+inline Factor compare(const Competitor& i, const Competitor& j, double inv)
 {
     const double diff = i.r-j.r;
-    if (rule == Partition::distance)
-    {
-        if (diff <= -partition_width) return {1.,0.,0.};
-        if (diff >= partition_width) return {0.,0.,0.};
-        const Switch s = distance_switch<2>(diff);
-        return {s.value,s.slope,0.};
-    }
     const double mu = diff*inv;
-    const Switch s = pair_switch(mu,0.,rule);
+    const Switch s = smooth_switch(mu,Partition::becke2);
     const double value = becke_factor(j.taper,s);
     return {value,j.taper.value*s.slope*inv,(s.value-1.)*j.taper.slope};
 }
@@ -60,10 +55,10 @@ inline Factor compare(const Competitor& i, const Competitor& j, double inv, Part
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline double inverse_bond(const Site& a, const Site& b, Partition rule)
+inline double inverse_bond(const Site& a, const Site& b)
 {
-    if (rule == Partition::distance) return 0.;
-    return 1./distance(a.x-b.x,a.y-b.y,a.z-b.z);
+    const double d = distance(a.x-b.x,a.y-b.y,a.z-b.z);
+    return sqrt(1.+d*d*inverse_width*inverse_width)/d;
 }
 
 /// Gather both directed factors for one centre. Express all
@@ -72,8 +67,8 @@ template<class Add>
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline void pullback(int i, int count, const Competitor* list, const Site* sites, Partition rule,
-                         const ShellPoint& q, double total, double seed, double* forces, int stress, Add add)
+inline void pullback(int i, int count, const Competitor* list, const Site* sites,
+                     const ShellPoint& q, double total, double seed, double* forces, int stress, Add add)
 {
     const Competitor a = list[i];
     const Site center = sites[a.id];
@@ -86,15 +81,17 @@ inline void pullback(int i, int count, const Competitor* list, const Site* sites
         const Competitor b = list[j];
         if (j == i || (!a.product && !b.product)) continue;
         const Site other = sites[b.id];
-        const double inv = inverse_bond(center,other,rule);
-        const Factor ij = compare(a,b,inv,rule);
-        const Factor ji = compare(b,a,inv,rule);
+        const double inv = inverse_bond(center,other);
+        const Factor ij = compare(a,b,inv);
+        const Factor ji = compare(b,a,inv);
         const double aj = seed*((j == 0)-b.product/total);
         const double ci = a.product ? ai*ij.slope/ij.value : 0.;
         const double bj = b.product ? aj/ji.value : 0.;
         const double radial = ci-bj*ji.slope;
         dr += radial+bj*ji.fade;
-        const double bond = (a.r-b.r)*inv*inv*radial;
+        // -d log(sqrt(1/D^2+k^2)) / (D dD) = 1/(D^4 inv^2).
+        const double scale = inv-inverse_width*inverse_width/inv;
+        const double bond = (a.r-b.r)*scale*scale*radial;
         f[0] += bond*(center.x-other.x);
         f[1] += bond*(center.y-other.y);
         f[2] += bond*(center.z-other.z);

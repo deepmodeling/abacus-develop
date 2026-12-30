@@ -196,6 +196,41 @@ TEST(SparseGrid, DenseBvkAndTruncation)
 }
 
 
+TEST(SparseGrid, SharedSlotWithPartialRowBand)
+{
+    const Period period{1,{1,1,1}};
+    const Shells shells(period,{0,1},1,1,1);
+    const int n = 35;
+    std::vector<Samples> sites(2);
+    for (int a = 0; a < 2; ++a)
+    {
+        sites[a].rows = n;
+        sites[a].columns = {0};
+        for (int i = 0; i < n; ++i)
+        {
+            const double phi = (i+1+a)/32.;
+            sites[a].phi.push_back(phi);
+        }
+    }
+    Row interactions;
+    double expected = 0.;
+    for (const Samples& neighbor : sites)
+        for (double y : neighbor.phi)
+            for (double x : sites[0].phi)
+            {
+                const double v = x-y;
+                interactions.push_back(v);
+                expected += .5*x*x*v*y*y;
+            }
+    SparseGrid<TestDevice> grid(shells,sites,0);
+    grid.store(0,{{0,0,0.},{1,0,0.}},interactions);
+    grid.bind({0});
+    const double density = .5;
+    double projected = 0.;
+    grid.exchange(&density,&projected,1,0);
+    EXPECT_NEAR(expected,projected,1.e-12);
+}
+
 TEST(SparseGrid, StreamOverBudget)
 {
     const Period period{1,{1,1,1}};

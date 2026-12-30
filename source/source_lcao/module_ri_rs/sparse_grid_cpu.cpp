@@ -80,28 +80,41 @@ void SparseGrid<CPU>::exchange_star(const Star<CPU>& star, double* density, Row*
         const int w = strip.k;
         const size_t nw = size_t(n)*w;
         const size_t nt = size_t(n)*t;
-        const int workers = std::min(cpu::threads(),strip.tile);
+        // Large pairs can exhaust the panel budget before filling the team.
+        // Split their independent rows, keeping the full reduction dimension
+        // and the original slot accumulation order. Each vbar has one writer.
+        const int threads = cpu::threads();
+        const int bands = vbar ? 1 : (threads+strip.tile-1)/strip.tile;
+        constexpr int alignment = 16;
+        const int span = alignment*bands;
+        const int aligned_rows = alignment*((n+span-1)/span);
+        const int rows = std::min(n,aligned_rows);
+        const int tasks = strip.tile*((n+rows-1)/rows);
+        const int workers = std::min(threads,tasks);
+        const size_t stride = size_t(rows)*t;
         panel.storage.resize(nw*strip.tile);
-        pairs.storage.resize(nt*workers);
+        pairs.storage.resize(stride*workers);
         for (int first_pair = 0; first_pair < strip.count; first_pair += strip.tile)
         {
             const int remaining = strip.count-first_pair;
             const int count = std::min(strip.tile,remaining);
             const int* indices = strip.slots.data+size_t(w)*first_pair;
-#pragma omp parallel for schedule(static) num_threads(workers) if (count > 1)
+#pragma omp parallel for collapse(2) schedule(static) num_threads(workers) if (workers > 1)
             for (int b = 0; b < count; ++b)
+            for (int row = 0; row < n; row += rows)
             {
                 const int j = first_pair+b;
-                double* pair = pairs.storage.data()+nt*cpu::thread();
-                double* x = panel.storage.data()+nw*b;
+                const int height = std::min(rows,n-row);
+                double* pair = pairs.storage.data()+stride*cpu::thread();
+                double* x = panel.storage.data()+nw*b+row;
                 const double* y = orbitals.data+strip.atoms.data[j];
-                const double* v = star.interaction.data+strip.first+nt*j;
+                const double* v = star.interaction.data+strip.first+nt*j+row;
                 for (int c = 0; c < w; ++c)
                 {
-                    const double* from = xd+size_t(indices[size_t(b)*w+c])*n;
-                    std::copy_n(from,n,x+size_t(c)*n);
+                    const double* from = xd+size_t(indices[size_t(b)*w+c])*n+row;
+                    std::copy_n(from,height,x+size_t(c)*n);
                 }
-                BlasConnector::gemm('T','N',t,n,w,1.,y,t,x,n,0.,pair,n);
+                BlasConnector::gemm('T','N',t,height,w,1.,y,t,x,n,0.,pair,height);
                 if (vbar)
                 {
                     const size_t e = strip.order[j];
@@ -110,8 +123,10 @@ void SparseGrid<CPU>::exchange_star(const Star<CPU>& star, double* density, Row*
                     for (size_t i = 0; i < nt; ++i) block[i] += pair[i]*pair[i];
                     (*dot)[e] = std::inner_product(block.begin(),block.end(),v,0.);
                 }
-                for (size_t i = 0; i < nt; ++i) pair[i] *= v[i];
-                BlasConnector::gemm('N','N',w,n,t,1.,y,t,pair,n,0.,x,n);
+                for (int col = 0; col < t; ++col)
+                    for (int i = 0; i < height; ++i)
+                        pair[size_t(col)*height+i] *= v[size_t(col)*n+i];
+                BlasConnector::gemm('N','N',w,height,t,1.,y,t,pair,height,0.,x,n);
             }
             // Each thread owns a band of rows, independent of slot aliases.
 #pragma omp parallel for schedule(static) if (n > 64)

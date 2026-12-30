@@ -2,7 +2,7 @@
 #define ABACUS_RIRS_GEOMETRY_H
 #include "atomic_grid.h"
 #include <complex>
-#include <functional>
+#include "precision.h"
 #include "source_base/matrix3.h"
 #include "source_basis/module_ao/orb_read.h"
 
@@ -124,25 +124,36 @@ inline double spin_derivative(const Row& moment, int i, int j)
     return .5*(moment[3*i+j]-moment[3*j+i]);
 }
 
-constexpr double partition_width = 2.5;
-
-/// Largest AO cutoff in each species.
-template<class Basis>
-Row radial_extent(const Basis& basis)
+/// Estimate angular bandwidth across half the partition transition.
+template<class Species>
+int angular_order(const Species& basis, double& radius)
 {
-    Row radii;
-    for (const typename Basis::value_type& type : basis)
-    {
-        double radius = 0.;
-        for (const typename Basis::value_type::value_type& shell : type)
-            for (const typename Basis::value_type::value_type::value_type& f : shell)
+    int product = 0;
+    double norm = 0.;
+    double gradient = 0.;
+    for (size_t l = 0; l < basis.size(); ++l)
+        for (const typename Species::value_type::value_type& f : basis[l])
+        {
+            const double step = f->getDruniform();
+            const double* psi = f->getPsiuniform();
+            const double* slope = f->getDpsiuniform();
+            const double cut = f->getRcut();
+            radius = std::max(radius,cut);
+            product = 2*l;
+            for (int i = 1; i < f->getNruniform(); ++i)
             {
-                const double cutoff = f->getRcut();
-                radius = std::max(radius, cutoff);
+                const double r = i*step;
+                if (r >= cut) break;
+                const double weight = (2*l+1)*step*r*r;
+                norm += weight*psi[i]*psi[i];
+                gradient += weight*slope[i]*slope[i];
             }
-        radii.push_back(radius);
-    }
-    return radii;
+        }
+    if (!(norm > 0.)) throw std::invalid_argument("Empty RI-RS orbital density");
+    // The angular gradient of Y_J has norm sqrt(J(J+1)), J <= 2 Lmax.
+    const double bandwidth = std::sqrt(product*(product+1)*gradient/norm);
+    const double order = std::ceil(.5*partition_width*bandwidth);
+    return static_cast<int>(std::min<double>(sparse::max_multipoles,order));
 }
 
 
@@ -151,8 +162,8 @@ struct Geometry
 {
     ModuleBase::Matrix3 lattice;
     Row ao_radius;
+    std::vector<int> orders;
     double grid_radius;
-    double partition_radius;
     Points centers;
     std::vector<Image> images;
     std::vector<size_t> origins;
@@ -171,10 +182,17 @@ struct Geometry
             const int end_ao = dimension(next_ao);
             ao.push_back(end_ao);
         }
-        ao_radius = radial_extent(basis);
+        for (const typename Basis::value_type& species : basis)
+        {
+            double radius = 0.;
+            const int order = angular_order(species,radius);
+            ao_radius.push_back(radius);
+            const int excess = order-sparse::normal_resolution.multipoles;
+            const int extra = std::max(0,excess);
+            orders.push_back(extra);
+        }
         grid_radius = *std::max_element(ao_radius.begin(), ao_radius.end());
-        partition_radius = 2 * (grid_radius + partition_width);
-        const double radius = partition_radius;
+        const double radius = 2*grid_radius;
         int extent[3];
         const ModuleBase::Matrix3 dual = lattice.Inverse().Transpose();
         // Wrapped fractional centres may differ by one more period.
@@ -203,38 +221,9 @@ struct Geometry
     int width(int a) const { return ao[a+1] - ao[a]; }
 };
 
-/// Use complete angular shells near a compact core, retaining the optimized radial quantiles.
-inline void angular_shells(Points& offsets)
-{
-    // Prune both ends of the radial distribution. Repeat the valence rule
-    // for as many complete shells as fit in the interpolation budget.
-    constexpr int inner[] = {6,14,26,50};
-    constexpr int valence = 86;
-    constexpr int outer[] = {74,50,26,14,6};
-    constexpr size_t tail = 74+50+26+14;
-    Row radii;
-    for (const Point& point : offsets) radii.push_back(point.norm());
-    std::sort(radii.begin(),radii.end());
-    size_t begin = 0;
-    const std::function<void(int)> shell = [&](int order) {
-        if (begin + order > offsets.size()) return;
-        const double radius = radii[begin+order/2];
-        ModuleBase::Lebedev_laikov_grid sphere(order);
-        sphere.generate_grid_points();
-        for (int j = 0; j < order; ++j) offsets[begin+j] = radius * sphere.get_grid_coor()[j];
-        begin += order;
-    };
-    for (int order : inner) shell(order);
-    while (begin + valence + tail <= offsets.size()) shell(valence);
-    for (int order : outer) shell(order);
-    // The tail may contain less than one valence shell.
-    for (int order : outer)
-        while (begin + order <= offsets.size()) shell(order);
-}
-
 /// Sample once per species, then translate the fitted offsets to every nucleus.
 template<class Basis>
-Points interpolate(const Geometry& g, const Basis& basis, int alpha, int rank, int size, MPI_Comm comm, const std::vector<bool>& compact)
+Points interpolate(const Geometry& g, const Basis& basis, int alpha, int rank, int size, MPI_Comm comm)
 {
     std::vector<Points> shifts(basis.size());
     for (size_t t = 0; t < basis.size(); ++t)
@@ -253,7 +242,6 @@ Points interpolate(const Geometry& g, const Basis& basis, int alpha, int rank, i
                 shells.push_back(shell);
             }
         shifts[t] = atomic::shared_grid(shells, alpha, owner, count, comm);
-        if (compact[t]) angular_shells(shifts[t]);
     }
 
     const size_t count = checked_product(g.ao.back(),alpha);

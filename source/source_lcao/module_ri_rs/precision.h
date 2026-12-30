@@ -8,8 +8,10 @@
 
 namespace rirs
 {
-/// Smooth atomic partition rules and the interaction cutoff.
-enum class Partition { distance, ssf, becke2 };
+constexpr double partition_width = 2.5;
+
+/// Smooth atomic partition and the interaction cutoff.
+enum class Partition { ssf, becke2 };
 
 /// Value and derivative with respect to the switch argument.
 struct Switch
@@ -83,6 +85,9 @@ struct Resolution
     double floor;
 };
 
+constexpr Resolution normal_resolution = {.225, 8,  974, 110, .33, .82, .003};
+constexpr int max_multipoles = 11;
+
 /// Choose the first whole bohr where the squared screened kernel is below tolerance.
 inline double interaction_radius(double omega)
 {
@@ -106,17 +111,19 @@ struct StaticOptions : Resolution
     double gamma;
     const double boundary = 7.;
     const int far_order = 5;
-    Partition partition = Partition::becke2;
-    bool prune = true;
     size_t cache_mb;
 
     // The pair window starts at the nominal support. Its transition spans
     // two percent of that support, independent of the point taper.
     static constexpr double pair_transition = .02;
-    double pair_cutoff(double a, double b, bool compact) const
+    double pair_cutoff(double a, double b, int extra) const
     {
-        const double fraction = compact ? std::max(.40,domain_fraction) : domain_fraction;
-        return (1.+pair_transition)*fraction*(a+b);
+        // Span both partition transitions and one radial interval per
+        // shared additional mode. A tighter preset can only extend it.
+        const double extent = 2.*partition_width+normal_resolution.radial_step*extra;
+        const double nominal = domain_fraction*(a+b);
+        const double support = std::max(nominal,extent);
+        return (1.+pair_transition)*support;
     }
 
     static Switch pair_window(double distance, double reach)
@@ -127,14 +134,18 @@ struct StaticOptions : Resolution
 
     // A shell of radius r has angular half-wavelength pi*r/l. Use pi*dr
     // for the projection and a surface area dr^2 per fine quadrature node.
-    int shell_order(double r) const
+    int shell_limit(int extra) const
     {
-        if (!prune) return multipoles;
-        constexpr int minimum = 4;
-        const double shells = r / radial_step;
-        if (shells >= multipoles) return multipoles;
-        const int order = std::ceil(shells);
-        return std::max(minimum, order);
+        const int order = multipoles+extra;
+        return std::min(max_multipoles,order);
+    }
+
+    int shell_order(double r, int extra) const
+    {
+        const int order = std::ceil(r/radial_step);
+        const int sampled = std::max(4,order);
+        const int limit = shell_limit(extra);
+        return std::min(limit,sampled);
     }
 
     int shell_points(double r) const
@@ -151,25 +162,13 @@ struct StaticOptions : Resolution
         return angular;
     }
 
-    /// Resolve the sharper angular structure of compact, highly occupied valence shells.
-    void resolve_core()
-    {
-        radial_step = std::min(radial_step,.22);
-        angular = 770;
-        inner_rule = 194;
-        multipoles = 11;
-        partition = Partition::distance;
-        prune = false;
-    }
-
     StaticOptions(const std::string& preset, double omega, size_t cache) : cache_mb(cache)
     {
         constexpr Resolution fast   = {.235, 7,  770, 110, .33, .70, .003};
-        constexpr Resolution normal = {.225, 8,  974, 110,  .33, .82, .003};
         constexpr Resolution tight  = {.215, 9, 1454, 110, .39, .84, .006};
         Resolution& rule = *this;
         if (preset == "fast") rule = fast;
-        else if (preset == "normal") rule = normal;
+        else if (preset == "normal") rule = normal_resolution;
         else if (preset == "tight") rule = tight;
         else throw std::invalid_argument("Unknown RI-RS precision");
         radius = interaction_radius(omega);

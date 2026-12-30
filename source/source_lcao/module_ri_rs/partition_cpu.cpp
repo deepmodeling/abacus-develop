@@ -11,22 +11,19 @@ struct LocalSum
     void operator()(double* out, double value) const { *out += value; }
 };
 
-double weight(const ShellPoint& q, const std::vector<Site>& sites, Partition rule, double radius,
+double weight(const ShellPoint& q, const std::vector<Site>& sites, double radius,
               std::vector<Competitor>& list, double seed, double* forces, int stress)
 {
     const Site& origin = sites.front();
     const double own = distance(q.x-origin.x,q.y-origin.y,q.z-origin.z);
-    const bool fixed = rule == Partition::distance;
-    if (!fixed && own >= radius) return 0.;
-    const double bound = fixed ? own+2.*partition_width : radius;
+    if (own >= radius) return 0.;
     list.clear();
     for (int j = 0; j < int(sites.size()); ++j)
     {
         const Site& s = sites[j];
         const double r = distance(q.x-s.x,q.y-s.y,q.z-s.z);
-        if (fixed && own >= r+partition_width) return 0.;
-        if (r >= bound) continue;
-        const Switch fade = fixed ? Switch{1.,0.} : partition_taper(r,radius);
+        if (r >= radius) continue;
+        const Switch fade = partition_taper(r,radius);
         list.push_back({r,fade,0.,j});
     }
     const int count = list.size();
@@ -37,8 +34,8 @@ double weight(const ShellPoint& q, const std::vector<Site>& sites, Partition rul
         for (const Competitor& b : list)
         {
             if (a.id == b.id) continue;
-            const double inv = inverse_bond(sites[a.id],sites[b.id],rule);
-            a.product *= compare(a,b,inv,rule).value;
+            const double inv = inverse_bond(sites[a.id],sites[b.id]);
+            a.product *= compare(a,b,inv).value;
             if (!a.product) break;
         }
         total += a.product;
@@ -46,7 +43,7 @@ double weight(const ShellPoint& q, const std::vector<Site>& sites, Partition rul
     if (!list.front().product) return 0.;
     if (forces && seed)
         for (int i = 1; i < count; ++i)
-            pullback(i,count,list.data(),sites.data(),rule,q,total,seed,forces,stress,LocalSum());
+            pullback(i,count,list.data(),sites.data(),q,total,seed,forces,stress,LocalSum());
     return list.front().product/total;
 }
 }
@@ -64,7 +61,7 @@ void partition_weights<CPU>(const PartitionSites& sites, FinePoints& points)
         for (int i = 0; i < n; ++i)
         {
             ShellPoint& q = points[i];
-            const double w = weight(q,centers,sites.kind,sites.radius,list,0.,nullptr,0);
+            const double w = weight(q,centers,sites.radius,list,0.,nullptr,0);
             if (w <= 1.e-15) q.shell = -1;
             else q.measure *= w;
         }
@@ -89,7 +86,7 @@ void partition_forces<CPU>(const PartitionSites& sites, const FinePoints& points
         Row& local = gradients[cpu::thread()];
 #pragma omp for schedule(static,128)
         for (int i = 0; i < n; ++i)
-            weight(points[i],centers,sites.kind,sites.radius,list,seed[i],local.data(),stress);
+            weight(points[i],centers,sites.radius,list,seed[i],local.data(),stress);
     }
     for (const Row& local : gradients)
         for (size_t i = 0; i < forces.size(); ++i) forces[i] += local[i];

@@ -18,14 +18,36 @@ struct Field
     double z;
 };
 
-/// Symmetric angular projection of the radial Green function. The source
-/// radius is a shell index, while the observation point can move freely.
-template<bool gradient>
+/// Cubic Hermite interpolation shared by all angles of one source shell.
+struct RadialSpline
+{
+    const double* row;
+    int width;
+    double r;
+    double inv;
+    double rho;
+    double u;
+    double v;
+    double a;
+    double b;
+    double c;
+    double d;
+
+#ifdef __CUDACC__
+    __host__ __device__
+#endif
+    double value(int l) const
+    {
+        const double* f = row+2*l;
+        return a*f[0]+b*f[width]+c*f[1]+d*f[width+1];
+    }
+};
+
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline Field radial_field(const RadialGreen& g, const double* table, const ShellNode& s,
-                              double x, double y, double z)
+inline RadialSpline radial_spline(const RadialGreen& g, const double* table, const ShellNode& s,
+                                  double x, double y, double z)
 {
     const double r = sqrt(x*x+y*y+z*z);
     const double t = r/g.spacing;
@@ -38,6 +60,23 @@ inline Field radial_field(const RadialGreen& g, const double* table, const Shell
     const double d = -u*u*v;
     const double rho = (s.shell+.5)*g.step;
     const double inv = r > 0. ? 1./r : 0.;
+    const int width = 2*(g.order+1);
+    const double* row = table + (s.shell*g.samples+bin)*width;
+    return {row,width,r,inv,rho,u,v,a,b,c,d};
+}
+
+/// Symmetric angular projection of the radial Green function. The source
+/// radius is a shell index, while the observation point can move freely.
+template<bool gradient>
+#ifdef __CUDACC__
+__host__ __device__
+#endif
+inline Field radial_field(const RadialGreen& g, const double* table, const ShellNode& s,
+                          double x, double y, double z)
+{
+    const RadialSpline spline = radial_spline(g,table,s,x,y,z);
+    const double inv = spline.inv;
+    const double rho = spline.rho;
     const double mu = (x*s.x+y*s.y+z*s.z)*inv/rho;
     double value = 0.;
     double dr = 0.;
@@ -46,19 +85,20 @@ inline Field radial_field(const RadialGreen& g, const double* table, const Shell
     double p = 1.;
     double dp = 0.;
     double last = 0.;
-    const int width = 2*(g.order+1);
-    const double* row = table + (s.shell*g.samples+bin)*width;
     for (int l = 0; l <= s.order; ++l)
     {
-        const double f0 = row[2*l];
-        const double f1 = row[width+2*l];
-        const double m0 = row[2*l+1];
-        const double m1 = row[width+2*l+1];
-        const double radial = a*f0+b*f1+c*m0+d*m1;
+        const double radial = spline.value(l);
         value += p*radial;
         const double reciprocal = 1./(l+1.);
         if (gradient)
         {
+            const double u = spline.u;
+            const double v = spline.v;
+            const double* f = spline.row+2*l;
+            const double f0 = f[0];
+            const double f1 = f[spline.width];
+            const double m0 = f[1];
+            const double m1 = f[spline.width+1];
             const double slope = 6.*u*v*(f1-f0)+v*(1.-3.*u)*m0+u*(3.*u-2.)*m1;
             dr += p*slope;
             angle += dp*radial;
@@ -71,7 +111,7 @@ inline Field radial_field(const RadialGreen& g, const double* table, const Shell
         p = next;
     }
     const double radial = (dr/g.spacing-angle*mu*inv)*inv;
-    const double angular = r > 0. ? angle*inv/rho : row[3]/(rho*g.spacing);
+    const double angular = spline.r > 0. ? angle*inv/rho : spline.row[3]/(rho*g.spacing);
     return {value, radial*x+angular*s.x, radial*y+angular*s.y, radial*z+angular*s.z};
 }
 
@@ -81,8 +121,8 @@ template<bool gradient>
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline Field screened_field(const RadialGreen& g, const double* radial, const ShellNode& s,
-                                const ShellNode& t, const Separation& h, bool far)
+inline Field smooth_field(const RadialGreen& g, const ShellNode& s, const ShellNode& t,
+                          const Separation& h, bool far)
 {
     const double x = h.x+t.x-s.x;
     const double y = h.y+t.y-s.y;
@@ -112,10 +152,22 @@ inline Field screened_field(const RadialGreen& g, const double* radial, const Sh
         smooth = (erfc(wr)-erfc(gr))/r;
         if (gradient) slope = (c*(g.gamma*exp(-gr*gr)-g.omega*exp(-wr*wr))-smooth)/r2;
     }
+    return {smooth,x*slope,y*slope,z*slope};
+}
+
+template<bool gradient>
+#ifdef __CUDACC__
+__host__ __device__
+#endif
+inline Field screened_field(const RadialGreen& g, const double* radial, const ShellNode& s,
+                            const ShellNode& t, const Separation& h, bool far)
+{
+    const Field f = smooth_field<gradient>(g,s,t,h,far);
+    if (far) return f;
     const Field a = radial_field<gradient>(g,radial,s,h.x+t.x,h.y+t.y,h.z+t.z);
     const Field b = radial_field<gradient>(g,radial,t,s.x-h.x,s.y-h.y,s.z-h.z);
-    return {smooth+.5*(a.value+b.value), x*slope+.5*(a.x-b.x),
-            y*slope+.5*(a.y-b.y), z*slope+.5*(a.z-b.z)};
+    return {f.value+.5*(a.value+b.value), f.x+.5*(a.x-b.x),
+            f.y+.5*(a.y-b.y), f.z+.5*(a.z-b.z)};
 }
 }
 }

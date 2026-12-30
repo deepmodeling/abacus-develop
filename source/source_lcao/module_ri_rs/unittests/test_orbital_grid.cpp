@@ -1,4 +1,5 @@
 #include "test_backend.h"
+#include "test_orbitals.h"
 #include "../orbital_grid.h"
 #include "source_base/module_math/math_ylmreal.h"
 #include <gtest/gtest.h>
@@ -8,32 +9,6 @@ namespace
 {
 using namespace rirs;
 using namespace rirs::sparse;
-
-struct Radial
-{
-    double values[6] = {.7,.56,.43,.28,.12,0.};
-    double slopes[6] = {0.,-.14,-.23,-.19,-.12,0.};
-    double getRcut() const { return 2.5; }
-    double getDruniform() const { return .5; }
-    int getNruniform() const { return 6; }
-    const double* getPsiuniform() const { return values; }
-    const double* getDpsiuniform() const { return slopes; }
-};
-
-struct Cell
-{
-    double lat0 = 12.;
-    ModuleBase::Matrix3 latvec;
-    int nat = 2;
-    int iat2it[2] = {0,0};
-    int iat2ia[2] = {0,1};
-    struct Species
-    {
-        int nw = 25;
-        Point tau[2] = {{0.,0.,0.},{.125,0.,0.}};
-    };
-    Species atoms[1];
-};
 
 // Contract either values or their Cartesian derivatives with the AO columns.
 template<class Basis>
@@ -85,6 +60,22 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride, Point* g
         }
 }
 
+
+TEST(OrbitalGrid, RadialGradientsSetLocalOrder)
+{
+    const Radial smooth;
+    Radial steep = smooth;
+    for (double& slope : steep.slopes) slope *= 4.;
+    using Species = std::vector<std::vector<const Radial*>>;
+    const Species first{{&smooth},{&smooth},{&smooth},{&smooth}};
+    const Species second{{&steep},{&steep},{&steep},{&steep}};
+    const std::vector<Species> basis{first,second};
+    const Cell cell;
+    const Geometry g(cell,basis);
+    EXPECT_EQ(g.ao_radius[0],g.ao_radius[1]);
+    EXPECT_EQ(g.orders[0],0);
+    EXPECT_GT(g.orders[1],g.orders[0]);
+}
 
 TEST(OrbitalGrid, ThroughGAndCartesianPullback)
 {

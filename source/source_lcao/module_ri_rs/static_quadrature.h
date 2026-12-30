@@ -25,7 +25,6 @@ struct AtomicGrid
     std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> shared;
     ShellGreen<Device> green;
     EquivalentShells equivalent;
-    Partition rule;
     double inner;
     double cutoff;
     ModuleBase::Matrix3 dual;
@@ -41,13 +40,14 @@ struct AtomicGrid
         constexpr double screened_tail = 4.4;
         cutoff = screened_tail/omega+2.*g.grid_radius;
         dual = g.lattice.Inverse().Transpose();
-        rule = options.partition;
         const double step = options.radial_step;
         const int nr = std::ceil(g.grid_radius/step);
         constexpr double interpolation_step = .02;
         const int samples = 2+int((inner+transition+g.grid_radius)/interpolation_step);
         if (!(options.gamma > omega)) throw std::invalid_argument("HSE split needs gamma > omega");
-        const RadialGreen radial{nr,options.multipoles,samples,step,interpolation_step,omega,options.gamma};
+        const int highest = *std::max_element(g.orders.begin(),g.orders.end());
+        const int limit = options.shell_limit(highest);
+        const RadialGreen radial{nr,limit,samples,step,interpolation_step,omega,options.gamma};
         const int atoms = dimension(g.type.size());
         const Row coefficients = radial_coefficients(radial);
         green.prepare(radial,coefficients,atoms);
@@ -92,7 +92,7 @@ struct AtomicGrid
                 p.y += origin.y;
                 p.z += origin.z;
             }
-            const PartitionSites sites(g,a,origin,rule);
+            const PartitionSites sites(g,a,origin);
             partition_weights<Device>(sites,points[a]);
             for (const ShellPoint& p : points[a])
             {
@@ -115,7 +115,8 @@ struct AtomicGrid
             {
                 if (!occupancy[a*(nr+1)+i]) continue;
                 const double r = (i+.5)*radial.step;
-                const int order = options.shell_order(r);
+                const int species = geometry.type[a];
+                const int order = options.shell_order(r,geometry.orders[species]);
                 const int count = rules[order];
                 ModuleBase::Lebedev_laikov_grid sphere(count);
                 sphere.generate_grid_points();

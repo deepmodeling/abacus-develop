@@ -7,6 +7,60 @@ namespace
 using rirs::Row;
 using namespace rirs::sparse;
 
+TEST(ShellGreen, MixedShellOrdersAcrossBands)
+{
+    // Constant l=0 and l=1 coefficients, with no smooth erfc difference.
+    const RadialGreen radial{2,1,4,.5,.5,.11,.11};
+    Row table;
+    for (int shell = 0; shell < 2; ++shell)
+    {
+        const double monopole = 1.+shell;
+        for (int bin = 0; bin < radial.samples; ++bin)
+            table.insert(table.end(),{monopole,0.,.25,0.});
+    }
+    std::vector<ShellNode> nodes;
+    Row z;
+    for (int i = 0; i < 103; ++i)
+    {
+        const int shell = i < 99 ? 0 : 1;
+        const double radius = shell ? .75 : .25;
+        const double x = i%2 ? -radius : radius;
+        const int order = 1-shell;
+        const double charge = 1.+i%3;
+        nodes.push_back({x,0.,0.,shell,order});
+        z.push_back(charge);
+    }
+    const std::vector<Separation> images{{.125,0.,0.,.5,0.},{-.125,0.,0.,.25,0.}};
+    double expected = 0.;
+    for (size_t j = 0; j < nodes.size(); ++j)
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            const ShellNode& a = nodes[i];
+            const ShellNode& b = nodes[j];
+            const double dipole = a.x*b.x > 0. ? .25 : -.25;
+            const double angular = (a.order+b.order)*dipole;
+            expected += .75*z[i]*z[j]*(1.+.5*(a.shell+b.shell+angular));
+        }
+    ShellGreen<TestDevice> green;
+    green.prepare(radial,table,1);
+    const Row transform(nodes.size());
+    const std::vector<ShellNode> far{{0.,0.,0.,-1,0}};
+    green.load(0,1,z.data(),nodes,transform,far);
+    Panel<TestDevice> left;
+    left.atom = 0;
+    left.first = 0;
+    left.count = 1;
+    left.rows.load({0});
+    const std::vector<int> slots{0};
+    green.begin(1,1,nullptr);
+    green.stage(left);
+    green.start(0,false,slots);
+    green.interact(left,0,false,images);
+    green.finish(slots);
+    const Row value = green.read();
+    EXPECT_NEAR(expected,value[0],1.e-10);
+}
+
 TEST(ShellGreen, PairedProjectionAndImageVirial)
 {
     ShellGreen<TestDevice> green;

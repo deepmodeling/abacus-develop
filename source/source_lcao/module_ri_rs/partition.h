@@ -10,24 +10,6 @@
 
 namespace rirs
 {
-// The distance_rule distance switch uses two compositions for Bloch samples and
-// three at Gamma. Retain its original evaluation order near the cutoff.
-template<int iterations>
-#ifdef __CUDACC__
-__host__ __device__
-#endif
-inline Switch distance_switch(double difference)
-{
-    double u = difference / partition_width;
-    double slope = -.5 / partition_width;
-    for (int k = 0; k < iterations; ++k)
-    {
-        slope *= 1.5 * (1 - u * u);
-        u *= 1.5 - .5 * u * u;
-    }
-    return {.5 * (1 - u), slope};
-}
-
 // Full weight to 3/4 R, C3 decay to zero at R. Host and device evaluate the
 // same competitors in the same image order.
 #ifdef __CUDACC__
@@ -52,33 +34,19 @@ inline double becke_factor(const Switch& taper, const Switch& pair)
     return (1. - taper.value) + taper.value * pair.value;
 }
 
-#ifdef __CUDACC__
-__host__ __device__
-#endif
-/// Evaluate the radius-adjusted pair switch and its derivative.
-inline Switch pair_switch(double mu, double adjustment, Partition kind)
-{
-    const double width = kind == Partition::ssf ? .64 : 1.;
-    const double u = (mu + adjustment * (1 - mu * mu)) / width;
-    Switch factor = smooth_switch(u, kind);
-    factor.slope *= (1 - 2 * adjustment * mu) / width;
-    return factor;
-}
-
 /// Collect the images that compete for a central quadrature weight.
 struct PartitionSites
 {
     Points centers;
     std::vector<int> owners;
     double radius;
-    Partition kind;
     PartitionSites() = default;
-    PartitionSites(const Geometry& g, int a, const Point& center, Partition rule)
-        : radius(g.grid_radius), kind(rule)
+    PartitionSites(const Geometry& g, int a, const Point& center)
+        : radius(g.grid_radius)
     {
         centers.push_back(center);
         owners.push_back(a);
-        const double reach = kind == Partition::distance ? g.partition_radius : 2 * radius;
+        const double reach = 2 * radius;
         for (size_t j = 0; j < g.images.size(); ++j)
         {
             const double d = (g.centers[j] - center).norm();

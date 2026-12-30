@@ -91,26 +91,15 @@ struct Exchange<T>::Model
         geometry.reset(new Geometry(cell,basis));
         const Geometry& g = *geometry;
         const int alpha = inp.exx_rirs_alpha;
-        // Semicore orbitals need finer integration before the valence
-        // density is high enough to justify replacing the optimized points.
-        constexpr double fine_density = .007; // electrons per cubic bohr
-        constexpr double compact_density = .01;
-        double peak_density = 0.;
-        std::vector<bool> compact(cell.ntype);
-        for (int t = 0; t < cell.ntype; ++t)
-        {
-            const double r = g.ao_radius[t];
-            const double volume = 4.*ModuleBase::PI*r*r*r/3.;
-            const double density = cell.atoms[t].ncpp.zv/volume;
-            compact[t] = density > compact_density;
-            peak_density = std::max(peak_density,density);
-        }
-        if (peak_density > fine_density) options->resolve_core();
-        points = interpolate(g,basis,alpha,rank,ranks,comm,compact);
+        points = interpolate(g,basis,alpha,rank,ranks,comm);
         const Period period = sparse::periods(*mesh,g.ao.back());
-        shells.reset(new Shells(period,g.ao,pv.nb(),pv.nrproc(),pv.ncproc()));
+        // A block boundary splits an AO shell only if it changes the KS owner.
+        const int nb = pv.nb();
+        const bool split = nb < period.m && pv.owner_processor(0,0) != pv.owner_processor(nb,nb);
+        const int block = split ? nb : period.m;
+        shells.reset(new Shells(period,g.ao,block,pv.nrproc(),pv.ncproc()));
         const ImageCells images(g.centers,g.grid_radius);
-        support.reset(new SharedSupport(g,*mesh,images,points,alpha,*options,compact));
+        support.reset(new SharedSupport(g,*mesh,images,points,alpha,*options));
         if (inp.cal_force || inp.cal_stress) frozen.reset(new FrozenBlocks(*shells));
     }
 

@@ -47,20 +47,28 @@ TEST(Geometry, PolarShearDerivative)
     EXPECT_DOUBLE_EQ(xy,-yx);
 }
 
-TEST(Geometry, CompactShellBudget)
+TEST(Geometry, ProductAngularBandwidth)
 {
-    for (int count : {324,432,540,648})
+    struct Radial
     {
-        rirs::Points offsets(count);
-        for (int i = 0; i < count; ++i) offsets[i].x = 1.+i;
-        rirs::angular_shells(offsets);
-        EXPECT_EQ(count, offsets.size());
-        for (int i = 0; i < count; ++i)
-        {
-            const double radius = offsets[i].norm();
-            EXPECT_GT(radius,0.);
-            EXPECT_LE(radius,count);
-        }
-    }
+        double values[3] = {0.,1.,0.};
+        double slopes[3] = {0.,1.,0.};
+        double getRcut() const { return 2.; }
+        double getDruniform() const { return 1.; }
+        int getNruniform() const { return 3; }
+        const double* getPsiuniform() const { return values; }
+        const double* getDpsiuniform() const { return slopes; }
+    };
+    Radial orbital;
+    std::vector<std::vector<const Radial*>> basis(1,{&orbital});
+    double radius = 0.;
+    EXPECT_EQ(0,rirs::angular_order(basis,radius));
+    basis.resize(3,{&orbital});
+    EXPECT_EQ(6,rirs::angular_order(basis,radius));
+    basis.resize(4,{&orbital});
+    EXPECT_EQ(9,rirs::angular_order(basis,radius));
+    orbital.slopes[1] = 1.e12;
+    EXPECT_EQ(11,rirs::angular_order(basis,radius));
+    EXPECT_EQ(2.,radius);
 }
 }

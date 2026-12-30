@@ -21,7 +21,11 @@ The first semilocal SCF supplies a density metric for local fits of orbital prod
 - `exx_rirs_precision` selects the atomic quadrature and fitting neighbourhood. Start with `normal`, use `fast` for exploratory runs and check accuracy with `tight`.
 - `exx_rirs_gpu_cache_mb` limits resident interaction blocks in MiB per GPU. Additional blocks stream from host memory. CPU runs keep all blocks in host memory and ignore this setting. The limit excludes workspaces. A value of 0 keeps all blocks resident.
 
-For an orbital cutoff radius R, the shared point radius is 0.70 R, 0.82 R or 0.84 R for `fast`, `normal` and `tight`, respectively. The outer eleventh of this support is tapered smoothly. Neighbouring centres retain full weight through 0.33, 0.33 or 0.39 times the sum of the two orbital radii. For a pair of compact, densely occupied species this fraction is at least 0.40. The centre weight decays to zero over a further 2% of the full-weight range. These lengths depend only on the species and orbital files.
+The preset sets a common radial step. Each species has its own angular projection limit, estimated from the maximum orbital product degree $2L_{\max}$ and the root-mean-square radial wave number of its numerical atomic orbitals. Inner shells use fewer multipoles.
+
+Every pair in the normalized Becke partition uses the same inverse length $k=1/W$, with $W=2.5$ bohr. For separation $D$ the transition width is $D/\sqrt{1+D^2/W^2}<W$. The angular orders of distant species therefore leave local pair factors unchanged.
+
+For an orbital cutoff radius R, `fast`, `normal` and `tight` share points within 0.70 R, 0.82 R and 0.84 R, respectively, and use up to 770, 974 and 1454 angular points per shell. The outer eleventh of this support is tapered smoothly. Neighbouring centres retain full weight through 0.33, 0.33 or 0.39 times the sum of the two orbital radii, respectively, with a minimum of $5 + 0.225 n$ bohr. Here $n$ is the number of additional angular orders common to both species, from 0 to 3. The centre weight decays to zero over a further 2% of the full-weight range.
 
 CUDA evaluates and differentiates the partition and the tabulated NAOs through angular momentum 5. Each integration shell feeds its orbital values directly into the GPU projection. MPI ranks on the same node share read-only fitting coefficients for the current geometry.
 

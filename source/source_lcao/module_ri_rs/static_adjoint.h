@@ -50,7 +50,7 @@ inline void reverse_domain(AtomicGrid<Device>& u, const Geometry& g, const Mesh&
     typename Device::Buffer dw;
     dw.zero(u.points[a].size());
     const Row bar = y.project(xb,n,u.offsets[a],u.angles[a],&dharmonics,f.quadrature,f.rotation,dw.data,nat);
-    const PartitionSites sites(g,a,center,u.rule);
+    const PartitionSites sites(g,a,center);
     partition_forces<Device>(sites,u.points[a],dw.data,f.partition,nat);
     const Row dxb = metric.adjoint(n, bar, matrices);
     accumulate(xbar, dxb);
