@@ -108,8 +108,10 @@ void ReadInput::item_exx()
         item.category = "Exact Exchange (Common)";
         item.type = "Boolean";
         item.description = R"(Controls when the exact-exchange operator is updated during self-consistency.
-* False: Update exact exchange with each electronic iteration. PW uses the initial orbitals and available occupations, then updates the source orbitals and occupations after every SCF iteration. LCAO starts with a semilocal SCF loop before entering the hybrid SCF loop.
-* True: Start with a semilocal SCF loop, then use separate inner and outer loops. The inner loop converges the electronic state with a fixed exchange operator, the outer loop updates exchange from the converged electronic state.)";
+* False: Update exact exchange with each electronic iteration. PW uses the initial orbitals and available occupations, then updates the source orbitals and occupations after every SCF iteration.
+* True: Use separate inner and outer loops. The inner loop converges the electronic state with a fixed exchange operator. The outer loop updates exchange from the converged electronic state.
+
+In both modes, LCAO normally starts with a semilocal SCF loop. It skips this loop when it can initialize exact exchange from a saved exchange matrix, an input DM(k) or input wavefunctions.)";
         item.default_value = "True";
         item.unit = "";
         read_sync_bool(input.exx_separate_loop);
