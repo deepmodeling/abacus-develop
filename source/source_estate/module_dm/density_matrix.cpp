@@ -1,5 +1,6 @@
 #include "density_matrix.h"
 
+#include <cassert>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -68,15 +69,13 @@ DensityMatrix<TK, TR>::DensityMatrix(const Parallel_Orbitals* paraV_in,
                                      std::vector<std::vector<TK>>&& blocks)
     : _kvec_d(kvec_d), pv(paraV_in), nspin(nspin_in)
 {
-    if (nspin != 1 && nspin != 2 && nspin != 4)
-    {
-        throw std::invalid_argument("DensityMatrix: invalid spin setting");
-    }
+    assert(nspin == 1 || nspin == 2 || nspin == 4);
     spin_mult = nspin == 2 ? 2 : 1;
-    if (kvec_d.size() > std::numeric_limits<int>::max() / spin_mult || blocks.size() != spin_mult * kvec_d.size())
+    if (blocks.size() != spin_mult * kvec_d.size())
     {
         throw std::invalid_argument("DensityMatrix: DMK count does not match the k points and spin setting");
     }
+    assert(blocks.size() <= std::numeric_limits<int>::max());
     _nk = static_cast<int>(kvec_d.size());
     const std::size_t local_size = dmk_element_count(pv);
     for (const std::vector<TK>& block : blocks)
