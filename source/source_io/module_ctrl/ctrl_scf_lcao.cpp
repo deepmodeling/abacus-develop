@@ -6,12 +6,14 @@
 #include "source_base/global_function.h" // use ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER
 #include "source_base/module_out/filename.h"
 #include "source_base/tool_quit.h" // use ModuleBase::WARNING_QUIT
+#include "source_estate/module_dm/dmr_symmetry.h"
 #include "source_estate/elecstate_lcao.h" // use elecstate::ElecState
 #include "source_hamilt/hamilt.h"         // use Hamilt<T>
 #include "source_lcao/hamilt_lcao.h"      // use hamilt::HamiltLCAO<TK, TR>
 
 #include <complex>
 #include <fstream>
+#include <memory>
 
 // functions
 #include "../module_unk/berryphase.h"                          // use berryphase
@@ -119,19 +121,13 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     const std::string& ks_solver = inp.ks_solver;
     const bool column_major_source = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(ks_solver);
 
-    //*****
-    // if istep_in = -1, istep will not appear in file name
-    // if iter_in = -1, iter will not appear in file name
+    // Negative step indices omit the corresponding suffix from the filename.
     int istep_in = -1;
     int iter_in = -1;
     bool out_flag = false;
     if (inp.out_freq_ion > 0) // default value of out_freq_ion is 0
     {
-        // The final ionic step is always written: even when it is off the
-        // output cadence, the final geometry still has to be persisted. The
-        // final step is independent of SCF convergence (an unconverged final
-        // step is still useful), and it is not duplicated when it happens to
-        // fall on the cadence because this function writes at most once.
+        // Always persist the final geometry, even off cadence or without convergence.
         if (istep % inp.out_freq_ion == 0 || last_ion_step)
         {
             istep_in = istep;
@@ -151,8 +147,6 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         ModuleBase::timer::end("ModuleIO", "ctrl_scf_lcao");
         return;
     }
-
-    //*****
 
     const int out_app_flag = inp.out_app_flag;
     const bool gamma_only = PARAM.globalv.gamma_only_local;
@@ -202,22 +196,43 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                  ofs_running);
     }
 
-    //------------------------------------------------------------------
-    //! 2) Output density matrix DM(R) in csr text format
-    //------------------------------------------------------------------
-    if (inp.out_dmr[0] == 1)
+    //! 2) Export DM(R). A star weight alone cannot rotate the orbitals or recover the missing Bloch phases.
+    if (inp.out_dmr[0] == 1 || inp.out_dmr[0] == 2)
     {
-        // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
-        const int precision = inp.out_dmr[1];
         const K_Vectors* uniform_kv = kv.is_uniform_mp() ? &kv : nullptr;
-        ModuleIO::write_dmr(dm->get_dmr_vec(), &ucell, precision, pv.para_2d(), out_app_flag,
-            global_mat_dir, istep, uniform_kv, nspin, ofs_running);
+        std::unique_ptr<module_dm::DensityMatrix<TK, double>> full;
+        if (uniform_kv && nspin != 4 && !kv.kstars.empty()
+            && kv.kstars.size() < static_cast<std::size_t>(kv.get_nkstot_nospin()))
+        {
+            ModuleSymmetry::Symmetry_rotation_k rotation;
+            module_dm::init_dm_rotation(rotation, ucell, kv, pv, nspin);
+            full = module_dm::restore_dmr(*dm, kv, pv, rotation, nspin);
+        }
+        const std::vector<hamilt::HContainer<double>*>& dmr_vec = full ? full->get_dmr_vec() : dm->get_dmr_vec();
+        if (inp.out_dmr[0] == 1)
+        {
+            const int precision = inp.out_dmr[1];
+            ModuleIO::write_dmr(dmr_vec, &ucell, precision, pv.para_2d(), out_app_flag,
+                                global_mat_dir, istep, uniform_kv, nspin, ofs_running);
+        }
+        else
+        {
+            const bool numbered = (out_app_flag == 2);
+            if (out_app_flag == 1)
+            {
+                ModuleBase::WARNING("ctrl_scf_lcao",
+                                    "out_dmr format 2 (npz) does not support appending; the fixed file is overwritten");
+            }
+            for (int ispin = 0; ispin < dmr_vec.size(); ++ispin)
+            {
+                std::string zipname = global_mat_dir + ModuleIO::dmr_gen_fname(2, ispin, numbered, istep);
+                ModuleIO::output_mat_npz(ucell, zipname, *dmr_vec[ispin]);
+            }
+        }
     }
 
-    //------------------------------------------------------------------
     //! 3) Output density matrix DM(k)
-    //------------------------------------------------------------------
     if (inp.out_dmk[0])
     {
         // Mode-2 MAT/ subdirectory is created lazily at write time.
@@ -360,7 +375,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     }
 
     //------------------------------------------------------------------
-    //! 7a.1) Output H(R), S(R), and DM(R) matrices in NPZ format
+    //! 7a.1) Output H(R) and S(R) matrices in NPZ format
     //------------------------------------------------------------------
     const bool output_hsr_npz = inp.out_hsr[0] == 3;
     if (output_hsr_npz)
@@ -381,28 +396,6 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
             std::string zipname
                 = global_mat_dir + "hrs" + std::to_string(ispin + 1) + "_nao.npz";
             ModuleIO::output_mat_npz(ucell, zipname, *(hr_vec[ispin]));
-        }
-    }
-
-    if (inp.out_dmr[0] == 2)
-    {
-        // Mode-2 MAT/ subdirectory is created lazily at write time.
-        ModuleBase::ensure_directory(global_mat_dir);
-        // Match the csr naming of out_dmr 1: dmrs{spin+1}[g{step+1}]_nao.npz.
-        // npz cannot append frames, so out_app_flag = 1 keeps a fixed name and
-        // overwrites it; out_app_flag = 2 embeds the one-based step.
-        const bool numbered = (out_app_flag == 2);
-        if (out_app_flag == 1)
-        {
-            ModuleBase::WARNING("ctrl_scf_lcao",
-                                "out_dmr format 2 (npz) does not support appending; the fixed file is overwritten");
-        }
-        const std::vector<hamilt::HContainer<double>*>& dmr_vec = dm->get_dmr_vec();
-        for (int ispin = 0; ispin < dmr_vec.size(); ++ispin)
-        {
-            std::string zipname
-                = global_mat_dir + ModuleIO::dmr_gen_fname(2, ispin, numbered, istep);
-            ModuleIO::output_mat_npz(ucell, zipname, *(dmr_vec[ispin]));
         }
     }
 

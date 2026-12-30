@@ -1,0 +1,4 @@
+# Rx Ry Rz  row col (zero-based)  value  absolute_tolerance
+1 0 0  0 0  0.183487  1e-3
+0 1 0  0 0  0.183487  1e-3
+0 0 1  0 0  0.183487  1e-3

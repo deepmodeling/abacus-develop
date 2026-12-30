@@ -345,6 +345,32 @@ run_mat_props() {
       "sr_nao.csr.ref" "OUT.autotest/sr_nao.csr" 8
   fi
 
+  # Compare selected real DM(R) entries without storing an entire CSR reference.
+  if [ -f dmr_entries.txt ]; then
+    run_and_record_status "$props_result_file" "DMREntries_pass" python3 - "$PROPS_TOOLS_DIR" <<'PY'
+import math
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from compare_hsr_binary import read_text_reference
+
+nbasis, blocks = read_text_reference("OUT.autotest/dmrs1_nao.csr", "real")
+by_cell = {cell: (values, columns, ptr) for cell, values, columns, ptr in blocks}
+with open("dmr_entries.txt", encoding="utf-8") as stream:
+    for line in stream:
+        fields = line.partition("#")[0].split()
+        if not fields:
+            continue
+        rx, ry, rz, row, col = map(int, fields[:5])
+        expected, tolerance = map(float, fields[5:])
+        values, columns, ptr = by_cell[rx, ry, rz]
+        start, end = ptr[row], ptr[row + 1]
+        actual = values[columns.index(col, start, end)]
+        if not math.isclose(actual, expected, abs_tol=tolerance, rel_tol=0):
+            sys.exit(f"DM(R) {fields[:5]}: expected {expected}, got {actual}")
+PY
+  fi
+
   #-----------------------------------
   # EXX restart Hexx(R) CSR files
   #-----------------------------------

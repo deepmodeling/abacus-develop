@@ -11,6 +11,7 @@ scf_thr           1E-7
 scf_nmax          100
 
 calculation       scf
+out_dmr           1 12
 cal_force         1
 cal_stress        1
 
