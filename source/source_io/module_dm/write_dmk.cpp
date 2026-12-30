@@ -22,7 +22,8 @@
 
 namespace
 {
-constexpr char dmk_convention[] = "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)";
+constexpr char convention_key[] = "dmk_convention";
+constexpr char dmk_convention[] = "conj_j";
 enum class DmkConvention { Missing, Current, Invalid };
 
 /// Skip blank lines and comments, recording the coefficient order for this frame.
@@ -39,14 +40,14 @@ bool read_data_line(std::ifstream& ifs, std::string& line, DmkConvention& conven
         {
             return true;
         }
-        if (line.find("# matrix element", first) == first)
+        std::istringstream comment(line.substr(first + 1));
+        std::string key;
+        // Ignore the display formula. A conflicting tag invalidates the entire frame.
+        if (comment >> key && key == convention_key && convention != DmkConvention::Invalid)
         {
-            const std::size_t last = line.find_last_not_of(" \t\r");
-            const bool matches = line.compare(first, last - first + 1, dmk_convention) == 0;
-            // A later valid marker must not hide a conflicting one.
-            convention = matches && convention != DmkConvention::Invalid
-                             ? DmkConvention::Current
-                             : DmkConvention::Invalid;
+            std::string value;
+            convention = (comment >> value && value == dmk_convention)
+                             ? DmkConvention::Current : DmkConvention::Invalid;
         }
     }
     return false;
@@ -77,11 +78,7 @@ bool same_kvec_direct(const ModuleBase::Vector3<double>& a,
         && std::abs(dz - std::round(dz)) < tol;
 }
 
-/// @brief Advance the stream to the frame opened by "Ionic_Step target_step".
-/// @details Appended multi-step files (out_app_flag == 1) concatenate one
-///          record per ionic step, each opened by a marker line, so reading a
-///          given step requires locating its marker first.
-/// @return false when the requested frame is absent.
+/// Locate the ionic step before checking its header in an appended file.
 bool seek_frame(std::ifstream& ifs, const int target_step)
 {
     const std::string marker = "Ionic_Step";
@@ -344,8 +341,8 @@ bool ModuleIO::read_dmk(const int nspin,
                     if (!gamma_only && convention != DmkConvention::Current)
                     {
                         const std::string message = "Missing or incompatible complex DMK convention in " + fn
-                            + ". Expected c_n,i * conj(c_n,j). Regenerate the files with out_dmk 1"
-                              " using this version of ABACUS.";
+                            + ". Expected # " + convention_key + " " + dmk_convention
+                            + ". Regenerate the files with out_dmk 1 using this version of ABACUS.";
                         ofs_running << message << std::endl;
                         std::cout << message << std::endl;
                         read_success = false;
@@ -642,7 +639,8 @@ void ModuleIO::write_dmk(const std::vector<std::vector<T>>& dmk,
                 ofs << " " << kv.wk[ik] << " # weight of this k point" << std::endl;
                 ofs.precision(header_precision);
                 ofs << " " << efs[ispin] << " # Fermi energy in Ry " << std::endl;
-                ofs << dmk_convention << std::endl;
+                ofs << "# " << convention_key << ' ' << dmk_convention
+                    << " | D(i,j) = sum_n w_n * c_n,i * conj(c_n,j)" << std::endl;
                 ofs << " " << nlocal << " # number of localized basis " << std::endl;
                 ofs << " " << nlocal << " " << nlocal << " # size of this matrix " << std::endl;
                 ofs << std::endl;

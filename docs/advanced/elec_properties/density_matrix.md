@@ -14,7 +14,7 @@ With `out_app_flag = 2`, a one-based ionic-step suffix `g{ionic_step}` is insert
 
 To restart from DM(k), set `init_chg dmk` and point `read_file_dir` to the source output directory. Match the original k points, spin setup and `out_app_flag`. For `out_app_flag 2`, ABACUS looks in the `MAT/` subdirectory.
 
-For complex DM(k) files, ABACUS rejects restarts with a missing or incompatible matrix element convention in the header. Regenerate these files with `out_dmk 1` using the current version of ABACUS.
+For complex DM(k) files, each selected frame must include `# dmk_convention conj_j` in its header. Regenerate these files with `out_dmk 1` using the current version of ABACUS.
 
 For 3.10-LTS, the corresponding keyword is `out_dm`, and file names follow the legacy style such as `SPIN1_DM` and `SPIN2_DM`.
 

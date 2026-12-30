@@ -74,7 +74,7 @@ bool read_dmk(const int nspin,
  *
  * @details The written matrix element is
  *          P(i,j) = sum_n w_n * c_n,i * conj(c_n,j).
- *          The same line is also emitted as a '#' comment in the file header.
+ *          Complex restarts check the dmk_convention tag, independent of the formula text.
  *
  * @tparam T The type of the DMK data.
  * @param dmk A vector containing the DMK data. The first dimension is nspin*nk,

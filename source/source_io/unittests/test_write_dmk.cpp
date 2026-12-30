@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 #include <map>
 
@@ -1403,21 +1404,17 @@ TEST_F(DMKTest, ReadDMKMode0AcceptsFilesWithoutStepMarker) {
     {
         const std::string fn = out_dir + "dm_nao.txt";
         std::ifstream ifs(fn.c_str());
-        std::vector<std::string> lines;
+        std::ostringstream unmarked;
         std::string line;
         while (std::getline(ifs, line))
         {
-            if (line.find("Ionic_Step") == std::string::npos && line.find("# matrix element") == std::string::npos)
+            if (line.find("Ionic_Step") == std::string::npos && line.find("dmk_convention") == std::string::npos)
             {
-                lines.push_back(line);
+                unmarked << line << "\n";
             }
         }
         ifs.close();
-        std::ofstream ofs(fn.c_str());
-        for (const std::string& out_line : lines)
-        {
-            ofs << out_line << "\n";
-        }
+        std::ofstream(fn.c_str()) << unmarked.str();
     }
 
     std::vector<std::vector<double>> dmk_read;
@@ -1455,9 +1452,7 @@ void check_complex_dmk_restart(UnitCell* ucell, bool column_major)
     init_pv(nlocal, pv);
 
     // A nonsymmetric probe distinguishes transposition from element-wise conjugation.
-    const std::vector<std::complex<double>> probe
-        = {std::complex<double>(1.0, 0.0), std::complex<double>(2.0, 3.0),
-           std::complex<double>(4.0, 5.0), std::complex<double>(6.0, 0.0)};
+    const std::vector<std::complex<double>> probe = {{1, 0}, {2, 3}, {4, 5}, {6, 0}};
     std::vector<std::vector<std::complex<double>>> dmk;
     fill_local_dmk(probe, nlocal, pv, dmk);
 
@@ -1474,32 +1469,36 @@ void check_complex_dmk_restart(UnitCell* ucell, bool column_major)
     if (on_io_rank())
     {
         std::ifstream ifs(filename.c_str());
-        const std::string str((std::istreambuf_iterator<char>(ifs)),
-                              std::istreambuf_iterator<char>());
-        EXPECT_THAT(str, testing::HasSubstr(
-            "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)"));
+        std::string line;
+        for (int i = 0; i <= 10; ++i)
+        {
+            EXPECT_TRUE(std::getline(ifs, line));
+        }
+        EXPECT_EQ(line, "# dmk_convention conj_j | D(i,j) = sum_n w_n * c_n,i * conj(c_n,j)");
     }
 
-    // Current complex files round-trip. Reject an old order or an unmarked file.
-    std::vector<std::vector<std::complex<double>>> dmk_read;
-    EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, column_major, out_dir,
-                                   /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
-    expect_dmk_eq(dmk_read, dmk);
-
-    const std::string incompatible[] = {
-        "# matrix element (i,j) = sum_n w_n * conj(c_n,i) * c_n,j",
-        "# unrelated comment"
-    };
-    for (const std::string& marker : incompatible)
+    // Keep the original header for the first read. Only the identifier is significant.
+    const std::pair<std::string, bool> cases[] = {
+        {"", true},
+        {"#  dmk_convention  conj_j | D(i,j)=sum_n w_n*c_n,i*conj(c_n,j)", true},
+        {"# dmk_convention conj_j", true},
+        {"# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)", false},
+        {"# dmk_convention conj_i", false},
+        {"# dmk_convention conj_j_extra", false},
+        {"# dmk_convention", false},
+        {"# dmk_convention conj_i\n# dmk_convention conj_j", false}};
+    for (const std::pair<std::string, bool>& probe_case : cases)
     {
-        if (on_io_rank())
+        SCOPED_TRACE(probe_case.first);
+        if (on_io_rank() && !probe_case.first.empty())
         {
-            EXPECT_TRUE(rewrite_line(filename, /*target=*/10, marker));
+            EXPECT_TRUE(rewrite_line(filename, 10, probe_case.first));
         }
-        dmk_read.clear();
-        EXPECT_FALSE(ModuleIO::read_dmk(nspin, nk, kv, pv, column_major, out_dir,
-                                        /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
-        EXPECT_TRUE(dmk_read.empty());
+        std::vector<std::vector<std::complex<double>>> dmk_read;
+        EXPECT_EQ(ModuleIO::read_dmk(nspin, nk, kv, pv, column_major, out_dir, 0, 0, dmk_read, ofs_log),
+                  probe_case.second);
+        if (probe_case.second) { expect_dmk_eq(dmk_read, dmk); }
+        else { EXPECT_TRUE(dmk_read.empty()); }
     }
     if (on_io_rank())
     {
