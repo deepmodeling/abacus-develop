@@ -2,6 +2,7 @@
 #include "./transfer.h"
 
 #ifdef __MPI
+#include "source_base/parallel_common.h"
 #include <cstddef>
 #include <memory>
 #include <mpi.h>
@@ -218,7 +219,6 @@ void transferParallels2Serial(const hamilt::HContainer<TR> &hR_p, hamilt::HConta
     }
 }
 
-// transferSerials2Parallels
 namespace
 {
 // The two directions share the same handshake. Keep all MPI buffers disjoint
@@ -315,9 +315,9 @@ void exchange_values(Source &from, Destination &to, int size)
             from.pack_data(peer, send_ptr);
         }
     }
-    MPI_Alltoallv(
-        outgoing.get(), sendcounts.data(), sdispls.data(), MPITraits<T>::datatype(),
-        incoming.get(), recvcounts.data(), rdispls.data(), MPITraits<T>::datatype(), MPI_COMM_WORLD);
+    Parallel_Common::alltoallv(
+        outgoing.get(), sendcounts.data(), sdispls.data(),
+        incoming.get(), recvcounts.data(), rdispls.data(), MPI_COMM_WORLD);
 
     // Multiple serial owners can add to one distributed image. Preserve
     // sender order, even when the receiver has only a subset of its columns.
@@ -332,11 +332,11 @@ void exchange_values(Source &from, Destination &to, int size)
 }
 } // namespace
 
+// transferSerials2Parallels
 template <typename TR>
 void transferSerials2Parallels(const hamilt::HContainer<TR> &hR_s, hamilt::HContainer<TR> *hR_p)
 {
-    int size = 0;
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    const int size = Parallel_Common::comm_size(MPI_COMM_WORLD);
     HTransSerial<TR> serial(size, const_cast<HContainer<TR> *>(&hR_s));
     HTransPara<TR> distributed(size, hR_p);
     exchange_maps(serial, distributed, size);
@@ -347,8 +347,7 @@ void transferSerials2Parallels(const hamilt::HContainer<TR> &hR_s, hamilt::HCont
 template <typename TR>
 void transferParallels2Serials(const hamilt::HContainer<TR> &hR_p, hamilt::HContainer<TR> *hR_s)
 {
-    int size = 0;
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    const int size = Parallel_Common::comm_size(MPI_COMM_WORLD);
     HTransPara<TR> distributed(size, const_cast<HContainer<TR> *>(&hR_p));
     HTransSerial<TR> serial(size, hR_s);
     exchange_maps(serial, distributed, size);

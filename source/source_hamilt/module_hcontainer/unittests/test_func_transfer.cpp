@@ -8,6 +8,8 @@
 #include <vector>
 
 #ifdef __MPI
+#include "source_base/parallel_common.h"
+#include "source_base/parallel_reduce.h"
 #include <mpi.h>
 #endif
 
@@ -23,7 +25,7 @@ class FuncTransferTest : public ::testing::Test
     void SetUp() override
     {
 #ifdef __MPI
-        MPI_Comm_size(MPI_COMM_WORLD, &dsize_);
+        dsize_ = Parallel_Common::comm_size(MPI_COMM_WORLD);
         MPI_Comm_rank(MPI_COMM_WORLD, &my_rank_);
 #endif
         ucell_.ntype = 1;
@@ -168,6 +170,102 @@ TEST_F(FuncTransferTest, ScalarRepeatedTransferWithUnequalDonors)
                     static_cast<double>(iter * donors * (donors + 1) * 5 + donors * sign * (i + 1));
                 EXPECT_DOUBLE_EQ(expected, pair.get_pointer(k)[i]);
             }
+        }
+    }
+}
+
+TEST_F(FuncTransferTest, MixedEmptyAndNonempty2DOwnersRoundTrip)
+{
+    using Value = std::complex<double>;
+    const std::vector<int> ijr = {1, 0, 1, 2, -1, 2, 0, 1, -2, 0};
+    const std::vector<int> reversed = {1, 0, 1, 2, 1, -2, 0, -1, 2, 0};
+    const int global_dim = kAtomCount * kOrbPerAtom;
+
+    // Block size equal to one atom's orbitals places pair (0, 1) on a single
+    // rank when dsize_ > 1, leaving the remaining ranks with zero 2D pairs.
+    Parallel_Orbitals coarse;
+    coarse.para_2d().init(global_dim, global_dim, kOrbPerAtom, MPI_COMM_WORLD, false);
+    coarse.set_atomic_trace(ucell_.get_iat2iwt(), kAtomCount, global_dim);
+
+    hamilt::HContainer<Value> dist(&coarse, nullptr, &ijr);
+    dist.set_zero();
+    const bool expects_pair = coarse.get_nrow_atom(0) > 0 && coarse.get_ncol_atom(1) > 0;
+    const int expected_owns = expects_pair ? 1 : 0;
+    const int owns_pair = dist.size_atom_pairs() > 0 ? 1 : 0;
+    EXPECT_EQ(expected_owns, owns_pair);
+    int total_owners = owns_pair;
+    Parallel_Reduce::reduce_all(total_owners);
+    EXPECT_EQ(1, total_owners);
+
+    const int donors = std::max(1, dsize_ - 1);
+    hamilt::HContainer<Value> grid(ucell_.nat);
+    if (my_rank_ < donors)
+    {
+        grid.insert_ijrs(&ijr, ucell_, 1);
+        grid.allocate(nullptr, true);
+        hamilt::AtomPair<Value> &pair = grid.get_atom_pair(0);
+        for (int k = 0; k < 2; ++k)
+        {
+            const int sign = pair.get_R_index(k).x;
+            for (int i = 0; i < kOrbPerAtom * kOrbPerAtom; ++i)
+            {
+                const double re = static_cast<double>(my_rank_ + 1);
+                const double im = static_cast<double>(sign * (i + 1));
+                pair.get_pointer(k)[i] = Value(re, im);
+            }
+        }
+    }
+
+    hamilt::transferSerials2Parallels(grid, &dist);
+    hamilt::HContainer<Value> result(ucell_.nat);
+    result.insert_ijrs(&reversed, ucell_, 1);
+    result.allocate(nullptr, true);
+    hamilt::transferParallels2Serials(dist, &result);
+    const hamilt::AtomPair<Value> &pair = result.get_atom_pair(0);
+    ASSERT_EQ(2, pair.get_R_size());
+    for (int k = 0; k < 2; ++k)
+    {
+        const int sign = pair.get_R_index(k).x;
+        for (int i = 0; i < kOrbPerAtom * kOrbPerAtom; ++i)
+        {
+            const double expected_re = static_cast<double>(donors * (donors + 1) / 2);
+            const double expected_im = static_cast<double>(donors * sign * (i + 1));
+            EXPECT_EQ(Value(expected_re, expected_im), pair.get_pointer(k)[i]);
+        }
+    }
+
+    hamilt::HContainer<double> scalar_dist(&coarse, nullptr, &ijr);
+    scalar_dist.set_zero();
+    hamilt::HContainer<double> scalar_grid(ucell_.nat);
+    if (my_rank_ < donors)
+    {
+        scalar_grid.insert_ijrs(&ijr, ucell_, 1);
+        scalar_grid.allocate(nullptr, true);
+        hamilt::AtomPair<double> &spair = scalar_grid.get_atom_pair(0);
+        for (int k = 0; k < 2; ++k)
+        {
+            const int sign = spair.get_R_index(k).x;
+            for (int i = 0; i < kOrbPerAtom * kOrbPerAtom; ++i)
+            {
+                spair.get_pointer(k)[i] = static_cast<double>((my_rank_ + 1) * 10 + sign * (i + 1));
+            }
+        }
+    }
+
+    hamilt::transferSerials2Parallels(scalar_grid, &scalar_dist);
+    hamilt::HContainer<double> scalar_result(ucell_.nat);
+    scalar_result.insert_ijrs(&reversed, ucell_, 1);
+    scalar_result.allocate(nullptr, true);
+    hamilt::transferParallels2Serials(scalar_dist, &scalar_result);
+    const hamilt::AtomPair<double> &spair = scalar_result.get_atom_pair(0);
+    ASSERT_EQ(2, spair.get_R_size());
+    for (int k = 0; k < 2; ++k)
+    {
+        const int sign = spair.get_R_index(k).x;
+        for (int i = 0; i < kOrbPerAtom * kOrbPerAtom; ++i)
+        {
+            const double expected = static_cast<double>(donors * (donors + 1) * 5 + donors * sign * (i + 1));
+            EXPECT_DOUBLE_EQ(expected, spair.get_pointer(k)[i]);
         }
     }
 }
