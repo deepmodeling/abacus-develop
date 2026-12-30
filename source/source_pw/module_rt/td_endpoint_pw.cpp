@@ -125,7 +125,7 @@ TDEndpointResult TDEndpointPW<T, Device>::sample(
     const bool inertia = motion && need_force;
     const bool project = projectors != nullptr && (motion || currents_ || torque_ || need_force);
     const int order = inertia ? 2 : (motion || currents_ ? 1 : 0);
-    result.has_orb_deriv = input_.propagator == 4;
+    result.has_orb_deriv = input_.propagator == 4 && input_.td_out_stat;
     const bool need_hpsi = rebuild_energy || inertia || result.has_orb_deriv;
     if (motion)
     {
