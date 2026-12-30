@@ -3,301 +3,238 @@
 #include "dfpt_xc_analytic.h"
 
 #include "source_base/constants.h"
-#include "source_base/tool_quit.h"
-
+#include "source_basis/module_pw/pw_basis.h"
 #include "source_hamilt/module_xc/libxc_host.h"
 
 #include <cmath>
 #include <complex>
-#include <vector>
+#include <cstddef>
 
 namespace ModuleDFPT
 {
-
 namespace
 {
-// QE dgradcorr thresholds: no gradient-kernel response where the
-// ground-state density or its gradient is negligible
-const double epsr = 1.0e-6;
-const double epsg = 1.0e-10;
+const int lda_type = 1;
+const int gga_type = 2;
 
-// libxc works in Hartree; the DFPT potentials are in Ry (e2 = 2)
-const double ha_to_ry = 2.0;
+bool configure_xc(xc_func_type &func, int func_type, const std::vector<double> &ext_params)
+{
+    const xc_func_info_type *info = xc_func_get_info(&func);
+    const int family = xc_func_info_get_family(info);
+    const int flags = xc_func_info_get_flags(info);
+    if (!(flags & XC_FLAGS_HAVE_FXC))
+    {
+        return false;
+    }
+    // Mixed GGA functionals can contain local terms, e.g. LDA correlation.
+    const bool use_gga = func_type == gga_type && family == XC_FAMILY_GGA && (flags & XC_FLAGS_HAVE_VXC);
+    if (family != XC_FAMILY_LDA && !use_gga)
+    {
+        return false;
+    }
+    if (!ext_params.empty())
+    {
+        const int nparams = xc_func_info_get_n_ext_params(info);
+        if (ext_params.size() != static_cast<std::size_t>(nparams))
+        {
+            return false;
+        }
+        for (double param : ext_params)
+        {
+            if (!std::isfinite(param))
+            {
+                return false;
+            }
+        }
+        const double *params = ext_params.data();
+        xc_func_set_ext_params(&func, params);
+    }
+    return true;
+}
+
+void init_gradient(
+    const ModulePW::PW_Basis &ground_basis,
+    const std::vector<double> &rho0_r,
+    std::vector<std::vector<double>> &grho_r,
+    std::vector<double> &sigma)
+{
+    const int nrxx = ground_basis.nrxx;
+    const int npw = ground_basis.npw;
+    std::vector<std::complex<double>> rho0_g(npw);
+    const double *rho_real = rho0_r.data();
+    std::complex<double> *rho_recip = rho0_g.data();
+    ground_basis.real2recip(rho_real, rho_recip);
+    std::vector<std::complex<double>> grad_g(npw);
+    std::vector<std::complex<double>> grad_r(nrxx);
+    const int ncart = 3;
+    grho_r.resize(ncart);
+    sigma.resize(nrxx);
+    for (int axis = 0; axis < ncart; ++axis)
+    {
+        for (int ig = 0; ig < npw; ++ig)
+        {
+            const double g_axis = ground_basis.tpiba * ground_basis.gcar[ig][axis]; // bohr^-1
+            grad_g[ig] = std::complex<double>(0.0, g_axis) * rho0_g[ig];
+        }
+        const std::complex<double> *grad_recip = grad_g.data();
+        std::complex<double> *grad_real = grad_r.data();
+        ground_basis.recip2real(grad_recip, grad_real);
+        grho_r[axis].resize(nrxx);
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            const double grad = grad_r[ir].real();
+            grho_r[axis][ir] = grad;
+            sigma[ir] += grad * grad;
+        }
+    }
+}
+
+void add_component(
+    const xc_func_type &func,
+    double weight,
+    const std::vector<double> &rho0_r,
+    const std::vector<double> &sigma,
+    XC_First_Order &kernel)
+{
+    const xc_func_info_type *info = xc_func_get_info(&func);
+    const bool lda = xc_func_info_get_family(info) == XC_FAMILY_LDA;
+    const double scale_ry = ModuleBase::e2 * weight; // Libxc Hartree to Ry
+    const std::size_t one_point = 1;
+    const double rho_min = 1.0e-6;
+    const double sigma_min = 1.0e-10;
+    for (std::size_t ir = 0; ir < rho0_r.size(); ++ir)
+    {
+        const double rho = rho0_r[ir];
+        double v2rho2 = 0.0;
+        if (lda)
+        {
+            xc_lda_fxc(&func, one_point, &rho, &v2rho2);
+            kernel.k_rr[ir] += scale_ry * v2rho2;
+            continue;
+        }
+        if (std::abs(rho) <= rho_min)
+        {
+            continue;
+        }
+        double vrho = 0.0;
+        double vsigma = 0.0;
+        double v2rhosigma = 0.0;
+        double v2sigma2 = 0.0;
+        xc_gga_vxc_fxc(&func, one_point, &rho, &sigma[ir], &vrho, &vsigma, &v2rho2, &v2rhosigma, &v2sigma2);
+        kernel.k_rr[ir] += scale_ry * v2rho2;
+        if (sigma[ir] <= sigma_min)
+        {
+            continue; // Only the local derivative survives at zero gradient.
+        }
+        // sigma = |grad rho|^2 gives a factor of two per gradient derivative.
+        kernel.k_sr[ir] += scale_ry * (2.0 * v2rhosigma);
+        kernel.k_ss[ir] += scale_ry * (4.0 * v2sigma2);
+        kernel.k_s[ir] += scale_ry * (2.0 * vsigma);
+    }
+}
 } // namespace
 
-XC_First_Order_Analytic::XC_First_Order_Analytic(
+std::unique_ptr<XC_First_Order> make_xc_kernel(
     const std::vector<int> &func_id,
-    const int func_type,
+    int func_type,
     const std::vector<double> &rho0_r,
-    ModulePW::PW_Basis *ground_basis)
-    : func_type_(func_type), func_id_(func_id), ground_basis_(ground_basis)
-{
-    ModuleBase::TITLE("XC_First_Order_Analytic", "XC_First_Order_Analytic");
-    if (func_type != 1 && func_type != 2)
-    {
-        ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "only LDA (1) and GGA (2) kernels are supported");
-    }
-    if (func_id_.empty() || ground_basis_ == nullptr || static_cast<int>(rho0_r.size()) != ground_basis_->nrxx)
-    {
-        ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "invalid func_id / basis / rho0 size");
-    }
-    this->init_gradient_(rho0_r);
-    this->init_kernel_fields_(rho0_r);
-}
-
-XC_First_Order_Analytic::XC_First_Order_Analytic(
-    const std::vector<int> &func_id,
-    const int func_type,
-    const std::vector<double> &rho0_r,
-    ModulePW::PW_Basis *ground_basis,
-    const std::vector<std::vector<double>> &ext_params_per_func,
+    const ModulePW::PW_Basis &ground_basis,
+    const std::vector<std::vector<double>> &ext_params,
     const std::vector<double> &weights)
-    : XC_First_Order_Analytic(func_id, func_type, rho0_r, ground_basis)
 {
-    // delegating ctor already built the default kernel fields; the
-    // configured factors require rebuilding them with the parameters
-    // applied, so validate first and reconstruct
-    if (ext_params_per_func.size() != func_id.size() || weights.size() != func_id.size())
+    if (func_type != lda_type && func_type != gga_type)
     {
-        ModuleBase::WARNING_QUIT(
-            "XC_First_Order_Analytic", "ext_params_per_func / weights must match func_id elementwise");
+        return nullptr;
     }
-    ext_params_ = ext_params_per_func;
-    weights_ = weights;
-    this->init_kernel_fields_(rho0_r);
-}
-
-void XC_First_Order_Analytic::set_context(const ModuleBase::Vector3<double> &q_cart) const
-{
-    q_cart_ = q_cart;
-    q_set_ = true;
-}
-
-void XC_First_Order_Analytic::init_gradient_(const std::vector<double> &rho0_r)
-{
-    const int nrxx = ground_basis_->nrxx;
-    const int npw = ground_basis_->npw;
-    std::vector<std::complex<double>> rho0_g(npw);
-    ground_basis_->real2recip(rho0_r.data(), rho0_g.data());
-    grho_.assign(3, std::vector<double>(nrxx, 0.0));
-    std::vector<std::complex<double>> g_g(npw);
-    for (int ipol = 0; ipol < 3; ++ipol)
+    const int nrxx = ground_basis.nrxx;
+    if (func_id.empty() || nrxx < 0 || rho0_r.size() != static_cast<std::size_t>(nrxx))
     {
-        for (int ig = 0; ig < npw; ++ig)
+        return nullptr;
+    }
+    if (ground_basis.nx <= 0 || ground_basis.ny <= 0 || ground_basis.nz <= 0)
+    {
+        return nullptr;
+    }
+    if (func_type == gga_type)
+    {
+        const bool missing_g = ground_basis.npw > 0 && ground_basis.gcar == nullptr;
+        if (ground_basis.npw < 0 || missing_g)
         {
-            // pw gcar is dimensionless (2 pi not folded in): the physical
-            // wavevector is tpiba * gcar, in 1/lat0
-            const double g = ground_basis_->tpiba * ground_basis_->gcar[ig][ipol];
-            g_g[ig] = std::complex<double>(0.0, g) * rho0_g[ig];
-        }
-        std::vector<std::complex<double>> g_r(nrxx);
-        ground_basis_->recip2real(g_g.data(), g_r.data());
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            grho_[ipol][ir] = g_r[ir].real();
+            return nullptr;
         }
     }
-}
-
-void XC_First_Order_Analytic::init_kernel_fields_(const std::vector<double> &rho0_r)
-{
-    const int nrxx = ground_basis_->nrxx;
-    k_rr_.assign(nrxx, 0.0);
-    k_sr_.assign(nrxx, 0.0);
-    k_ss_.assign(nrxx, 0.0);
-    k_s_.assign(nrxx, 0.0);
-
-    // sigma = |grad rho0|^2 for the GGA branch
-    std::vector<double> sigma(nrxx, 0.0);
-    if (func_type_ == 2)
+    const std::size_t nfunc = func_id.size();
+    const bool defaults = ext_params.empty() && weights.empty();
+    if (!defaults && (ext_params.size() != nfunc || weights.size() != nfunc))
     {
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            for (int ipol = 0; ipol < 3; ++ipol)
-            {
-                sigma[ir] += grho_[ipol][ir] * grho_[ipol][ir];
-            }
-        }
+        return nullptr;
     }
 
-    // open every functional component once, accumulate the fields, close
-    for (size_t ifunc = 0; ifunc < func_id_.size(); ++ifunc)
+    // Validate all components before any FFT or kernel evaluation.
+    const std::vector<double> no_params;
+    std::vector<xc_func_type> components(nfunc);
+    std::size_t ic = 0;
+    for (; ic < nfunc; ++ic)
     {
-        xc_func_type func;
-        if (XC_Functional_Libxc::init_func_host(&func, func_id_[ifunc], XC_UNPOLARIZED) != 0)
+        if (!defaults && !std::isfinite(weights[ic]))
         {
-            ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "xc_func_init failed");
+            break;
         }
-        // apply the ground-state effective parameters (external override
-        // in-built; empty = libxc defaults) so the kernel differentiates
-        // the SAME functional the GS run used
-        if (ifunc < ext_params_.size() && !ext_params_[ifunc].empty())
+        const int status = XC_Functional_Libxc::init_func_host(&components[ic], func_id[ic], XC_UNPOLARIZED);
+        if (status != 0)
         {
-            const xc_func_info_type *info = xc_func_get_info(&func);
-            const int nref = xc_func_info_get_n_ext_params(info);
-            if (static_cast<int>(ext_params_[ifunc].size()) != nref)
-            {
-                ModuleBase::WARNING_QUIT(
-                    "XC_First_Order_Analytic",
-                    "invalid number of external parameters for libxc functional id " + std::to_string(func_id_[ifunc]));
-            }
-            xc_func_set_ext_params(&func, ext_params_[ifunc].data());
+            break;
         }
-        // signed per-component combination factor (e.g. BLYP_LR subtracts
-        // its short-range components)
-        const double w = ifunc < weights_.size() ? weights_[ifunc] : 1.0;
-        // dispatch per COMPONENT family: a functional combination may mix
-        // LDA and GGA members (func_type_ only reflects the overall type),
-        // and the LDA entry points must be used for LDA-family components
-        const int family = xc_func_info_get_family(xc_func_get_info(&func));
-        if (family == XC_FAMILY_LDA)
+        const std::vector<double> &params = defaults ? no_params : ext_params[ic];
+        if (!configure_xc(components[ic], func_type, params))
         {
-            for (int ir = 0; ir < nrxx; ++ir)
-            {
-                double v2rho2 = 0.0;
-                const double rho = rho0_r[ir];
-                xc_lda_fxc(&func, 1, &rho, &v2rho2);
-                // libxc vrho is already the potential d(rho e)/d rho, so
-                // the kernel is its plain derivative (QE dmuxc convention)
-                k_rr_[ir] += ha_to_ry * w * v2rho2;
-            }
+            xc_func_end(&components[ic]);
+            break;
         }
-        else
-        {
-            for (int ir = 0; ir < nrxx; ++ir)
-            {
-                const double rho = rho0_r[ir];
-                const double sig = sigma[ir];
-                if (std::abs(rho) <= epsr)
-                {
-                    continue; // no XC response where the density vanishes
-                }
-                double zk = 0.0;
-                double vrho = 0.0;
-                double vsigma = 0.0;
-                xc_gga_exc_vxc(&func, 1, &rho, &sig, &zk, &vrho, &vsigma);
-                double v2rho2 = 0.0;
-                double v2rhosigma = 0.0;
-                double v2sigma2 = 0.0;
-                xc_gga_fxc(&func, 1, &rho, &sig, &v2rho2, &v2rhosigma, &v2sigma2);
-                // the local (rho-rho) response is finite in the zero-gradient
-                // limit (the LDA-like term of the GGA functional), so only
-                // the density guard applies; QE retains it through the
-                // separately accumulated local term of dv_of_drho
-                k_rr_[ir] += ha_to_ry * w * v2rho2;
-                if (sig <= epsg)
-                {
-                    continue; // gradient kernel vanishes in the flat limit
-                }
-                // sigma = |grad rho0|^2 chain factors of the dgradcorr
-                // algebra: s1 = grho.gdrho = d sigma / 2, so the response
-                // e_rho_sigma d(sigma) carries the factor 2 and the
-                // e_sigma_sigma term the factor 4 (QE xc_wrapper_d_gga
-                // convention; no rho renormalization, the potential-form
-                // kernel cancels it)
-                k_sr_[ir] += ha_to_ry * w * (2.0 * v2rhosigma);
-                k_ss_[ir] += ha_to_ry * w * (4.0 * v2sigma2);
-                k_s_[ir] += ha_to_ry * w * (2.0 * vsigma);
-            }
-        }
-        xc_func_end(&func);
     }
-}
-
-void XC_First_Order_Analytic::compute_dvxc(
-    const ModulePW::PW_Basis &response_basis, const std::vector<std::complex<double>> &drho_r,
-    std::vector<std::complex<double>> &dvxc_r) const
-{
-    // At finite q the response basis can span the complete FFT box
-    // while ground_basis_ still represents the original density sphere.
-    // They share the grid indexing the cached kernel fields.
-    if (response_basis.nx != ground_basis_->nx || response_basis.ny != ground_basis_->ny ||
-        response_basis.nz != ground_basis_->nz || response_basis.nrxx != ground_basis_->nrxx)
+    if (ic != nfunc)
     {
-        ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "response basis must share the GS real-space grid");
-    }
-    const int nrxx = response_basis.nrxx;
-    const int npw = response_basis.npw;
-    if (static_cast<int>(drho_r.size()) != nrxx)
-    {
-        ModuleBase::WARNING_QUIT("XC_First_Order_Analytic", "drho_r is not on the rho grid");
-    }
-    dvxc_r.assign(nrxx, std::complex<double>(0.0, 0.0));
-    if (func_type_ == 1)
-    {
-        // LDA: dvxc = f_rho A, no q dependence
-        for (int ir = 0; ir < nrxx; ++ir)
+        for (std::size_t j = 0; j < ic; ++j)
         {
-            dvxc_r[ir] = k_rr_[ir] * drho_r[ir];
+            xc_func_end(&components[j]);
         }
-        return;
+        return nullptr;
     }
 
-    // GGA: dgradcorr with the total-field gradient i (G + q)
-    const double qx = q_set_ ? q_cart_.x : 0.0;
-    const double qy = q_set_ ? q_cart_.y : 0.0;
-    const double qz = q_set_ ? q_cart_.z : 0.0;
-    std::vector<std::complex<double>> a_g(npw);
-    response_basis.real2recip(drho_r.data(), a_g.data());
-
-    // gdrho(ipol, r) = F^-1[ i tpiba (G + q)_ipol A(G) ]: physical
-    // gradient of the carrier-carrying field, 1/lat0 units
-    std::vector<std::vector<std::complex<double>>> gdrho(
-        3, std::vector<std::complex<double>>(nrxx, std::complex<double>(0.0, 0.0)));
-    std::vector<std::complex<double>> g_g(npw);
-    for (int ipol = 0; ipol < 3; ++ipol)
+    std::unique_ptr<XC_First_Order> kernel(new XC_First_Order);
+    kernel->func_type = func_type;
+    kernel->ground_basis = &ground_basis;
+    kernel->k_rr.resize(nrxx);
+    std::vector<double> sigma;
+    if (func_type == gga_type)
     {
-        const double q_ipol = ipol == 0 ? qx : (ipol == 1 ? qy : qz);
-        for (int ig = 0; ig < npw; ++ig)
-        {
-            const double w = response_basis.tpiba * (response_basis.gcar[ig][ipol] + q_ipol);
-            g_g[ig] = std::complex<double>(0.0, w) * a_g[ig];
-        }
-        response_basis.recip2real(g_g.data(), gdrho[ipol].data());
+        init_gradient(ground_basis, rho0_r, kernel->grho_r, sigma);
+        kernel->k_sr.resize(nrxx);
+        kernel->k_ss.resize(nrxx);
+        kernel->k_s.resize(nrxx);
     }
-
-    // s1 = grad rho0 . gdrho
-    std::vector<std::complex<double>> s1(nrxx, std::complex<double>(0.0, 0.0));
+    for (std::size_t i = 0; i < components.size(); ++i)
+    {
+        const double weight = defaults ? 1.0 : weights[i];
+        add_component(components[i], weight, rho0_r, sigma, *kernel);
+        xc_func_end(&components[i]);
+    }
     for (int ir = 0; ir < nrxx; ++ir)
     {
-        for (int ipol = 0; ipol < 3; ++ipol)
+        if (!std::isfinite(kernel->k_rr[ir]))
         {
-            s1[ir] += grho_[ipol][ir] * gdrho[ipol][ir];
+            return nullptr;
+        }
+        if (func_type == gga_type)
+        {
+            const bool finite_mix = std::isfinite(kernel->k_sr[ir]) && std::isfinite(kernel->k_ss[ir]);
+            if (!finite_mix || !std::isfinite(kernel->k_s[ir]))
+            {
+                return nullptr;
+            }
         }
     }
-
-    // local part and the h field whose q-gradient completes the response
-    std::vector<std::vector<std::complex<double>>> h(
-        3, std::vector<std::complex<double>>(nrxx, std::complex<double>(0.0, 0.0)));
-    for (int ir = 0; ir < nrxx; ++ir)
-    {
-        dvxc_r[ir] = k_rr_[ir] * drho_r[ir] + k_sr_[ir] * s1[ir];
-        const std::complex<double> fac = k_sr_[ir] * drho_r[ir] + k_ss_[ir] * s1[ir];
-        for (int ipol = 0; ipol < 3; ++ipol)
-        {
-            h[ipol][ir] = fac * grho_[ipol][ir] + k_s_[ir] * gdrho[ipol][ir];
-        }
-    }
-
-    // dvxc -= F^-1[ i tpiba (G + q) . h(G) ]
-    std::vector<std::complex<double>> dh_g(npw, std::complex<double>(0.0, 0.0));
-    std::vector<std::complex<double>> h_g(npw);
-    for (int ipol = 0; ipol < 3; ++ipol)
-    {
-        const double q_ipol = ipol == 0 ? qx : (ipol == 1 ? qy : qz);
-        response_basis.real2recip(h[ipol].data(), h_g.data());
-        for (int ig = 0; ig < npw; ++ig)
-        {
-            const double w = response_basis.tpiba * (response_basis.gcar[ig][ipol] + q_ipol);
-            dh_g[ig] += std::complex<double>(0.0, w) * h_g[ig];
-        }
-    }
-    std::vector<std::complex<double>> dh_r(nrxx);
-    response_basis.recip2real(dh_g.data(), dh_r.data());
-    for (int ir = 0; ir < nrxx; ++ir)
-    {
-        dvxc_r[ir] -= dh_r[ir];
-    }
+    return kernel;
 }
 
 } // namespace ModuleDFPT

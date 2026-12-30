@@ -82,13 +82,13 @@ public:
 
     /// @brief Resolve the separate EXX loop after an inner SCF has converged.
     /// A converged final step takes precedence over the iteration limit.
-    static OuterLoopStatus check_outer_loop(size_t step, size_t limit, int iter, double ediff_ev, double energy_thr_ev)
+    static OuterLoopStatus check_outer_loop(size_t hybrid_steps, size_t limit, int iter, bool energy_converged)
     {
-        if (step != 0 && (iter == 1 || ediff_ev < energy_thr_ev))
+        if (energy_converged || (hybrid_steps > 0 && iter == 1))
         {
             return OuterLoopStatus::converged;
         }
-        return step == limit ? OuterLoopStatus::exhausted : OuterLoopStatus::iterate;
+        return hybrid_steps == limit ? OuterLoopStatus::exhausted : OuterLoopStatus::iterate;
     }
 
     /// @brief Whether the last outer loop stopped without satisfying either convergence criterion.
@@ -179,7 +179,7 @@ public:
         const bool update_symmetry,
         const bool use_gpu);
 
-    /// @brief in eachiterinit:  do DM mixing and calculate Hexx when entering 2nd SCF
+    /// @brief in eachiterinit:  do DM mixing and calculate Hexx for hybrid SCF
     void exx_eachiterinit(const int istep,
                           const UnitCell& ucell,
                           const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
@@ -217,9 +217,8 @@ public:
                             const elecstate::TDFieldManager* field);
 
     /// @brief  the step of the outer loop.
-    /// nullptr: no dependence on the number of two_level_step, contributeHk will do enerything normally.
-    /// 0: the first outer loop. If restart, contributeHk will directly add Hexx to Hloc. else, do nothing.
-    /// >0: not the first outer loop. contributeHk will do enerything normally.
+    /// 0: the first outer loop. On restart from Hexx, DM(k) or wavefunctions, contributeHR adds Hexx directly.
+    /// >0: not the first outer loop. contributeHR adds Hexx normally.
     int two_level_step = 0;
     double etot_last_outer_loop = 0.0;
     module_dm::DensityMatrix<T, double>* dm_last_step;

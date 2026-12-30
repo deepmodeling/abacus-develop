@@ -34,10 +34,10 @@ TEST(ExxOuterLoop, DistinguishesConvergenceAtTheStepLimit)
     using Interface = Exx_LRI_Interface<double, double>;
     using Status = Interface::OuterLoopStatus;
     const size_t limit = 1;
-    EXPECT_EQ(Interface::check_outer_loop(0, limit, 1, 0.0, 1e-6), Status::iterate);
-    EXPECT_EQ(Interface::check_outer_loop(1, limit, 2, 1e-3, 1e-6), Status::exhausted);
-    EXPECT_EQ(Interface::check_outer_loop(1, limit, 1, 1e-3, 1e-6), Status::converged);
-    EXPECT_EQ(Interface::check_outer_loop(1, limit, 2, 1e-7, 1e-6), Status::converged);
+    EXPECT_EQ(Interface::check_outer_loop(0, limit, 1, false), Status::iterate);
+    EXPECT_EQ(Interface::check_outer_loop(1, limit, 2, false), Status::exhausted);
+    EXPECT_EQ(Interface::check_outer_loop(1, limit, 1, false), Status::converged);
+    EXPECT_EQ(Interface::check_outer_loop(1, limit, 2, true), Status::converged);
 }
 
 class IonCacheTest : public testing::Test
