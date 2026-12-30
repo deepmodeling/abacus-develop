@@ -62,12 +62,12 @@ void compute_ekb(const Parallel_Blkcyclic& matrix_layout,
                  std::ofstream& ofs_running,
                  const EijOutputInfo& output_info)
 {
-    assert(wfc_layout.size() > 0 && matrix_layout.size() > 0 && mo_repr_layout.size() > 0);
+    assert(matrix_layout.size() > 0);
 
-    std::complex<double>* tmp1 = new std::complex<double>[wfc_layout.size()];
+    std::complex<double>* tmp1 = new std::complex<double>[std::max<std::size_t>(1, wfc_layout.size())];
     ModuleBase::GlobalFunc::ZEROS(tmp1, wfc_layout.size());
 
-    std::complex<double>* mo_hamilt = new std::complex<double>[mo_repr_layout.size()];
+    std::complex<double>* mo_hamilt = new std::complex<double>[std::max<std::size_t>(1, mo_repr_layout.size())];
     ModuleBase::GlobalFunc::ZEROS(mo_hamilt, mo_repr_layout.size());
 
     ScalapackConnector::

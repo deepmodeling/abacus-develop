@@ -64,6 +64,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &ucell = static_cast<UnitCell &>(basecell);
     const std::string &output_dir = PARAM.globalv.global_out_dir;
+    std::ofstream &running_log = GlobalV::ofs_running;
 
     // If the device is GPU, enable use_tensor; also enable use_lapack unless ks_solver is cuSOLVERMp.
     ct::DeviceType ct_device_type = ct::DeviceTypeToEnum<Device>::value;
@@ -93,7 +94,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
     const bool is_root = GlobalV::MY_RANK == 0;
     if (inp.out_efield && is_root)
     {
-        ModuleIO::init_efield_out(output_dir, *td_field_manager_, inp.mdp.md_restart, &GlobalV::ofs_running);
+        ModuleIO::init_efield_out(output_dir, *td_field_manager_, inp.mdp.md_restart, &running_log);
     }
     if (inp.out_vecpot && is_root)
     {
@@ -102,13 +103,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
             // Reject output that aliases the input file before truncating it.
             ModuleIO::check_td_vecpot_paths("", output_dir);
         }
-        ModuleIO::prep_td_vecpot_out(output_dir, inp.mdp.md_restart, &GlobalV::ofs_running);
+        ModuleIO::prep_td_vecpot_out(output_dir, inp.mdp.md_restart, &running_log);
     }
 
-    // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
     this->pelec->pot->set_td_field_manager(td_field_manager_);
 
+    propagation_ = module_rt::PropagationBands();
+    module_rt::check_occupied_mode(inp, running_log);
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, *(this->basis_index_), this->pv.para_2d(), this->orb_, *td_field_manager_);
     totstep += restart_step_;
@@ -280,6 +282,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
         const int iter_limit = this->scf_iter_limit(totstep);
         this->niter = iter_limit;
         this->scf_nmax_flag = false;
+        this->oscillate_esolver = false;
         this->diag_ethr = this->inp_->pw_diag_thr;
         for (int iter = 1; iter <= iter_limit; ++iter)
         {
@@ -295,14 +298,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
             // 2.3) Finish the SCF iteration
             this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver);
 
-            // 2.4) Check convergence or density oscillation
-            if (conv_esolver || this->oscillate_esolver)
+            if (conv_esolver)
             {
                 this->niter = iter;
-                if (this->oscillate_esolver)
-                {
-                    std::cout << " !! Density oscillation is found, STOP HERE !!" << std::endl;
-                }
                 break;
             }
         } // end SCF iterations
@@ -358,17 +356,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
     std::vector<module_rt::EijOutputInfo> eij_output(this->kv.get_nks());
     for (int ik = 0; ik < this->kv.get_nks(); ++ik)
     {
-        module_rt::EijOutputInfo &info = eij_output[ik];
-        info.threshold = this->inp_->td_print_eij;
-        info.electronic_step = istep + 1;
-        info.scf_iteration = iter;
-        info.kpoint = this->kv.ik2iktot[ik] + 1;
-        info.nspin = this->inp_->nspin;
-        info.spin = this->kv.isk[ik] + 1;
-        if (info.nspin == 2)
-        {
-            info.kpoint -= this->kv.isk[ik] * (this->kv.get_nkstot() / 2);
-        }
+        const int spin = this->kv.isk[ik];
+        const int nspin = this->inp_->nspin;
+        const int offset = nspin == 2 ? spin * (this->kv.get_nkstot() / 2) : 0;
+        const int kpoint = this->kv.ik2iktot[ik] + 1 - offset;
+        eij_output[ik] = {this->inp_->td_print_eij, istep + 1, iter, kpoint, nspin, spin + 1};
     }
 
     // Rebuild the moving spatial gauge derivatives for the current overlap topology.
@@ -381,28 +373,33 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
             sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
     }
 
-    if (this->inp_->init_wfc == "file")
+    const bool from_file = this->inp_->init_wfc == "file";
+    std::ofstream &running_log = GlobalV::ofs_running;
+    if (from_file || istep >= 1)
     {
-        if (istep >= restart_step_ + 1)
+        if (this->inp_->ocp == 1)
         {
-            module_rt::Evolve_elec<Device>::solve_psi(
-                eij_output, this->inp_->nbands, PARAM.globalv.nlocal, this->kv.get_nks(),
+            elecstate::fixed_weights(
+                this->inp_->ocp_kb, this->inp_->nbands, this->inp_->nelec, this->pelec->klist, this->pelec->wg,
+                this->pelec->skip_weights);
+        }
+        if (this->inp_->td_orthonormal == "lowdin")
+        {
+            const double cutoff = this->inp_->ocp == 1 ? 0.0 : this->inp_->td_occ_thr;
+            propagation_.occupations.prepare(
+                this->pelec->wg, this->kv.wk, cutoff, this->pv.mo_repr_layout(), running_log);
+        }
+        bool dmk_ready = false;
+        if (!from_file || istep > restart_step_)
+        {
+            dmk_ready = module_rt::Evolve_elec<Device>::solve_psi(
+                eij_output, propagation_, lowdin_workspace_, *this->inp_, this->dmat.dm->get_dmk_vec(),
                 static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
                 this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
-                this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor,
+                this->Sk_laststep, this->pelec->ekb, running_log, use_tensor,
                 use_lapack, this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
         }
-        this->weight_dm_rho(ucell);
-    }
-    else if (istep >= 1)
-    {
-        module_rt::Evolve_elec<Device>::solve_psi(
-            eij_output, this->inp_->nbands, PARAM.globalv.nlocal, this->kv.get_nks(),
-            static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt), this->pv.para_2d(),
-            this->pv.wfc_layout(), this->pv.mo_repr_layout(), this->psi, this->psi_laststep, this->Hk_laststep,
-            this->Sk_laststep, this->pelec->ekb, GlobalV::ofs_running, this->inp_->propagator, use_tensor, use_lapack,
-            this->td_mg_.get(), &ucell, this->kv.kvec_d, use_td_moving_gauge);
-        this->weight_dm_rho(ucell);
+        this->weight_dm_rho(ucell, dmk_ready);
     }
     else
     {
@@ -458,13 +455,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
     int &iter,
     bool &conv_esolver)
 {
-    // Print the occupation of each band at the first iteration of the first three electronic steps
     if (iter == 1 && istep <= 2)
     {
-        GlobalV::ofs_running << " k-point  State   Occupations" << std::endl;
-        GlobalV::ofs_running << std::setiosflags(std::ios::showpoint);
-        GlobalV::ofs_running << std::left;
-        GlobalV::ofs_running << std::setprecision(6);
+        GlobalV::ofs_running << " k-point  State   Occupations" << std::endl
+                             << std::setiosflags(std::ios::showpoint) << std::left << std::setprecision(6);
         for (int ik = 0; ik < this->kv.get_nks(); ik++)
         {
             for (int ib = 0; ib < this->inp_->nbands; ib++)
@@ -478,9 +472,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
 
     ESolver_KS_LCAO<std::complex<double>, TR>::iter_finish(ucell, istep, iter, conv_esolver);
 
-    // Save the endpoint at convergence or the iteration limit for the next electronic step.
-    const int iter_limit = this->scf_iter_limit(istep);
-    const bool accept_state = conv_esolver || iter == iter_limit;
+    const bool accept_state = conv_esolver || iter == this->scf_iter_limit(istep);
+    if (this->oscillate_esolver && !accept_state)
+    {
+        // The trial may still be in compact storage. Do not publish it or advance with stale history.
+        const std::string message = "Density oscillation before saving RT electronic step " + std::to_string(istep);
+        ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT::iter_finish", message);
+    }
     this->store_h_s_psi(ucell, istep, iter, accept_state);
 
     // At an ionic-step boundary, runner exits immediately after replaying the restart endpoint.
@@ -568,12 +566,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(
             this->psi->fix_k(ik);
             this->psi_laststep->fix_k(ik);
 
-            // Copy data from psi to psi_laststep at k-point ik
-            const int len_psi_ik = this->psi->get_nbands() * this->psi->get_nbasis();
-            for (int index = 0; index < len_psi_ik; ++index)
-            {
-                psi_laststep[0].get_pointer()[index] = this->psi[0].get_pointer()[index];
-            }
+            propagation_.save(ik, this->pv.wfc_layout(), this->psi->get_pointer(), psi_laststep->get_pointer(),
+                              static_cast<std::size_t>(this->psi->get_nbands()) * this->psi->get_nbasis());
 
             // Get H and S matrices at k-point ik
             this->p_hamilt->updateHk(ik);
@@ -665,19 +659,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell &ucell, const int ist
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell, const bool dmk_ready)
 {
-    if (this->inp_->ocp == 1)
-    {
-        elecstate::fixed_weights(
-            this->inp_->ocp_kb, this->inp_->nbands, this->inp_->nelec, this->pelec->klist, this->pelec->wg,
-            this->pelec->skip_weights);
-    }
-
-    // Calculate Eband energy
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
-    module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+    if (!dmk_ready)
+    {
+        module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+    }
     if (this->inp_->td_stype == 2)
     {
         this->dmat.dm->cal_dmr_td(td_p->get_phase_hybrid(), td_p->endpoint_A(), -1);
@@ -687,7 +676,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell &ucell)
         this->dmat.dm->cal_dmr(-1);
     }
 
-    // get the real-space charge density, mohan add 2025-10-24
     LCAO_domain::dm2rho(
         this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
 }

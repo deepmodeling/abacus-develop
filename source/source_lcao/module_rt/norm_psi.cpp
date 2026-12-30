@@ -12,6 +12,7 @@
 #include "kernels/cuda/norm_psi_kernel.cuh"
 #endif
 
+#include <algorithm>
 #include <cassert>
 #include <complex>
 #include <cstddef>
@@ -39,12 +40,11 @@ void norm_psi(const Parallel_Blkcyclic& matrix_layout,
               std::ofstream& ofs_running,
               const int print_matrix)
 {
-    assert(wfc_layout.size() > 0 && matrix_layout.size() > 0 && mo_repr_layout.size() > 0);
-
-    std::complex<double>* tmp1 = new std::complex<double>[wfc_layout.size()];
+    assert(matrix_layout.size() > 0);
+    std::complex<double>* tmp1 = new std::complex<double>[std::max<std::size_t>(1, wfc_layout.size())];
     ModuleBase::GlobalFunc::ZEROS(tmp1, wfc_layout.size());
 
-    std::complex<double>* mo_ovlp = new std::complex<double>[mo_repr_layout.size()];
+    std::complex<double>* mo_ovlp = new std::complex<double>[std::max<std::size_t>(1, mo_repr_layout.size())];
     ModuleBase::GlobalFunc::ZEROS(mo_ovlp, mo_repr_layout.size());
 
     ScalapackConnector::gemm('N',

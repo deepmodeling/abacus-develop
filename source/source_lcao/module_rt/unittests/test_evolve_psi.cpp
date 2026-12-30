@@ -1,6 +1,7 @@
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/fixed_occupied_set.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "tddft_test.h"
+#include "../test/tddft_test.h"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +51,7 @@ class EvolvePsiTest : public testing::Test
 
     void expect_endpoint_norm(const Complex* psi)
     {
-        const auto& s = hamiltonian.s;
+        const std::array<Complex, 4>& s = hamiltonian.s;
         const Complex norm = std::conj(psi[0]) * (s[0] * psi[0] + s[2] * psi[1])
                            + std::conj(psi[1]) * (s[1] * psi[0] + s[3] * psi[1]);
         EXPECT_NEAR(norm.real(), 1.0, 1e-12);
@@ -93,28 +94,34 @@ class EvolvePsiTest : public testing::Test
 
 TEST_F(EvolvePsiTest, CpuUsesEndpointOverlap)
 {
-    std::array<Complex, 2> psi;
-    std::array<Complex, 4> last_h = {{0.0, 0.0, 0.0, 0.0}};
-    double energy = 0.0;
-    module_rt::evolve_psi(1,
-                          2,
-                          pv.para_2d(),
-                          pv.wfc_layout(),
-                          pv.mo_repr_layout(),
-                          &hamiltonian,
-                          psi.data(),
-                          previous_psi.data(),
-                          last_h.data(),
-                          previous_s.data(),
-                          nullptr,
-                          false,
-                          &energy,
-                          0,
-                          log,
-                          0,
-                          output_info);
-    expect_endpoint_norm(psi.data());
-    EXPECT_NEAR(energy, 0.0, 1e-12);
+    module_rt::OccupiedLowdinWorkspace workspace;
+    const module_rt::OccupiedBands active{{0}, {0.25}};
+    const module_rt::OccupiedBands* cases[] = {nullptr, &active};
+    for (const module_rt::OccupiedBands* occupied : cases)
+    {
+        std::array<Complex, 2> psi;
+        std::array<Complex, 4> last_h = {{0.0, 0.0, 0.0, 0.0}};
+        double energy = 0.0;
+        module_rt::evolve_psi(pv.para_2d(),
+                              pv.wfc_layout(),
+                              pv.mo_repr_layout(),
+                              &hamiltonian,
+                              psi.data(),
+                              previous_psi.data(),
+                              last_h.data(),
+                              previous_s.data(),
+                              nullptr,
+                              false,
+                              &energy,
+                              0,
+                              log,
+                              0,
+                              output_info,
+                              occupied,
+                              workspace);
+        expect_endpoint_norm(psi.data());
+        EXPECT_NEAR(energy, 0.0, 1e-12);
+    }
 }
 
 TEST_F(EvolvePsiTest, LapackUsesEndpointOverlap)

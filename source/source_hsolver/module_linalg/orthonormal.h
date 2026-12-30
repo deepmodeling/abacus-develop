@@ -96,6 +96,11 @@ bool orth_transform(const std::vector<std::complex<double>>& gram,
                     OrthMethod method,
                     std::vector<std::complex<double>>* transform);
 
+/** @brief Occupation-weighted least-change correction for a positive definite Gram matrix. */
+bool weighted_lowdin(const std::vector<std::complex<double>>& gram,
+                     const std::vector<double>& occupations,
+                     std::vector<std::complex<double>>& transform);
+
 /** @brief Pool-local orthonormalization with FP64 products and native-precision updates. */
 template <typename T, typename Device>
 class Orthonormal

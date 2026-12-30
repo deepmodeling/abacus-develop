@@ -25,6 +25,7 @@ addtest(
           test_cn_subspace.cpp
           test_linear_low_rank.cpp
           test_orthonormal.cpp
+          test_orthonormal_small.cpp
           test_exp_action.cpp
           test_linear_algebra.cpp
           ${LINALG_TEST_SOURCES})

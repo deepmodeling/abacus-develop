@@ -119,6 +119,17 @@ extern "C"
         std::complex<double> *A, const int *IA, const int *JA, const int *DESCA,
         int *ipiv,  int *info);
     
+    void pzheevd_(const char* jobz, const char* uplo, const int* n,
+        std::complex<double>* a, const int* ia, const int* ja, const int* desca,
+        double* w, std::complex<double>* z, const int* iz, const int* jz, const int* descz,
+        std::complex<double>* work, const int* lwork, double* rwork, const int* lrwork,
+        int* iwork, const int* liwork, int* info);
+    void pzgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
+        std::complex<double>* a, const int* ia, const int* ja, const int* desca,
+        double* s, std::complex<double>* u, const int* iu, const int* ju, const int* descu,
+        std::complex<double>* vt, const int* ivt, const int* jvt, const int* descvt,
+        std::complex<double>* work, const int* lwork, double* rwork, int* info);
+
     void pzgesv_(
             const int *n, const int *nrhs,
             const std::complex<double> *A, const int *ia, const int *ja, const int *desca,
@@ -329,25 +340,8 @@ public:
         int* DESC)
     {
         int isrc = 1;
-        pdgemm_(&transa,
-                &transb,
-                &M,
-                &N,
-                &K,
-                &alpha,
-                A,
-                &isrc,
-                &isrc,
-                DESC,
-                B,
-                &isrc,
-                &isrc,
-                DESC,
-                &beta,
-                C,
-                &isrc,
-                &isrc,
-                DESC);
+        pdgemm_(&transa, &transb, &M, &N, &K, &alpha, A, &isrc, &isrc, DESC,
+                B, &isrc, &isrc, DESC, &beta, C, &isrc, &isrc, DESC);
     }
 
     static inline
@@ -361,25 +355,8 @@ public:
     {
         
         int isrc = 1;
-        pzgemm_(&transa,
-            &transb,
-            &M,
-            &N,
-            &K,
-            &alpha,
-            A,
-            &isrc,
-            &isrc,
-            DESC,
-            B,
-            &isrc,
-            &isrc,
-            DESC,
-            &beta,
-            C,
-            &isrc,
-            &isrc,
-            DESC);
+        pzgemm_(&transa, &transb, &M, &N, &K, &alpha, A, &isrc, &isrc, DESC,
+                B, &isrc, &isrc, DESC, &beta, C, &isrc, &isrc, DESC);
     }
 
     static inline
@@ -423,6 +400,26 @@ public:
         const std::complex<double> *work, const int *lwork, const int *iwork, const int *liwork, int *info)
     {
         pzgetri_(&n, A, &ia, &ja, desca, ipiv, work, lwork, iwork, liwork, info);
+    }
+
+    // Full square matrices sharing a block-cyclic descriptor. Negative lengths query the workspace.
+    static inline void heevd(const char jobz, const char uplo, const int n, std::complex<double>* a,
+                             const int* desc, double* w, std::complex<double>* z,
+                             std::complex<double>* work, const int lwork, double* rwork, const int lrwork,
+                             int* iwork, const int liwork, int* info)
+    {
+        const int one = 1;
+        pzheevd_(&jobz, &uplo, &n, a, &one, &one, desc, w, z, &one, &one, desc,
+                 work, &lwork, rwork, &lrwork, iwork, &liwork, info);
+    }
+
+    static inline void gesvd(const char jobu, const char jobvt, const int n, std::complex<double>* a,
+                             const int* desc, double* s, std::complex<double>* u, std::complex<double>* vt,
+                             std::complex<double>* work, const int lwork, double* rwork, int* info)
+    {
+        const int one = 1;
+        pzgesvd_(&jobu, &jobvt, &n, &n, a, &one, &one, desc, s, u, &one, &one, desc,
+                 vt, &one, &one, desc, work, &lwork, rwork, info);
     }
 
     static inline

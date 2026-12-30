@@ -8,11 +8,14 @@
 #include "source_base/module_device/memory_op.h"           // memory operations
 #include "source_hamilt/hamilt.h"
 #include "source_lcao/module_rt/band_energy.h"
+#include "source_lcao/module_rt/selected_bands.h"
+#include "source_lcao/module_rt/occupied_lowdin.h"
 #include "source_lcao/module_rt/gather_mat.h" // MPI gathering and distributing functions
 #include "source_hsolver/kernels/cublasmp_context.h"
 #include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_psi/psi.h"
 
+struct Input_para;
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
 namespace ModuleESolver
@@ -152,10 +155,12 @@ class Evolve_elec
     ~Evolve_elec();
 
   private:
-    static void solve_psi(const std::vector<EijOutputInfo>& eij_output,
-                          const int nband,
-                          const int nlocal,
-                          const int& nks,
+    // Returns true only when the trial already supplied the k-space density matrices.
+    static bool solve_psi(const std::vector<EijOutputInfo>& eij_output,
+                          PropagationBands& state,
+                          OccupiedLowdinWorkspace& workspace,
+                          const Input_para& input,
+                          std::vector<std::vector<std::complex<double>>>& dmk,
                           hamilt::Hamilt<std::complex<double>>* phm,
                           const Parallel_Blkcyclic& matrix_layout,
                           const Parallel_Blkcyclic& wfc_layout,
@@ -166,7 +171,6 @@ class Evolve_elec
                           ct::Tensor& Sk_laststep,
                           ModuleBase::matrix& ekb,
                           std::ofstream& ofs_running,
-                          const int propagator,
                           const bool use_tensor,
                           const bool use_lapack,
                           module_rt::TD_MovingGauge* td_mg,

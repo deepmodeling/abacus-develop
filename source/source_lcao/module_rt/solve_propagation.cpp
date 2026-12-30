@@ -6,7 +6,9 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 
-#include <iostream>
+#include <algorithm>
+#include <stdexcept>
+#include <vector>
 
 namespace module_rt
 {
@@ -44,7 +46,8 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
     ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, matrix_layout.desc(), beta1, operator_B, 1, 1, matrix_layout.desc());
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
-    std::complex<double>* tmp_b = new std::complex<double>[wfc_layout.size()];
+    std::vector<std::complex<double>> rhs(std::max<std::size_t>(1, wfc_layout.size()));
+    std::complex<double>* tmp_b = rhs.data();
     ScalapackConnector::gemm('N',
                         'N',
                         nlocal,
@@ -65,18 +68,18 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                         1,
                         wfc_layout.desc());
     //get ipiv
-    int* ipiv = new int[matrix_layout.size()];
+    std::vector<int> pivots(matrix_layout.nrloc() + matrix_layout.nb());
     int info = 0;
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), ipiv, tmp_b, 1, 1, wfc_layout.desc(), &info);
+    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), pivots.data(), tmp_b, 1, 1, wfc_layout.desc(), &info);
 
-    // copy solution to psi_k
-    BlasConnector::copy(wfc_layout.size(), tmp_b, 1, psi_k, 1);
-
-    delete[] tmp_b;
-    delete[] ipiv;
     delete[] operator_A;
     delete[] operator_B;
+    if (info != 0)
+    {
+        throw std::runtime_error("RT propagation linear solve failed");
+    }
+    std::copy_n(tmp_b, wfc_layout.size(), psi_k);
 }
 
 void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
@@ -91,7 +94,6 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                        std::complex<double>* psi_k)
 {
     // Print message for debugging, should be removed later
-    std::cout << "Entering solve_propagation with moving gauge P_k..." << std::endl;
     // (1) init A, B and compute HPtmp = Htmp + P_k
     std::complex<double>* operator_A = new std::complex<double>[matrix_layout.size()];
     std::complex<double>* operator_B = new std::complex<double>[matrix_layout.size()];
@@ -118,7 +120,8 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
 
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
-    std::complex<double>* tmp_b = new std::complex<double>[wfc_layout.size()];
+    std::vector<std::complex<double>> rhs(std::max<std::size_t>(1, wfc_layout.size()));
+    std::complex<double>* tmp_b = rhs.data();
     ScalapackConnector::gemm('N',
                              'N',
                              nlocal,
@@ -140,19 +143,19 @@ void solve_propagation(const Parallel_Blkcyclic& matrix_layout,
                              wfc_layout.desc());
 
     // get ipiv
-    int* ipiv = new int[matrix_layout.size()];
+    std::vector<int> pivots(matrix_layout.nrloc() + matrix_layout.nb());
     int info = 0;
 
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), ipiv, tmp_b, 1, 1, wfc_layout.desc(), &info);
+    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, matrix_layout.desc(), pivots.data(), tmp_b, 1, 1, wfc_layout.desc(), &info);
 
-    //copy solution to psi_k
-    BlasConnector::copy(wfc_layout.size(), tmp_b, 1, psi_k, 1);
-
-    delete []tmp_b;
-    delete []ipiv;
     delete []operator_A;
     delete []operator_B;
+    if (info != 0)
+    {
+        throw std::runtime_error("RT propagation linear solve failed");
+    }
+    std::copy_n(tmp_b, wfc_layout.size(), psi_k);
 }
 #endif // __MPI
 } // namespace module_rt

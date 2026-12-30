@@ -10,23 +10,6 @@ if(ENABLE_CUBLASMP)
 endif()
 
 addtest(
-  TARGET MODULE_LCAO_tddft_evolve_psi_test
-  LIBS parameter base device tddft_test_lib
-  SOURCES test_evolve_psi.cpp
-          ../evolve_psi.cpp
-          ../middle_hamilt.cpp
-          ../norm_psi.cpp
-          ../band_energy.cpp
-          ../upsi.cpp
-          ../solve_propagation.cpp
-          ../propagator.cpp
-          ../propagator_cn2.cpp
-          ../propagator_taylor.cpp
-          ../propagator_etrs.cpp
-          ../../../source_basis/module_ao/parallel_orbitals.cpp
-          ../../../source_io/module_energy/td_eij_io.cpp)
-
-addtest(
   TARGET MODULE_LCAO_tddft_middle_hamilt_test
   LIBS parameter base device tddft_test_lib
   SOURCES middle_hamilt_test.cpp ../middle_hamilt.cpp
