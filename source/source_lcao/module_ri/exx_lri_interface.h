@@ -184,7 +184,8 @@ public:
                          const double& scf_ene_thr,
                          int& iter,
                          const int istep,
-                         bool& conv_esolver);
+                         bool& conv_esolver,
+                         bool& exx_limit_reached);
     /// Decide whether another SCF cycle is needed and prepare its exchange operator.
     ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
                             hamilt::Hamilt<T>& hamilt,

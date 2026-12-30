@@ -16,8 +16,8 @@ enum class Step
 Step outer_step(std::size_t outer_index, bool from_initial_dm, std::size_t limit, int inner_iterations,
                 double delta_ev, double energy_threshold_ev);
 
-/// Return overall convergence and set the inner counter for the solver's next increment.
-bool finish_step(Step step, int scf_nmax, int& iter);
+/// Only a repeat resets the inner counter. Report exhaustion separately from convergence.
+bool finish_step(Step step, int& iter, bool& exx_limit_reached);
 } // namespace ExxLriScf
 
 #endif
