@@ -75,7 +75,8 @@ addtest(
 addtest(
   TARGET MODULE_CELL_read_pp_upf201_so_test
   LIBS base device
-  SOURCES test_read_pp_upf201_so.cpp
+  SOURCES test_read_pp.cpp
+          test_read_pp_upf201_so.cpp
           ../atom_pseudo.cpp
           ../pseudo.cpp
           ../read_pp.cpp
