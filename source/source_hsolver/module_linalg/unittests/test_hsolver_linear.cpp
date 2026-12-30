@@ -435,6 +435,31 @@ TYPED_TEST(LinearSolveTest, ReconstructionRecoversIncorrectInitialResidual)
 {
     check_reconstruction<std::complex<TypeParam>>(true);
 }
+
+TYPED_TEST(LinearSolveTest, RestartAfterIncorrectInitialResidual)
+{
+    using T = std::complex<TypeParam>;
+    const hsolver::diag_comm_info comm = linear_test::world_comm();
+    const IdentityOperator<T> identity(1);
+    const T b(1);
+    const T initial_residual(0);
+    for (const hsolver::LinearMethod method : {hsolver::LinearMethod::bicgstab, hsolver::LinearMethod::cgs})
+    {
+        SCOPED_TRACE(static_cast<int>(method));
+        hsolver::LinearControls ctrl;
+        ctrl.solver = method;
+        ctrl.max_iterations = 1;
+        hsolver::HSolverLinear<T> solver(ctrl, comm);
+        T x(0);
+        // The supplied residual passes before any iteration, but b - A*x is nonzero.
+        const hsolver::LinearSolveResult result = solver.solve(
+            identity, identity, 1, 1, 1, &x, &b, &initial_residual, true, ctrl.max_iterations, ctrl.reconstruct);
+        EXPECT_EQ(result.status, hsolver::LinearSolveStatus::converged);
+        EXPECT_EQ(result.restarts, 1);
+        EXPECT_EQ(result.iterations, 1);
+        EXPECT_EQ(x, b);
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
