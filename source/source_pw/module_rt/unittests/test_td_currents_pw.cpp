@@ -21,9 +21,10 @@ TEST_F(Observables, CurrentsMatchPauliAndHamiltonianDerivative)
     {
         SCOPED_TRACE(vel[0].x);
         const Vector beta = projectors(a, vel);
-        const hamilt::NLOrbData<double, Device> orbs = project_orbs(a, vel, beta);
-        const pw::TDCurrentResult shared = observer.cal_current(*psi_, state_, a, a, vel, request, &orbs);
-        const pw::TDCurrentResult actual = observer.cal_current(*psi_, state_, a, a, vel, request, nullptr);
+        const hamilt::NLOrbData orbs = project_orbs(a, vel);
+        const pw::TDCurrentResult shared = observer.cal_current(*psi_, state_, a, request, orbs);
+        const pw::TDCurrentResult actual =
+            observer.cal_current(*psi_, state_, a, request, hamilt::NLOrbData::sample(hamilt::NLCoupling(2), a, vel));
 
         velocity.init(0, a, a, vel);
         std::array<double, 3> charge{};

@@ -413,6 +413,7 @@ OBJS_HAMILT=hamilt_pw.o\
     td_ion_pw.o\
     td_ion_pi_pw.o\
     td_ion_accel.o\
+    pt_op.o\
     ion_pi_op.o\
     nl_current_op.o\
     ion_deriv_op.o\
@@ -421,7 +422,6 @@ OBJS_HAMILT=hamilt_pw.o\
     td_history_pw.o\
     td_conserv_pw.o\
     td_endpoint_pw.o\
-    td_pi_sample.o\
     td_currents_pw.o\
     td_spin_pw.o\
     td_pw.o\
@@ -565,7 +565,11 @@ OBJS_HSOLVER=diago_cg.o\
     para_lin_tf.o\
     hsolver.o\
     hsolver_pw.o\
+    cn_batch_pw.o\
     cn_solver_pw.o\
+    pt_cn_solver.o\
+    pt_common.o\
+    pt_precond.o\
     td_orbital_ops.o\
     orb_buffer.o\
     exp_action.o\
@@ -807,7 +811,6 @@ OBJS_IO=module_parameter/input_conv.o\
     module_dos/write_dos_pw.o\
     module_energy/write_bands.o\
     module_energy/td_eij_io.o\
-    module_energy/td_eij_pw.o\
     module_ctrl/ctrl_output_td_pw.o\
     module_output/td_conserv_io.o\
     module_dos/cal_dos.o\

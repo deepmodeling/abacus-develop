@@ -26,8 +26,7 @@ HamiltPW<T, Device>::HamiltPW(
     pseudopot_cell_vnl *nlpp,
     Plus_U_Base *p_dftu,
     const UnitCell *ucell,
-    const General_Exx_Info *exx_info,
-    const bool nonlocal_field)
+    const General_Exx_Info *exx_info)
     : ucell(ucell)
 {
     this->classname = "HamiltPW";
@@ -39,8 +38,12 @@ HamiltPW<T, Device>::HamiltPW(
     const Real tpiba = static_cast<Real>(ucell->tpiba);
     const int *isk = pkv->isk.data();
     const Real *gk2 = wfc_basis->get_gk2_data<Real>();
-    const bool is_tddft = PARAM.inp.esolver_type == "tddft";
-    const bool velocity_gauge = is_tddft && PARAM.inp.td_stype == 1;
+    const Input_para &input = PARAM.inp;
+    const bool is_tddft = input.esolver_type == "tddft";
+    const bool velocity_gauge = is_tddft && input.td_stype == 1;
+    Veff<OperatorPW<T, Device>> *veff = nullptr;
+    TDEkineticPW<T, Device> *td_ekinetic = nullptr;
+    TDNonlocalPW<T, Device> *td_nonlocal = nullptr;
 
     if (PARAM.inp.t_in_h)
     {
@@ -59,7 +62,7 @@ HamiltPW<T, Device>::HamiltPW(
         // Add the velocity-gauge kinetic correction 2*A*p + A^2.
         if (velocity_gauge)
         {
-            Operator<T, Device> *td_ekinetic = new TDEkineticPW<T, Device>(wfc_basis);
+            td_ekinetic = new TDEkineticPW<T, Device>(wfc_basis);
 
             if (this->ops == nullptr)
             {
@@ -71,7 +74,6 @@ HamiltPW<T, Device>::HamiltPW(
             }
         }
     }
-    const Input_para &input = PARAM.inp;
     if (input.vl_in_h)
     {
         std::vector<std::string> pot_register_in;
@@ -129,7 +131,7 @@ HamiltPW<T, Device>::HamiltPW(
         {
             // register Potential by gathered operator
             pot_in->pot_register(pot_register_in, input);
-            Operator<T, Device> *veff = new Veff<OperatorPW<T, Device>>(
+            veff = new Veff<OperatorPW<T, Device>>(
                 isk, pot_in->get_veff_smooth_data<Real>(), pot_in->get_veff_smooth().nr, pot_in->get_veff_smooth().nc,
                 wfc_basis);
             if (this->ops == nullptr)
@@ -153,7 +155,8 @@ HamiltPW<T, Device>::HamiltPW(
         // Both gauges require atomic velocity phases in the RT nonlocal operator.
         if (is_tddft)
         {
-            nonlocal = new TDNonlocalPW<T, Device>(isk, this->ppcell, ucell, wfc_basis, nonlocal_field);
+            td_nonlocal = new TDNonlocalPW<T, Device>(isk, this->ppcell, ucell, wfc_basis);
+            nonlocal = td_nonlocal;
         }
         else
         {
@@ -193,12 +196,16 @@ HamiltPW<T, Device>::HamiltPW(
             this->ops->add(op_exx_);
         }
     }
-    return;
+    if (is_tddft)
+    {
+        td_op_.reset(new pw::TDHamiltPW<T, Device>(this, *wfc_basis, input, veff, td_ekinetic, td_nonlocal));
+    }
 }
 
 template <typename T, typename Device>
 HamiltPW<T, Device>::~HamiltPW()
 {
+    td_op_.reset();
     if (this->ops != nullptr)
     {
         delete this->ops;

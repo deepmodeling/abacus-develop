@@ -16,7 +16,6 @@ class ETRSPropPW final : public PWProp<T, Device>
         const std::vector<int> &global_k,
         const hsolver::diag_comm_info &comm,
         std::ostream &log);
-    void begin_trial() override;
     double sample_time(double left, double right) const override { return left; }
     void evolve(
         TDHamiltPW<T, Device> *hamilt,
@@ -38,7 +37,6 @@ class ETRSPropPW final : public PWProp<T, Device>
     const int npol_;
     const std::vector<int> global_k_;
     std::ostream &log_;
-    bool half_ready_ = false;
     void report(
         const hsolver::ExpResult &result,
         int ik,

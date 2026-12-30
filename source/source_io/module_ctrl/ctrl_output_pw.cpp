@@ -219,9 +219,7 @@ void ModuleIO::ctrl_scf_pw(
     //------------------------------------------------------------------
     // 9) write onsite occupations for charge and magnetizations
     //------------------------------------------------------------------
-    const bool spinor_rt = inp.esolver_type == "tddft" && inp.nspin == 4;
-    // RT writes endpoint magnetic series instead of this static occupation report.
-    if (inp.onsite_radius > 0 && !spinor_rt)
+    if (projectors::use_static_onsite(inp))
     {
         stp.update_psi_d();
         projectors::OnsiteProjector<double, Device> *onsite_p =

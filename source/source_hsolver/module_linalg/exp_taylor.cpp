@@ -48,7 +48,7 @@ ExpResult ExpTaylor<T, Device>::evaluate(
     const int ld = layout.ld;
     const int bands = layout.bands;
     const int stride = ld * bands;
-    const int dim = layout.npol == 2 ? ld : layout.npw;
+    const int dim = orb_dim(layout);
     const int64_t count = static_cast<int64_t>(ld) * bands;
     ct::reserve_buffer<T, Device>(&term_, count);
     ct::reserve_buffer<T, Device>(&image_, count);
