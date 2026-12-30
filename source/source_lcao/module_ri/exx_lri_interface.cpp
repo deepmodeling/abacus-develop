@@ -304,9 +304,7 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
             this->refresh_symmetry(kv, ucell, pv);
         }
 
-        if ((this->hexx_loaded_ && !this->restart_exx_)
-            || (istep > 0)
-            || (PARAM.inp.init_wfc == "file"))
+        if ((this->hexx_loaded_ && !this->restart_exx_) || istep > 0 || this->exx_ptr->get_info_ri().has_initial_dm)
         {
             XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
         }
@@ -375,17 +373,15 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
     ModuleBase::TITLE("Exx_LRI_Interface","exx_eachiterinit");
     if (this->info_global.cal_exx)
     {
-        if (!this->info_global.separate_loop
-            && (this->two_level_step
-                || istep > 0
-                || PARAM.inp.init_wfc == "file") // non separate loop case
-            || (this->info_global.separate_loop
-                && (istep > 0 || PARAM.inp.init_wfc == "file")
-                && this->two_level_step == 0
-                && iter == 1)
-           )  // refresh the initial hybrid Hamiltonian for the current geometry
+        const bool has_initial_dm = istep > 0 || this->exx_ptr->get_info_ri().has_initial_dm;
+        // Separate loops build the initial Hexx here and update it after inner SCF convergence.
+        // Coupled iterations update Hexx at every hybrid SCF step.
+        const bool update_exx = this->info_global.separate_loop
+                                    ? has_initial_dm && this->two_level_step == 0 && iter == 1
+                                    : has_initial_dm || this->two_level_step > 0;
+        if (update_exx)
         {
-            bool flag_restart = (iter == 1) ? true : false;
+            bool flag_restart = iter == 1;
 
             // the non-separate-loop DM mixer borrows chgmix's mixing object; mixing_restart may
             // have freed+reallocated it (Charge_Mixing::init_mixing), so re-borrow the live pointer.
@@ -431,16 +427,16 @@ void Exx_LRI_Interface<T, Tdata>::exx_hamilt2rho(elecstate::ElecState& elec, con
     {
         // add exx
         // Peize Lin add 2016-12-03
-        if (this->hexx_loaded_ && !this->restart_exx_
-            && this->two_level_step == 0 && iter == 1)
+        if (this->hexx_loaded_ && !this->restart_exx_ && this->two_level_step == 0 && iter == 1)
         {
             // E_exx was read together with Hexx(R) from the CSR header. Convert it
             // back to the un-scaled value expected by Eexx (see set_exx below).
             this->exx_ptr->Eexx = this->eexx_loaded_ / this->info_global.hybrid_alpha;
         }
-        bool cal_exx = this->info_global.cal_exx;
-        double hybrid_alpha = this->info_global.hybrid_alpha;
-        elec.set_exx(this->get_Eexx(), cal_exx, hybrid_alpha);
+        const double previous_exx = elec.f_en.exx;
+        elec.set_exx(this->get_Eexx(), this->info_global.cal_exx, this->info_global.hybrid_alpha);
+        // cal_delta_eband used the previous -2 E_exx in the Harris correction.
+        elec.f_en.deband_harris -= 2.0 * (elec.f_en.exx - previous_exx);
     }
     else
     {

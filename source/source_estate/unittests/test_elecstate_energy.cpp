@@ -40,7 +40,6 @@ class ElecStateEnergyTest : public ::testing::Test
     void SetUp() override
     {
         elecstate = new elecstate::ElecState;
-        GlobalV::KPAR = 1;
         GlobalV::NPROC_IN_POOL = 1;
         basis.initmpi(1, 0, MPI_COMM_SELF);
         cell.lat0 = 12.0;

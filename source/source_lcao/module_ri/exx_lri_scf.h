@@ -12,8 +12,8 @@ enum class Step
     Limit
 };
 
-/// Decide after inner convergence. The preliminary calculation has zero EXX updates.
-Step outer_step(std::size_t updates, std::size_t limit, int inner_iterations,
+/// Outer cycle zero counts as a hybrid step only when starting from an initial DM.
+Step outer_step(std::size_t outer_index, bool from_initial_dm, std::size_t limit, int inner_iterations,
                 double delta_ev, double energy_threshold_ev);
 
 /// Return overall convergence and set the inner counter for the solver's next increment.

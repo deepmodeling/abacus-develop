@@ -5,6 +5,8 @@
 #include "source_base/tool_quit.h"
 #include "source_cell/nonlocal_info_base.h"
 
+#include <utility>
+
 PosOpBasis::PosOpBasis()
 {
 }
@@ -223,24 +225,35 @@ void PosOpBasis::build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal
     setup_tables(orb);
     build_orbs(ucell, orb, cal_force);
 
-    // build center2_orb11 and center2_orb21_r tables
+    // Map nodes remain stable until the next build. Gather their addresses
+    // during construction so every right orbital reuses the same left
+    // product and the existing CPU quadrature can batch equal grids.
     center2_orb11.clear();
     center2_orb21_r.clear();
-    for (int TA = 0; TA < orb.get_ntype(); ++TA)
+    std::vector<Center2_Orb::Orb11*> overlaps;
+    std::vector<Center2_Orb::Orb21*> moments;
+    for (int ta = 0; ta < orb.get_ntype(); ++ta)
     {
-        for (int TB = 0; TB < orb.get_ntype(); ++TB)
+        for (int tb = 0; tb < orb.get_ntype(); ++tb)
         {
-            for (int LA = 0; LA <= orb.Phi[TA].getLmax(); ++LA)
+            for (int la = 0; la <= orb.Phi[ta].getLmax(); ++la)
             {
-                for (int NA = 0; NA < orb.Phi[TA].getNchi(LA); ++NA)
+                for (int na = 0; na < orb.Phi[ta].getNchi(la); ++na)
                 {
-                    for (int LB = 0; LB <= orb.Phi[TB].getLmax(); ++LB)
+                    const Numerical_Orbital_Lm& left = orbs[ta][la][na];
+                    for (int lb = 0; lb <= orb.Phi[tb].getLmax(); ++lb)
                     {
-                        for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
+                        std::map<std::size_t, Center2_Orb::Orb11>& pairs = center2_orb11[ta][tb][la][na][lb];
+                        std::map<std::size_t, Center2_Orb::Orb21>& triples = center2_orb21_r[ta][tb][la][na][lb];
+                        for (int nb = 0; nb < orb.Phi[tb].getNchi(lb); ++nb)
                         {
-                            center2_orb11[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB,
-                                    Center2_Orb::Orb11(orbs[TA][LA][NA], orbs[TB][LB][NB], bessel_table_, MGT)));
+                            const Numerical_Orbital_Lm& right = orbs[tb][lb][nb];
+                            Center2_Orb::Orb11 overlap(left, right, bessel_table_, MGT);
+                            Center2_Orb::Orb21 moment(left, orb_r, right, bessel_table_, MGT);
+                            Center2_Orb::Orb11& pair = pairs.emplace(nb, std::move(overlap)).first->second;
+                            Center2_Orb::Orb21& triple = triples.emplace(nb, std::move(moment)).first->second;
+                            overlaps.push_back(&pair);
+                            moments.push_back(&triple);
                         }
                     }
                 }
@@ -248,67 +261,8 @@ void PosOpBasis::build(const UnitCell& ucell, const LCAO_Orbitals& orb, bool cal
         }
     }
 
-    for (int TA = 0; TA < orb.get_ntype(); ++TA)
-    {
-        for (int TB = 0; TB < orb.get_ntype(); ++TB)
-        {
-            for (int LA = 0; LA <= orb.Phi[TA].getLmax(); ++LA)
-            {
-                for (int NA = 0; NA < orb.Phi[TA].getNchi(LA); ++NA)
-                {
-                    for (int LB = 0; LB <= orb.Phi[TB].getLmax(); ++LB)
-                    {
-                        for (int NB = 0; NB < orb.Phi[TB].getNchi(LB); ++NB)
-                        {
-                            center2_orb21_r[TA][TB][LA][NA][LB].insert(
-                                std::make_pair(NB,
-                                    Center2_Orb::Orb21(orbs[TA][LA][NA], orb_r, orbs[TB][LB][NB], bessel_table_, MGT)));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (auto& co1: center2_orb11)
-    {
-        for (auto& co2: co1.second)
-        {
-            for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>>>& co3: co2.second)
-            {
-                for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>>& co4: co3.second)
-                {
-                    for (std::pair<const std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>& co5: co4.second)
-                    {
-                        for (std::pair<const std::size_t, Center2_Orb::Orb11>& co6: co5.second)
-                        {
-                            co6.second.init_radial_table();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (auto& co1: center2_orb21_r)
-    {
-        for (auto& co2: co1.second)
-        {
-            for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>>>& co3: co2.second)
-            {
-                for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>>& co4: co3.second)
-                {
-                    for (std::pair<const std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>& co5: co4.second)
-                    {
-                        for (std::pair<const std::size_t, Center2_Orb::Orb21>& co6: co5.second)
-                        {
-                            co6.second.init_radial_table();
-                        }
-                    }
-                }
-            }
-        }
-    }
+    Center2_Orb::Orb11::init_radial_table(overlaps, false);
+    Center2_Orb::Orb21::init_radial_table(moments, false);
 
     build_iw_map(ucell, nlocal);
 
