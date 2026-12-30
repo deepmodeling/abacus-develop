@@ -39,9 +39,13 @@ void PTCNSolverPW<T, Device>::predict(
 {
     ModuleBase::timer::Scope timer("PTCNSolverPW", "predict");
     // Convert the Hamiltonian in Ry to Hartree for the half step.
-    coeff_ = std::complex<double>(0.0, dt / 4.0);
+    const std::complex<double> coeff(0.0, dt / 4.0);
+    if (coeff != coeff_)
+    {
+        batch_.reset_audits();
+        coeff_ = coeff;
+    }
     const T minus_coeff = static_cast<T>(-coeff_);
-    batch_.reset_audits();
     const int bands = previous.get_nbands();
     const int ld = previous.get_nbasis();
     const int64_t size = static_cast<int64_t>(ld) * bands;
