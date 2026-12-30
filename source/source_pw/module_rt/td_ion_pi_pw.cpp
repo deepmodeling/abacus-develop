@@ -1,5 +1,4 @@
 #include "source_pw/module_rt/td_ion_pi_pw.h"
-#include "source_base/kernels/math_kernel_op.h"
 #include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "source_base/parallel_reduce.h"
 #include "source_pw/module_rt/kernels/ion_deriv_op.h"
@@ -108,12 +107,6 @@ void TDIonPiPW<Real, Device>::accum_k(
         Complex *deriv_scratch = grad + 3 * proj_size;
         Complex *hc = h_work_.project(sample_beta, grad, hp, npw, ld, nkb, cols, 3, 0, nullptr);
         h_work_.contract(cell, pp, spin, cols, npol, 3, 0, Real(1), basis, hc, false);
-        if (pool_root)
-        {
-            // Pi uses Hartree. Convert only the four reduced overlap blocks, keeping H psi in Ry.
-            const Complex half(Real(0.5), Real(0));
-            ModuleBase::scal_op<Real, Device>()(static_cast<int64_t>(4) * nkb * cols, &half, hc, 1);
-        }
 
         // Pack xx separately from the other five Hessians to reuse projection storage without repeating beta overlaps.
         const Complex *hess_beta = deriv_scratch;

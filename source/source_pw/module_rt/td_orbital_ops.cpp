@@ -43,6 +43,7 @@ bool TDOrbOps<T, Device>::correct(
     int iter,
     bool detailed_output)
 {
+    ModuleBase::timer::Scope timer("TDOrbOps", "correct");
     if (out_stat_)
     {
         // Initial diagnostics describe only the latest SCF state.
@@ -60,7 +61,6 @@ bool TDOrbOps<T, Device>::correct(
     {
         current->fix_k(ik);
         const int dim = orb_dim({ld, current->get_ngk(ik), npol_, bands});
-        ModuleBase::timer::Scope timer("TDOrbOps", "correct_orbitals");
         const OrthResult result = orthonormal_.apply(current->get_pointer(), ld, dim, bands, orth_method_, out_stat_);
         record_orth(result, ik, step, iter);
         changed = changed || result.status == OrthStatus::accepted;

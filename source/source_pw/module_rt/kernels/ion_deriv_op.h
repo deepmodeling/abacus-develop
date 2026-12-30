@@ -137,9 +137,10 @@ __host__ __device__
             const int dir = d - 6;
             const std::int64_t ib = static_cast<std::int64_t>(col) * nkb + p;
             const std::int64_t ig = block + (3 * static_cast<std::int64_t>(col) + dir) * nkb + p;
-            // dot(psi)=-iHpsi and the moving translation phase both contribute to each projected amplitude.
-            Complex db(hpsi[ib].imag(), -hpsi[ib].real());
-            Complex dg(hpsi[ig].imag(), -hpsi[ig].real());
+            // Convert H psi from Ry to Hartree for dot(psi) = -i H psi before adding the translation phase rate.
+            constexpr typename Complex::value_type half = 0.5;
+            Complex db(half * hpsi[ib].imag(), -half * hpsi[ib].real());
+            Complex dg(half * hpsi[ig].imag(), -half * hpsi[ig].real());
             if (phase != nullptr)
             {
                 db += phase[ib];

@@ -132,13 +132,14 @@ TDEndpointResult TDEndpointPW<T, Device>::sample(
         pi_.begin(cell, result.nl.velocities(), estate->wg, inertia);
     }
 
+    ModuleBase::matrix *energies = rebuild_energy ? &estate->ekb : nullptr;
     const int old_k = wave.get_current_k();
     for (int ik = 0; ik < wave.get_nk(); ++ik)
     {
         T *image = nullptr;
         if (need_hpsi)
         {
-            image = orbitals_.cal_band_k(op, wave, ik, rebuild_energy ? &estate->ekb : nullptr);
+            image = orbitals_.cal_band_k(op, wave, ik, energies);
         }
         if (project)
         {
@@ -165,7 +166,8 @@ TDEndpointResult TDEndpointPW<T, Device>::sample(
     }
     if (motion)
     {
-        result.nuclear = pi_.reduce_pi(cell, op.nl_shift_rate(field_));
+        const ModuleBase::Vector3<double> shift_rate = op.nl_shift_rate(field_);
+        result.nuclear = pi_.reduce_pi(cell, shift_rate);
     }
     else
     {

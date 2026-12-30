@@ -9,6 +9,7 @@
 #include <complex>
 #include <gtest/gtest.h>
 #include <sstream>
+#include <string>
 
 namespace
 {
@@ -67,6 +68,8 @@ TEST(PTCN, PredictorAndCorrector)
     hsolver::CNControls ctrl;
     ctrl.linear.solver = hsolver::LinearMethod::gmres;
     ctrl.linear.tolerance = 1e-13;
+    ctrl.preconditioner = hsolver::PWPreconditioner::kinetic_recycle;
+    ctrl.cn_init = true;
     std::ostringstream log;
     const hsolver::diag_comm_info comm = cn_test::self_comm();
     hsolver::PTCNSolverPW<Complex, Device> solver(basis, ctrl, 1, wg, {0}, comm, log);
@@ -81,27 +84,41 @@ TEST(PTCN, PredictorAndCorrector)
         EXPECT_NEAR(std::abs(current.get_pointer()[j] - prediction[j]), 0.0, 1e-12);
     }
 
-    solver.correct(op, {0.0, 0.0, 0.0}, 1, 2, false, &current);
-
-    // Check X + i dt/4 (H X - X E) = B in the original band order.
-    // E = prediction^H H prediction, evaluated analytically before the correction.
-    const Complex energy[2][2] = {{1.02, i}, {-i, 3.16}};
     const Complex rhs[] = {1, -0.05 * i, 0, 0, 0, 0, 1, -0.1 * i};
-    double norm2 = 0.0;
-    for (int band = 0; band < 2; ++band)
+    Complex hx[8];
+    op.hpsi(current.get_pointer(), hx, 4, 2);
+    for (int iter = 2; iter <= 3; ++iter)
     {
-        for (int row = 0; row < 4; ++row)
+        // Freeze E = X^H H X from the predictor or the preceding correction.
+        Complex energy[2][2] = {};
+        for (int band = 0; band < 2; ++band)
         {
-            Complex hx(0.0);
-            for (int col = 0; col < 4; ++col)
+            for (int row = 0; row < 4; ++row)
             {
-                hx += op.matrices[0][col * 4 + row] * current(band, col);
+                energy[0][band] += std::conj(current(0, row)) * hx[4 * band + row];
+                energy[1][band] += std::conj(current(1, row)) * hx[4 * band + row];
             }
-            const Complex xe = current(0, row) * energy[0][band] + current(1, row) * energy[1][band];
-            const Complex residual = current(band, row) + i * (dt / 4.0) * (hx - xe) - rhs[4 * band + row];
-            norm2 += std::norm(residual);
         }
+        log.str("");
+        solver.correct(op, {0.0, 0.0, 0.0}, 1, iter, true, &current);
+        const char *expected = iter == 2 ? "cn_initial=1" : "coarse_rank=2";
+        EXPECT_NE(log.str().find(expected), std::string::npos);
+        EXPECT_NE(log.str().find("kinetic_retry=0"), std::string::npos);
+
+        // Check X + i dt/4 (H X - X E) = B in the original band order.
+        op.hpsi(current.get_pointer(), hx, 4, 2);
+        double norm2 = 0.0;
+        for (int band = 0; band < 2; ++band)
+        {
+            for (int row = 0; row < 4; ++row)
+            {
+                const int j = 4 * band + row;
+                const Complex xe = current(0, row) * energy[0][band] + current(1, row) * energy[1][band];
+                const Complex residual = current(band, row) + i * (dt / 4.0) * (hx[j] - xe) - rhs[j];
+                norm2 += std::norm(residual);
+            }
+        }
+        EXPECT_LT(std::sqrt(norm2), 1e-11);
     }
-    EXPECT_LT(std::sqrt(norm2), 1e-11);
 }
 } // namespace

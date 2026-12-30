@@ -13,7 +13,6 @@ addtest(
           ../pt_common.cpp
           ../pt_cn_solver.cpp
           ../pt_precond.cpp
-          ../kernels/pt_op.cpp
           ../cn_solver_pw.cpp
           ../td_orbital_ops.cpp
           ${LINALG_DIR}/hsolver_linear.cpp
