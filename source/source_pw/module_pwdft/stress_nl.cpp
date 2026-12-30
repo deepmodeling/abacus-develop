@@ -9,6 +9,7 @@
 #include "source_pw/module_pwdft/fs_nonlocal_tools.h"
 #include "source_pw/module_pwdft/nonlocal_maths.h"
 #include "stress_func.h"
+#include "vnl_pw_qrad.h"
 // calculate the nonlocal pseudopotential stress in PW
 template <typename FPTYPE, typename Device>
 void Stress_Func<FPTYPE, Device>::stress_nl(
@@ -370,21 +371,10 @@ FPTYPE Stress_Func<FPTYPE, Device>::Polynomial_Interpolation_nl(
 )
 {
 
-    assert(table_interval > 0.0);
-    const FPTYPE position = x / table_interval;
-    const int iq = static_cast<int>(position);
-
-    const FPTYPE x0 = position - static_cast<FPTYPE>(iq);
-    const FPTYPE x1 = 1.0 - x0;
-    const FPTYPE x2 = 2.0 - x0;
-    const FPTYPE x3 = 3.0 - x0;
-    const FPTYPE y = (table(dim1, dim2, dim3, iq) * (-x2 * x3 - x1 * x3 - x1 * x2) / 6.0 +
-                         table(dim1, dim2, dim3, iq + 1) * (+x2 * x3 - x0 * x3 - x0 * x2) / 2.0 -
-                         table(dim1, dim2, dim3, iq + 2) * (+x1 * x3 - x0 * x3 - x0 * x1) / 2.0 +
-                         table(dim1, dim2, dim3, iq + 3) * (+x1 * x2 - x0 * x2 - x0 * x1) / 6.0) /
-                     table_interval;
-
-    return y;
+    const double *const samples = &table(dim1, dim2, dim3, 0);
+    const int count = table.getBound4();
+    const pw::uspp::RadialSample radial = pw::uspp::interpolate(samples, count, table_interval, x);
+    return radial.slope;
 }
 
 template class Stress_Func<double, base_device::DEVICE_CPU>;

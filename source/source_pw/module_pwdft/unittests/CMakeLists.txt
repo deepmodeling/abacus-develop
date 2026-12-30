@@ -4,6 +4,11 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
 addtest(
+  TARGET MODULE_PW_uspp_response
+  LIBS parameter base device
+  SOURCES test_uspp_response.cpp ../uspp_response.cpp)
+
+addtest(
   TARGET MODULE_PW_stress_ewa
   LIBS parameter base device planewave cell_info
   SOURCES test_stress_ewa.cpp
