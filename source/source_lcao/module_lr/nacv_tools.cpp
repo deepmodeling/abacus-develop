@@ -3,6 +3,7 @@
  */
 #include "nacv_tools.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "utils/lr_util.h"
 #include <algorithm>
 #include <array>
@@ -145,8 +146,6 @@ double nacv_gap_resolution(
  * @param[in,out] pair_nac Pair gap in Ry and AO connection; output matrices are reset.
  * @param[in] force_correction Pair force contraction, atom-major nat-by-3 in Ry/bohr.
  * @param[in] resolution Nonnegative gap-resolution bound in Ry.
- * @throw std::runtime_error For a nonfinite numerator.
- * @throw std::overflow_error For a nonfinite resolved coupling.
  * @details Numerators retain Ry/bohr; resolved vectors have units bohr^-1.
  * Unresolved divided vectors remain zero and their finite numerators are retained.
  */
@@ -168,7 +167,8 @@ void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_
             const double raw_numerator = etf_numerator + gap * connection;
             if (!std::isfinite(connection) || !std::isfinite(etf_numerator) || !std::isfinite(raw_numerator))
             {
-                throw std::runtime_error("Analytic auxiliary TDA NAC produced a nonfinite numerator");
+                ModuleBase::WARNING_QUIT(
+                    "LR::assemble_nacv_result", "Analytic auxiliary TDA NAC produced a nonfinite numerator");
             }
             pair_nac.numerator_etf(atom, axis) = etf_numerator;
             pair_nac.numerator_raw(atom, axis) = raw_numerator;
@@ -178,7 +178,8 @@ void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_
                 pair_nac.raw(atom, axis) = raw_numerator / gap;
                 if (!std::isfinite(pair_nac.etf(atom, axis)) || !std::isfinite(pair_nac.raw(atom, axis)))
                 {
-                    throw std::overflow_error("Resolved analytic NAC division produced a nonfinite vector");
+                    ModuleBase::WARNING_QUIT(
+                        "LR::assemble_nacv_result", "Resolved analytic NAC division produced a nonfinite vector");
                 }
             }
         }
@@ -204,7 +205,7 @@ void print_nac_eigenpairs(
     output.precision(precision);
     if (!output.good())
     {
-        throw std::runtime_error("Could not write LR eigenpair diagnostics");
+        ModuleBase::WARNING_QUIT("LR::print_nac_eigenpairs", "Could not write LR eigenpair diagnostics");
     }
 }
 
@@ -246,7 +247,7 @@ void print_nac_result(
     output.precision(precision);
     if (!output.good())
     {
-        throw std::runtime_error("Could not write the analytic NAC record");
+        ModuleBase::WARNING_QUIT("LR::print_nac_result", "Could not write the analytic NAC record");
     }
 }
 } // namespace LR

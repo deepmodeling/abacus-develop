@@ -105,9 +105,8 @@ double nacv_gap_resolution(
  * @param[in] force_correction Pair force in Ry/bohr,atom-major nat-by-3.
  * @param[in] resolution Nonnegative residual-based gap resolution in Ry.
  * @pre Matrices use the prepared nat-by-3 layout and a certified nonnegative resolution.
- * @throw std::runtime_error For a nonfinite connection or numerator.
- * @throw std::overflow_error For a nonfinite divided coupling.
- * @details Reinitializes output vectors;unresolved gaps retain numerators without division.
+ * @details Unresolved gaps retain numerators without division. A nonfinite AO connection,
+ * numerator or resolved coupling terminates the calculation via ModuleBase::WARNING_QUIT.
  */
 void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_correction, double resolution);
 
@@ -118,7 +117,8 @@ void assemble_nacv_result(NacvResult &pair_nac, const ModuleBase::matrix &force_
  * @param[in] spin_name LR adaptation label, or updown for the unrestricted channel.
  * @param[in] energies_ry Excitation energies in Ry;one entry per residual.
  * @param[in] residuals_ry Normalized global eigenpair residual norms in Ry.
- * @details Writes energy and residual in Hartree to the existing log only.
+ * @details Writes energy and residual in Hartree to the existing log.
+ * A write failure terminates the calculation via ModuleBase::WARNING_QUIT.
  */
 void print_nac_eigenpairs(
     std::ostream &output,
@@ -142,7 +142,8 @@ void reverse_nac_pair(NacvResult &pair_nac);
  * @param[in] ket_state Distinct surface index in the same spin manifold.
  * @param[in] spin_name LR adaptation label, or updown for the unrestricted channel.
  * @details Vectors are bohr^-1. Printed gaps are Hartree and printed numerators
- * are Hartree/bohr; the internal result remains in Rydberg units.
+ * are Hartree/bohr. The internal result remains in Rydberg units.
+ * A write failure terminates the calculation via ModuleBase::WARNING_QUIT.
  */
 void print_nac_result(
     std::ostream &output,

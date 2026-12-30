@@ -5,6 +5,7 @@
 #include "nacv_tools.h"
 #include "source_base/opt_cg.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 #include "utils/lr_util.h"
 #include "utils/lr_util_print.h"
@@ -230,6 +231,6 @@ void solve_nac_cg(
     const double tolerance,
     const int max_iterations)
 {
-    throw std::runtime_error("complex Z-vector solver is not implemented yet");
+    ModuleBase::WARNING_QUIT("LR::solve_nac_cg", "Complex Z-vector solver is not implemented yet");
 }
 } // namespace LR

@@ -79,7 +79,6 @@ namespace LR
  * @param[in,out] z_resp Geometry-local response operators and direct factors.
  * @pre The geometry-local NAC entry has validated the reference and selected roots.
  * @return Owned raw/ETF vectors in bohr^-1, numerators in Ry/bohr and diagnostics.
- * @throw std::invalid_argument For unsupported geometry, spin, energies or layouts.
  * @details Implements direct differentiation of the auxiliary determinant expansion
  * (Ou et al., JCP 141, 024114, 2014). EE uses common-average-energy quadratic
  * polarization and a separate antisymmetric AO connection; GE uses the GS A+B
@@ -243,7 +242,7 @@ std::vector<double> nac_eigenpair_residuals(
         const double norm_square = norm_sums[2 * state + 1];
         if (!std::isfinite(residual_square) || !std::isfinite(norm_square) || norm_square <= 0.0)
         {
-            throw std::runtime_error("Invalid LR eigenpair residual for analytic NAC");
+            ModuleBase::WARNING_QUIT("LR::nac_eigenpair_residuals", "Invalid LR eigenpair residual for analytic NAC");
         }
         const double normalized_square = residual_square / norm_square;
         residuals[state] = std::sqrt(normalized_square);
@@ -410,7 +409,14 @@ template <>
 void run_nac_requests<double>(const NacvInputs<double> &nac_batch, int ionic_step)
 {
     const NacvTimerScope timer("LR", "run_nac_requests");
-    validate_nac_data(nac_batch);
+    try
+    {
+        validate_nac_data(nac_batch);
+    }
+    catch (const std::invalid_argument &error)
+    {
+        ModuleBase::WARNING_QUIT("LR::run_nac_requests", error.what());
+    }
     const NacvRequest &request = nac_batch.request;
     const int channel = request.spin_name == "triplet" ? 1 : 0;
     const GradientInputs<double> &lr_grad = nac_batch.lr_grad;

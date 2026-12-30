@@ -168,10 +168,10 @@ TEST(NacvResult, RejectsNonfiniteConnectionAndForce)
     LR::NacvResult result = example_result(2.0);
     ModuleBase::matrix force = example_force();
     result.ao_connection(0, 0) = std::numeric_limits<double>::infinity();
-    EXPECT_THROW(LR::assemble_nacv_result(result, force, 1e-8), std::runtime_error);
+    EXPECT_EXIT(LR::assemble_nacv_result(result, force, 1e-8), ::testing::ExitedWithCode(1), "");
     result.ao_connection(0, 0) = 0.0;
     force(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(LR::assemble_nacv_result(result, force, 1e-8), std::runtime_error);
+    EXPECT_EXIT(LR::assemble_nacv_result(result, force, 1e-8), ::testing::ExitedWithCode(1), "");
 }
 
 TEST(NacvResult, OutputConvertsNumeratorsToHartreeAndRestoresStream)
@@ -228,7 +228,7 @@ TEST(NacvResult, OutputReportsStreamFailure)
     LR::assemble_nacv_result(result, force, 1e-8);
     std::ostringstream output;
     output.setstate(std::ios::badbit);
-    EXPECT_THROW(LR::print_nac_result(output, result, 1, 0, 1, "singlet"), std::runtime_error);
+    EXPECT_EXIT(LR::print_nac_result(output, result, 1, 0, 1, "singlet"), ::testing::ExitedWithCode(1), "");
 }
 
 TEST(NacvResult, EigenpairDiagnosticsKeepPhysicalUnitsAndStreamFormat)

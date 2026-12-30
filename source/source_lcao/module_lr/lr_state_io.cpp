@@ -102,19 +102,27 @@ void write_nac_states(
     catch (const std::runtime_error &error)
     {
         failure = error.what();
+        failure += '\n';
     }
     const ModuleBase::CommunicationDomain domain = ModuleBase::world_comm_domain();
     const int local_failure = !failure.empty();
-    if (domain.max(local_failure) != 0)
+    const bool failed = domain.max(local_failure) != 0;
+    // Only the writer logs warnings, including file errors from other ranks.
+    const std::string &messages = failed ? failure : confirmations;
+    const int maximum_count = std::numeric_limits<int>::max();
+    const std::string gathered = domain.gather_text(messages, maximum_count);
+    if (failed)
     {
-        if (!local_failure)
+        if (rank == 0)
+        {
+            failure = gathered;
+        }
+        else if (!local_failure)
         {
             failure = "LR state output failed on another MPI rank";
         }
         throw std::runtime_error(failure);
     }
-    const int maximum_count = std::numeric_limits<int>::max();
-    const std::string gathered = domain.gather_text(confirmations, maximum_count);
     output << gathered;
 }
 template void write_nac_states<double>(
@@ -155,7 +163,14 @@ void Core<T>::write_states(int spin, const double *omega_ry, const std::string &
     std::ostream &log = *this->refs.log;
     if (!inp.lr_nac_pairs.empty())
     {
-        write_nac_states(dir, label, suffix, rank, omega_ry, tda_amp, nloc, nstates, log);
+        try
+        {
+            write_nac_states(dir, label, suffix, rank, omega_ry, tda_amp, nloc, nstates, log);
+        }
+        catch (const std::runtime_error &error)
+        {
+            ModuleBase::WARNING_QUIT("LR::Core::write_states", error.what());
+        }
         return;
     }
 

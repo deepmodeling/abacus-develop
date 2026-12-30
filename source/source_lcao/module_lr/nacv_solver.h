@@ -61,7 +61,7 @@ void solve_nac_cg(
  * @param[in] test_force Reserved diagnostic switch.
  * @param[in] tolerance Reserved absolute residual tolerance.
  * @param[in] max_iterations Reserved iteration bound.
- * @throw std::runtime_error Always: complex CG response is not implemented.
+ * @details Complex CG response is unavailable and terminates via ModuleBase::WARNING_QUIT.
  */
 void solve_nac_cg(
     std::complex<double> *const z_vec,

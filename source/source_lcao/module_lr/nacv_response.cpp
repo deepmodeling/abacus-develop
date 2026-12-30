@@ -9,6 +9,7 @@
 #include "hamilt_zeq_r.h"
 #include "nacv_solver.h"
 #include "nacv_tools.h"
+#include "source_base/tool_quit.h"
 #include "source_hamilt/module_gint/gint_interface.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_lcao/module_lr/utils/lr_util_hcontainer.h"
@@ -309,7 +310,7 @@ struct NacvResponse::Impl
 #else
         else
         {
-            throw std::logic_error("ScaLAPACK NAC response requires an MPI build");
+            ModuleBase::WARNING_QUIT("LR::NacvResponse", "ScaLAPACK NAC response requires an MPI build");
         }
 #endif
     }
@@ -405,30 +406,37 @@ NacvResponse::~NacvResponse() = default;
 void NacvResponse::solve(double *rhs, double *solution, int count)
 {
     const NacvTimerScope timer("NacvResponse", "solve");
-    if (impl_->open_shell && impl_->solver == "cg")
+    try
     {
-        impl_->prepare_diagonal();
-        impl_->prepare_fused_open_left();
-        const int ld = impl_->lr_grad.nloc;
-        const double *diag_ptr = impl_->diagonal_gaps.empty() ? nullptr : impl_->diagonal_gaps.data();
-        const std::function<void(const double *, double *)> apply = [this](const double *in, double *out)
-        { impl_->apply_fused_open_left(in, out); };
-        solve_nac_cg(
-            solution, rhs, diag_ptr, ld, count, apply, impl_->lr_grad.test_force, impl_->controls.tolerance,
-            impl_->controls.max_iterations);
-        return;
+        if (impl_->open_shell && impl_->solver == "cg")
+        {
+            impl_->prepare_diagonal();
+            impl_->prepare_fused_open_left();
+            const int ld = impl_->lr_grad.nloc;
+            const double *diag_ptr = impl_->diagonal_gaps.empty() ? nullptr : impl_->diagonal_gaps.data();
+            const std::function<void(const double *, double *)> apply = [this](const double *in, double *out)
+            { impl_->apply_fused_open_left(in, out); };
+            solve_nac_cg(
+                solution, rhs, diag_ptr, ld, count, apply, impl_->lr_grad.test_force,
+                impl_->controls.tolerance, impl_->controls.max_iterations);
+            return;
+        }
+        if (!impl_->closed_left && !impl_->open_left)
+        {
+            impl_->prepare_left();
+        }
+        if (impl_->open_shell)
+        {
+            impl_->solve_with(*impl_->open_left, rhs, solution, count, 2);
+        }
+        else
+        {
+            impl_->solve_with(*impl_->closed_left, rhs, solution, count, 1);
+        }
     }
-    if (!impl_->closed_left && !impl_->open_left)
+    catch (const std::runtime_error &error)
     {
-        impl_->prepare_left();
-    }
-    if (impl_->open_shell)
-    {
-        impl_->solve_with(*impl_->open_left, rhs, solution, count, 2);
-    }
-    else
-    {
-        impl_->solve_with(*impl_->closed_left, rhs, solution, count, 1);
+        ModuleBase::WARNING_QUIT("LR::NacvResponse::solve", error.what());
     }
 }
 void NacvResponse::solve_polarized(const double *pol_amp, double *solution)
