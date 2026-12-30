@@ -314,8 +314,8 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
     fsl.getForceStress(
         ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv, *(this->basis_index_),
         this->pelec, this->dmat, this->psi, two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv,
-        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg,
-        this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, nullptr,
+        fs_cfg, this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
 
     fsl.printForceStress(
         ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
