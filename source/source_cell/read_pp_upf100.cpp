@@ -33,11 +33,7 @@ int Pseudopot_upf::read_pseudo_upf(std::ifstream& ifs, Atom_pseudo& pp)
         ifs.rdstate();
     }
 
-    // Search for Header
-    // This version doesn't use the new routine SCAN_BEGIN
-    // because this search must set extra flags for
-    // compatibility with other pp format reading
-
+    // Rewind after detecting optional spin and multipole records.
     int ierr = 0;
 
     ifs.clear();
@@ -357,7 +353,7 @@ void Pseudopot_upf::read_pseudo_nl(std::ifstream& ifs, Atom_pseudo& pp)
             {
                 ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, "<PP_QIJ_WITH_L>", false);
             }
-            // If nqf is not zero, Qij's inside rinner are computed using qfcoef's
+            // A positive polynomial length introduces the inner radial expansion.
             ModuleBase::GlobalFunc::READ_VALUE(ifs, this->nqf);
             pp.nqlc = 2 * pp.lmax + 1;
             this->rinner = std::vector<double>(pp.nqlc, 0.0);

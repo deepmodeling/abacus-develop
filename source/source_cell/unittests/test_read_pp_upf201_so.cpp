@@ -41,6 +41,11 @@ class ReadPPUpf201SoTest : public ::testing::Test
         pp.lll.assign(nbeta, -1);
     }
 
+    void read_nonlocal(std::ifstream& ifs)
+    {
+        reader.read_pseudo_upf201_nonlocal(ifs, pp);
+    }
+
     void call_read_pseudo_upf201_so(std::ifstream& ifs, Atom_pseudo& out_pp)
     {
         reader.read_pseudo_upf201_so(ifs, out_pp);
@@ -220,4 +225,31 @@ TEST_F(ReadPPUpf201SoTest, MissingClosingSpinOrbConsumesFollowingToken)
     EXPECT_FALSE(static_cast<bool>(ifs >> next_tok));
     EXPECT_EQ(pp.els[0], "2S");
     EXPECT_DOUBLE_EQ(pp.jjj[0], 0.5);
+}
+
+TEST_F(ReadPPUpf201SoTest, OmittedAugmentationAttributesResetBetweenSpecies)
+{
+    const std::string content =
+        "<PP_NONLOCAL>\n"
+        "<PP_BETA.1 angular_momentum=\"0\"> 1 2 3 </PP_BETA.1>\n"
+        "<PP_DIJ> 1 </PP_DIJ>\n"
+        "<PP_AUGMENTATION nqlc=\"1\">\n"
+        "<PP_Q> 1 </PP_Q>\n"
+        "<PP_QIJ.1.1 size=\"3\"> 4 5 6 </PP_QIJ.1.1>\n"
+        "</PP_AUGMENTATION>\n"
+        "</PP_NONLOCAL>\n";
+    const std::string fn = write_fixture("upf201_augmentation_defaults.upf", content);
+    std::ifstream ifs(fn);
+    ASSERT_TRUE(ifs.is_open());
+    pp.tvanp = true;
+    pp.mesh = 3;
+    pp.nbeta = 1;
+    pp.lmax = 0;
+    reader.q_with_l = true;
+    reader.nqf = 2;
+    read_nonlocal(ifs);
+    ASSERT_FALSE(reader.q_with_l);
+    ASSERT_EQ(reader.nqf, 0);
+    reader.set_upf_q(pp);
+    EXPECT_DOUBLE_EQ(pp.qfuncl(0, 0, 2), 6.0);
 }
