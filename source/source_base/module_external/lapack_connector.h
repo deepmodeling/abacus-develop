@@ -275,6 +275,8 @@ void dsytri_(const char* uplo, const int* n, double* a, const int* lda,
 
 void spotrf_(const char* uplo, const int* n, float* a, const int* lda, int* info);
 void dpotrf_(const char* uplo, const int* n, double* a, const int* lda, int* info);
+void dpotrs_(const char* uplo, const int* n, const int* nrhs, const double* a, const int* lda,
+             double* b, const int* ldb, int* info);
 void cpotrf_(const char* uplo, const int* n, std::complex<float>* a, const int* lda, int* info);
 void zpotrf_(const char* uplo, const int* n, std::complex<double>* a, const int* lda, int* info);
 
@@ -531,6 +533,12 @@ namespace LapackConnector
         const char uplo_changed = change_uplo(uplo);
         dpotrf_( &uplo_changed, &n, A, &lda, &info );
     }	
+    // The factor uses the same layout as potrf. RHS columns are contiguous.
+    static inline void potrs(char uplo, int n, int nrhs, const double* a, int lda, double* b, int ldb, int& info)
+    {
+        const char triangle = change_uplo(uplo);
+        dpotrs_(&triangle, &n, &nrhs, a, &lda, b, &ldb, &info);
+    }
     static inline
     void potrf( const char &uplo, const int &n, std::complex<float>*const A, const int &lda, int &info )
     {

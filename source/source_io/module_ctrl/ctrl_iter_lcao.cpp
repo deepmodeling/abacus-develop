@@ -43,7 +43,7 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     const bool inner_converged = conv_esolver;
     int exx_outer_step = -1;
 #endif
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (exx_nao.real_space && conv_esolver)
     {
         const bool first = exx_nao.real_space->step() == 0;

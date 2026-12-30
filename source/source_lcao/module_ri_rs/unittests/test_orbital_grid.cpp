@@ -1,6 +1,8 @@
+#include "test_backend.h"
 #include "../orbital_grid.h"
 #include "source_base/module_math/math_ylmreal.h"
 #include <gtest/gtest.h>
+#include <numeric>
 
 namespace
 {
@@ -88,7 +90,7 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
 {
     const Radial f;
     const std::vector<std::vector<std::vector<const Radial*>>> basis(1,{{&f},{&f},{&f},{&f},{&f}});
-    const OrbitalBasis device(basis);
+    const OrbitalBasis<TestDevice> device(basis);
     const Cell cell;
     const Geometry g(cell,basis);
     const ImageCells bins(g.centers,g.grid_radius);
@@ -96,7 +98,7 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
     for (const Point& x : Points{{.2,.3,-.75},{.8,0.,-.15},{1.7,.25,.55},{2.2,.1,.4}})
     {
         const FinePoints points{{x.x,x.y,x.z,1.,0}};
-        const OrbitalGrid grid(device,points,g,mesh,bins,0);
+        const OrbitalGrid<TestDevice> grid(device,points,g,mesh,bins,0);
         const Row phi = grid.values();
         ASSERT_EQ(50u,phi.size());
         Row bar(50);
@@ -123,5 +125,48 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
             bar[25+i] = 0.;
         }
     }
+}
+
+TEST(OrbitalGrid, AngularProjectionAdjoint)
+{
+    const Radial f;
+    const std::vector<std::vector<std::vector<const Radial*>>> basis(1,{{&f},{&f},{&f},{&f},{&f}});
+    const OrbitalBasis<TestDevice> device(basis);
+    const Cell cell;
+    const Geometry g(cell,basis);
+    const ImageCells bins(g.centers,g.grid_radius);
+    const Mesh mesh({1,1,1});
+    const FinePoints points{{.5,0.,0.,.3,0},{0.,.5,0.,.7,0},{0.,0.,1.,.6,1}};
+    const std::vector<ShellNode> offsets{{0.,.5,0.,0,1},{-.5,0.,0.,0,1},{0.,0.,1.,1,2}};
+    const Row angles{.25,.75,1.};
+    const Row seed{.1,.2,-.5,.3,.4,-.2};
+    const OrbitalGrid<TestDevice> grid(device,points,g,mesh,bins,0);
+    Row x(2*grid.columns.size());
+    Row direction(x.size());
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        x[i] = std::sin(.2*i);
+        direction[i] = std::cos(.1*i);
+    }
+    Row gradient(15);
+    Row rotation(9);
+    TestDevice::Buffer weights;
+    weights.zero(points.size());
+    const Row dx = grid.project(x,2,offsets,angles,&seed,gradient,rotation,weights.data,2);
+    ASSERT_EQ(dx.size(),x.size());
+    const double derivative = std::inner_product(dx.begin(),dx.end(),direction.begin(),0.);
+    // A centred difference is exact for a quadratic projected density.
+    const double step = .125;
+    double difference = 0.;
+    for (double sign : {-1.,1.})
+    {
+        Row shifted = x;
+        for (size_t i = 0; i < x.size(); ++i) shifted[i] += sign*step*direction[i];
+        const Row projected = grid.project(shifted,2,offsets,angles,nullptr,gradient,rotation,nullptr,2);
+        ASSERT_EQ(projected.size(),seed.size());
+        difference += sign*std::inner_product(projected.begin(),projected.end(),seed.begin(),0.);
+    }
+    const double expected = difference/(2.*step);
+    EXPECT_NEAR(expected,derivative,1.e-12);
 }
 }

@@ -9,7 +9,7 @@
 #include "source_estate/module_charge/chg_mix.h" // use charge mixing
 #include "source_hamilt/module_xc/exx_info.h" // for Exx_Info
 
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
 #include "module_ri_rs/exchange.h"
 #endif
 
@@ -28,7 +28,7 @@ class Exx_NAO
     Exx_NAO();
     ~Exx_NAO();
 
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     std::unique_ptr<rirs::Exchange<TK>> real_space;
 #endif
 

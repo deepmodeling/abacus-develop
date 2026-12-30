@@ -133,7 +133,7 @@ void cal_exx_fs(const UnitCell& ucell,
                 LCAOForceParts& parts,
                 LCAOStressParts& sparts)
 {
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (exx_nao.real_space)
     {
         exx_nao.real_space->compute_force_stress(parts.force_exx, sparts.stress_exx);

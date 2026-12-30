@@ -1,6 +1,6 @@
 #ifndef ABACUS_RIRS_GPU_H
 #define ABACUS_RIRS_GPU_H
-#include "sparse_ao.h"
+#include "../sparse_ao.h"
 #include "source_base/module_device/memory_op.h"
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
@@ -121,6 +121,36 @@ class GPU : private BlasHandle
             throw std::runtime_error("RI-RS GEMM failed");
         return out;
     }
+};
+
+template<class T>
+struct DeviceRecords
+{
+    Buffer storage;
+    T* data = nullptr;
+    void load(const std::vector<T>& records) { data = upload_records(storage,records); }
+    void clear()
+    {
+        storage.clear();
+        data = nullptr;
+    }
+};
+
+struct Cuda
+{
+    using Buffer = rirs::Buffer;
+    using Index = DeviceBuffer<int>;
+    template<class T> using Records = DeviceRecords<T>;
+    using Matrices = GPU;
+    using Blas = BlasHandle;
+    static constexpr bool streaming = true;
+    static int padded(int k)
+    {
+        constexpr int alignment = 64;
+        return alignment*((k+alignment-1)/alignment);
+    }
+    static void factorize(Row& gram, Row& moment, int n, int p);
+    static void solve(const Row& factor, Row& rhs, int n, int p);
 };
 
 namespace distributed

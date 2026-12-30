@@ -138,14 +138,16 @@ struct FitMetric
     int cols;
     Row coefficients;
 
-    Row project(const Samples& s, GPU& gpu) const
+    template<class Matrices>
+    Row project(const Samples& s, Matrices& matrices) const
     {
-        return gpu.multiply(s.rows,cols,rows,s.phi,coefficients);
+        return matrices.multiply(s.rows,cols,rows,s.phi,coefficients);
     }
 
-    Row adjoint(int n, const Row& bar, GPU& gpu) const
+    template<class Matrices>
+    Row adjoint(int n, const Row& bar, Matrices& matrices) const
     {
-        return gpu.multiply(n,rows,cols,bar,coefficients,true);
+        return matrices.multiply(n,rows,cols,bar,coefficients,true);
     }
 };
 
@@ -193,9 +195,10 @@ struct Weights
         return {k,width,std::move(w)};
     }
 
-    Row weighted(const Samples& s, const std::vector<int>& columns, GPU& gpu)
+    template<class Matrices>
+    Row weighted(const Samples& s, const std::vector<int>& columns, Matrices& matrices)
     {
-        return metric(s,columns).project(s,gpu);
+        return metric(s,columns).project(s,matrices);
     }
 
     /// Participate in both collectives when this rank has no local domain.

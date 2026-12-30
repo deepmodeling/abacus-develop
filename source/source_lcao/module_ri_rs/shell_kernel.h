@@ -1,5 +1,5 @@
-#ifndef ABACUS_RIRS_SHELL_KERNEL_CUH
-#define ABACUS_RIRS_SHELL_KERNEL_CUH
+#ifndef ABACUS_RIRS_SHELL_KERNEL_H
+#define ABACUS_RIRS_SHELL_KERNEL_H
 #include "radial_green.h"
 #include <cmath>
 
@@ -21,7 +21,10 @@ struct Field
 /// Symmetric angular projection of the radial Green function. The source
 /// radius is a shell index, while the observation point can move freely.
 template<bool gradient>
-__device__ Field radial_field(const RadialGreen& g, const double* table, const ShellNode& s,
+#ifdef __CUDACC__
+__host__ __device__
+#endif
+inline Field radial_field(const RadialGreen& g, const double* table, const ShellNode& s,
                               double x, double y, double z)
 {
     const double r = sqrt(x*x+y*y+z*z);
@@ -75,7 +78,10 @@ __device__ Field radial_field(const RadialGreen& g, const double* table, const S
 /// Separated equivalent charges are confined inside half the inner
 /// matching radius, so their direct erfc interaction has no coincidence.
 template<bool gradient>
-__device__ Field screened_field(const RadialGreen& g, const double* radial, const ShellNode& s,
+#ifdef __CUDACC__
+__host__ __device__
+#endif
+inline Field screened_field(const RadialGreen& g, const double* radial, const ShellNode& s,
                                 const ShellNode& t, const Separation& h, bool far)
 {
     const double x = h.x+t.x-s.x;
@@ -110,48 +116,6 @@ __device__ Field screened_field(const RadialGreen& g, const double* radial, cons
     const Field b = radial_field<gradient>(g,radial,t,s.x-h.x,s.y-h.y,s.z-h.z);
     return {smooth+.5*(a.value+b.value), x*slope+.5*(a.x-b.x),
             y*slope+.5*(a.y-b.y), z*slope+.5*(a.z-b.z)};
-}
-/// Sum all BvK images in range. Reduce the negative energy derivative
-/// before the atomics, keeping each image's own lever arm for strain.
-template<bool gradient>
-__global__ void green_pair(RadialGreen g, const double* radial, const ShellNode* s, const ShellNode* t,
-                            int p, int q, int count, const Separation* images, bool far, double* kernel,
-                            double* forces, int left, int right, int stress)
-{
-    const int i = int(blockIdx.x)*blockDim.x+threadIdx.x;
-    const int j = int(blockIdx.y)*blockDim.y+threadIdx.y;
-    const bool inside = i < p && j < q;
-    const size_t id = size_t(p)*j+i;
-    double sum = 0.;
-    for (int n = 0; n < count; ++n)
-    {
-        Field f{};
-        const Separation h = images[n];
-        if (inside)
-        {
-            f = screened_field<gradient>(g,radial,s[i],t[j],h,far);
-            sum += h.scale*f.value;
-        }
-        if (!gradient) continue;
-        const double seed = inside ? -kernel[id] : 0.;
-        const double delta[] = {h.x,h.y,h.z};
-        const double force[] = {f.x,f.y,f.z};
-        for (int k = 0; k < 3; ++k)
-        {
-            double v = seed*(h.scale*force[k]+f.value*h.slope*delta[k]);
-            for (int offset = warpSize/2; offset; offset /= 2)
-                v += __shfl_down_sync(0xffffffffu,v,offset);
-            if (threadIdx.x || !v) continue;
-            if (left != right)
-            {
-                atomicAdd(forces+3*right+k,v);
-                atomicAdd(forces+3*left+k,-v);
-            }
-            if (stress)
-                for (int l = 0; l < 3; ++l) atomicAdd(forces+stress+3*k+l,v*delta[l]);
-        }
-    }
-    if (inside && !gradient) kernel[id] = sum;
 }
 }
 }

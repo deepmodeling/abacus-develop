@@ -11,18 +11,19 @@ namespace sparse
 {
 /// Rigid atom grids with local, overlapping partition weights. All radii, angular
 /// rules and equivalent point offsets are fixed in the material frame.
+template<class Device>
 struct AtomicGrid
 {
     Geometry geometry;
     const Mesh& mesh;
-    OrbitalBasis orbitals;
+    OrbitalBasis<Device> orbitals;
     std::vector<FinePoints> points;
     std::vector<Row> angles;
     std::vector<std::vector<ShellNode>> offsets;
     std::vector<Row> factor;
     std::vector<Row> z;
     std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> shared;
-    ShellGreen green;
+    ShellGreen<Device> green;
     EquivalentShells equivalent;
     Partition rule;
     double inner;
@@ -92,7 +93,7 @@ struct AtomicGrid
                 p.z += origin.z;
             }
             const PartitionSites sites(g,a,origin,rule);
-            partition_weights(sites,points[a]);
+            partition_weights<Device>(sites,points[a]);
             for (const ShellPoint& p : points[a])
             {
                 occupancy[a*(nr+1)+p.shell] += 1.;
@@ -189,19 +190,19 @@ struct AtomicGrid
     }
 
     Row fit(const ImageCells& bins, const Samples& s, int a, Weights& weights,
-            const Row& scale, double ridge, GPU& gpu)
+            const Row& scale, double ridge, typename Device::Matrices& matrices)
     {
-        const OrbitalGrid fine(orbitals,points[a],geometry,mesh,bins,a);
-        const Row xw = weights.weighted(s,fine.columns,gpu);
-        gpu.clear();
+        const OrbitalGrid<Device> fine(orbitals,points[a],geometry,mesh,bins,a);
+        const Row xw = weights.weighted(s,fine.columns,matrices);
+        matrices.clear();
         Row unused;
         Row harmonics = fine.project(xw,s.rows,offsets[a],angles[a],nullptr,unused,unused,nullptr,0);
-        const Row local = weights.weighted(s, s.columns, gpu);
+        const Row local = weights.weighted(s, s.columns, matrices);
         const int width = dimension(s.columns.size());
-        Row kernel = gpu.multiply(s.rows, s.rows, width, local, s.phi, true);
+        Row kernel = matrices.multiply(s.rows, s.rows, width, local, s.phi, true);
         const int p = dimension(offsets[a].size());
-        gpu.clear();
-        return solve_cached(std::move(kernel),std::move(harmonics),scale,p,ridge,factor[a]);
+        matrices.clear();
+        return solve_cached<Device>(std::move(kernel),std::move(harmonics),scale,p,ridge,factor[a]);
     }
 
     /// On a single node each owner publishes its disjoint fit directly.

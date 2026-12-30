@@ -1,3 +1,4 @@
+#include "test_backend.h"
 #include "../sparse_grid.h"
 #include "../sparse_density.h"
 #include <gtest/gtest.h>
@@ -17,8 +18,8 @@ TEST(SparseGrid, WindowedGramAdjoint)
     const rirs::Switch w = support_window(r,5.5);
     const Row scale{1.,w.value};
     Row factor;
-    const Row z = solve_cached(kernel,rhs,scale,2,ridge,factor);
-    const Row dy = solve_reverse(factor,seed,scale,2);
+    const Row z = solve_cached<TestDevice>(kernel,rhs,scale,2,ridge,factor);
+    const Row dy = solve_reverse<TestDevice>(factor,seed,scale,2);
     const double ds = scale_adjoint(z,dy,1,2,w.value,ridge);
     constexpr double h = 1./32768.;
     Row energy;
@@ -26,13 +27,13 @@ TEST(SparseGrid, WindowedGramAdjoint)
     {
         const double x = r+i*h;
         const Row weights{1.,support_window(x,5.5).value};
-        const Row y = solve_cached(kernel,rhs,weights,2,ridge,factor);
+        const Row y = solve_cached<TestDevice>(kernel,rhs,weights,2,ridge,factor);
         energy.push_back(std::inner_product(y.begin(),y.end(),seed.begin(),0.));
     }
     const double fd = (energy[0]-8.*energy[1]+8.*energy[2]-energy[3])/(12.*h);
     EXPECT_NEAR(fd,ds*w.slope,1.e-10);
     const Row outside{1.,0.};
-    const Row edge = solve_cached(kernel,rhs,outside,2,ridge,factor);
+    const Row edge = solve_cached<TestDevice>(kernel,rhs,outside,2,ridge,factor);
     EXPECT_EQ(0.,edge[1]);
     EXPECT_EQ(0.,edge[3]);
 }
@@ -53,7 +54,7 @@ ExchangeTerms spin_exchange(const Row& populations)
     sites[0].rows = 2;
     sites[0].columns = {0};
     sites[0].phi = {.25,.5};
-    SparseGrid grid(shells,sites,0);
+    SparseGrid<TestDevice> grid(shells,sites,0);
     const rirs::Point bond(3.,2.,1.);
     const rirs::Point force(.125,.25,.375);
     Window window;
@@ -115,13 +116,13 @@ TEST(SparseGrid, RegularizedLocalGram)
     const Row rhs{1.,1.};
     Row factor;
     const Row scale{1.,1.};
-    const Row z = solve_cached(kernel, rhs, scale, 1, 1.e-8, factor);
-    const Row adjoint = solve_reverse(factor,rhs,scale,1);
+    const Row z = solve_cached<TestDevice>(kernel, rhs, scale, 1, 1.e-8, factor);
+    const Row adjoint = solve_reverse<TestDevice>(factor,rhs,scale,1);
     EXPECT_EQ(z,adjoint);
     EXPECT_NEAR(z[0] + z[1], 2. / (2. + 1.e-8), 1.e-14);
-    EXPECT_THROW(solve_cached(kernel, rhs, scale, 1, 0., factor), std::invalid_argument);
+    EXPECT_THROW(solve_cached<TestDevice>(kernel, rhs, scale, 1, 0., factor), std::invalid_argument);
     const Row indefinite{1.,2.,2.,1.};
-    EXPECT_THROW(solve_cached(indefinite, rhs, scale, 1, 1.e-8, factor), std::runtime_error);
+    EXPECT_THROW(solve_cached<TestDevice>(indefinite, rhs, scale, 1, 1.e-8, factor), std::runtime_error);
 }
 
 TEST(SparseGrid, DenseBvkAndTruncation)
@@ -138,7 +139,7 @@ TEST(SparseGrid, DenseBvkAndTruncation)
         s[1].rows = 1;
         s[1].columns = {1,4};
         s[1].phi = {.5,.8};
-        SparseGrid grid(shells, s, 0);
+        SparseGrid<TestDevice> grid(shells, s, 0);
         Row exact(d.size());
         for (int a = 0; a < 2; ++a)
         {
@@ -207,9 +208,9 @@ TEST(SparseGrid, StreamOverBudget)
         basis[0].rows = n;
         basis[0].columns = {0};
         basis[0].phi.assign(n,1.);
-        SparseGrid grid(shells,basis,cache);
+        SparseGrid<TestDevice> grid(shells,basis,cache);
         grid.store(0,{{0,0,0.}},interaction);
-        const size_t expected = cache ? 0 : interaction.size()*sizeof(double);
+        const size_t expected = TestDevice::streaming && cache ? 0 : interaction.size()*sizeof(double);
         EXPECT_EQ(expected, grid.cache_bytes());
         grid.bind({0});
         double density = 1.;

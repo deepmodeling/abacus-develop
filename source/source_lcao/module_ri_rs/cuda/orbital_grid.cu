@@ -1,6 +1,6 @@
-#include "orbital_grid.h"
+#include "../orbital_grid.h"
+#include "gpu.h"
 #include "source_base/kernels/cuda/sph_harm_gpu.cuh"
-#include <map>
 
 namespace rirs
 {
@@ -193,80 +193,52 @@ int prepare(Buffer& force, const Row& gradient, const Row& rotation, int nat)
 }
 }
 
-OrbitalGrid::OrbitalGrid(const OrbitalBasis& orbitals, const FinePoints& samples, const Geometry& g,
-                         const Mesh& mesh, const ImageCells& bins, int owner)
-    : basis(orbitals), points(samples)
+template<>
+std::vector<int> OrbitalGrid<Cuda>::intersecting(const std::vector<OrbitalImage>& candidates)
 {
-    rows = dimension(points.size());
-    const ShellPoint* coordinates = upload_records(cloud,points);
-    const Point center = g.centers[g.origins[owner]];
-    origin = {center.x,center.y,center.z,0.,owner,0,0,0};
-    std::vector<OrbitalImage> candidates;
-    const double reach = 2.*g.grid_radius;
-    for (size_t j : bins.within(g.centers,center,reach))
-    {
-        const int b = g.images[j].first;
-        const int t = g.type[b];
-        const int cell = mesh.index(g.images[j].second);
-        const int label = cell*g.ao.back()+g.ao[b];
-        const Point s = g.centers[j];
-        candidates.push_back({s.x,s.y,s.z,g.ao_radius[t],b,label,basis.start[t],basis.start[t+1]});
-    }
     const int count = dimension(candidates.size());
-    const OrbitalImage* device = upload_records(centers,candidates);
+    cloud.load(points);
+    centers.load(candidates);
     DeviceBuffer<int> mask;
     mask.zero(count);
-    intersect<<<count,threads>>>(rows,coordinates,device,mask.data);
+    intersect<<<count,threads>>>(rows,cloud.data,centers.data,mask.data);
     std::vector<int> hit(count);
     distributed::download(hit.data(),mask.data,count);
-    std::map<int,int> widths;
-    std::vector<OrbitalImage> selected;
-    for (int i = 0; i < count; ++i)
-        if (hit[i])
-        {
-            selected.push_back(candidates[i]);
-            widths[candidates[i].column] = g.width(candidates[i].atom);
-        }
-    for (std::map<int,int>::value_type& block : widths)
-    {
-        const int width = block.second;
-        block.second = dimension(columns.size());
-        for (int i = 0; i < width; ++i) columns.push_back(block.first+i);
-    }
-    for (OrbitalImage& s : selected) s.column = widths.at(s.column);
-    images = dimension(selected.size());
-    upload_records(centers,selected);
+    return hit;
 }
 
-Row OrbitalGrid::values() const
+template<>
+Row OrbitalGrid<Cuda>::values() const
 {
     Row host(rows*columns.size());
     Buffer phi;
     phi.zero(host.size());
     const dim3 blocks((rows+threads-1)/threads,images);
-    const ShellPoint* p = reinterpret_cast<const ShellPoint*>(cloud.data);
-    const OrbitalImage* sites = reinterpret_cast<const OrbitalImage*>(centers.data);
-    const RadialOrbital* shells = reinterpret_cast<const RadialOrbital*>(basis.shells.data);
+    const ShellPoint* p = cloud.data;
+    const OrbitalImage* sites = centers.data;
+    const RadialOrbital* shells = basis.shells.data;
     evaluate<false><<<blocks,threads>>>(rows,p,sites,origin,shells,basis.radial.data,phi.data,nullptr,0,false);
     distributed::download(host.data(),phi.data,host.size());
     return host;
 }
 
-void OrbitalGrid::forces(const Row& bar, Row& gradient, Row& rotation, int nat, bool rotate) const
+template<>
+void OrbitalGrid<Cuda>::forces(const Row& bar, Row& gradient, Row& rotation, int nat, bool rotate) const
 {
     Buffer phi;
     Buffer force;
     phi.load(bar);
     const int stress = prepare(force,gradient,rotation,nat);
     const dim3 blocks((rows+threads-1)/threads,images);
-    const ShellPoint* p = reinterpret_cast<const ShellPoint*>(cloud.data);
-    const OrbitalImage* sites = reinterpret_cast<const OrbitalImage*>(centers.data);
-    const RadialOrbital* shells = reinterpret_cast<const RadialOrbital*>(basis.shells.data);
+    const ShellPoint* p = cloud.data;
+    const OrbitalImage* sites = centers.data;
+    const RadialOrbital* shells = basis.shells.data;
     evaluate<true><<<blocks,threads>>>(rows,p,sites,origin,shells,basis.radial.data,phi.data,force.data,stress,rotate);
     collect(force,gradient,rotation,stress);
 }
 
-Row OrbitalGrid::project(const Row& xb, int n, const std::vector<ShellNode>& offsets, const Row& angles,
+template<>
+Row OrbitalGrid<Cuda>::project(const Row& xb, int n, const std::vector<ShellNode>& offsets, const Row& angles,
                          const Row* seed, Row& gradient, Row& rotation, double* weights, int nat) const
 {
     BlasHandle blas;
@@ -280,9 +252,9 @@ Row OrbitalGrid::project(const Row& xb, int n, const std::vector<ShellNode>& off
     Buffer force;
     Buffer nodes;
     Buffer angle;
-    const ShellPoint* p = reinterpret_cast<const ShellPoint*>(cloud.data);
-    const OrbitalImage* sites = reinterpret_cast<const OrbitalImage*>(centers.data);
-    const RadialOrbital* shells = reinterpret_cast<const RadialOrbital*>(basis.shells.data);
+    const ShellPoint* p = cloud.data;
+    const OrbitalImage* sites = centers.data;
+    const RadialOrbital* shells = basis.shells.data;
     const ShellNode* reduced = upload_records(nodes,offsets);
     angle.load(angles);
     metric.load(xb);

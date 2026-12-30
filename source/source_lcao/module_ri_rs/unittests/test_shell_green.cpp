@@ -1,3 +1,4 @@
+#include "test_backend.h"
 #include "../shell_green.h"
 #include <gtest/gtest.h>
 
@@ -8,7 +9,7 @@ using namespace rirs::sparse;
 
 TEST(ShellGreen, PairedProjectionAndImageVirial)
 {
-    ShellGreen green;
+    ShellGreen<TestDevice> green;
     const RadialGreen radial{1,1,2,.5,.5,.11,.11};
     const Row constant{1.,0.,0.,0.,1.,0.,0.,0.};
     green.prepare(radial,constant,2);
@@ -18,7 +19,7 @@ TEST(ShellGreen, PairedProjectionAndImageVirial)
     const double right_z[] = {3.,10.};
     green.load(0,1,left_z,sample,{1.},equivalent);
     green.load(1,2,right_z,sample,{1.},equivalent);
-    Panel left;
+    Panel<TestDevice> left;
     left.atom = 0;
     left.first = 0;
     left.count = 1;
@@ -51,7 +52,7 @@ TEST(ShellGreen, PairedProjectionAndImageVirial)
     green.finish(slots);
     Row forces(15);
     green.deposit(left);
-    Panel right;
+    Panel<TestDevice> right;
     right.atom = 1;
     right.first = 0;
     right.count = 2;
@@ -84,7 +85,7 @@ TEST(ShellGreen, PairedProjectionAndImageVirial)
 
 TEST(ShellGreen, SmoothCoincidenceAndImageDerivative)
 {
-    ShellGreen green;
+    ShellGreen<TestDevice> green;
     const RadialGreen radial{1,1,12,.5,.5,.11,1.2};
     const Row zero(48);
     green.prepare(radial,zero,2);
@@ -92,7 +93,7 @@ TEST(ShellGreen, SmoothCoincidenceAndImageDerivative)
     const std::vector<ShellNode> equivalent{{0.,0.,0.,-1,0}};
     const double z = 1.;
     for (int i = 0; i < 2; ++i) green.load(i,1,&z,sample,{1.},equivalent);
-    Panel left;
+    Panel<TestDevice> left;
     left.atom = 0;
     left.first = 0;
     left.count = 1;

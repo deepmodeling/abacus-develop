@@ -23,8 +23,9 @@ struct FitParameters
 };
 
 /// Assemble the windowed interaction of one point owner.
+template<class Device>
 inline Row project(const SharedSupport& support, int a, const std::vector<Pair>& neighbors,
-                   const Geometry& g, const Mesh& mesh, const SparseGrid& sites, AtomicGrid& shell_grid,
+                   const Geometry& g, const Mesh& mesh, const SparseGrid<Device>& sites, AtomicGrid<Device>& shell_grid,
                    const Neighbors& bins, double radius, double taper)
 {
     Row packed = support.project(a, neighbors, mesh, sites, shell_grid, nullptr);
@@ -43,7 +44,8 @@ inline Row project(const SharedSupport& support, int a, const std::vector<Pair>&
 }
 
 /// Sample compact AO columns on each point owner in a common Cartesian frame.
-inline std::vector<Samples> site_samples(const Geometry& g, const OrbitalBasis& basis, const Mesh& mesh,
+template<class Device>
+inline std::vector<Samples> site_samples(const Geometry& g, const OrbitalBasis<Device>& basis, const Mesh& mesh,
                                   const Points& points, int alpha)
 {
     const int nat = g.type.size();
@@ -52,7 +54,7 @@ inline std::vector<Samples> site_samples(const Geometry& g, const OrbitalBasis& 
     for (int a = 0; a < nat; ++a)
     {
         const FinePoints local = local_points(g,points,alpha,a);
-        OrbitalGrid grid(basis,local,g,mesh,images,a);
+        OrbitalGrid<Device> grid(basis,local,g,mesh,images,a);
         samples[a].rows = dimension(local.size());
         samples[a].phi = grid.values();
         samples[a].columns = std::move(grid.columns);
@@ -61,9 +63,9 @@ inline std::vector<Samples> site_samples(const Geometry& g, const OrbitalBasis& 
 }
 
 /// Build one geometry's static interaction and bind the AO graph to its owners afterwards.
-template<class Basis>
-std::unique_ptr<SparseGrid> static_fit(const Geometry& g, const Basis& basis, const Points& points,
-                                       const FitParameters& parameters, std::unique_ptr<AtomicGrid>* retained)
+template<class Device, class Basis>
+std::unique_ptr<SparseGrid<Device>> static_fit(const Geometry& g, const Basis& basis, const Points& points,
+                                       const FitParameters& parameters, std::unique_ptr<AtomicGrid<Device>>* retained)
 {
     const Mesh& mesh = parameters.mesh;
     const int rank = parameters.rank;
@@ -81,10 +83,10 @@ std::unique_ptr<SparseGrid> static_fit(const Geometry& g, const Basis& basis, co
     Weights weights(shells, source, comm, options.floor);
     const Neighbors bins(g, mesh, radius);
     const ImageCells images(g.centers, g.grid_radius);
-    std::unique_ptr<AtomicGrid> shell_grid(new AtomicGrid(g,mesh,basis,options,omega,rank,size,comm));
+    std::unique_ptr<AtomicGrid<Device>> shell_grid(new AtomicGrid<Device>(g,mesh,basis,options,omega,rank,size,comm));
     std::vector<Samples> samples = site_samples(g,shell_grid->orbitals,mesh,points,alpha);
-    std::unique_ptr<SparseGrid> grid(new SparseGrid(shells, samples, options.cache_mb));
-    GPU gpu;
+    std::unique_ptr<SparseGrid<Device>> grid(new SparseGrid<Device>(shells, samples, options.cache_mb));
+    typename Device::Matrices matrices;
     const SharedSupport& support = parameters.support;
     for (int batch = 0; batch < nat; batch += size)
     {
@@ -95,9 +97,9 @@ std::unique_ptr<SparseGrid> static_fit(const Geometry& g, const Basis& basis, co
             continue;
         }
         const Samples s = support.samples(a, *grid, bvk);
-        shell_grid->z[a] = shell_grid->fit(images, s, a, weights, support.scales[a], options.ridge, gpu);
+        shell_grid->z[a] = shell_grid->fit(images, s, a, weights, support.scales[a], options.ridge, matrices);
     }
-    gpu.clear();
+    matrices.clear();
     shell_grid->publish(support.scales,rank,size,comm);
     for (int a = rank; a < nat; a += size)
     {

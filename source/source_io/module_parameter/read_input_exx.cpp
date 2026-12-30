@@ -11,14 +11,13 @@ namespace ModuleIO
 static void check_rirs(const Input_para& inp)
 {
     if (inp.exx_method != "rirs") return;
-#if defined(__CUDA) && defined(__MPI)
-    const bool gpu = inp.device == "gpu";
-#else
-    const bool gpu = false;
-#endif
     const std::string fallback = ". Use exx_method libri for other configurations.";
-    if (!gpu)
-        ModuleBase::WARNING_QUIT("ReadInput", "RI-RS requires device gpu and a CUDA + MPI build" + fallback);
+#ifndef __MPI
+    ModuleBase::WARNING_QUIT("ReadInput", "RI-RS requires an MPI build" + fallback);
+#elif !defined(__CUDA)
+    if (inp.device != "cpu")
+        ModuleBase::WARNING_QUIT("ReadInput", "RI-RS on device gpu requires CUDA and MPI. Use device cpu instead.");
+#endif
     const std::string& run = inp.calculation;
     const bool ground_state = run == "scf" || run == "relax" || run == "cell-relax";
     if (inp.basis_type != "lcao" || !ground_state || inp.esolver_type != "ksdft")
@@ -45,7 +44,8 @@ void ReadInput::item_exx()
         item.category = "Exact Exchange (LCAO)";
         item.type = "String";
         item.description = "Select LibRI or atom-centred real-space resolution of the identity (rirs). RI-RS requires a "
-                           "screened hybrid, CUDA, nspin=1 or 2, one k-point pool and a Gamma-centred mesh. Both "
+                           "screened hybrid, MPI, nspin=1 or 2, one k-point pool and a Gamma-centred mesh. Use device cpu "
+                           "or device gpu (requires CUDA). Both "
                            "exx_separate_loop schedules are supported.";
         item.default_value = "libri";
         item.unit = "";
@@ -91,7 +91,7 @@ void ReadInput::item_exx()
         item.category = "Exact Exchange (LCAO)";
         item.type = "Integer";
         item.description = "Blocks beyond the budget are streamed from the host. Zero keeps all blocks on the GPU. This "
-                           "setting does not limit other workspaces.";
+                           "setting does not limit other workspaces and is ignored on the CPU.";
         item.default_value = "128";
         item.unit = "MiB";
         item.set_availability("exx_method==rirs");

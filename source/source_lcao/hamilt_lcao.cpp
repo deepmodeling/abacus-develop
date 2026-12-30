@@ -130,7 +130,7 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
     this->V_delta_R = bundle.v_delta_R;
 #endif
 
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (inp.exx_method == "rirs") exchange = &exx_nao;
 #endif
 #ifdef __EXX
@@ -251,7 +251,7 @@ void HamiltLCAO<TK, TR>::updateHk(const int ik)
         this->getOperatorLCAO()->set_current_spin(this->kv->isk[ik]);
     }
     this->getOperator()->init(ik);
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (exchange)
     {
         TK* hk = this->getHk();

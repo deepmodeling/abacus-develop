@@ -1,5 +1,5 @@
 #include "exchange.h"
-#include "static_adjoint.h"
+#include "rirs_backend.h"
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include <chrono>
@@ -9,8 +9,6 @@ namespace rirs
 using namespace sparse;
 namespace
 {
-using Orbitals = std::vector<std::vector<std::vector<const Numerical_Orbital_Lm*>>>;
-
 // Preserve ABACUS's (l, zeta, m) ordering without copying radial tables.
 Orbitals atomic_basis(int types, const LCAO_Orbitals& orbitals)
 {
@@ -72,9 +70,8 @@ struct Exchange<T>::Model
     std::unique_ptr<Mesh> mesh;
     std::unique_ptr<Shells> shells;
     std::unique_ptr<SharedSupport> support;
-    std::unique_ptr<SparseGrid> grid;
+    std::unique_ptr<FittedExchange> grid;
     std::unique_ptr<AOExchange> blocks;
-    std::unique_ptr<AtomicGrid> quadrature;
     std::unique_ptr<FrozenBlocks> frozen;
     Row projected[2];
 
@@ -126,9 +123,9 @@ struct Exchange<T>::Model
             if (frozen) frozen->capture(pairs,start,d);
         };
         const FitParameters params{*mesh,input.exx_rirs_alpha,rank,ranks,comm,*shells,metric,*support,*options,omega};
-        std::unique_ptr<AtomicGrid>* retained = frozen ? &quadrature : nullptr;
-        grid = static_fit(*geometry,basis,points,params,retained);
-        blocks.reset(new AOExchange(grid->graph,rank,comm));
+        const bool derivatives = bool(frozen);
+        grid = fit_exchange(input.device,*geometry,basis,points,params,derivatives);
+        blocks.reset(new AOExchange(grid->graph(),rank,comm));
         grid->bind(blocks->offsets());
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
         if (!rank) std::printf("RI-RS setup %.9f s\n", elapsed.count());
@@ -165,7 +162,7 @@ void Exchange<T>::compute_exx(const Density& density)
         m.blocks->gather(source);
         double* buffer = m.blocks->buffer();
         const size_t count = m.blocks->count();
-        m.grid->exchange(buffer,buffer,count,spin);
+        m.grid->exchange(buffer,count,spin);
         trace += m.blocks->scatter([&](const std::vector<AOPair>&, const std::vector<int>&, const Row& k) {
             m.projected[spin] = k;
         });
@@ -239,7 +236,7 @@ void Exchange<T>::compute_force_stress(ModuleBase::matrix& force, ModuleBase::ma
     const int dofs = 3*nat;
     const size_t count = dofs + (m.input.cal_stress ? 9 : 0);
     Row gradient(count);
-    static_adjoint(*m.geometry,m.points,*m.grid,*m.quadrature,params,gradient);
+    m.grid->adjoint(*m.geometry,m.points,params,gradient);
     const double scale = exchange_scale(m.fraction,m.input.nspin);
     force.create(nat,3);
     for (int i = 0; i < dofs; ++i) force.c[i] = scale*gradient[i];

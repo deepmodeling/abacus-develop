@@ -417,7 +417,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     if (istep == 0 && this->inp_->init_wfc == "file")
     {
         int exx_two_level_step = 0;
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
         if (this->exx_nao.real_space)
         {
             exx_two_level_step = this->exx_nao.real_space->step();
@@ -448,7 +448,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     }
 
     // calculate exact-exchange
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (this->exx_nao.real_space)
     {
         this->exx_nao.real_space->iter_init(this->dmat.dm->get_dmk_vec());
@@ -548,7 +548,7 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     }
 
     // 4) EXX
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (this->exx_nao.real_space)
     {
         this->pelec->f_en.exx = this->exx_nao.real_space->energy();

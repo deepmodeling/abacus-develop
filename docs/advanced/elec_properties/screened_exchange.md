@@ -1,6 +1,6 @@
 # Screened exchange with atomic orbitals
 
-For LCAO calculations, `exx_method libri` is the default. Use `exx_method rirs` for short-range exact exchange on atom-centred grids with CUDA and MPI. It supports `scf`, `relax` and `cell-relax` with `nspin 1` or collinear `nspin 2`, fractional occupations, one k-point pool, one band group and a Gamma-centred grid. The two spin channels share a fit built from their average semilocal density. Each exchange matrix uses only its own spin density.
+For LCAO calculations, `exx_method libri` is the default. Use `exx_method rirs` for short-range exact exchange on atom-centred grids with MPI. Use `device cpu` for the OpenMP and BLAS/LAPACK implementation or `device gpu` for CUDA. CUDA builds support both devices. It supports `scf`, `relax` and `cell-relax` with `nspin 1` or collinear `nspin 2`, fractional occupations, one k-point pool, one band group and a Gamma-centred grid. The two spin channels share a fit built from their average semilocal density. Each exchange matrix uses only its own spin density.
 
 For example, add the following settings to an LCAO input for HSE06.
 
@@ -19,7 +19,7 @@ The first semilocal SCF supplies a density metric for local fits of orbital prod
 
 - `exx_rirs_alpha` sets the number of interpolation points per orbital. Check forces and stress by increasing this positive integer, for example from 16 to 20 or 24.
 - `exx_rirs_precision` selects the atomic quadrature and fitting neighbourhood. Start with `normal`, use `fast` for exploratory runs and check accuracy with `tight`.
-- `exx_rirs_gpu_cache_mb` limits resident interaction blocks in MiB per GPU. Additional blocks stream from host memory. The limit excludes workspaces. A value of 0 keeps all blocks resident.
+- `exx_rirs_gpu_cache_mb` limits resident interaction blocks in MiB per GPU. Additional blocks stream from host memory. CPU runs keep all blocks in host memory and ignore this setting. The limit excludes workspaces. A value of 0 keeps all blocks resident.
 
 For an orbital cutoff radius R, the shared point radius is 0.70 R, 0.82 R or 0.84 R for `fast`, `normal` and `tight`, respectively. The outer eleventh of this support is tapered smoothly. Neighbouring centres retain full weight through 0.33, 0.33 or 0.39 times the sum of the two orbital radii. For a pair of compact, densely occupied species this fraction is at least 0.40. The centre weight decays to zero over a further 2% of the full-weight range. These lengths depend only on the species and orbital files.
 

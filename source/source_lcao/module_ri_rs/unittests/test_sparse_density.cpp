@@ -1,9 +1,9 @@
+#include "test_backend.h"
 #include "../sparse_density.h"
 #include <gtest/gtest.h>
 
 namespace
 {
-using rirs::GPU;
 using rirs::Row;
 using namespace rirs::sparse;
 
@@ -38,7 +38,7 @@ TEST(SparseDensity, RectangularFitUsesOnlyFrozenForwardBlocks)
     sites.columns = {0,1};
     sites.phi = {1.,-3.,4.,5.};
     const FitMetric metric = weights.metric(sites,{5});
-    GPU gpu;
+    TestDevice::Matrices gpu;
     const Row projected = metric.project(sites,gpu);
     const Row seed{-2.,7.};
     const Row gradient = metric.adjoint(sites.rows,seed,gpu);

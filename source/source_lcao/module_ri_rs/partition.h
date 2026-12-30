@@ -100,7 +100,9 @@ struct ShellPoint
 };
 
 using FinePoints = std::vector<ShellPoint>;
+template<class Device>
 void partition_weights(const PartitionSites& sites, FinePoints& points);
+template<class Device>
 void partition_forces(const PartitionSites& sites, const FinePoints& points, const double* seed, Row& forces, int nat);
 
 }

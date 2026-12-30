@@ -74,7 +74,7 @@ void Exx_NAO<TK>::before_runner(
         const Input_para& inp,
         Exx_Info& exx_info)
 {
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (inp.exx_method == "rirs")
     {
         XC_Functional::set_xc_first_loop(ucell);
@@ -169,7 +169,7 @@ void Exx_NAO<TK>::before_scf(
         const Input_para& inp,
         Exx_Info& exx_info)
 {
-#if defined(__CUDA) && defined(__MPI)
+#ifdef __MPI
     if (inp.exx_method == "rirs")
     {
         real_space.reset();

@@ -1,6 +1,6 @@
 #ifndef ABACUS_RIRS_ORBITAL_GRID_H
 #define ABACUS_RIRS_ORBITAL_GRID_H
-#include "gpu.h"
+#include <map>
 #include "partition.h"
 #include "radial_green.h"
 
@@ -17,10 +17,11 @@ struct RadialOrbital
 };
 
 /// One Hermite table per radial orbital, shared by all its magnetic substates.
+template<class Device>
 struct OrbitalBasis
 {
-    Buffer radial;
-    Buffer shells;
+    typename Device::Buffer radial;
+    typename Device::template Records<RadialOrbital> shells;
     std::vector<int> start{0};
 
     template<class Basis>
@@ -45,7 +46,7 @@ struct OrbitalBasis
             start.push_back(descriptors.size());
         }
         radial.load(table);
-        upload_records(shells,descriptors);
+        shells.load(descriptors);
     }
 };
 
@@ -62,19 +63,21 @@ struct OrbitalImage
 };
 
 /// One translated cloud, using exactly the same image mask in both sweeps.
+template<class Device>
 class OrbitalGrid
 {
-    const OrbitalBasis& basis;
+    const OrbitalBasis<Device>& basis;
     const FinePoints& points;
-    Buffer cloud;
-    Buffer centers;
+    typename Device::template Records<ShellPoint> cloud;
+    typename Device::template Records<OrbitalImage> centers;
+    std::vector<int> intersecting(const std::vector<OrbitalImage>& candidates);
     int images;
     int rows;
     OrbitalImage origin;
 
   public:
     std::vector<int> columns;
-    OrbitalGrid(const OrbitalBasis& orbitals, const FinePoints& samples, const Geometry& g,
+    OrbitalGrid(const OrbitalBasis<Device>& orbitals, const FinePoints& samples, const Geometry& g,
                 const Mesh& mesh, const ImageCells& bins, int owner);
     Row values() const;
     void forces(const Row& bar, Row& gradient, Row& rotation, int nat, bool rotate) const;
@@ -83,6 +86,46 @@ class OrbitalGrid
     Row project(const Row& xb, int n, const std::vector<ShellNode>& offsets, const Row& angles,
                 const Row* seed, Row& gradient, Row& rotation, double* weights, int nat) const;
 };
+
+template<class Device>
+OrbitalGrid<Device>::OrbitalGrid(const OrbitalBasis<Device>& orbitals, const FinePoints& samples, const Geometry& g,
+                         const Mesh& mesh, const ImageCells& bins, int owner)
+    : basis(orbitals), points(samples)
+{
+    rows = dimension(points.size());
+    const Point center = g.centers[g.origins[owner]];
+    origin = {center.x,center.y,center.z,0.,owner,0,0,0};
+    std::vector<OrbitalImage> candidates;
+    const double reach = 2.*g.grid_radius;
+    for (size_t j : bins.within(g.centers,center,reach))
+    {
+        const int b = g.images[j].first;
+        const int t = g.type[b];
+        const int cell = mesh.index(g.images[j].second);
+        const int label = cell*g.ao.back()+g.ao[b];
+        const Point s = g.centers[j];
+        candidates.push_back({s.x,s.y,s.z,g.ao_radius[t],b,label,basis.start[t],basis.start[t+1]});
+    }
+    const int count = dimension(candidates.size());
+    const std::vector<int> hit = intersecting(candidates);
+    std::map<int,int> widths;
+    std::vector<OrbitalImage> selected;
+    for (int i = 0; i < count; ++i)
+        if (hit[i])
+        {
+            selected.push_back(candidates[i]);
+            widths[candidates[i].column] = g.width(candidates[i].atom);
+        }
+    for (std::map<int,int>::value_type& block : widths)
+    {
+        const int width = block.second;
+        block.second = dimension(columns.size());
+        for (int i = 0; i < width; ++i) columns.push_back(block.first+i);
+    }
+    for (OrbitalImage& s : selected) s.column = widths.at(s.column);
+    images = dimension(selected.size());
+    centers.load(selected);
+}
 
 inline FinePoints local_points(const Geometry& g, const Points& points, int alpha, int a)
 {

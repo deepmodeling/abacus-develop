@@ -1,5 +1,5 @@
+#include "test_backend.h"
 #include "../partition.h"
-#include "../gpu.h"
 #include <gtest/gtest.h>
 
 namespace
@@ -194,7 +194,7 @@ TEST(Partition, WeightsAndImageForces)
         const FinePoints input{{.6,.7,.15,1.,0},{1.2,.2,.01,1.,1},{2.98,-1.,0.,1.,2},
                                {-.1,.3,1.78,1.,3},{4.3,0.,0.,1.,4}};
         FinePoints samples = input;
-        partition_weights(sites,samples);
+        partition_weights<TestDevice>(sites,samples);
         PartitionPoint reference;
         Row seed;
         Row expected(18);
@@ -211,10 +211,10 @@ TEST(Partition, WeightsAndImageForces)
             reference.weight<2>(sites,q,3,bar,&expected);
         }
         ASSERT_EQ(samples.size(),seed.size());
-        Buffer device;
+        TestDevice::Buffer device;
         device.load(seed);
         Row actual(18);
-        partition_forces(sites,samples,device.data,actual,3);
+        partition_forces<TestDevice>(sites,samples,device.data,actual,3);
         for (size_t i = 0; i < actual.size(); ++i)
             EXPECT_LT(std::abs(actual[i]-expected[i]),1.e-13) << i;
     }

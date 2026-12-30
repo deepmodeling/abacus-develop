@@ -1,17 +1,39 @@
-#include "sparse_grid.h"
+#include "../sparse_grid.h"
 #include "local_solver.h"
 #include <unordered_map>
 #include <numeric>
 
 namespace rirs
 {
+void Cuda::factorize(Row& gram, Row& moment, int n, int p)
+{
+    Buffer g;
+    Buffer b;
+    g.load(gram);
+    b.load(moment);
+    LocalSolver solver;
+    solver.factor(CUBLAS_FILL_MODE_LOWER, n, g.data, "Local product Gram factorization");
+    distributed::download(gram.data(), g.data, gram.size());
+    solver.solve(CUBLAS_FILL_MODE_LOWER, n, p, g.data, b.data);
+    distributed::download(moment.data(), b.data, moment.size());
+}
+
+void Cuda::solve(const Row& factor, Row& zbar, int n, int p)
+{
+    Buffer g;
+    Buffer b;
+    g.load(factor);
+    b.load(zbar);
+    LocalSolver solver;
+    solver.solve(CUBLAS_FILL_MODE_LOWER, n, p, g.data, b.data);
+    distributed::download(zbar.data(), b.data, zbar.size());
+}
+
 namespace sparse
 {
 namespace
 {
 constexpr int threads = 256;
-constexpr int row_alignment = 64;
-constexpr size_t contraction_words = size_t(8) << 20;
 
 int blocks(size_t count)
 {
@@ -65,160 +87,12 @@ void checked(cublasStatus_t status)
     if (status != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("Sparse HSE GEMM failed");
 }
 
-int padded(int k)
-{
-    return row_alignment * ((k + row_alignment - 1) / row_alignment);
-}
-}
-
-static void scale_rows(Row& rhs, const Row& scale, int n, int p)
-{
-    for (int j = 0; j < p; ++j)
-        for (int i = 0; i < n; ++i)
-            rhs[i+size_t(n)*j] *= scale[i];
-}
-
-Row solve_cached(Row gram, Row moment, const Row& scale, int p, double ridge, Row& factor)
-{
-    const int n = dimension(scale.size());
-    if (!(ridge > 0.) || gram.size() != size_t(n) * n || moment.size() != size_t(n) * p)
-        throw std::invalid_argument("Invalid local Gram dimensions or ridge");
-    // D_s (X W X^T)^2 D_s + lambda I, with an elementwise square.
-    for (int j = 0; j < n; ++j)
-        for (int i = 0; i < n; ++i)
-        {
-            double& v = gram[i+size_t(n)*j];
-            v = v*v*(scale[i]*scale[j]);
-        }
-    for (int i = 0; i < n; ++i) gram[size_t(i) * (n + 1)] += ridge;
-    scale_rows(moment,scale,n,p);
-    Buffer g;
-    Buffer b;
-    g.load(gram);
-    b.load(moment);
-    LocalSolver solver;
-    solver.factor(CUBLAS_FILL_MODE_LOWER, n, g.data, "Local product Gram factorization");
-    factor.resize(gram.size());
-    distributed::download(factor.data(), g.data, factor.size());
-    solver.solve(CUBLAS_FILL_MODE_LOWER, n, p, g.data, b.data);
-    distributed::download(moment.data(), b.data, moment.size());
-    scale_rows(moment,scale,n,p);
-    return moment;
-}
-
-Row solve_reverse(const Row& factor, Row zbar, const Row& scale, int p)
-{
-    const int n = dimension(scale.size());
-    scale_rows(zbar,scale,n,p);
-    Buffer g;
-    Buffer b;
-    g.load(factor);
-    b.load(zbar);
-    LocalSolver solver;
-    solver.solve(CUBLAS_FILL_MODE_LOWER, n, p, g.data, b.data);
-    distributed::download(zbar.data(), b.data, zbar.size());
-    scale_rows(zbar,scale,n,p);
-    return zbar;
-}
-
-SparseGrid::SparseGrid(const Shells& shells, std::vector<Samples>& basis, size_t cache_mb) : graph(shells)
-{
-    constexpr size_t words_per_mib = (size_t(1) << 20) / sizeof(double);
-    resident_words = cache_mb ? checked_product(cache_mb, words_per_mib) : std::numeric_limits<size_t>::max();
-    samples.swap(basis);
-    Row packed;
-    for (const Samples& s : samples)
-    {
-        if (s.rows < 1 || s.columns.empty() || s.phi.size() != s.rows * s.columns.size())
-            throw std::invalid_argument("Sparse HSE orbital support");
-        first.push_back(dimension(packed.size()));
-        packed.insert(packed.end(), s.phi.begin(), s.phi.end());
-        const int width = padded(s.columns.size());
-        packed.resize(first.back() + size_t(s.rows) * width);
-    }
-    orbitals.load(packed);
-}
-
-void SparseGrid::store(int a, const std::vector<Pair>& neighbors, const Row& v)
-{
-    const int n = samples[a].rows;
-    const int k = dimension(samples[a].columns.size());
-    using Shape = std::pair<int, int>;
-    std::map<Shape, std::vector<size_t>> groups;
-    std::vector<size_t> offset;
-    size_t words = 0;
-    for (size_t j = 0; j < neighbors.size(); ++j)
-    {
-        const Samples& s = samples.at(neighbors[j].atom);
-        const int width = padded(s.columns.size());
-        groups[{s.rows, width}].push_back(j);
-        offset.push_back(words);
-        words += size_t(n) * s.rows;
-    }
-    if (words != v.size()) throw std::invalid_argument("Sparse HSE interaction dimensions");
-    if (!words) return;
-    stars.emplace_back();
-    Star& star = stars.back();
-    star.atom = a;
-    std::unordered_map<int, int> slot;
-    std::vector<int> right;
-    Row packed;
-    packed.reserve(words);
-    for (const std::pair<const Shape, std::vector<size_t>>& group : groups)
-    {
-        star.strips.emplace_back();
-        Strip& strip = star.strips.back();
-        strip.n = group.first.first;
-        strip.k = group.first.second;
-        strip.count = dimension(group.second.size());
-        strip.first = packed.size();
-        strip.order = group.second;
-        const size_t scratch_words = size_t(n + strip.n) * strip.k + size_t(n) * strip.n;
-        const int limit = contraction_words / scratch_words;
-        const int capacity = std::max(1, limit);
-        strip.tile = std::min(strip.count, capacity);
-        std::vector<int> starts;
-        std::vector<int> slots;
-        for (size_t j : group.second)
-        {
-            const Pair& p = neighbors[j];
-            starts.push_back(first[p.atom]);
-            const size_t end = offset[j] + size_t(n) * strip.n;
-            packed.insert(packed.end(), v.begin() + offset[j], v.begin() + end);
-            const size_t next = slots.size() + strip.k;
-            for (int index : samples[p.atom].columns)
-            {
-                const int id = graph.shells.period.shift(index, p.cell);
-                const int local = right.size();
-                if (slot.emplace(id, local).second) right.push_back(id);
-                slots.push_back(slot.at(id));
-            }
-            slots.resize(next, -1);
-        }
-        strip.slots.load(slots);
-        strip.atoms.load(starts);
-    }
-    // Retain small stars without letting replicated interaction storage
-    // set the peak device memory at large alpha.
-    if (cached_words+words <= resident_words)
-    {
-        star.interaction.load(packed);
-        cached_words += words;
-    }
-    else star.host_interaction.swap(packed);
-    star.width = dimension(right.size());
-    const Support left(graph.shells, samples[a].columns);
-    const Support columns(graph.shells, right);
-    const std::vector<int> indices = graph.connect(left, columns);
-    star.leading = dimension(left.ids.size());
-    star.left.load(left.orbitals);
-    star.right.load(columns.orbitals);
-    star.blocks.load(indices);
 }
 
 // D_IJ = D(j_cell-i_cell). Share X_A D across all translated neighbors
 // and scatter the transpose map in reverse order, including wraparound.
-void SparseGrid::exchange_star(const Star& star, double* density, Row* xbar, std::vector<Row>* vbar, Row* dot)
+template<>
+void SparseGrid<Cuda>::exchange_star(const Star<Cuda>& star, double* density, Row* xbar, std::vector<Row>* vbar, Row* dot)
 {
     const int a = star.atom;
     const int n = samples[a].rows;
@@ -236,7 +110,7 @@ void SparseGrid::exchange_star(const Star& star, double* density, Row* xbar, std
                                  star.right.data, scratch.data, density, false);
     checked(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, u, k, &one, phi, n, scratch.data,
                         k, &zero, partial.data, n));
-    for (const Strip& strip : star.strips)
+    for (const Strip<Cuda>& strip : star.strips)
     {
         const int t = strip.n;
         const int w = strip.k;
@@ -320,38 +194,15 @@ void SparseGrid::exchange_star(const Star& star, double* density, Row* xbar, std
                                  star.right.data, scratch.data, h.data, true);
 }
 
-void SparseGrid::bind(const std::vector<int>& positions)
-{
-    if (positions.size() != graph.pairs.size()) throw std::invalid_argument("Missing AO offsets");
-    offsets.load(positions);
-    graph.seal();
-}
-
-void SparseGrid::exchange(const double* density, double* projected, size_t count, int spin)
+template<>
+void SparseGrid<Cuda>::exchange(const double* density, double* projected, size_t count, int spin)
 {
     if (stars.empty()) return;
     ao[spin].reserve(count);
     distributed::upload(ao[spin].data, density, count);
     h.zero(count);
-    for (const Star& star : stars) exchange_star(star,ao[spin].data,nullptr,nullptr,nullptr);
+    for (const Star<Cuda>& star : stars) exchange_star(star,ao[spin].data,nullptr,nullptr,nullptr);
     distributed::download(projected, h.data, count);
-}
-
-void SparseGrid::reverse_star(int a, Row& xbar, std::vector<Row>& vbar, Row& dot)
-{
-    h.clear();
-    for (Star& star : stars)
-        if (star.atom == a)
-        {
-            // Sum same-spin products before the common shell and fit pullback.
-            for (Buffer& channel : ao)
-                if (channel.data) exchange_star(star,channel.data,&xbar,&vbar,&dot);
-            // The final adjoint consumes each stored interaction exactly once.
-            Row().swap(star.host_interaction);
-            star.interaction.clear();
-            return;
-        }
-    throw std::invalid_argument("Missing sparse HSE center");
 }
 
 }

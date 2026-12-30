@@ -1,5 +1,6 @@
 #include "shell_kernel.cuh"
-#include "shell_green.h"
+#include "../shell_green.h"
+#include "gpu.h"
 
 namespace rirs
 {
@@ -50,27 +51,20 @@ __global__ void transfer(size_t words, int m, int n, const int* rows, double* fr
 }
 }
 
-void ShellGreen::prepare(const RadialGreen& parameters, const Row& coefficients, int atoms)
-{
-    nat = atoms;
-    grid = parameters;
-    radial.load(coefficients);
-    fine.resize(nat);
-}
-
-void ShellGreen::load(int atom, int n, const double* z, const std::vector<ShellNode>& points,
+template<>
+void ShellGreen<Cuda>::load(int atom, int n, const double* z, const std::vector<ShellNode>& points,
                       const Row& transform, const std::vector<ShellNode>& equivalent)
 {
     const int p = dimension(points.size());
     const int q = dimension(equivalent.size());
     if (!z || transform.size() != size_t(p)*q || !p || !q)
         throw std::invalid_argument("Invalid HSE charge dimensions");
-    DomainCharges& a = fine[atom];
+    DomainCharges<Cuda>& a = fine[atom];
     a.rows = n;
     a.points = p;
     far.points = q;
-    upload_records(a.offsets,points);
-    if (!far.offsets.data) upload_records(far.offsets,equivalent);
+    a.offsets.load(points);
+    if (!far.offsets.data) far.offsets.load(equivalent);
     a.z = z;
     cached = -1;
     target.z.reserve(size_t(n)*p);
@@ -85,38 +79,10 @@ void ShellGreen::load(int atom, int n, const double* z, const std::vector<ShellN
     distributed::download(a.equivalent.data(),far.z.data,a.equivalent.size());
 }
 
-void ShellGreen::clear_projection()
+template<>
+void ShellGreen<Cuda>::pullback(int atom, const Row& transform, Row& zbar)
 {
-    cached = -1;
-    target.z.clear();
-    far.z.clear();
-    kernel.clear();
-    packed.clear();
-    partial.clear();
-    workspace.clear();
-    potential.clear();
-    block.clear();
-}
-
-void ShellGreen::release()
-{
-    clear_projection();
-    fine.clear();
-    far.offsets.clear();
-    radial.clear();
-}
-
-void ShellGreen::seed_forces(bool strain)
-{
-    cached = -1;
-    stress = strain;
-    forces.zero(3*nat+9);
-    for (DomainCharges& a : fine) a.slices.clear();
-}
-
-void ShellGreen::pullback(int atom, const Row& transform, Row& zbar)
-{
-    DomainCharges& a = fine[atom];
+    DomainCharges<Cuda>& a = fine[atom];
     const int n = a.rows;
     const int p = a.points;
     const int q = far.points;
@@ -124,7 +90,7 @@ void ShellGreen::pullback(int atom, const Row& transform, Row& zbar)
     const double one = 1.;
     zbar.assign(size_t(n)*p,0.);
     Row distant(size_t(n)*q);
-    for (const DomainCharges::Slice& slice : a.slices)
+    for (const DomainCharges<Cuda>::Slice& slice : a.slices)
         for (int j = 0; j < p+q; ++j)
         {
             const int column = j < p ? j : j-p;
@@ -141,60 +107,26 @@ void ShellGreen::pullback(int atom, const Row& transform, Row& zbar)
     distributed::download(zbar.data(),target.z.data,zbar.size());
 }
 
-void ShellGreen::download_forces(Row& gradient)
+template<>
+void ShellGreen<Cuda>::download_forces(Row& gradient)
 {
     distributed::download(gradient.data(),forces.data,gradient.size());
     clear_projection();
 }
 
-void ShellGreen::begin(int n, int total, const Row* seed)
+template<>
+void ShellGreen<Cuda>::deposit(const Panel<Cuda>& panel)
 {
-    height = n;
-    width = total;
-    reverse = seed != nullptr;
-    if (reverse)
-    {
-        if (seed->size() != size_t(n)*total) throw std::invalid_argument("Invalid paired HSE seed");
-        packed.load(*seed);
-    }
-    else packed.zero(size_t(n)*total);
-}
-
-void ShellGreen::stage(Panel& panel)
-{
-    const DomainCharges& a = fine[panel.atom];
-    const int m = panel.count;
-    for (bool distant : {false,true})
-    {
-        const int count = distant ? far.points : a.points;
-        const double* src = distant ? a.equivalent.data() : a.z;
-        Buffer& coefficients = distant ? panel.equivalent : panel.z;
-        Row z(size_t(m)*count);
-        for (int i = 0; i < count; ++i)
-        {
-            const double* start = src+panel.first+size_t(a.rows)*i;
-            std::copy(start,start+m,z.data()+size_t(m)*i);
-        }
-        coefficients.load(z);
-    }
-    if (reverse)
-    {
-        panel.bar.zero(size_t(m)*a.points);
-        panel.distant.zero(size_t(m)*far.points);
-    }
-}
-
-void ShellGreen::deposit(const Panel& panel)
-{
-    DomainCharges& a = fine[panel.atom];
+    DomainCharges<Cuda>& a = fine[panel.atom];
     const int m = panel.count;
     a.slices.push_back({panel.first,m,Row(size_t(m)*a.points),Row(size_t(m)*far.points)});
-    DomainCharges::Slice& slice = a.slices.back();
+    DomainCharges<Cuda>::Slice& slice = a.slices.back();
     distributed::download(slice.bar.data(),panel.bar.data,slice.bar.size());
     distributed::download(slice.far.data(),panel.distant.data,slice.far.size());
 }
 
-void ShellGreen::start(int d, bool distant, const std::vector<int>& slots)
+template<>
+void ShellGreen<Cuda>::start(int d, bool distant, const std::vector<int>& slots)
 {
     if (distant)
     {
@@ -203,7 +135,7 @@ void ShellGreen::start(int d, bool distant, const std::vector<int>& slots)
     }
     else if (cached != d)
     {
-        const DomainCharges& a = fine[d];
+        const DomainCharges<Cuda>& a = fine[d];
         target.rows = a.rows;
         target.points = a.points;
         const size_t count = size_t(a.rows)*a.points;
@@ -232,7 +164,8 @@ void ShellGreen::start(int d, bool distant, const std::vector<int>& slots)
 }
 
 /// One projected tile supplies both endpoint derivatives and the image virial.
-void ShellGreen::interact(const Panel& left, int d, bool distant, const std::vector<Separation>& shifts)
+template<>
+void ShellGreen<Cuda>::interact(const Panel<Cuda>& left, int d, bool distant, const std::vector<Separation>& shifts)
 {
     const int m = left.count;
     const int n = height;
@@ -245,16 +178,16 @@ void ShellGreen::interact(const Panel& left, int d, bool distant, const std::vec
     const int virial = stress ? 3*nat : 0;
     upload_records(images,shifts);
     const Separation* image = reinterpret_cast<const Separation*>(images.data);
-    const Buffer& first = distant ? far.offsets : fine[left.atom].offsets;
-    const Buffer& second = distant ? right->offsets : fine[d].offsets;
-    const ShellNode* source = reinterpret_cast<const ShellNode*>(first.data);
+    const DeviceRecords<ShellNode>& first = distant ? far.offsets : fine[left.atom].offsets;
+    const DeviceRecords<ShellNode>& second = distant ? right->offsets : fine[d].offsets;
+    const ShellNode* source = first.data;
     for (int j = 0; j < q; j += tile)
     {
         const int w = std::min(tile,q-j);
         const size_t words = size_t(m)*w;
         kernel.reserve(size_t(p)*w);
         partial.reserve(words);
-        const ShellNode* target = reinterpret_cast<const ShellNode*>(second.data)+j;
+        const ShellNode* target = second.data+j;
         const dim3 threads(warp_width,block_size/warp_width);
         const dim3 panels((p+threads.x-1)/threads.x,(w+threads.y-1)/threads.y);
         green_pair<false><<<panels,threads>>>(grid,radial.data,source,target,p,w,count,image,
@@ -283,7 +216,8 @@ void ShellGreen::interact(const Panel& left, int d, bool distant, const std::vec
     }
 }
 
-void ShellGreen::finish(const std::vector<int>& slots)
+template<>
+void ShellGreen<Cuda>::finish(const std::vector<int>& slots)
 {
     const int n = height;
     const int t = dimension(slots.size());
@@ -297,7 +231,8 @@ void ShellGreen::finish(const std::vector<int>& slots)
     inject<false><<<blocks(words),block_size>>>(words,n,columns.data,packed.data,block.data);
 }
 
-Row ShellGreen::read()
+template<>
+Row ShellGreen<Cuda>::read()
 {
     Row out(size_t(height)*width);
     distributed::download(out.data(),packed.data,out.size());

@@ -23,3 +23,13 @@ if(ENABLE_LCAO
             CASES_GPU.txt -r "^scf_hse_rirs$"
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/08_RI)
 endif()
+
+if(ENABLE_LCAO
+   AND ENABLE_MPI
+   AND ENABLE_LIBXC)
+  add_test(
+    NAME 08_RI_rirs_cpu
+    COMMAND ${BASH} ../integrate/Autotest.sh -a ${ABACUS_BIN_PATH} -n 1 -o 8 -f
+            CASES_CPU.txt -r "^scf_hse_rirs_cpu$"
+    WORKING_DIRECTORY ${ABACUS_TEST_DIR}/08_RI)
+endif()

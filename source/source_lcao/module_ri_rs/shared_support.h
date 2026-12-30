@@ -111,7 +111,8 @@ struct SharedSupport
     }
 
     /// Gather translated owner samples using a single column per cyclic AO.
-    Samples samples(int a, const SparseGrid& sites, const Period& bvk) const
+    template<class Device>
+    Samples samples(int a, const SparseGrid<Device>& sites, const Period& bvk) const
     {
         Samples basis;
         basis.rows = dimension(scales[a].size());
@@ -144,7 +145,8 @@ struct SharedSupport
     }
 
     /// Pull the shared sample adjoint back into the translated owner rows.
-    void unshare(int c, const SparseGrid& sites, const Period& bvk, const Samples& fit, const Row& bar,
+    template<class Device>
+    void unshare(int c, const SparseGrid<Device>& sites, const Period& bvk, const Samples& fit, const Row& bar,
                  std::vector<Row>& adjoints) const
     {
         std::unordered_map<int,int> slots;
@@ -166,18 +168,19 @@ struct SharedSupport
     }
 
     /// The forward and reverse passes use identical periodic masks and slot indices.
-    Row project(int a, const std::vector<Pair>& neighbors, const Mesh& mesh, const SparseGrid& sites,
-                AtomicGrid& grid, const Row* seed) const
+    template<class Device>
+    Row project(int a, const std::vector<Pair>& neighbors, const Mesh& mesh, const SparseGrid<Device>& sites,
+                AtomicGrid<Device>& grid, const Row* seed) const
     {
         const int n = sites.site(a).rows;
-        std::deque<Panel> left;
+        std::deque<Panel<Device>> left;
         for (const Site& src : source[a])
         {
             const int c = src.first;
             const int r = mesh.opposite(src.second);
             const Selection& subset = domain[c].at({a,r});
             left.emplace_back();
-            Panel& panel = left.back();
+            Panel<Device>& panel = left.back();
             panel.atom = c;
             panel.shift = src.second;
             panel.first = subset.begin;
@@ -198,7 +201,7 @@ struct SharedSupport
             }
         }
         grid.green.begin(n,width,seed);
-        for (Panel& panel : left) grid.green.stage(panel);
+        for (Panel<Device>& panel : left) grid.green.stage(panel);
         for (const Site& dst : targets)
         {
             const int d = dst.first;
@@ -214,7 +217,7 @@ struct SharedSupport
             for (bool far : {false,true})
             {
                 bool started = false;
-                for (const Panel& panel : left)
+                for (const Panel<Device>& panel : left)
                 {
                     const int r = mesh.difference(mesh.cells[dst.second],mesh.cells[panel.shift]);
                     const std::vector<Separation> images = grid.images(panel.atom,d,r,far);
@@ -227,7 +230,7 @@ struct SharedSupport
             }
         }
         if (!seed) return grid.green.read();
-        for (const Panel& panel : left) grid.green.deposit(panel);
+        for (const Panel<Device>& panel : left) grid.green.deposit(panel);
         return {};
     }
 };

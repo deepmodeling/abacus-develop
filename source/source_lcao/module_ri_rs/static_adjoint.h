@@ -33,41 +33,43 @@ struct Contributions
 };
 
 /// Differentiate one shared weighted least-squares fit at fixed row identities.
-inline void reverse_domain(AtomicGrid& u, const Geometry& g, const Mesh& mesh,
+template<class Device>
+inline void reverse_domain(AtomicGrid<Device>& u, const Geometry& g, const Mesh& mesh,
                     const ImageCells& bins, const Samples& s, int a, Weights& weights,
-                    const Row& dharmonics, Row& xbar, Contributions& f, GPU& gpu)
+                    const Row& dharmonics, Row& xbar, Contributions& f, typename Device::Matrices& matrices)
 {
     const int n = s.rows;
     const int k = s.columns.size();
     const int nat = g.type.size();
     const Point center = g.centers[g.origins[a]];
-    const OrbitalGrid y(u.orbitals,u.points[a],g,mesh,bins,a);
+    const OrbitalGrid<Device> y(u.orbitals,u.points[a],g,mesh,bins,a);
     const int q = dimension(u.offsets[a].size());
     const FitMetric metric = weights.metric(s,y.columns);
-    const Row xb = metric.project(s,gpu);
-    gpu.clear();
-    Buffer dw;
+    const Row xb = metric.project(s,matrices);
+    matrices.clear();
+    typename Device::Buffer dw;
     dw.zero(u.points[a].size());
     const Row bar = y.project(xb,n,u.offsets[a],u.angles[a],&dharmonics,f.quadrature,f.rotation,dw.data,nat);
     const PartitionSites sites(g,a,center,u.rule);
-    partition_forces(sites,u.points[a],dw.data,f.partition,nat);
-    const Row dxb = metric.adjoint(n, bar, gpu);
+    partition_forces<Device>(sites,u.points[a],dw.data,f.partition,nat);
+    const Row dxb = metric.adjoint(n, bar, matrices);
     accumulate(xbar, dxb);
     // H=XWX^T, G=H^2+ridge (elementwise). dH = -2 H * sym(dB Z^T).
-    const Row xw = weights.weighted(s, s.columns, gpu);
-    const Row h = gpu.multiply(n, n, k, xw, s.phi, true);
-    const Row gram = gpu.multiply(n, n, q, dharmonics, u.z[a], true);
+    const Row xw = weights.weighted(s, s.columns, matrices);
+    const Row h = matrices.multiply(n, n, k, xw, s.phi, true);
+    const Row gram = matrices.multiply(n, n, q, dharmonics, u.z[a], true);
     Row dh(h.size());
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i)
             dh[i+n*j] = -h[i+n*j]*(gram[i+n*j]+gram[j+n*i]);
-    const Row dx = gpu.multiply(n, k, n, dh, xw);
+    const Row dx = matrices.multiply(n, k, n, dh, xw);
     for (size_t i = 0; i < xbar.size(); ++i) xbar[i] += 2.*dx[i];
 }
 
 /// Stream P_AD and its pullbacks one point owner at a time.
-inline void reverse_projection(const Geometry& g, const SharedSupport& support, AtomicGrid& u,
-                               const FitParameters& params, SparseGrid& grid, Contributions& f,
+template<class Device>
+inline void reverse_projection(const Geometry& g, const SharedSupport& support, AtomicGrid<Device>& u,
+                               const FitParameters& params, SparseGrid<Device>& grid, Contributions& f,
                                std::vector<Row>& xbar, std::vector<Row>& zbar)
 {
     const int nat = g.type.size();
@@ -116,8 +118,9 @@ inline void reverse_projection(const Geometry& g, const SharedSupport& support, 
 
 /// Rotate the sampling grids and the fixed fit metric. The lab-frame
 /// density torque cancels against the other LCAO terms in the total stress.
-inline void static_adjoint(const Geometry& g, const Points& points, SparseGrid& grid,
-                    AtomicGrid& u, const FitParameters& params, Row& forces)
+template<class Device>
+inline void static_adjoint(const Geometry& g, const Points& points, SparseGrid<Device>& grid,
+                    AtomicGrid<Device>& u, const FitParameters& params, Row& forces)
 {
     const Mesh& mesh = params.mesh;
     const int alpha = params.alpha;
@@ -132,14 +135,14 @@ inline void static_adjoint(const Geometry& g, const Points& points, SparseGrid& 
     const SharedSupport& support = params.support;
     const bool strain = forces.size() > size_t(3*nat);
     Contributions f(forces.size());
-    GPU gpu;
+    typename Device::Matrices matrices;
     std::vector<Row> xbar(nat);
     std::vector<Row> zbar(nat);
     reverse_projection(g, support, u, params, grid, f, xbar, zbar);
     for (int a = rank; a < nat; a += size)
     {
         const FinePoints local = local_points(g,points,alpha,a);
-        const OrbitalGrid samples(u.orbitals,local,g,mesh,bins,a);
+        const OrbitalGrid<Device> samples(u.orbitals,local,g,mesh,bins,a);
         samples.forces(xbar[a],f.interpolation,f.rotation,nat,false);
         Row().swap(xbar[a]);
     }
@@ -154,18 +157,18 @@ inline void static_adjoint(const Geometry& g, const Points& points, SparseGrid& 
         const Samples s = support.samples(a, grid, bvk);
         Row bar(s.phi.size());
         const int q = dimension(u.offsets[a].size());
-        const Row dy = solve_reverse(u.factor[a],std::move(zbar[a]),support.scales[a],q);
+        const Row dy = solve_reverse<Device>(u.factor[a],std::move(zbar[a]),support.scales[a],q);
         support.pullback(a,u.z[a],dy,params.options.ridge,f.partition);
-        reverse_domain(u,g,mesh,bins,s,a,weights,dy,bar,f,gpu);
+        reverse_domain(u,g,mesh,bins,s,a,weights,dy,bar,f,matrices);
         Row().swap(u.z[a]);
-        gpu.clear();
+        matrices.clear();
         support.unshare(a,grid,bvk,s,bar,xbar);
     }
     for (int a = 0; a < nat; ++a)
     {
         if (xbar[a].empty()) continue;
         const FinePoints local = local_points(g,points,alpha,a);
-        const OrbitalGrid samples(u.orbitals,local,g,mesh,bins,a);
+        const OrbitalGrid<Device> samples(u.orbitals,local,g,mesh,bins,a);
         samples.forces(xbar[a],f.interpolation,f.rotation,nat,true);
     }
     Row* terms[] = {&f.interpolation,&f.quadrature,&f.partition,&f.cutoff,&f.green};
