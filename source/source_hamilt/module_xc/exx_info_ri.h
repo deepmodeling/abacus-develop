@@ -38,6 +38,9 @@ struct Exx_Info_RI
     double exx_cs_inv_thr = -1;
 
     double ewald_lambda = 1.0;
+    /// Number of periodic directions of the Ewald sums: 3 for a bulk
+    /// cell and 2 for a slab periodic in the x-y plane.
+    int ewald_dimension = 3;
     int abfs_Lmax = 0;
 };
 

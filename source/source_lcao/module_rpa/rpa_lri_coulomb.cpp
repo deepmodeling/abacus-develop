@@ -1,10 +1,12 @@
 #include "exx_lri.h"
 #include "rpa_lri.h"
 #include "rpa_lri_detail.h"
+#include "exx_abfs_ctor_orbs.h"
 #include "source_base/global_function.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_io/module_parameter/input_parameter.h"
+#include "source_lcao/module_rpa/module_librpa_io/librpa_2d_coulomb_head.h"
 #include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 
 #include <algorithm>
@@ -22,6 +24,55 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace
+{
+/// Writes the file librpa_2d_coulomb_head.txt with the normalization of the
+/// head of the Coulomb matrix of a slab. multipoles[T][L][N] holds the
+/// moments of the auxiliary functions of atom type T; only the s channel
+/// enters.
+void write_strict_2d_coulomb_head(const UnitCell& ucell,
+                                  const std::vector<std::vector<std::vector<double>>>& multipoles,
+                                  const std::string& rpa_outdir)
+{
+    std::vector<std::vector<double>> s_multipoles_by_type(static_cast<std::size_t>(ucell.ntype));
+    std::vector<int> atoms_per_type(static_cast<std::size_t>(ucell.ntype), 0);
+    for (int it = 0; it != ucell.ntype; ++it)
+    {
+        const std::size_t type = static_cast<std::size_t>(it);
+        if (type < multipoles.size() && !multipoles[type].empty())
+        {
+            s_multipoles_by_type[type] = multipoles[type][0];
+        }
+        atoms_per_type[type] = ucell.atoms[it].na;
+    }
+    const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * ucell.lat0;
+    const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * ucell.lat0;
+    const RpaLriDetail::Strict2dCoulombHeadNormalization normalization
+        = RpaLriDetail::strict_2d_coulomb_head_normalization((a1_bohr ^ a2_bohr).norm(),
+                                                             s_multipoles_by_type,
+                                                             atoms_per_type);
+
+    const std::string filename = rpa_outdir + "librpa_2d_coulomb_head.txt";
+    std::ofstream ofs(filename.c_str(), std::ios::out | std::ios::trunc);
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to open " + filename);
+    }
+    ofs << RpaLriDetail::format_strict_2d_coulomb_head_sidecar(normalization);
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to write " + filename);
+    }
+    const std::ios::fmtflags saved_flags = std::cout.flags();
+    const std::streamsize saved_precision = std::cout.precision();
+    std::cout << "Wrote strict 2D Coulomb head normalization to " << filename << ": head coefficient="
+              << std::setprecision(17) << normalization.raw_head_coefficient
+              << ", sheet_to_raw_scale=" << normalization.sheet_to_raw_scale << std::endl;
+    std::cout.flags(saved_flags);
+    std::cout.precision(saved_precision);
+}
+} // namespace
 
 template <typename T, typename Tdata>
 void RPA_LRI<T, Tdata>::output_cut_coulomb_cs(const UnitCell& ucell, Exx_LRI<double>* exx_lri_rpa)
@@ -184,6 +235,14 @@ void RPA_LRI<T, Tdata>::output_ewald_coulomb(const UnitCell& ucell, const K_Vect
         // call emits only the reduced auxiliary basis.
         this->out_librpa_basis_v1(ucell, exx_full_coulomb.get(), aux_filename, legacy_filename, !use_shrink);
         this->out_coulomb_k_v1(ucell, this->Vs_period, "V_full_", exx_full_coulomb.get());
+        if (this->info.ewald_dimension == 2 && this->runtime.rank == 0)
+        {
+            const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_used
+                = this->info.shrink_abfs_pca_thr >= 0.0 ? this->abfs_shrink : this->abfs;
+            write_strict_2d_coulomb_head(ucell,
+                                         Exx_Abfs::Construct_Orbs::get_multipole(abfs_used),
+                                         this->runtime.input.rpa_outdir);
+        }
     }
     else
     {

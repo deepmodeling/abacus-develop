@@ -381,6 +381,11 @@ void Ewald_Vq<Tdata>::apply_gamma_g0_correction(const UnitCell& ucell,
                                                  const int ik,
                                                  RI::Tensor<std::complex<double>>& data) const
 {
+    // The terms are specific to the periodic kernel 4 pi / G^2.
+    if (this->ewald_dimension != 3)
+    {
+        return;
+    }
     const double alpha = EwaldVqDetail::fock_alpha_sum(this->coulomb_param);
     if (!EwaldVqDetail::gamma_g0_correction_applies(this->kvec_c.at(static_cast<std::size_t>(ik)).norm(), alpha))
     {

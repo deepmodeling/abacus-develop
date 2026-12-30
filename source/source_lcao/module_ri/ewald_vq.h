@@ -112,6 +112,21 @@ class Ewald_Vq
         }
     }
 
+    // The Coulomb kernel of a slab has no force and stress derivatives here.
+    void require_three_dimensions(const std::string& name) const
+    {
+        if (this->ewald_dimension != 3)
+        {
+            ModuleBase::WARNING_QUIT("Ewald_Vq::" + name,
+                                     "The Ewald sums of a slab (exx_ewald_dimension=2) do not support "
+                                     "force and stress.");
+        }
+    }
+
+    /// Stops unless the cell is a slab periodic in the x-y plane with a
+    /// single k point along z.
+    void check_slab(const UnitCell& ucell) const;
+
   public:
 
     /// Real-space difference V - V_gauss of the blocks (I, J, R) of list_A0 x list_A1.
@@ -147,6 +162,9 @@ class Ewald_Vq
     ModuleBase::realArray gaunt;
     std::array<Tcell, Ndim> nmp;
     double ewald_lambda = 1.0;
+    /// 3 for the periodic Coulomb kernel of a bulk cell, 2 for the kernel of
+    /// a slab periodic in the x-y plane.
+    int ewald_dimension = 3;
     EwaldVqDetail::TailMode tail_mode_ = EwaldVqDetail::TailMode::Warn;
     double bare_multipole_scale = 0.0;   ///< sum of the Fock alpha of the Coulomb settings
     const Exx_Info_RI* p_info_ri = nullptr;

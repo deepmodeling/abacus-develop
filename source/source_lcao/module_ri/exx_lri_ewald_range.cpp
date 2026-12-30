@@ -132,7 +132,9 @@ void check_ewald_realspace_tail(const Exx_Info_RI &info,
     {
         return;
     }
-    const std::array<bool, 3> periodic{true, true, true};
+    // A slab has no images along z, so its tail is probed in the x-y plane only.
+    const std::array<bool, 3> periodic = info.ewald_dimension == 2 ? std::array<bool, 3>{true, true, false}
+                                                                   : std::array<bool, 3>{true, true, true};
     const int mpi_rank = EwaldVqDetail::comm_rank();
     const int mpi_size = EwaldVqDetail::comm_size();
 

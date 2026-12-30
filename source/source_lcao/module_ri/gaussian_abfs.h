@@ -49,6 +49,19 @@ class Gaussian_Abfs
                                             const ModuleBase::Vector3<double>& tau,
                                             const ModuleBase::realArray& gaunt);
 
+    /* The long-range part for a slab that is periodic in the x-y plane only.
+       The Coulomb kernel is
+           v(q_parallel, z) = 2 pi exp(-q_parallel |z|) / q_parallel,
+       and the sum runs over the reciprocal vectors of the plane. chi2d is the
+       correction of the singularity at q_parallel = 0. The non-periodic
+       direction must be z. */
+    RI::Tensor<std::complex<double>> get_Vq_2d(const int& lp_max,
+                                               const int& lq_max,
+                                               const size_t& ik,
+                                               const double& chi2d,
+                                               const ModuleBase::Vector3<double>& tau,
+                                               const ModuleBase::realArray& gaunt);
+
     std::array<RI::Tensor<std::complex<double>>, 3> get_dVq(
         const int& lp_max,
         const int& lq_max, // Maximum L for which to calculate interaction.
@@ -102,9 +115,12 @@ Calculate the lattice sum over a Gaussian:
     double tpiba;
     double lat0;
     double omega;
+    double lz_bohr = 0.0; ///< length of the cell along z in bohr
     std::vector<ModuleBase::Vector3<double>> kvec_c;
     std::vector<std::vector<ModuleBase::Vector3<double>>> qGvecs;
+    std::vector<ModuleBase::Vector3<double>> gvecs_direct;
     std::vector<int> n_cells;
+    std::vector<std::array<int, 2>> n_supercells_2d;
     std::vector<std::vector<bool>> check_gamma;
     std::vector<ModuleBase::matrix> ylm;
     template <typename Tresult>
@@ -126,6 +142,36 @@ Calculate the lattice sum over a Gaussian:
                       const ModuleBase::Vector3<double>& tau,
                       const ModuleBase::realArray& gaunt,
                       const T_func_DPcal_lattice_sum<Tin>& func_DPcal_lattice_sum);
+
+    /* Lattice sum of a slab over the reciprocal vectors (G1, G2) of the
+       x-y plane. power is the exponent of |q_parallel + G| in the kernel. */
+    std::vector<std::complex<double>> get_lattice_sum_2d(const double& tpiba,
+                                                         const size_t& ik,
+                                                         const double& power,
+                                                         const double& exponent,
+                                                         const bool& exclude_Gamma,
+                                                         const int& lmax,
+                                                         const ModuleBase::Vector3<double>& tau);
+
+    RI::Tensor<std::complex<double>> DPcal_Vq_2d(const int& lp_max,
+                                                 const int& lq_max,
+                                                 const size_t& ik,
+                                                 const double& chi2d,
+                                                 const ModuleBase::Vector3<double>& tau,
+                                                 const ModuleBase::realArray& gaunt);
+    /// Kernel of the term L, M: the solid harmonic Y_LM(q_parallel) times
+    /// |q_parallel|^power, integrated with the Gaussian along z.
+    std::complex<double> K_LM_2d(const int L,
+                                 const int M,
+                                 const double& power,
+                                 const ModuleBase::Vector3<double>& q_parallel_cart,
+                                 const double& tau_z,
+                                 const double& beta) const;
+    /// Integral of exp(-beta kz^2) cos(kz tau_z) / (q^2 + kz^2) over kz,
+    /// see GaussianAbfs2D::i2.
+    double I2_2d(const double& q_parallel_abs, const double& tau_z, const double& beta) const;
+    /// Value that replaces the divergent term L = 0 at the Gamma point.
+    double C_reg_2d(const double& tau_z, const double& beta) const;
 
     template <typename Tresult>
     std::vector<Tresult> DPcal_lattice_sum(const double& tpiba,

@@ -1,0 +1,13 @@
+Check the reader-v1 RPA producer output of a two-atom H slab with the
+two-dimensional Ewald Coulomb setting (`exx_ewald_dimension 2`), including
+the normalization file of the Coulomb head that LibRPA reads
+(`librpa_2d_coulomb_head.txt`).
+
+The case runs on four MPI ranks. Each `ref<file>` file of this directory is
+compared with `<file>` of the RPA output directory: text files by their
+numbers, the reader-v1 binary files value by value with an absolute tolerance
+of 1e-7. `refKPT.info` is compared with `KPT.info` of `OUT.autotest`.
+
+The KS wavefunction file and the velocity matrix are not compared with a
+stored reference: the eigenvectors of nearly degenerate bands depend on the
+eigensolver, the number of ranks and the number of threads.

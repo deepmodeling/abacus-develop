@@ -45,6 +45,10 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     this->tpiba = ucell.tpiba;
     this->lat0 = ucell.lat0;
     this->omega = ucell.omega;
+    // Length of the cell along z, used by the slab lattice sum.
+    const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * this->lat0;
+    const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * this->lat0;
+    this->lz_bohr = this->omega / (a1_bohr ^ a2_bohr).norm();
     std::vector<ModuleBase::Vector3<double>> Gvec;
     Gvec.resize(3);
     Gvec[0].x = G.e11;
@@ -58,8 +62,10 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     Gvec[2].x = G.e31;
     Gvec[2].y = G.e32;
     Gvec[2].z = G.e33;
+    this->gvecs_direct = Gvec;
 
     this->n_cells.resize(nks0);
+    this->n_supercells_2d.resize(nks0);
     this->qGvecs.resize(nks0);
     this->check_gamma.resize(nks0);
     this->ylm.resize(nks0);
@@ -100,6 +106,7 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
 #pragma omp critical(Gaussian_Abfs_init)
         {
             this->n_cells[ik] = total_cells;
+            this->n_supercells_2d[ik] = {n_supercells[0], n_supercells[1]};
             this->qGvecs[ik] = qGvec_ik;
             this->check_gamma[ik] = check_gamma_ik;
             this->ylm[ik] = ylm_ik;
