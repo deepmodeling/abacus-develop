@@ -349,7 +349,7 @@ struct Input_para
     double td_print_eij = -1.0;            ///< threshold to output Eij elements
     int td_edm = 0;                        ///< 0: new edm method   1: old edm method
     int propagator = 0;                    ///< method of propagator
-    int td_moving_gauge = 0;               ///< 0 off, 1 propagation, 2 propagation and BB/C forces
+    int td_moving_gauge = 0;               ///< 0 off, 1 propagation, 2 propagation and momentum-conserving forces
     std::string td_exp_method = "lanczos"; ///< PW ETRS exponential backend.
     int td_exp_order = 4; ///< Fixed Taylor polynomial order.
     double td_exp_thr = 0.0; ///< Zero selects the precision-dependent exponential tolerance.

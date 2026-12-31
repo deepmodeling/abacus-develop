@@ -363,7 +363,7 @@ For a nonorthogonal LCAO basis:
 With `md_nstep=1`, the ions stay fixed and these corrections are skipped even if STRU contains velocities.
 * `0`: Disable moving-basis corrections.
 * `1`: Include the connection in electronic propagation only.
-* `2`: Also include the velocity-dependent BB and C terms in the overlap force.)";
+* `2`: Also include the velocity-dependent momentum-conserving (MC) terms in the overlap force.)";
         item.default_value = "0";
         item.set_availability("esolver_type==tddft and basis_type==lcao and calculation==md");
         read_sync_int(input.td_moving_gauge);

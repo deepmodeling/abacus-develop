@@ -47,7 +47,7 @@ class TD_MovingGauge
         int hk_ld,
         const HybridPhaseMap *hybrid) const;
 
-    /// Add this rank's BB and C contributions at one k point, in Ry/bohr.
+    /// Add this rank's momentum-conserving (MC) terms, BB and C, at one k point in Ry/bohr.
     /// Use the same hybrid phase as the supplied overlap, or nullptr for ordinary folding.
     void add_force_k(
         const UnitCell &ucell,

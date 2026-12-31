@@ -13,7 +13,7 @@
 namespace module_rt
 {
 
-/// Add the moving-basis BB and C forces (Ry/bohr) to the reduced overlap force.
+/// Add the momentum-conserving (MC) terms in Ry/bohr to the reduced overlap force.
 /// Requires an active moving gauge and derivatives prepared for the current geometry.
 void cal_foverlap_moving(ModuleBase::matrix& foverlap,
                          const module_dm::DensityMatrix<std::complex<double>, double>& dm,

@@ -34,7 +34,7 @@ void cal_foverlap_moving(ModuleBase::matrix& foverlap,
     }
 
     // The ordinary and hybrid overlap forces have already been reduced.
-    // Only the BB and C contributions still need a global sum.
+    // Only the MC terms (BB and C) still need a global sum.
     Parallel_Reduce::reduce_all(dynamic.c, dynamic.nr * dynamic.nc);
     for (int i = 0; i < dynamic.nr * dynamic.nc; ++i)
     {
