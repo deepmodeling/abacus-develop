@@ -85,6 +85,26 @@ independent phases and unitary rotations inside equally occupied degenerate
 subspaces therefore cancel. Averaging individual response wavefunctions from
 different k points would require an additional band-gauge transformation.
 
+The driver checks occupations at initialization and verifies the borrowed
+basis and wavefunction dimensions before the Gamma projection. The driver
+and standalone callers use the same `compute_eps` and `compute_born` entry
+points. Each checks basis bounds and tests every band weight for finiteness
+while checking the three position responses, even at zero-weight k points.
+
+Both polar tensors require all three position responses for each occupied
+band at each k point. The dielectric tensor also needs the three electric
+field responses, and Born charges need every Cartesian displacement.
+Each contraction borrows one column per direction or displacement through
+`DFPT_PW_Data::DpsiView`. Access bands by k point and band index. A missing
+band returns a null pointer. An existing band can have zero local plane
+waves. Discard the view before changing or clearing the response. The
+existing snapshot getters still return copies.
+
+All occupied response lengths must match the local plane-wave count. An incomplete
+response or a nonfinite tensor stops the run before tensor symmetrization,
+matrix assembly and LO–TO output. Each contraction clears its previous
+tensor before retrying.
+
 After electronic and ionic matrix assembly, `reconstruct_gamma_matrix`
 completes the weighted Gamma matrix as
 

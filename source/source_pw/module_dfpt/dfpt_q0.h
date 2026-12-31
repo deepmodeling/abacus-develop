@@ -77,15 +77,12 @@ class DFPT_Q0
     /// consuming the converged E-field responses dpsi_efield and the bare
     /// position legs pos_resp stashed by DFPT_PW (solve_pos_resp /
     /// solve_efield_resp). Must run after both stashes are complete.
-    void compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &data);
+    /// A failed contraction leaves no dielectric tensor from any attempt.
+    bool compute_eps(const ModuleBase::matrix &wg, DFPT_PW_Data &response);
 
-    void compute_born(
-        const psi::Psi<std::complex<double>> &psi,
-        const ModuleBase::matrix &wg,
-        const ModuleBase::matrix &eig,
-        DFPT_PW_Data &data);
-
-    void compute_q0_response(DFPT_PW_Data &data);
+    /// Require all occupied position and screened displacement responses.
+    /// A failed contraction leaves no Born charges from this or a previous attempt.
+    bool compute_born(const psi::Psi<std::complex<double>> &psi, const ModuleBase::matrix &wg, DFPT_PW_Data &response);
 
     /// position-operator matrix elements r_mat[ik][m][n].d =
     /// <u_{m,k}|r_d|u_{n,k}> (m != n), periodic gauge (velocity form);
@@ -118,6 +115,10 @@ class DFPT_Q0
     /// chi_rot(a,b) = sum_{a'b'} R(a,a') R(b,b') chi(a',b') of a 3x3
     /// partial tensor under a cartesian rotation
     static void rotate_tensor(const ModuleBase::Matrix3 &r, const ModuleBase::matrix &chi, double (&chi_rot)[9]);
+
+    /// Check the k mesh and plane-wave bounds before projection or contraction.
+    /// The dielectric contraction needs no ground-state wavefunction coefficients.
+    bool valid_basis(const ModuleBase::matrix &wg, const psi::Psi<std::complex<double>> *states) const;
 
   private:
     UnitCell *ucell_ = nullptr;
