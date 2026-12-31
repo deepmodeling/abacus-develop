@@ -33,6 +33,25 @@ double real_vdot(const std::vector<std::complex<double>> &a, const std::vector<s
     return s;
 }
 
+// Keep the ordinary dot product on its normal scale. A zero or subnormal
+// square may have lost a significant part of the norm before the square root.
+double vector_norm(const std::vector<std::complex<double>> &field_g, double norm2)
+{
+    if (norm2 >= std::numeric_limits<double>::min())
+    {
+        return std::sqrt(norm2);
+    }
+    double norm = 0.0;
+    for (const std::complex<double> &coeff : field_g)
+    {
+        const double real_part = coeff.real();
+        const double imag_part = coeff.imag();
+        norm = std::hypot(norm, real_part);
+        norm = std::hypot(norm, imag_part);
+    }
+    return norm;
+}
+
 bool finite_vector(const std::vector<std::complex<double>> &values)
 {
     for (const std::complex<double> &value : values)
@@ -207,32 +226,21 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
     dpsi.assign(n, std::complex<double>(0.0, 0.0));
     std::vector<std::complex<double>> pb(n);
     apply_pv(occ_kq, b, pb);
-    const double bnorm = std::sqrt(real_vdot(pb, pb));
+    double rnorm2 = real_vdot(pb, pb);
+    const double bnorm = vector_norm(pb, rnorm2);
     if (!std::isfinite(bnorm))
     {
         return result;
     }
-    const double homog_bnorm_floor = 1.0e-300;
-    if (bnorm < homog_bnorm_floor)
+    if (rnorm2 == 0.0)
     {
-        double scaled_norm = 0.0;
-        for (const std::complex<double> &value : pb)
-        {
-            scaled_norm = std::hypot(scaled_norm, value.real());
-            scaled_norm = std::hypot(scaled_norm, value.imag());
-        }
-        if (scaled_norm >= homog_bnorm_floor)
-        {
-            // Squaring underflowed: a nonzero projected RHS is not a zero
-            // solution. Refuse unsupported precision instead of false success.
-            result.status = Status::Breakdown;
-            result.residual_available = true;
-            result.residual = 1.0;
-            return result;
-        }
-        result.status = Status::Converged;
+        // Preserve the homogeneous cutoff. Above it a vanishing CG numerator
+        // cannot support a step even though the projected RHS is nonzero.
+        const double rhs_floor = 1.0e-300;
+        const bool homogeneous = bnorm < rhs_floor;
+        result.status = homogeneous ? Status::Converged : Status::Breakdown;
         result.residual_available = true;
-        result.residual = 0.0;
+        result.residual = homogeneous ? 0.0 : 1.0;
         return result;
     }
     std::vector<std::complex<double>> r = pb;
@@ -240,7 +248,6 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
     std::vector<std::complex<double>> ap(n);
     std::vector<std::complex<double>> pap(n);
     std::vector<std::complex<double>> proj_dpsi(n);
-    double rnorm2 = real_vdot(r, r);
     for (int iter = 0; iter < max_iter; ++iter)
     {
         result.iterations = iter + 1;
@@ -320,7 +327,8 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
             r[i] = pb[i] - pap[i];
         }
         rnorm2 = real_vdot(r, r);
-        const double rel_true_res = std::sqrt(rnorm2) / bnorm;
+        const double true_norm = vector_norm(r, rnorm2);
+        const double rel_true_res = true_norm / bnorm;
         if (!std::isfinite(rel_true_res))
         {
             return result;
@@ -330,7 +338,11 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
             return result;
         }
         const bool converged = rel_true_res < conv_thr;
-        const bool can_restart = has_steps && !breakdown;
+        // A zero squared residual cannot seed the next CG step. Keep the
+        // certified error and respect the limit if this was the last step.
+        const bool lost_scale = has_steps && rnorm2 == 0.0;
+        const bool stalled = breakdown || lost_scale;
+        const bool can_restart = has_steps && !stalled;
         if (!converged && can_restart)
         {
             // Roundoff made the recurrence optimistic. Restart from the
@@ -340,7 +352,7 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
         }
         result.residual = rel_true_res;
         result.residual_available = true;
-        result.status = breakdown ? Status::Breakdown : Status::IterationLimit;
+        result.status = stalled ? Status::Breakdown : Status::IterationLimit;
         if (converged)
         {
             result.status = Status::Converged;
