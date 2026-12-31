@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <complex>
-#include <utility>
 #include <vector>
 
 namespace module_rt
@@ -18,8 +17,7 @@ namespace module_rt
 using Complex = std::complex<double>;
 
 template <>
-void cal_foverlap_rt(ModuleBase::matrix* force,
-                     std::vector<ModuleBase::ComplexMatrix>* edm,
+void cal_foverlap_rt(ModuleBase::matrix& force,
                      const module_dm::DensityMatrix<Complex, double>& dm,
                      hamilt::Hamilt<Complex>& hamiltonian,
                      const K_Vectors& kv,
@@ -34,14 +32,10 @@ void cal_foverlap_rt(ModuleBase::matrix* force,
     const EdmBackend backend = EdmBackend::TensorCPU;
 #endif
     const HybridPhaseMap* hybrid = td_state.hybrid_phase_ptr();
-    const std::size_t nloc = force ? layout.size() : 0;
+    const std::size_t nloc = layout.size();
     const int nrow = layout.nrloc();
     const int ncol = layout.ncloc();
     ModuleBase::ComplexMatrix x;
-    if (edm)
-    {
-        edm->resize(kv.get_nks());
-    }
     std::vector<Complex> dsxk(nloc);
     std::vector<Complex> pdsxk(hybrid ? nloc : 0);
     std::vector<std::vector<double>> diagonal(3, std::vector<double>(ncol, 0.0));
@@ -54,7 +48,7 @@ void cal_foverlap_rt(ModuleBase::matrix* force,
         Complex* dmk = dm.get_dmk_ptr(ik);
         cal_edm_k(layout, h_mat, s_mat, dmk, x, backend);
 
-        for (int dir = 0; force && dir < 3; ++dir)
+        for (int dir = 0; dir < 3; ++dir)
         {
             std::fill(dsxk.begin(), dsxk.end(), Complex{});
             const hamilt::HContainer<double>& dsxr = td_state.get_grad_overlap(dir);
@@ -87,15 +81,6 @@ void cal_foverlap_rt(ModuleBase::matrix* force,
                 diagonal[dir][col] += 2.0 * main_term - field_term;
             }
         }
-        if (edm)
-        {
-            hermitian_edm(layout, x);
-            (*edm)[ik] = std::move(x);
-        }
-    }
-    if (!force)
-    {
-        return;
     }
 #pragma omp parallel for
     for (int iat = 0; iat < ucell.nat; ++iat)
@@ -108,18 +93,17 @@ void cal_foverlap_rt(ModuleBase::matrix* force,
             {
                 for (int dir = 0; dir < 3; ++dir)
                 {
-                    (*force)(iat, dir) += diagonal[dir][col];
+                    force(iat, dir) += diagonal[dir][col];
                 }
             }
         }
     }
-    const int force_size = force->nr * force->nc;
-    Parallel_Reduce::reduce_all(force->c, force_size);
+    const int force_size = force.nr * force.nc;
+    Parallel_Reduce::reduce_all(force.c, force_size);
 }
 
 template <>
-void cal_foverlap_rt(ModuleBase::matrix* force,
-                     std::vector<ModuleBase::ComplexMatrix>* edm,
+void cal_foverlap_rt(ModuleBase::matrix& force,
                      const module_dm::DensityMatrix<double, double>& dm,
                      hamilt::Hamilt<double>& hamiltonian,
                      const K_Vectors& kv,

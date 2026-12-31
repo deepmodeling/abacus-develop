@@ -16,9 +16,6 @@ void cal_edm_k(const Parallel_Blkcyclic& layout,
                std::complex<double>* dmk,
                ModuleBase::ComplexMatrix& x,
                EdmBackend backend);
-
-// Conventional force/stress needs (X + X^H)/2 after the directed force has used X.
-void hermitian_edm(const Parallel_Blkcyclic& layout, ModuleBase::ComplexMatrix& x);
 } // namespace module_rt
 
 #endif

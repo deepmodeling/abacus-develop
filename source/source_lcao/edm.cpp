@@ -12,8 +12,7 @@ module_dm::DensityMatrix<double, double> CalEDM<double>::cal_edm(const elecstate
     const int& nspin, 
     const int& nbands,
     const UnitCell& ucell,
-    Record_adj& ra,
-    const std::vector<ModuleBase::ComplexMatrix>&) const
+    Record_adj& ra) const
 {
     ModuleBase::matrix wg_ekb;
     wg_ekb.create(nspin, nbands);
@@ -59,8 +58,7 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
     const int& nspin, 
     const int& nbands,
     const UnitCell& ucell,
-    Record_adj& ra,
-    const std::vector<ModuleBase::ComplexMatrix>& edmk) const
+    Record_adj& ra) const
 {
 
     // construct a DensityMatrix object
@@ -71,33 +69,20 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
     module_dm::DensityMatrix<std::complex<double>, double> edm(&pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm,
                                                                nspin);
 
-    if (!edmk.empty())
-    {
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-        for (int ik = 0; ik < kv.get_nks(); ++ik)
-        {
-            edm.set_dmk_ptr(ik, edmk[ik].c);
-        }
-    }
-    else
-    {
-        ModuleBase::matrix wg_ekb;
-        wg_ekb.create(kv.get_nks(), nbands);
-        ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
+    ModuleBase::matrix wg_ekb;
+    wg_ekb.create(kv.get_nks(), nbands);
+    ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) schedule(static, 1024)
 #endif
-        for (int ik = 0; ik < kv.get_nks(); ik++)
+    for (int ik = 0; ik < kv.get_nks(); ik++)
+    {
+        for (int ib = 0; ib < nbands; ib++)
         {
-            for (int ib = 0; ib < nbands; ib++)
-            {
-                wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
-            }
+            wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
         }
-        module_dm::dm_from_psi(&pv, wg_ekb, psi, edm);
     }
+    module_dm::dm_from_psi(&pv, wg_ekb, psi, edm);
 
     // cal_dm_2d
     edm.init_dmr(ra, &ucell);

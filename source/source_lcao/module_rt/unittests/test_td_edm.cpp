@@ -54,7 +54,7 @@ void check_edm(const MPI_Comm comm,
     const ModuleBase::MatrixBlock<Complex> s_mat{s.data(), rows, cols, layout.desc()};
     for (const bool tensor_lapack : {false, true})
     {
-        // The stress cases exercise the distributed inverse only.
+        // Thin and empty local blocks exercise the distributed solve.
         if (tensor_lapack && block != 1) { continue; }
         ModuleBase::ComplexMatrix edmk(ncol, nrow, true);
         const char* kernel = tensor_lapack ? "Tensor/LAPACK" : "ScaLAPACK";
@@ -62,7 +62,6 @@ void check_edm(const MPI_Comm comm,
         const module_rt::EdmBackend backend = tensor_lapack ? module_rt::EdmBackend::TensorCPU
                                                             : module_rt::EdmBackend::Distributed;
         module_rt::cal_edm_k(layout, h_mat, s_mat, dmk.data(), edmk, backend);
-        module_rt::hermitian_edm(layout, edmk);
         EXPECT_EQ(edmk.nr, ncol);
         EXPECT_EQ(edmk.nc, nrow);
         for (int col = 0; col < ncol; ++col)
@@ -96,8 +95,8 @@ void check_diagonal_overlap(const MPI_Comm comm)
             const double real = i + j + 1;
             const double imag = i - j;
             h[index] = Complex(real, imag);
-            // S = 2I, D = diag(1,2,3,4): E_ij = H_ij * (D_ii + D_jj) / 4.
-            expected[index] = h[index] * (i + j + 2.0) / 4.0;
+            // S = 2I, D = diag(1,2,3,4): X_ij = H_ij * D_jj / 2.
+            expected[index] = h[index] * (j + 1.0) / 2.0;
             if (i == j)
             {
                 s[index] = 2.0;
@@ -131,16 +130,16 @@ void check_noncommuting_overlap(const MPI_Comm comm, int block)
         {0, 0}, {1, 0}, {0, 1}, {7, 0}
     }};
     // Independently expanded with the analytic inverse above:
-    // 6E = M H P + P H M, where M = 3 S^-1.
+    // 3X = M H P, where M = 3 S^-1.
     Matrix expected = {{
-        {24, 0}, {48, 11}, {98, 0}, {146, -37},
-        {48, -11}, {62, 0}, {120, -43}, {136, -106},
-        {98, 0}, {120, 43}, {204, 0}, {258, -81},
-        {146, 37}, {136, 106}, {258, 81}, {330, 0}
+        {12, 4}, {28, 5}, {44, 12}, {74, -13},
+        {20, -6}, {31, -14}, {48, -22}, {49, -64},
+        {54, 12}, {72, 21}, {102, 24}, {138, -33},
+        {72, 24}, {87, 42}, {120, 48}, {165, -12}
     }};
     for (Complex& value : expected)
     {
-        value /= 6.0;
+        value /= 3.0;
     }
     check_edm(comm, h, s, dmk, expected, block);
 }
@@ -191,40 +190,25 @@ TEST(EdmTddft, DirectedKetForceFromPropagatedState)
     {
         EXPECT_NEAR(std::abs(x.c[i] - tensor_x.c[i]), 0., 1.e-12);
     }
-    for (const bool hermitian : {false, true})
+    // B_21 = 1+2i and B_12 = -conj(B_21) belong to different atoms.
+    double force[2] = {};
+    for (int col = 0; col < layout.ncloc(); ++col)
     {
-        if (hermitian)
+        const int j = layout.icglb(col);
+        for (int row = 0; row < layout.nrloc(); ++row)
         {
-            module_rt::hermitian_edm(layout, x);
-        }
-        // B_21 = 1+2i and B_12 = -conj(B_21) belong to different atoms.
-        double force[2] = {};
-        for (int col = 0; col < layout.ncloc(); ++col)
-        {
-            const int j = layout.icglb(col);
-            for (int row = 0; row < layout.nrloc(); ++row)
+            const int i = layout.irglb(row);
+            if (i != j)
             {
-                const int i = layout.irglb(row);
-                if (i != j)
-                {
-                    const Complex derivative(i - j, 2.);
-                    force[j] += 2. * (std::conj(x(col, row)) * derivative).real();
-                }
+                const Complex derivative(i - j, 2.);
+                force[j] += 2. * (std::conj(x(col, row)) * derivative).real();
             }
         }
-        world.sum(force, 2);
-        // Direct wave-function expression gives 2 Re[(S^-1 H c)^H B_I c] = (8,0).
-        if (!hermitian)
-        {
-            EXPECT_NEAR(force[0], 8., 1.e-12);
-            EXPECT_NEAR(force[1], 0., 1.e-12);
-        }
-        else
-        {
-            EXPECT_NEAR(force[0], 4., 1.e-12);
-            EXPECT_NEAR(force[1], -4., 1.e-12);
-        }
     }
+    world.sum(force, 2);
+    // Direct wave-function expression gives 2 Re[(S^-1 H c)^H B_I c] = (8,0).
+    EXPECT_NEAR(force[0], 8., 1.e-12);
+    EXPECT_NEAR(force[1], 0., 1.e-12);
 }
 
 namespace
@@ -255,35 +239,28 @@ void check_hybrid_product(module_rt::EdmBackend backend)
     const ModuleBase::MatrixBlock<Complex> sk{s.data(), rows, cols, layout.desc()};
     ModuleBase::ComplexMatrix x;
     module_rt::cal_edm_k(layout, hk, sk, dmk.data(), x, backend);
-    for (const bool hermitian : {false, true})
+    for (int col = 0; col < layout.ncloc(); ++col)
     {
-        if (hermitian)
+        for (int row = 0; row < layout.nrloc(); ++row)
         {
-            module_rt::hermitian_edm(layout, x);
-        }
-        for (int col = 0; col < layout.ncloc(); ++col)
-        {
-            for (int row = 0; row < layout.nrloc(); ++row)
-            {
-                const int i = layout.irglb(row);
-                const int j = layout.icglb(col);
-                const double factor = hermitian ? 5. / 12. : 1. / (2 + i);
-                const Complex expected(1., (j - i) * factor);
-                EXPECT_NEAR(std::abs(x(col, row) - expected), 0., 1.e-12);
-            }
+            const int i = layout.irglb(row);
+            const int j = layout.icglb(col);
+            const double factor = 1. / (2 + i);
+            const Complex expected(1., (j - i) * factor);
+            EXPECT_NEAR(std::abs(x(col, row) - expected), 0., 1.e-12);
         }
     }
 }
 } // namespace
 
-TEST(EdmTddft, HybridFullAndHermitianProducts)
+TEST(EdmTddft, HybridFullProduct)
 {
     check_hybrid_product(module_rt::EdmBackend::Distributed);
     check_hybrid_product(module_rt::EdmBackend::TensorCPU);
 }
 
 #ifdef __CUDA
-TEST(EdmTddft, CudaFullAndHermitianProducts)
+TEST(EdmTddft, CudaFullProduct)
 {
     const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
     int count = 0;

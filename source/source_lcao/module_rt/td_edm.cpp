@@ -212,24 +212,4 @@ void cal_edm_k(const Parallel_Blkcyclic& layout,
     }
     ModuleBase::timer::end("TD_Efficiency", "cal_edm_k");
 }
-
-void hermitian_edm(const Parallel_Blkcyclic& layout, ModuleBase::ComplexMatrix& x)
-{
-#ifdef __MPI
-    const int n = layout.nrglb();
-    const int* desc = layout.desc();
-    const std::size_t size = layout.size();
-    const std::size_t length = size ? size : std::max({1, layout.nrloc(), layout.ncloc()});
-    std::vector<Complex> source(length);
-    std::vector<Complex> padding(size ? 0 : length);
-    Complex* output = size ? x.c : padding.data();
-    if (size)
-    {
-        std::copy_n(x.c, size, source.data());
-    }
-    ScalapackConnector::tranc(n, n, 0.5, source.data(), 1, 1, desc, 0.5, output, 1, 1, desc);
-#else
-    x = 0.5 * (x + ModuleBase::transpose(x, true));
-#endif
-}
 } // namespace module_rt
