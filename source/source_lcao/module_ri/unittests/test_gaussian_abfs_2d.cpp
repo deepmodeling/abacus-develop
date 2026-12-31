@@ -158,4 +158,32 @@ TEST(GaussianAbfs2d, SlabMassiddaSumOverTheMesh)
     }
     EXPECT_NEAR(Singular_Value::fq_massidda_2d(cell, {2, 2, 1}, eta), expected, 1e-13 * expected);
 }
+
+// Oblique cell with a1 = (3, 0), a2 = (x2, 3) bohr and its dual lattice.
+void set_oblique_cell(UnitCell& cell, const double x2)
+{
+    set_cell(cell, 1.0, 10.0);
+    cell.a1 = ModuleBase::Vector3<double>(3.0, 0.0, 0.0);
+    cell.a2 = ModuleBase::Vector3<double>(x2, 3.0, 0.0);
+    cell.a3 = ModuleBase::Vector3<double>(0.0, 0.0, 10.0);
+    cell.omega = 90.0;
+    cell.G = ModuleBase::Matrix3(1.0 / 3.0, -x2 / 9.0, 0.0, 0.0, 1.0 / 3.0, 0.0, 0.0, 0.0, 0.1);
+}
+
+// Two bases of the same lattice must give the same sum. In an oblique cell
+// the bound on each integer coefficient follows from the dual lattice, not
+// from the length of one reciprocal vector.
+TEST(GaussianAbfs2d, SlabMassiddaSumIsInvariantUnderABasisChange)
+{
+    UnitCell wide;
+    set_oblique_cell(wide, 12.0);
+    UnitCell reduced;
+    set_oblique_cell(reduced, -9.0);
+    const double sum_wide = Singular_Value::fq_massidda_2d(wide, {1, 1, 1}, 1.0);
+    const double sum_reduced = Singular_Value::fq_massidda_2d(reduced, {1, 1, 1}, 1.0);
+    EXPECT_NEAR(sum_wide, sum_reduced, 1e-11 * sum_wide);
+    // The short vector b1 + 4 b2 = 2 pi / 3 lies inside the cutoff.
+    EXPECT_GT(sum_wide, std::exp(-(2.0 * ModuleBase::PI / 3.0) * (2.0 * ModuleBase::PI / 3.0))
+                            / (2.0 * ModuleBase::PI / 3.0));
+}
 } // namespace

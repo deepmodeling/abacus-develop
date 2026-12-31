@@ -273,10 +273,16 @@ double fq_massidda_2d(const UnitCell& ucell, const std::array<int, 3>& nmp, cons
     b1 = b1 * ucell.tpiba;
     b2 = b2 * ucell.tpiba;
 
-    // The Gaussian has decayed where eta q^2 reaches 35.
+    // The Gaussian has decayed where eta q^2 reaches 35. Bound the integer
+    // coefficients with the dual lattice: for q = i0 b1 + i1 b2,
+    // i0 = q . a1 * nmp[0] / 2 pi, hence |i0| <= cutoff |a1| nmp[0] / 2 pi.
+    // Dividing the cutoff by |b1| instead misses short vectors of oblique
+    // cells, where b1 and b2 are not orthogonal.
+    const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * ucell.lat0;
+    const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * ucell.lat0;
     const double cutoff = std::sqrt(35.0 / eta);
-    const int n0 = static_cast<int>(std::ceil(cutoff / b1.norm()));
-    const int n1 = static_cast<int>(std::ceil(cutoff / b2.norm()));
+    const int n0 = static_cast<int>(std::ceil(cutoff * a1_bohr.norm() * nmp[0] / ModuleBase::TWO_PI));
+    const int n1 = static_cast<int>(std::ceil(cutoff * a2_bohr.norm() * nmp[1] / ModuleBase::TWO_PI));
 
     double fq = 0.0;
     for (int i0 = -n0; i0 <= n0; ++i0)

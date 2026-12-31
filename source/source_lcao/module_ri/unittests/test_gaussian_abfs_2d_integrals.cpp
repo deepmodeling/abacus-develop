@@ -164,5 +164,30 @@ TEST(GaussianAbfs2dIntegrals, InvalidInputsAreRejected)
     EXPECT_THROW(GaussianAbfs2D::integral_lm(0, 0, -1.0, 0.0, 0.0, 0.0, 1.0), std::invalid_argument);
     EXPECT_THROW(GaussianAbfs2D::integral_lm(0, 0, -2.0, 0.0, 0.0, 0.0, 0.0), std::invalid_argument);
     EXPECT_THROW(GaussianAbfs2D::integral_lm(0, 1, -2.0, 0.0, 0.0, 0.0, 1.0), std::invalid_argument);
+    EXPECT_THROW(GaussianAbfs2D::i2(0.3, 0.0, 0.0), std::invalid_argument);
+}
+
+// A small exx_ewald_lambda makes beta = 1 / lambda large. The separate
+// factors exp(x^2) and erfc(x) then overflow / underflow while their product
+// stays of order 1 / x.
+TEST(GaussianAbfs2dIntegrals, ScaledExpressionsStayFiniteForLargeGaussianExponents)
+{
+    const double q = std::sqrt(2.0) * ModuleBase::PI / 4.0;
+    const double beta = 1000.0;
+    const double x = std::sqrt(beta) * q;
+    ASSERT_GT(x, 26.0);
+    const double expected = ModuleBase::PI / (q * std::sqrt(ModuleBase::PI) * x);
+    EXPECT_TRUE(std::isfinite(GaussianAbfs2D::i2(q, 0.0, beta)));
+    EXPECT_NEAR(GaussianAbfs2D::i2(q, 0.0, beta), expected, 1e-8 * expected);
+    EXPECT_TRUE(std::isfinite(GaussianAbfs2D::i2(q, 0.3, beta)));
+    EXPECT_TRUE(std::isfinite(GaussianAbfs2D::di2_dtau(q, 0.3, beta)));
+    EXPECT_TRUE(std::isfinite(GaussianAbfs2D::coulomb_l1(0, q, 0.0, 0.3, beta)));
+
+    // The other extreme: a wide Gaussian and two well separated planes.
+    const double wide_beta = 0.001;
+    const double value = GaussianAbfs2D::i2(1.11, 10.0, wide_beta);
+    EXPECT_TRUE(std::isfinite(value));
+    EXPECT_GT(value, 0.0);
+    EXPECT_NEAR(value, ModuleBase::PI / 1.11 * std::exp(-1.11 * 10.0), 0.1 * value);
 }
 } // namespace

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -27,13 +28,41 @@
 
 namespace
 {
+/// True when the RPA Coulomb matrix is built with the Ewald kernel of a slab.
+/// Only the massidda singularity correction uses the Ewald method; spencer-like
+/// corrections select the truncated Center2 kernel, which has no 1/q head.
+bool uses_2d_ewald_kernel(const Exx_Info_RI& info)
+{
+    if (info.ewald_dimension != 2)
+    {
+        return false;
+    }
+    const std::map<Conv_Coulomb_Pot_K::Coulomb_Type,
+                   std::vector<std::map<std::string, std::string>>>::const_iterator fock
+        = info.coulomb_param.find(Conv_Coulomb_Pot_K::Coulomb_Type::Fock);
+    if (fock == info.coulomb_param.end() || fock->second.empty())
+    {
+        return false;
+    }
+    for (const std::map<std::string, std::string>& param : fock->second)
+    {
+        const std::map<std::string, std::string>::const_iterator correction
+            = param.find("singularity_correction");
+        if (correction == param.end() || correction->second != "massidda")
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Writes the file librpa_2d_coulomb_head.txt with the normalization of the
 /// head of the Coulomb matrix of a slab. multipoles[T][L][N] holds the
 /// moments of the auxiliary functions of atom type T; only the s channel
 /// enters.
 void write_head_2d(const UnitCell& ucell,
-                                  const std::vector<std::vector<std::vector<double>>>& multipoles,
-                                  const std::string& rpa_outdir)
+                   const std::vector<std::vector<std::vector<double>>>& multipoles,
+                   const std::string& rpa_outdir)
 {
     std::vector<std::vector<double>> s_multipoles_by_type(static_cast<std::size_t>(ucell.ntype));
     std::vector<int> atoms_per_type(static_cast<std::size_t>(ucell.ntype), 0);
@@ -58,6 +87,7 @@ void write_head_2d(const UnitCell& ucell,
         throw std::runtime_error("Failed to open " + filename);
     }
     ofs << RpaLriDetail::format_head_2d(normalization);
+    ofs.close();
     if (!ofs.good())
     {
         throw std::runtime_error("Failed to write " + filename);
@@ -69,6 +99,17 @@ void write_head_2d(const UnitCell& ucell,
               << ", sheet_to_raw_scale=" << normalization.sheet_to_raw_scale << std::endl;
     std::cout.flags(saved_flags);
     std::cout.precision(saved_precision);
+}
+
+/// A reused output directory may hold the head of a previous slab export.
+/// It must not describe the matrices of a three-dimensional calculation.
+void remove_stale_head_2d(const std::string& rpa_outdir)
+{
+    const std::string filename = rpa_outdir + "librpa_2d_coulomb_head.txt";
+    if (std::remove(filename.c_str()) != 0 && errno != ENOENT)
+    {
+        throw std::runtime_error("Failed to remove stale " + filename);
+    }
 }
 } // namespace
 
@@ -182,6 +223,13 @@ void RPA_LRI<T, Tdata>::output_ewald_coulomb(const UnitCell& ucell, const K_Vect
     ModuleBase::TITLE("RPA_LRI", "output_ewald_coulomb");
     ModuleBase::timer::start("RPA_LRI", "output_ewald_coulomb");
 
+    if (this->info.ewald_dimension == 2 && !uses_2d_ewald_kernel(this->info))
+    {
+        ModuleBase::WARNING_QUIT("RPA_LRI::output_ewald_coulomb",
+                                 "exx_ewald_dim=2 needs exx_singularity_correction massidda");
+    }
+    const bool slab_kernel = uses_2d_ewald_kernel(this->info);
+
     Exx_Info_RI local_info = this->info;
     local_info.ccp_rmesh_times = this->ccp_rmesh_times_ewald;
     if (!exx_full_coulomb)
@@ -233,18 +281,29 @@ void RPA_LRI<T, Tdata>::output_ewald_coulomb(const UnitCell& ucell, const K_Vect
         // call emits only the reduced auxiliary basis.
         this->out_librpa_basis_v1(ucell, exx_full_coulomb.get(), aux_filename, legacy_filename, !use_shrink);
         this->out_coulomb_k_v1(ucell, this->Vs_period, "V_full_", exx_full_coulomb.get());
-        if (this->info.ewald_dimension == 2 && this->runtime.rank == 0)
+        if (this->runtime.rank == 0)
         {
-            const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_used
-                = this->info.shrink_abfs_pca_thr >= 0.0 ? this->abfs_shrink : this->abfs;
-            write_head_2d(ucell,
-                          Exx_Abfs::Construct_Orbs::get_multipole(abfs_used),
-                          this->runtime.input.rpa_outdir);
+            if (slab_kernel)
+            {
+                const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_used
+                    = this->info.shrink_abfs_pca_thr >= 0.0 ? this->abfs_shrink : this->abfs;
+                write_head_2d(ucell,
+                              Exx_Abfs::Construct_Orbs::get_multipole(abfs_used),
+                              this->runtime.input.rpa_outdir);
+            }
+            else
+            {
+                remove_stale_head_2d(this->runtime.input.rpa_outdir);
+            }
         }
     }
     else
     {
         this->out_coulomb_k(ucell, this->Vs_period, "coulomb_mat_", exx_full_coulomb.get());
+        if (this->runtime.rank == 0)
+        {
+            remove_stale_head_2d(this->runtime.input.rpa_outdir);
+        }
     }
     Vs_period.clear();
     Vs_period.swap(tmp);

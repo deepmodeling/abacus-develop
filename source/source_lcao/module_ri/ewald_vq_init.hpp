@@ -171,6 +171,17 @@ void Ewald_Vq<Tdata>::check_slab(const UnitCell& ucell) const
         {
             ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim=2 needs k points without an offset along z");
         }
+        // The two-dimensional Massidda correction assumes the Gamma-centered
+        // Monkhorst-Pack mesh, whose k points are integer multiples of the
+        // reciprocal vectors divided by the mesh. A shifted mesh has no
+        // Gamma point, so its transfer grid needs a different treatment.
+        const double kx = kvec.x * this->nmp[0];
+        const double ky = kvec.y * this->nmp[1];
+        if (std::abs(kx - std::round(kx)) > eps || std::abs(ky - std::round(ky)) > eps)
+        {
+            ModuleBase::WARNING_QUIT("Ewald_Vq::init",
+                                     "exx_ewald_dim=2 needs a Gamma-centered Monkhorst-Pack mesh");
+        }
     }
     if (std::abs(a1.z) > eps || std::abs(a2.z) > eps || std::abs(a3.x) > eps || std::abs(a3.y) > eps
         || std::abs(a1 * a3) > eps * a1.norm() * a3_norm || std::abs(a2 * a3) > eps * a2.norm() * a3_norm)
@@ -242,6 +253,7 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
                    this->kvec_c.end(),
                    neg_kvec.begin(),
                    [](ModuleBase::Vector3<double>& vec) -> ModuleBase::Vector3<double> { return -vec; });
+    this->gaussian_abfs.set_slab_only(this->ewald_dimension == 2);
     this->gaussian_abfs.init(ucell, 2 * this->abfs_Lmax + 1, neg_kvec, ucell.G, this->ewald_lambda);
 
     ModuleBase::timer::end("Ewald_Vq", "init_ions");

@@ -29,6 +29,8 @@ namespace
 constexpr double gamma_q_norm_tolerance = 1e-10;
 }
 
+void Gaussian_Abfs::set_slab_only(const bool value) { this->slab_only = value; }
+
 void Gaussian_Abfs::init(const UnitCell& ucell,
                          const int& Lmax,
                          const std::vector<ModuleBase::Vector3<double>>& kvec_c,
@@ -83,6 +85,14 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
         int total_cells = std::accumulate(n_supercells.begin(), n_supercells.end(), 1, [](int a, int b) {
             return a * (2 * b + 1);
         });
+
+        if (this->slab_only)
+        {
+            // Only the in-plane bounds are needed; the 3D tables grow with the vacuum height.
+#pragma omp critical(Gaussian_Abfs_init)
+            this->n_supercells_2d[ik] = {n_supercells[0], n_supercells[1]};
+            continue;
+        }
 
         std::vector<ModuleBase::Vector3<double>> qGvec_ik(total_cells);
         std::vector<bool> check_gamma_ik(total_cells);

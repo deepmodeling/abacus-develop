@@ -41,6 +41,9 @@ class Gaussian_Abfs
               const std::vector<ModuleBase::Vector3<double>>& kvec_c,
               const ModuleBase::Matrix3& G,
               const double& lambda);
+    /// Only the in-plane reciprocal bounds are needed for a slab. Setting
+    /// this avoids the three-dimensional qG, check_gamma and ylm tables.
+    void set_slab_only(const bool value);
 
     RI::Tensor<std::complex<double>> get_Vq(const int& lp_max,
                                             const int& lq_max, // Maximum L for which to calculate interaction.
@@ -116,6 +119,7 @@ Calculate the lattice sum over a Gaussian:
     double lat0;
     double omega;
     double lz_bohr = 0.0; ///< length of the cell along z in bohr
+    bool slab_only = false;
     std::vector<ModuleBase::Vector3<double>> kvec_c;
     std::vector<std::vector<ModuleBase::Vector3<double>>> qGvecs;
     std::vector<ModuleBase::Vector3<double>> gvecs_direct;

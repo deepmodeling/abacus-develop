@@ -13,6 +13,7 @@
 
 #include "source_base/constants.h"
 
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -21,6 +22,42 @@
 
 namespace GaussianAbfs2D
 {
+namespace detail
+{
+/// exp(-t^2) exp(z^2) erfc(z), evaluated without overflow. The factors
+/// exp(z^2) and erfc(z) separately overflow / underflow for large z, where
+/// their product is of order 1 / z. For z < -26, erfc(z) is 2 and the
+/// exponent z^2 - t^2 stays finite for the arguments used by i2.
+inline double gaussian_scaled_erfc(const double z, const double t)
+{
+    const double prefactor = std::exp(-t * t);
+    if (z > 26.0)
+    {
+        const double z_sq = z * z;
+        const double asymptotic = (1.0 - 0.5 / z_sq + 0.75 / (z_sq * z_sq))
+                                  / (std::sqrt(ModuleBase::PI) * z);
+        return prefactor * asymptotic;
+    }
+    if (z < -26.0)
+    {
+        return 2.0 * std::exp(z * z - t * t);
+    }
+    return prefactor * std::exp(z * z) * std::erfc(z);
+}
+
+/// Terms of exp(x^2) [exp(q a) erfc(x + t) +/- exp(-q a) erfc(x - t)]
+/// with x = sqrt(beta) q and t = a / (2 sqrt(beta)). Since
+/// (x +/- t)^2 - t^2 = x^2 +/- q a, each term equals
+/// gaussian_scaled_erfc(x +/- t, t).
+inline std::array<double, 2> i2_terms(const double q, const double tau_z, const double beta)
+{
+    const double sqrt_beta = std::sqrt(beta);
+    const double x = sqrt_beta * q;
+    const double t = std::abs(tau_z) / (2.0 * sqrt_beta);
+    return {gaussian_scaled_erfc(x + t, t), gaussian_scaled_erfc(x - t, t)};
+}
+} // namespace detail
+
 /// Integral over k of exp(-beta k^2) cos(k tau_z) / (q^2 + k^2). At q = 0
 /// the limit is used.
 inline double i2(const double q, const double tau_z, const double beta)
@@ -29,18 +66,12 @@ inline double i2(const double q, const double tau_z, const double beta)
     {
         return 0.0;
     }
-
-    const double sqrt_beta = std::sqrt(beta);
-    const double x = sqrt_beta * q;
-    if (std::abs(tau_z) < 1.0e-14)
+    if (beta <= 0.0)
     {
-        return ModuleBase::PI / q * std::exp(x * x) * std::erfc(x);
+        throw std::invalid_argument("Gaussian exponent must be positive");
     }
-
-    const double a = std::abs(tau_z);
-    const double term_plus = std::exp(q * a) * std::erfc(x + a / (2.0 * sqrt_beta));
-    const double term_minus = std::exp(-q * a) * std::erfc(x - a / (2.0 * sqrt_beta));
-    return ModuleBase::PI / (2.0 * q) * std::exp(x * x) * (term_plus + term_minus);
+    const std::array<double, 2> terms = detail::i2_terms(q, tau_z, beta);
+    return ModuleBase::PI / (2.0 * q) * (terms[0] + terms[1]);
 }
 
 /// Derivative of i2 with respect to tau_z.
@@ -56,13 +87,13 @@ inline double di2_dtau(const double q, const double tau_z, const double beta)
     {
         return 0.0;
     }
+    if (beta <= 0.0)
+    {
+        throw std::invalid_argument("Gaussian exponent must be positive");
+    }
 
-    const double a = std::abs(tau_z);
-    const double sqrt_beta = std::sqrt(beta);
-    const double x = sqrt_beta * q;
-    const double term_plus = std::exp(q * a) * std::erfc(x + a / (2.0 * sqrt_beta));
-    const double term_minus = std::exp(-q * a) * std::erfc(x - a / (2.0 * sqrt_beta));
-    const double derivative_a = 0.5 * ModuleBase::PI * std::exp(x * x) * (term_plus - term_minus);
+    const std::array<double, 2> terms = detail::i2_terms(q, tau_z, beta);
+    const double derivative_a = 0.5 * ModuleBase::PI * (terms[0] - terms[1]);
     return tau_z < 0.0 ? -derivative_a : derivative_a;
 }
 
