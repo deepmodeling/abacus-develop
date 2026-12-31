@@ -86,14 +86,14 @@ std::string solve_modes(ModuleBase::ComplexMatrix &dyn, int nat, std::vector<dou
     // sqrt(Ry/(bohr^2 amu)) in cm^-1, negative for imaginary modes.
     const double amu_kg = 1.0e-3 / ModuleBase::NA;
     const double cm_per_m = 100.0;
-    const double light_cm_s = ModuleBase::LIGHT_SPEED_SI * cm_per_m;
-    const double ry_per_kg = ModuleBase::RYDBERG_SI / amu_kg;
-    const double to_cm1 = std::sqrt(ry_per_kg) / (ModuleBase::BOHR_RADIUS_SI * ModuleBase::TWO_PI * light_cm_s);
+    const double light_speed_cgs = ModuleBase::LIGHT_SPEED_SI * cm_per_m;
+    const double ry_bohr2_amu_to_cm1 = std::sqrt(ModuleBase::RYDBERG_SI / amu_kg) /
+                                       (ModuleBase::BOHR_RADIUS_SI * ModuleBase::TWO_PI * light_speed_cgs);
     for (double &eigval : eigvals)
     {
         const double sign = eigval >= 0.0 ? 1.0 : -1.0;
         const double abs_eig = std::abs(eigval);
-        const double freq = sign * std::sqrt(abs_eig) * to_cm1;
+        const double freq = sign * std::sqrt(abs_eig) * ry_bohr2_amu_to_cm1;
         if (!std::isfinite(freq))
         {
             return "Non-finite phonon frequency";
