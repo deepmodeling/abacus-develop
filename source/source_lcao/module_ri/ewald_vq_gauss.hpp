@@ -122,7 +122,7 @@ auto Ewald_Vq<Tdata>::cal_Vq_gauss(const UnitCell& ucell,
     using VqKernel = T_func_DPget_Vq_dVq<RI::Tensor<std::complex<double>>>;
     const VqKernel func_DPget_Vq
         = this->ewald_dimension == 2
-              ? VqKernel(std::bind(&Gaussian_Abfs::get_Vq_2d,
+              ? VqKernel(std::bind(&Gaussian_Abfs::get_vq_2d,
                                    &this->gaussian_abfs,
                                    std::placeholders::_1,
                                    std::placeholders::_2,

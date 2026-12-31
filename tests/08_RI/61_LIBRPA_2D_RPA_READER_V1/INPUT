@@ -14,7 +14,7 @@ rpa               1
 rpa_out_vel       1
 out_mat_xc        1
 out_librpa_ver    1
-exx_ewald_dimension 2
+exx_ewald_dim 2
 symmetry          -1
 exx_separate_loop 1
 exx_pca_threshold 1e-3

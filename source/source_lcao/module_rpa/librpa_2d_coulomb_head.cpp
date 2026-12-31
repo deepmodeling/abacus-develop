@@ -9,10 +9,9 @@
 
 namespace RpaLriDetail
 {
-Strict2dCoulombHeadNormalization strict_2d_coulomb_head_normalization(
-    const double area_parallel_bohr2,
-    const std::vector<std::vector<double>>& s_multipoles_by_type,
-    const std::vector<int>& atoms_per_type)
+Head2dNorm head_2d_norm(const double area_parallel_bohr2,
+                        const std::vector<std::vector<double>>& s_multipoles_by_type,
+                        const std::vector<int>& atoms_per_type)
 {
     if (!(area_parallel_bohr2 > 0.0) || !std::isfinite(area_parallel_bohr2)
         || s_multipoles_by_type.size() != atoms_per_type.size() || s_multipoles_by_type.empty())
@@ -45,13 +44,13 @@ Strict2dCoulombHeadNormalization strict_2d_coulomb_head_normalization(
 
     const double raw_head_coefficient
         = 8.0 * ModuleBase::PI * ModuleBase::PI * multipole_norm_squared / area_parallel_bohr2;
-    return Strict2dCoulombHeadNormalization{area_parallel_bohr2,
-                                            multipole_norm_squared,
-                                            raw_head_coefficient,
-                                            std::sqrt(raw_head_coefficient / (2.0 * ModuleBase::PI))};
+    return Head2dNorm{area_parallel_bohr2,
+                      multipole_norm_squared,
+                      raw_head_coefficient,
+                      std::sqrt(raw_head_coefficient / (2.0 * ModuleBase::PI))};
 }
 
-std::string format_strict_2d_coulomb_head_sidecar(const Strict2dCoulombHeadNormalization& normalization)
+std::string format_head_2d(const Head2dNorm& normalization)
 {
     std::ostringstream output;
     output << "# ABACUS reader-v1 strict 2D Coulomb head normalization\n"

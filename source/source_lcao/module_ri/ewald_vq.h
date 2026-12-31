@@ -118,7 +118,7 @@ class Ewald_Vq
         if (this->ewald_dimension != 3)
         {
             ModuleBase::WARNING_QUIT("Ewald_Vq::" + name,
-                                     "The Ewald sums of a slab (exx_ewald_dimension=2) do not support "
+                                     "The Ewald sums of a slab (exx_ewald_dim=2) do not support "
                                      "force and stress.");
         }
     }

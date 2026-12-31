@@ -55,7 +55,7 @@ class Gaussian_Abfs
        and the sum runs over the reciprocal vectors of the plane. chi2d is the
        correction of the singularity at q_parallel = 0. The non-periodic
        direction must be z. */
-    RI::Tensor<std::complex<double>> get_Vq_2d(const int& lp_max,
+    RI::Tensor<std::complex<double>> get_vq_2d(const int& lp_max,
                                                const int& lq_max,
                                                const size_t& ik,
                                                const double& chi2d,
@@ -145,33 +145,33 @@ Calculate the lattice sum over a Gaussian:
 
     /* Lattice sum of a slab over the reciprocal vectors (G1, G2) of the
        x-y plane. power is the exponent of |q_parallel + G| in the kernel. */
-    std::vector<std::complex<double>> get_lattice_sum_2d(const double& tpiba,
-                                                         const size_t& ik,
-                                                         const double& power,
-                                                         const double& exponent,
-                                                         const bool& exclude_Gamma,
-                                                         const int& lmax,
-                                                         const ModuleBase::Vector3<double>& tau);
+    std::vector<std::complex<double>> lattice_sum_2d(const double& tpiba,
+                                                     const size_t& ik,
+                                                     const double& power,
+                                                     const double& exponent,
+                                                     const bool& exclude_Gamma,
+                                                     const int& lmax,
+                                                     const ModuleBase::Vector3<double>& tau);
 
-    RI::Tensor<std::complex<double>> DPcal_Vq_2d(const int& lp_max,
-                                                 const int& lq_max,
-                                                 const size_t& ik,
-                                                 const double& chi2d,
-                                                 const ModuleBase::Vector3<double>& tau,
-                                                 const ModuleBase::realArray& gaunt);
-    /// Kernel of the term L, M: the solid harmonic Y_LM(q_parallel) times
-    /// |q_parallel|^power, integrated with the Gaussian along z.
-    std::complex<double> K_LM_2d(const int L,
-                                 const int M,
-                                 const double& power,
-                                 const ModuleBase::Vector3<double>& q_parallel_cart,
-                                 const double& tau_z,
-                                 const double& beta) const;
+    RI::Tensor<std::complex<double>> cal_vq_2d(const int& lp_max,
+                                               const int& lq_max,
+                                               const size_t& ik,
+                                               const double& chi2d,
+                                               const ModuleBase::Vector3<double>& tau,
+                                               const ModuleBase::realArray& gaunt);
+    /// Kernel of the term l, m: the solid harmonic of the in-plane wave
+    /// vector times |q_parallel|^power, integrated with the Gaussian along z.
+    std::complex<double> kernel_lm_2d(const int l,
+                                      const int m,
+                                      const double& power,
+                                      const ModuleBase::Vector3<double>& q_parallel_cart,
+                                      const double& tau_z,
+                                      const double& beta) const;
     /// Integral of exp(-beta kz^2) cos(kz tau_z) / (q^2 + kz^2) over kz,
     /// see GaussianAbfs2D::i2.
-    double I2_2d(const double& q_parallel_abs, const double& tau_z, const double& beta) const;
+    double i2_2d(const double& q_parallel_abs, const double& tau_z, const double& beta) const;
     /// Value that replaces the divergent term L = 0 at the Gamma point.
-    double C_reg_2d(const double& tau_z, const double& beta) const;
+    double c_reg_2d(const double& tau_z, const double& beta) const;
 
     template <typename Tresult>
     std::vector<Tresult> DPcal_lattice_sum(const double& tpiba,

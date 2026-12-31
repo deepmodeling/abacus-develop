@@ -25,28 +25,28 @@ namespace
 constexpr double gamma_q_norm_tolerance_2d = 1e-10;
 }
 
-RI::Tensor<std::complex<double>> Gaussian_Abfs::get_Vq_2d(const int& lp_max,
+RI::Tensor<std::complex<double>> Gaussian_Abfs::get_vq_2d(const int& lp_max,
                                                           const int& lq_max,
                                                           const size_t& ik,
                                                           const double& chi2d,
                                                           const ModuleBase::Vector3<double>& tau,
                                                           const ModuleBase::realArray& gaunt)
 {
-    ModuleBase::TITLE("Gaussian_Abfs", "get_Vq_2d");
-    ModuleBase::timer::start("Gaussian_Abfs", "get_Vq_2d");
+    ModuleBase::TITLE("Gaussian_Abfs", "get_vq_2d");
+    ModuleBase::timer::start("Gaussian_Abfs", "get_vq_2d");
 
-    RI::Tensor<std::complex<double>> res = this->DPcal_Vq_2d(lp_max, lq_max, ik, chi2d, tau, gaunt);
+    RI::Tensor<std::complex<double>> res = this->cal_vq_2d(lp_max, lq_max, ik, chi2d, tau, gaunt);
 
-    ModuleBase::timer::end("Gaussian_Abfs", "get_Vq_2d");
+    ModuleBase::timer::end("Gaussian_Abfs", "get_vq_2d");
     return res;
 }
 
-RI::Tensor<std::complex<double>> Gaussian_Abfs::DPcal_Vq_2d(const int& lp_max,
-                                                            const int& lq_max,
-                                                            const size_t& ik,
-                                                            const double& chi2d,
-                                                            const ModuleBase::Vector3<double>& tau,
-                                                            const ModuleBase::realArray& gaunt)
+RI::Tensor<std::complex<double>> Gaussian_Abfs::cal_vq_2d(const int& lp_max,
+                                                          const int& lq_max,
+                                                          const size_t& ik,
+                                                          const double& chi2d,
+                                                          const ModuleBase::Vector3<double>& tau,
+                                                          const ModuleBase::realArray& gaunt)
 {
     const int Lmax = lp_max + lq_max;
     const size_t vq_ndim0 = (lp_max + 1) * (lp_max + 1);
@@ -65,7 +65,7 @@ RI::Tensor<std::complex<double>> Gaussian_Abfs::DPcal_Vq_2d(const int& lp_max,
         const int this_Lmax = Lmax - 2 * i_add_ksq;
         const bool exclude_Gamma = (qvec.norm() < gamma_q_norm_tolerance_2d && i_add_ksq == 0);
         lattice_sum[i_add_ksq]
-            = this->get_lattice_sum_2d(this->tpiba, ik, power, exponent, exclude_Gamma, this_Lmax, tau);
+            = this->lattice_sum_2d(this->tpiba, ik, power, exponent, exclude_Gamma, this_Lmax, tau);
     }
 
     /* The term L = 0 of the divergent sum at the Gamma point is replaced by
@@ -75,7 +75,7 @@ RI::Tensor<std::complex<double>> Gaussian_Abfs::DPcal_Vq_2d(const int& lp_max,
     if (qvec.norm() < gamma_q_norm_tolerance_2d)
     {
         const double tau_z_cart = tau.z * this->lat0;
-        const double regular = this->C_reg_2d(tau_z_cart, exponent);
+        const double regular = this->c_reg_2d(tau_z_cart, exponent);
         const std::complex<double> val = ModuleBase::PI * chi2d + regular;
         const std::complex<double> frac = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
         LRI_CV_Tools::add_elem(lattice_sum[0][0], val, frac * this->lz_bohr / ModuleBase::TWO_PI);
@@ -116,17 +116,17 @@ RI::Tensor<std::complex<double>> Gaussian_Abfs::DPcal_Vq_2d(const int& lp_max,
     return Vq;
 }
 
-std::vector<std::complex<double>> Gaussian_Abfs::get_lattice_sum_2d(const double& tpiba,
-                                                                    const size_t& ik,
-                                                                    const double& power,
-                                                                    const double& exponent,
-                                                                    const bool& exclude_Gamma,
-                                                                    const int& lmax,
-                                                                    const ModuleBase::Vector3<double>& tau)
+std::vector<std::complex<double>> Gaussian_Abfs::lattice_sum_2d(const double& tpiba,
+                                                                const size_t& ik,
+                                                                const double& power,
+                                                                const double& exponent,
+                                                                const bool& exclude_Gamma,
+                                                                const int& lmax,
+                                                                const ModuleBase::Vector3<double>& tau)
 {
     if (power < 0.0 && !exclude_Gamma && this->kvec_c[ik].norm() < gamma_q_norm_tolerance_2d)
     {
-        ModuleBase::WARNING_QUIT("Gaussian_Abfs::get_lattice_sum_2d",
+        ModuleBase::WARNING_QUIT("Gaussian_Abfs::lattice_sum_2d",
                                  "The Gamma point of a slab needs the correction of the singularity.");
     }
 
@@ -172,7 +172,7 @@ std::vector<std::complex<double>> Gaussian_Abfs::get_lattice_sum_2d(const double
                 for (int m = 0; m != 2 * L + 1; ++m)
                 {
                     const int lm = L * L + m;
-                    const std::complex<double> k_lm = this->K_LM_2d(
+                    const std::complex<double> k_lm = this->kernel_lm_2d(
                         L,
                         m,
                         power,
@@ -183,7 +183,7 @@ std::vector<std::complex<double>> Gaussian_Abfs::get_lattice_sum_2d(const double
                 }
             }
         }
-#pragma omp critical(Gaussian_Abfs_get_lattice_sum_2d)
+#pragma omp critical(Gaussian_Abfs_lattice_sum_2d)
         {
             for (int lm = 0; lm != total_lm; ++lm)
             {
@@ -195,12 +195,12 @@ std::vector<std::complex<double>> Gaussian_Abfs::get_lattice_sum_2d(const double
     return result;
 }
 
-double Gaussian_Abfs::I2_2d(const double& q_parallel_abs, const double& tau_z, const double& beta) const
+double Gaussian_Abfs::i2_2d(const double& q_parallel_abs, const double& tau_z, const double& beta) const
 {
     return GaussianAbfs2D::i2(q_parallel_abs, tau_z, beta);
 }
 
-double Gaussian_Abfs::C_reg_2d(const double& tau_z, const double& beta) const
+double Gaussian_Abfs::c_reg_2d(const double& tau_z, const double& beta) const
 {
     const double a = std::abs(tau_z);
     const double sqrt_beta = std::sqrt(beta);
@@ -208,23 +208,23 @@ double Gaussian_Abfs::C_reg_2d(const double& tau_z, const double& beta) const
            - 2.0 * std::sqrt(ModuleBase::PI * beta) * std::exp(-a * a / (4.0 * beta));
 }
 
-std::complex<double> Gaussian_Abfs::K_LM_2d(const int L,
-                                            const int M,
-                                            const double& power,
-                                            const ModuleBase::Vector3<double>& q_parallel_cart,
-                                            const double& tau_z,
-                                            const double& beta) const
+std::complex<double> Gaussian_Abfs::kernel_lm_2d(const int l,
+                                                 const int m,
+                                                 const double& power,
+                                                 const ModuleBase::Vector3<double>& q_parallel_cart,
+                                                 const double& tau_z,
+                                                 const double& beta) const
 {
     const double q_parallel_abs
         = std::sqrt(q_parallel_cart.x * q_parallel_cart.x + q_parallel_cart.y * q_parallel_cart.y);
-    if (L == 0 && M == 0 && std::abs(power + 2.0) < 1e-12)
+    if (l == 0 && m == 0 && std::abs(power + 2.0) < 1e-12)
     {
-        return this->I2_2d(q_parallel_abs, tau_z, beta) / std::sqrt(ModuleBase::FOUR_PI);
+        return this->i2_2d(q_parallel_abs, tau_z, beta) / std::sqrt(ModuleBase::FOUR_PI);
     }
-    if (L == 1 && std::abs(power + 2.0) < 1e-12)
+    if (l == 1 && std::abs(power + 2.0) < 1e-12)
     {
-        return GaussianAbfs2D::coulomb_l1(M, q_parallel_cart.x, q_parallel_cart.y, tau_z, beta);
+        return GaussianAbfs2D::coulomb_l1(m, q_parallel_cart.x, q_parallel_cart.y, tau_z, beta);
     }
 
-    return GaussianAbfs2D::integral_lm(L, M, power, q_parallel_cart.x, q_parallel_cart.y, tau_z, beta);
+    return GaussianAbfs2D::integral_lm(l, m, power, q_parallel_cart.x, q_parallel_cart.y, tau_z, beta);
 }

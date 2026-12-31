@@ -11,6 +11,8 @@
 // reciprocal vectors of the plane in the long-range part of the
 // two-dimensional Ewald method.
 
+#include "source_base/constants.h"
+
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -19,8 +21,6 @@
 
 namespace GaussianAbfs2D
 {
-constexpr double pi = 3.141592653589793238462643383279502884;
-
 /// Integral over k of exp(-beta k^2) cos(k tau_z) / (q^2 + k^2). At q = 0
 /// the limit is used.
 inline double i2(const double q, const double tau_z, const double beta)
@@ -34,13 +34,13 @@ inline double i2(const double q, const double tau_z, const double beta)
     const double x = sqrt_beta * q;
     if (std::abs(tau_z) < 1.0e-14)
     {
-        return pi / q * std::exp(x * x) * std::erfc(x);
+        return ModuleBase::PI / q * std::exp(x * x) * std::erfc(x);
     }
 
     const double a = std::abs(tau_z);
     const double term_plus = std::exp(q * a) * std::erfc(x + a / (2.0 * sqrt_beta));
     const double term_minus = std::exp(-q * a) * std::erfc(x - a / (2.0 * sqrt_beta));
-    return pi / (2.0 * q) * std::exp(x * x) * (term_plus + term_minus);
+    return ModuleBase::PI / (2.0 * q) * std::exp(x * x) * (term_plus + term_minus);
 }
 
 /// Derivative of i2 with respect to tau_z.
@@ -50,7 +50,7 @@ inline double di2_dtau(const double q, const double tau_z, const double beta)
     {
         // Limit q -> 0 of sgn(tau_z) d i2 / d|tau_z|. erf is odd, so the
         // result also vanishes at tau_z = 0.
-        return -pi * std::erf(tau_z / (2.0 * std::sqrt(beta)));
+        return -ModuleBase::PI * std::erf(tau_z / (2.0 * std::sqrt(beta)));
     }
     if (std::abs(tau_z) < 1.0e-14)
     {
@@ -62,7 +62,7 @@ inline double di2_dtau(const double q, const double tau_z, const double beta)
     const double x = sqrt_beta * q;
     const double term_plus = std::exp(q * a) * std::erfc(x + a / (2.0 * sqrt_beta));
     const double term_minus = std::exp(-q * a) * std::erfc(x - a / (2.0 * sqrt_beta));
-    const double derivative_a = 0.5 * pi * std::exp(x * x) * (term_plus - term_minus);
+    const double derivative_a = 0.5 * ModuleBase::PI * std::exp(x * x) * (term_plus - term_minus);
     return tau_z < 0.0 ? -derivative_a : derivative_a;
 }
 
@@ -75,7 +75,7 @@ inline std::complex<double> coulomb_l1(const int m,
                                        const double beta)
 {
     const double q = std::hypot(qx, qy);
-    const double coefficient = std::sqrt(3.0 / (4.0 * pi));
+    const double coefficient = std::sqrt(3.0 / (4.0 * ModuleBase::PI));
     if (m == 0)
     {
         return std::complex<double>(0.0, -coefficient * di2_dtau(q, tau_z, beta));
@@ -151,39 +151,39 @@ inline std::complex<double> gaussian_fourier_moment(const int degree, const doub
     }
     const double scaled_tau = tau_z / std::sqrt(beta);
     const double radial_prefactor = std::pow(beta, -0.5 * static_cast<double>(degree + 1));
-    const double fourier_prefactor = std::sqrt(pi) / std::pow(2.0, degree);
+    const double fourier_prefactor = std::sqrt(ModuleBase::PI) / std::pow(2.0, degree);
     return radial_prefactor * fourier_prefactor * physicists_hermite(degree, 0.5 * scaled_tau)
            * std::exp(-0.25 * scaled_tau * scaled_tau) * i_power(degree);
 }
 
 /// Coefficients of the complex solid harmonic Y_L^m (x, y, z) restricted to
-/// the x-y plane, as a polynomial in z of degree 0 ... L.
-inline std::vector<std::complex<double>> complex_solid_harmonic_coefficients(const int L,
+/// the x-y plane, as a polynomial in z of degree 0 ... l.
+inline std::vector<std::complex<double>> complex_solid_harmonic_coefficients(const int l,
                                                                              const int m,
                                                                              const double qx,
                                                                              const double qy)
 {
-    if (L < 0 || m < 0 || m > L)
+    if (l < 0 || m < 0 || m > l)
     {
         throw std::invalid_argument("invalid solid-harmonic indices");
     }
-    std::vector<std::complex<double>> coefficients(static_cast<std::size_t>(L + 1),
+    std::vector<std::complex<double>> coefficients(static_cast<std::size_t>(l + 1),
                                                    std::complex<double>(0.0, 0.0));
     const double normalization
-        = std::sqrt(static_cast<double>(2 * L + 1) / (4.0 * pi) * factorial(L - m) / factorial(L + m));
+        = std::sqrt(static_cast<double>(2 * l + 1) / (4.0 * ModuleBase::PI) * factorial(l - m) / factorial(l + m));
     const double condon_shortley = (m % 2 == 0) ? 1.0 : -1.0;
     const std::complex<double> angular_prefactor
         = normalization * condon_shortley * std::pow(std::complex<double>(qx, qy), m);
     const double q_sq = qx * qx + qy * qy;
-    for (int k = 0; k <= L / 2; ++k)
+    for (int k = 0; k <= l / 2; ++k)
     {
-        const int z_degree = L - 2 * k - m;
+        const int z_degree = l - 2 * k - m;
         if (z_degree < 0)
         {
             continue;
         }
-        const double legendre_derivative = ((k % 2 == 0) ? 1.0 : -1.0) * factorial(2 * L - 2 * k)
-                                           / (std::pow(2.0, L) * factorial(k) * factorial(L - k)
+        const double legendre_derivative = ((k % 2 == 0) ? 1.0 : -1.0) * factorial(2 * l - 2 * k)
+                                           / (std::pow(2.0, l) * factorial(k) * factorial(l - k)
                                               * factorial(z_degree));
         for (int j = 0; j <= k; ++j)
         {
@@ -197,28 +197,28 @@ inline std::vector<std::complex<double>> complex_solid_harmonic_coefficients(con
 }
 
 /// As complex_solid_harmonic_coefficients, for the real solid harmonic of
-/// the index M in the order m = 0, cos, sin.
-inline std::vector<double> real_solid_harmonic_coefficients(const int L,
-                                                            const int M,
+/// the index im in the order m = 0, cos, sin.
+inline std::vector<double> real_solid_harmonic_coefficients(const int l,
+                                                            const int im,
                                                             const double qx,
                                                             const double qy)
 {
-    if (M < 0 || M > 2 * L)
+    if (im < 0 || im > 2 * l)
     {
         throw std::invalid_argument("invalid real solid-harmonic index");
     }
-    const int m = M == 0 ? 0 : (M + 1) / 2;
+    const int m = im == 0 ? 0 : (im + 1) / 2;
     const std::vector<std::complex<double>> complex_coefficients
-        = complex_solid_harmonic_coefficients(L, m, qx, qy);
+        = complex_solid_harmonic_coefficients(l, m, qx, qy);
     std::vector<double> coefficients(complex_coefficients.size(), 0.0);
-    if (M == 0)
+    if (im == 0)
     {
         for (std::size_t i = 0; i < coefficients.size(); ++i)
         {
             coefficients[i] = complex_coefficients[i].real();
         }
     }
-    else if (M % 2 == 1)
+    else if (im % 2 == 1)
     {
         for (std::size_t i = 0; i < coefficients.size(); ++i)
         {
@@ -240,8 +240,8 @@ inline std::vector<double> real_solid_harmonic_coefficients(const int L,
 /// in-plane wave vector and the Gaussian of the exponent beta in z. power is
 /// the exponent of q_parallel carried by the kernel: -2 for the Coulomb
 /// kernel itself and -2 + 2 s for the terms with s powers of k_z^2.
-inline std::complex<double> integral_lm(const int L,
-                                        const int M,
+inline std::complex<double> integral_lm(const int l,
+                                        const int im,
                                         const double power,
                                         const double qx,
                                         const double qy,
@@ -261,7 +261,7 @@ inline std::complex<double> integral_lm(const int L,
 
     const double q_sq = qx * qx + qy * qy;
     const double q = std::sqrt(q_sq);
-    const std::vector<double> solid = detail::real_solid_harmonic_coefficients(L, M, qx, qy);
+    const std::vector<double> solid = detail::real_solid_harmonic_coefficients(l, im, qx, qy);
     std::vector<std::complex<double>> polynomial(solid.begin(), solid.end());
 
     if (integer_power == -2)

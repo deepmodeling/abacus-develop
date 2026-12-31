@@ -18,11 +18,9 @@
 
 namespace
 {
-using Vec = ModuleBase::Vector3<double>;
-using Complex = std::complex<double>;
-using Q = RI::Tensor<Complex>;
-
-Complex element(const Q& tensor, const std::size_t row, const std::size_t column)
+std::complex<double> element(const RI::Tensor<std::complex<double>>& tensor,
+                             const std::size_t row,
+                             const std::size_t column)
 {
     return (*tensor.data)[row * tensor.shape[1] + column];
 }
@@ -33,9 +31,9 @@ void set_cell(UnitCell& cell, const double a, const double c)
     cell.lat0 = 1.0;
     cell.tpiba = ModuleBase::TWO_PI;
     cell.omega = a * a * c;
-    cell.a1 = Vec(a, 0.0, 0.0);
-    cell.a2 = Vec(0.0, a, 0.0);
-    cell.a3 = Vec(0.0, 0.0, c);
+    cell.a1 = ModuleBase::Vector3<double>(a, 0.0, 0.0);
+    cell.a2 = ModuleBase::Vector3<double>(0.0, a, 0.0);
+    cell.a3 = ModuleBase::Vector3<double>(0.0, 0.0, c);
     cell.G = ModuleBase::Matrix3(1.0 / a, 0.0, 0.0, 0.0, 1.0 / a, 0.0, 0.0, 0.0, 1.0 / c);
 }
 
@@ -67,10 +65,13 @@ TEST(GaussianAbfs2d, SlabKernelIsTheTallCellLimitOfThePeriodicKernel)
     Gaussian_Abfs tall;
     tall.init(tall_cell, 2 * lmax + 1, kvec_c, tall_cell.G, lambda);
 
-    for (const Vec& tau : {Vec(0.0, 0.0, 0.0), Vec(0.21, 0.13, 1.7), Vec(-0.4, 0.3, -2.6)})
+    const std::vector<ModuleBase::Vector3<double>> taus{ModuleBase::Vector3<double>(0.0, 0.0, 0.0),
+                                                        ModuleBase::Vector3<double>(0.21, 0.13, 1.7),
+                                                        ModuleBase::Vector3<double>(-0.4, 0.3, -2.6)};
+    for (const ModuleBase::Vector3<double>& tau : taus)
     {
-        const Q slab_vq = slab.get_Vq_2d(lmax, lmax, 0, 0.0, tau, gaunt);
-        const Q tall_vq = tall.get_Vq(lmax, lmax, 0, 0.0, tau, gaunt);
+        const RI::Tensor<std::complex<double>> slab_vq = slab.get_vq_2d(lmax, lmax, 0, 0.0, tau, gaunt);
+        const RI::Tensor<std::complex<double>> tall_vq = tall.get_Vq(lmax, lmax, 0, 0.0, tau, gaunt);
         ASSERT_EQ(slab_vq.shape.size(), 2);
         ASSERT_EQ(slab_vq.shape[0], tall_vq.shape[0]);
         ASSERT_EQ(slab_vq.shape[1], tall_vq.shape[1]);
@@ -100,7 +101,8 @@ TEST(GaussianAbfs2d, SlabKernelIsSymmetric)
     Gaussian_Abfs slab;
     slab.init(cell, 2 * lmax + 1, kvec_c, cell.G, 1.0);
 
-    const Q same_plane = slab.get_Vq_2d(lmax, lmax, 0, 0.0, Vec(0.0, 0.0, 0.0), gaunt);
+    const RI::Tensor<std::complex<double>> same_plane
+        = slab.get_vq_2d(lmax, lmax, 0, 0.0, ModuleBase::Vector3<double>(0.0, 0.0, 0.0), gaunt);
     const int nlm = (lmax + 1) * (lmax + 1);
     double scale = 0.0;
     for (std::size_t i = 0; i != same_plane.get_shape_all(); ++i)
@@ -118,8 +120,10 @@ TEST(GaussianAbfs2d, SlabKernelIsSymmetric)
         }
     }
 
-    const Q above = slab.get_Vq_2d(0, 0, 0, 0.0, Vec(0.0, 0.0, 0.6), gaunt);
-    const Q below = slab.get_Vq_2d(0, 0, 0, 0.0, Vec(0.0, 0.0, -0.6), gaunt);
+    const RI::Tensor<std::complex<double>> above
+        = slab.get_vq_2d(0, 0, 0, 0.0, ModuleBase::Vector3<double>(0.0, 0.0, 0.6), gaunt);
+    const RI::Tensor<std::complex<double>> below
+        = slab.get_vq_2d(0, 0, 0, 0.0, ModuleBase::Vector3<double>(0.0, 0.0, -0.6), gaunt);
     EXPECT_NEAR(std::abs(element(above, 0, 0) - element(below, 0, 0)), 0.0,
                 1e-12 * std::abs(element(above, 0, 0)));
 }

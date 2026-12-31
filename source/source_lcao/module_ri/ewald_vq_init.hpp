@@ -152,7 +152,7 @@ void Ewald_Vq<Tdata>::check_slab(const UnitCell& ucell) const
 {
     if (this->ewald_dimension != 2)
     {
-        ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dimension must be 2 or 3");
+        ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim must be 2 or 3");
     }
     const double eps = 1e-10;
     const ModuleBase::Vector3<double>& a1 = ucell.a1;
@@ -163,20 +163,20 @@ void Ewald_Vq<Tdata>::check_slab(const UnitCell& ucell) const
     // the non-periodic direction is z.
     if (this->nmp[2] != 1)
     {
-        ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dimension=2 needs a single k point along z");
+        ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim=2 needs a single k point along z");
     }
     for (const ModuleBase::Vector3<double>& kvec : this->p_kv->kvec_c_full)
     {
         if (std::abs(kvec.z) > eps)
         {
-            ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dimension=2 needs k points without an offset along z");
+            ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim=2 needs k points without an offset along z");
         }
     }
     if (std::abs(a1.z) > eps || std::abs(a2.z) > eps || std::abs(a3.x) > eps || std::abs(a3.y) > eps
         || std::abs(a1 * a3) > eps * a1.norm() * a3_norm || std::abs(a2 * a3) > eps * a2.norm() * a3_norm)
     {
         ModuleBase::WARNING_QUIT("Ewald_Vq::init",
-                                 "exx_ewald_dimension=2 needs the lattice vectors a1 and a2 in the x-y plane "
+                                 "exx_ewald_dim=2 needs the lattice vectors a1 and a2 in the x-y plane "
                                  "and a3 along z");
     }
 }
@@ -265,7 +265,7 @@ double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vecto
             if (this->ewald_dimension == 2)
             {
                 ModuleBase::WARNING_QUIT("Ewald_Vq::get_singular_chi",
-                                         "exx_ewald_dimension=2 supports the massidda singularity correction only");
+                                         "exx_ewald_dim=2 supports the massidda singularity correction only");
             }
             chi = Singular_Value::cal_carrier(ucell, this->kvec_c, qdiv, 100, 30, 1e-6, 3, dchi);
         }

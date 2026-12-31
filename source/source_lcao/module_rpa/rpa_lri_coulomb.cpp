@@ -6,7 +6,7 @@
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_io/module_parameter/input_parameter.h"
-#include "source_lcao/module_rpa/module_librpa_io/librpa_2d_coulomb_head.h"
+#include "librpa_2d_coulomb_head.h"
 #include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 
 #include <algorithm>
@@ -31,7 +31,7 @@ namespace
 /// head of the Coulomb matrix of a slab. multipoles[T][L][N] holds the
 /// moments of the auxiliary functions of atom type T; only the s channel
 /// enters.
-void write_strict_2d_coulomb_head(const UnitCell& ucell,
+void write_head_2d(const UnitCell& ucell,
                                   const std::vector<std::vector<std::vector<double>>>& multipoles,
                                   const std::string& rpa_outdir)
 {
@@ -48,10 +48,8 @@ void write_strict_2d_coulomb_head(const UnitCell& ucell,
     }
     const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * ucell.lat0;
     const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * ucell.lat0;
-    const RpaLriDetail::Strict2dCoulombHeadNormalization normalization
-        = RpaLriDetail::strict_2d_coulomb_head_normalization((a1_bohr ^ a2_bohr).norm(),
-                                                             s_multipoles_by_type,
-                                                             atoms_per_type);
+    const RpaLriDetail::Head2dNorm normalization
+        = RpaLriDetail::head_2d_norm((a1_bohr ^ a2_bohr).norm(), s_multipoles_by_type, atoms_per_type);
 
     const std::string filename = rpa_outdir + "librpa_2d_coulomb_head.txt";
     std::ofstream ofs(filename.c_str(), std::ios::out | std::ios::trunc);
@@ -59,7 +57,7 @@ void write_strict_2d_coulomb_head(const UnitCell& ucell,
     {
         throw std::runtime_error("Failed to open " + filename);
     }
-    ofs << RpaLriDetail::format_strict_2d_coulomb_head_sidecar(normalization);
+    ofs << RpaLriDetail::format_head_2d(normalization);
     if (!ofs.good())
     {
         throw std::runtime_error("Failed to write " + filename);
@@ -239,9 +237,9 @@ void RPA_LRI<T, Tdata>::output_ewald_coulomb(const UnitCell& ucell, const K_Vect
         {
             const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_used
                 = this->info.shrink_abfs_pca_thr >= 0.0 ? this->abfs_shrink : this->abfs;
-            write_strict_2d_coulomb_head(ucell,
-                                         Exx_Abfs::Construct_Orbs::get_multipole(abfs_used),
-                                         this->runtime.input.rpa_outdir);
+            write_head_2d(ucell,
+                          Exx_Abfs::Construct_Orbs::get_multipole(abfs_used),
+                          this->runtime.input.rpa_outdir);
         }
     }
     else

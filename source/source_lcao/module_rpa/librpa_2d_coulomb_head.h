@@ -18,7 +18,7 @@
 
 namespace RpaLriDetail
 {
-struct Strict2dCoulombHeadNormalization
+struct Head2dNorm
 {
     double area_parallel_bohr2 = 0.0;
     double multipole_norm_squared = 0.0;
@@ -29,13 +29,12 @@ struct Strict2dCoulombHeadNormalization
 /// area_parallel_bohr2 is the area of the cell in the periodic plane,
 /// s_multipoles_by_type[T] the monopole moments of the s auxiliary functions
 /// of atom type T, and atoms_per_type[T] the number of atoms of type T.
-Strict2dCoulombHeadNormalization strict_2d_coulomb_head_normalization(
-    double area_parallel_bohr2,
-    const std::vector<std::vector<double>>& s_multipoles_by_type,
-    const std::vector<int>& atoms_per_type);
+Head2dNorm head_2d_norm(double area_parallel_bohr2,
+                        const std::vector<std::vector<double>>& s_multipoles_by_type,
+                        const std::vector<int>& atoms_per_type);
 
 /// Text of the file read by LibRPA.
-std::string format_strict_2d_coulomb_head_sidecar(const Strict2dCoulombHeadNormalization& normalization);
+std::string format_head_2d(const Head2dNorm& normalization);
 } // namespace RpaLriDetail
 
 #endif

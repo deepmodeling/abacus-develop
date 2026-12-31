@@ -1,5 +1,7 @@
 #include "../gaussian_abfs_2d_integrals.h"
 
+#include "source_base/constants.h"
+
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -8,9 +10,8 @@
 
 namespace
 {
-constexpr double pi = GaussianAbfs2D::pi;
 // N_l / sqrt(pi / 2) for l = 1, see the normalization of the Gaussians.
-constexpr double l1_coefficient = std::sqrt(3.0 / (4.0 * pi));
+const double l1_coefficient = std::sqrt(3.0 / (4.0 * ModuleBase::PI));
 
 // Integral of exp(-beta k^2) cos(k tau) / (q^2 + k^2) over k by the
 // trapezoidal rule.
@@ -45,12 +46,12 @@ TEST(GaussianAbfs2dIntegrals, I2IsTheIntegralOverTheNonPeriodicDirection)
 TEST(GaussianAbfs2dIntegrals, InPlaneL1KernelMatchesTheClosedForm)
 {
     const double q = 0.06029258;
-    const double expected = -l1_coefficient * pi * std::exp(q * q) * std::erfc(q);
+    const double expected = -l1_coefficient * ModuleBase::PI * std::exp(q * q) * std::erfc(q);
     EXPECT_NEAR(GaussianAbfs2D::coulomb_l1(1, q, 0.0, 0.0, 1.0).real(), expected, 1e-13);
     EXPECT_NEAR(GaussianAbfs2D::coulomb_l1(2, 0.0, q, 0.0, 1.0).real(), expected, 1e-13);
     // The small-q limit of the in-plane kernels is finite.
     EXPECT_NEAR(GaussianAbfs2D::coulomb_l1(1, 1e-8, 0.0, 0.0, 1.0).real(),
-                -l1_coefficient * pi,
+                -l1_coefficient * ModuleBase::PI,
                 2e-8);
 }
 
@@ -73,7 +74,7 @@ TEST(GaussianAbfs2dIntegrals, LimitQToZeroOfTheL1Kernel)
     {
         for (const double tau_z : {-5.9304, -2.9652, 2.9652, 5.9304})
         {
-            const double expected = -pi * std::erf(tau_z / (2.0 * std::sqrt(beta)));
+            const double expected = -ModuleBase::PI * std::erf(tau_z / (2.0 * std::sqrt(beta)));
             EXPECT_NEAR(GaussianAbfs2D::di2_dtau(0.0, tau_z, beta), expected, 1e-14);
             const std::complex<double> k10 = GaussianAbfs2D::coulomb_l1(0, 0.0, 0.0, tau_z, beta);
             EXPECT_NEAR(k10.real(), 0.0, 1e-14);
@@ -95,19 +96,19 @@ TEST(GaussianAbfs2dIntegrals, L2CoulombIntegralsMatchTheClosedForms)
     const double i2_value = GaussianAbfs2D::i2(q, tau, 1.0);
     const double di2_value = GaussianAbfs2D::di2_dtau(q, tau, 1.0);
     // Integral of exp(-k^2) cos(k tau) over k.
-    const double j0 = std::sqrt(pi) * std::exp(-tau * tau / 4.0);
+    const double j0 = std::sqrt(ModuleBase::PI) * std::exp(-tau * tau / 4.0);
     // Integral of k^2 exp(-k^2) cos(k tau) over k.
     const double j2 = j0 * (0.5 - tau * tau / 4.0);
 
-    const double y20_prefactor = std::sqrt(5.0 / (16.0 * pi));
+    const double y20_prefactor = std::sqrt(5.0 / (16.0 * ModuleBase::PI));
     const std::complex<double> expected_y20 = y20_prefactor * (2.0 * j0 - 3.0 * q * q * i2_value);
     EXPECT_LT(std::abs(GaussianAbfs2D::integral_lm(2, 0, -2.0, qx, qy, tau, 1.0) - expected_y20), 2e-13);
 
-    const double y21_prefactor = std::sqrt(15.0 / (4.0 * pi));
+    const double y21_prefactor = std::sqrt(15.0 / (4.0 * ModuleBase::PI));
     const std::complex<double> expected_y21(0.0, y21_prefactor * qx * di2_value);
     EXPECT_LT(std::abs(GaussianAbfs2D::integral_lm(2, 1, -2.0, qx, qy, tau, 1.0) - expected_y21), 2e-13);
 
-    const double y22_prefactor = std::sqrt(15.0 / (16.0 * pi));
+    const double y22_prefactor = std::sqrt(15.0 / (16.0 * ModuleBase::PI));
     const std::complex<double> expected_y22 = y22_prefactor * (qx * qx - qy * qy) * i2_value;
     EXPECT_LT(std::abs(GaussianAbfs2D::integral_lm(2, 3, -2.0, qx, qy, tau, 1.0) - expected_y22), 2e-13);
 
@@ -130,9 +131,9 @@ std::complex<double> moment_at_zero(const int l, const int power, const double t
         hm2 = hm1;
         hm1 = hermite;
     }
-    const std::complex<double> i_power = std::polar(1.0, 0.5 * pi * static_cast<double>(degree));
-    return std::sqrt(static_cast<double>(2 * l + 1) / (4.0 * pi))
-           * std::pow(beta, -0.5 * static_cast<double>(degree + 1)) * std::sqrt(pi)
+    const std::complex<double> i_power = std::polar(1.0, 0.5 * ModuleBase::PI * static_cast<double>(degree));
+    return std::sqrt(static_cast<double>(2 * l + 1) / (4.0 * ModuleBase::PI))
+           * std::pow(beta, -0.5 * static_cast<double>(degree + 1)) * std::sqrt(ModuleBase::PI)
            / std::pow(2.0, degree) * hermite * std::exp(-tau * tau / (4.0 * beta)) * i_power;
 }
 

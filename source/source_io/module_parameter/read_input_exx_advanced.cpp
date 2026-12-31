@@ -160,7 +160,7 @@ void ReadInput::item_exx_advanced()
         this->add_item(item);
     }
     {
-        Input_Item item("exx_ewald_dimension");
+        Input_Item item("exx_ewald_dim");
         item.annotation = "number of periodic directions in the Ewald sums of the full Coulomb matrix, 2 or 3";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Integer";
@@ -168,11 +168,11 @@ void ReadInput::item_exx_advanced()
         item.default_value = "3";
         item.unit = "";
         item.set_availability("");
-        read_sync_int(input.exx_ewald_dimension);
+        read_sync_int(input.exx_ewald_dim);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.exx_ewald_dimension != 2 && para.input.exx_ewald_dimension != 3)
+            if (para.input.exx_ewald_dim != 2 && para.input.exx_ewald_dim != 3)
             {
-                ModuleBase::WARNING_QUIT("ReadInput", "exx_ewald_dimension must be 2 or 3");
+                ModuleBase::WARNING_QUIT("ReadInput", "exx_ewald_dim must be 2 or 3");
             }
         };
         this->add_item(item);
