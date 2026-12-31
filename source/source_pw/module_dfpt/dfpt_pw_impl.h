@@ -149,7 +149,8 @@ class DFPT_PW::Impl
     void symmetrize_q0_tensors();
     void run_assemble(int q_idx, const QResponsePlan *kq_orbits);
 
-    // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
+    // ----- response convergence and displacement helpers -----
+    static bool outer_converged(double residual, double threshold);
     ResponseResult require_q_converged(int q_idx) const;
     ResponseResult require_projector(int q_idx, int ik) const;
     std::string response_context(
@@ -177,7 +178,7 @@ class DFPT_PW::Impl
         int q_idx,
         int iat,
         int idir,
-        const std::vector<std::complex<double>> &v_sc_r_last,
+        const std::vector<std::complex<double>> &v_sc_r,
         int nk,
         int nbands);
 
@@ -258,8 +259,6 @@ class DFPT_PW::Impl
 
     int nqx_ = 1, nqy_ = 1, nqz_ = 1;
     std::string qfile_;
-    double conv_thr_ = 1e-8;
-    int max_iter_ = 100;
     /// MPI rank from the init context (0 for serial); used by the dyn
     /// file writer for the rank-0 output gate
     int myrank_ = 0;

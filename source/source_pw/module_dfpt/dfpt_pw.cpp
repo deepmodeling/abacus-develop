@@ -88,6 +88,12 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_linear_response(
     return {true, result.residual, {}};
 }
 
+bool DFPT_PW::Impl::outer_converged(const double residual, const double threshold)
+{
+    const bool below_limit = residual >= 0.0 && residual < threshold;
+    return std::isfinite(threshold) && below_limit;
+}
+
 DFPT_PW::ResponseResult DFPT_PW::Impl::require_q_converged(int q_idx) const
 {
     const int count = data_.get_nirr(q_idx);
@@ -231,17 +237,9 @@ void DFPT_PW::set_qmesh(int nqx, int nqy, int nqz)
     pimpl_->nqz_ = nqz;
 }
 
-void DFPT_PW::set_conv_thr(double thr)
-{
-    pimpl_->conv_thr_ = thr;
-    pimpl_->data_.set_conv_thr(thr);
-}
+void DFPT_PW::set_conv_thr(const double threshold) { pimpl_->data_.set_conv_thr(threshold); }
 
-void DFPT_PW::set_max_iter(int max_iter)
-{
-    pimpl_->max_iter_ = max_iter;
-    pimpl_->data_.set_max_iter(max_iter);
-}
+void DFPT_PW::set_max_iter(const int max_iter) { pimpl_->data_.set_max_iter(max_iter); }
 
 void DFPT_PW::set_lin_conv_thr(double thr) { pimpl_->data_.set_lin_conv_thr(thr); }
 
