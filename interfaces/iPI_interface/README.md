@@ -10,8 +10,12 @@ If a vacuum reference window is specified, ABACUS also returns the mean electros
 i-PI uses this feedback to update the electron number for the next step.
 
 For hybrid functionals, each constant-potential step must converge with the current occupations.
+With separate LCAO exchange loops, a small `exx_mixing_beta` can make the energy and density appear stationary.
+After a damped update, ABACUS also checks the largest absolute difference between the density matrix used to build exchange and the current unmixed result, even when the energy criterion is met.
+This additional check uses a tolerance of `max(1e-8, scf_thr)` for real-space convergence.
+For the quadratic reciprocal-space residual it uses `max(1e-8, sqrt(scf_thr))`, with `scf_thr` given in Ry.
 If the exact-exchange outer loop reaches its iteration limit before convergence, ABACUS stops without returning that frame.
-Plane-wave constant-potential calculations do not support hybrid meta-GGAs such as SCAN0.
+Plane-wave constant-potential calculations do not support DFT-1/2 (`dfthalf_type 1`) or hybrid meta-GGAs such as SCAN0.
 
 ## Install the constant-potential version of i-PI
 
@@ -28,8 +32,13 @@ python -m pip install -e .
 Use an ABACUS build that includes the constant-potential socket interface.
 The interface currently supports fixed-cell Kohn–Sham DFT calculations in double precision on CPUs.
 Use norm-conserving pseudopotentials with either the plane-wave (PW) method or the linear combination of atomic orbitals (LCAO) method.
+For both PW and LCAO, keep `vl_in_h`, `vion_in_h`, and `vh_in_h` enabled (the defaults) to include the local ionic and Hartree potentials in the Hamiltonian.
+Keep `vnl_in_h 1` and `test_skip_ewald 0` at their defaults so the energy and forces include the same nonlocal pseudopotential and Ewald contributions.
 This example sets `calculation scf`, `socket_driver 1`, `cal_force 1`, `cal_stress 0`, and `symmetry 0` in `INPUT`.
 The `<electrons>` block in the i-PI input enables electron number control.
+The example uses `pbc="true"` on `<ffsocket>` so i-PI wraps coordinates before sending them.
+In constant-potential mode, ABACUS also accepts unwrapped coordinates. It computes fractional coordinates in the cell sent by i-PI, reduces each displacement component to the nearest periodic image relative to the previous frame, and maps the result to the fixed `STRU` cell.
+Components that differ only by floating-point roundoff retain their previous values, so an equivalent periodic image contributes zero displacement to second-order charge extrapolation.
 
 With smearing, choose `nbands` for the largest electron count expected during the run.
 For a shared Fermi level, the electron count must stay below `2 * nbands`. With fixed magnetization, each spin channel must stay below `nbands` electrons.

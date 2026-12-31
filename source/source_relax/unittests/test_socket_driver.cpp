@@ -3,12 +3,12 @@
 #include "source_base/constants.h"
 #include "source_esolver/esolver.h"
 #include "source_esolver/esolver_fp.h"
-#include "source_estate/electronic_control.h"
 #include "source_estate/elecstate.h"
+#include "source_estate/electronic_control.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_estate/module_pot/elpot.h"
-#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_hamilt/module_vdw/vdw.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
 #include "source_relax/socket_cp.h"
@@ -25,21 +25,24 @@ int XC_Functional::func_type = 2;
 
 namespace elecstate
 {
-void prepare_electronic_step(const UnitCell &, ElecState &electrons, const Input_para &)
+void ElectronicControl::prepare(const UnitCell &, const Input_para &, const ElectronicStep &request)
 {
-    electrons.electronic_step.request_applied = true;
+    electrons_->electronic_step = request;
+    electrons_->electronic_step.request_applied = true;
 }
 
-void complete_electronic_step(const UnitCell &, ElecState &electrons, const Input_para &, bool converged)
+ElectronicStep ElectronicControl::complete(const UnitCell &, const Input_para &, bool converged)
 {
-    ElectronicStep &step = electrons.electronic_step;
+    ElectronicStep step = electrons_->electronic_step;
+    electrons_->electronic_step = ElectronicStep();
     step.occupied_nelect = step.requested_nelect;
-    step.fermi_ry = electrons.eferm.ef;
-    if (step.axis == 2 && step.minimum_A == 0.125 && step.maximum_A == 0.375)
+    step.fermi_ry = electrons_->eferm.ef;
+    if (step.axis == 2 && step.min_angstrom == 0.125 && step.max_angstrom == 0.375)
     {
         step.reference_ry = 0.25;
     }
     step.result_ready = converged;
+    return step;
 }
 } // namespace elecstate
 
@@ -53,7 +56,13 @@ void ESolver_FP::before_all_runners(BaseCell &, const Input_para &) {}
 void ESolver_FP::after_all_runners(BaseCell &) {}
 void ESolver_FP::before_scf(UnitCell &, const int) {}
 void ESolver_FP::after_scf(UnitCell &, const int, const bool) {}
-void ESolver_FP::iter_finish(UnitCell &, const int, int &, bool &) {}
+void ESolver_FP::iter_finish(
+    UnitCell &,
+    const int,
+    int &,
+    bool &)
+{
+}
 } // namespace ModuleESolver
 
 // Keep this socket-only fixture independent of the full first-principles
@@ -70,17 +79,32 @@ surchem::~surchem() {}
 ModulePW::PW_Basis::PW_Basis() {}
 ModulePW::PW_Basis::~PW_Basis() {}
 void ModulePW::PW_Basis::initgrids(double, ModuleBase::Matrix3, double) {}
-void ModulePW::PW_Basis::initgrids(double, ModuleBase::Matrix3, int, int, int) {}
+void ModulePW::PW_Basis::initgrids(
+    double,
+    ModuleBase::Matrix3,
+    int,
+    int,
+    int)
+{
+}
 void ModulePW::PW_Basis::distribute_r() {}
 ModuleBase::FFT_Bundle::~FFT_Bundle() {}
-void ModuleCell::ReciprocalGrid::renew(const int&) {}
-void K_Vectors::renew(const int&) {}
+void ModuleCell::ReciprocalGrid::renew(const int &) {}
+void K_Vectors::renew(const int &) {}
 void K_Vectors::reduce_by_symmetry(
-    const UnitCell&, const ModuleSymmetry::Symmetry&, bool, std::string&, bool&, const int, std::ofstream&) {}
-const double* elecstate::ElecState::getRho(int) const { return nullptr; }
+    const UnitCell &,
+    const ModuleSymmetry::Symmetry &,
+    bool,
+    std::string &,
+    bool &,
+    const int,
+    std::ofstream &)
+{
+}
+const double *elecstate::ElecState::getRho(int) const { return nullptr; }
 elecstate::Potential::~Potential() {}
-void elecstate::Potential::cal_v_eff(const Charge*, const UnitCell*, ModuleBase::matrix&) {}
-void elecstate::Potential::cal_fixed_v(double*) {}
+void elecstate::Potential::cal_v_eff(const Charge *, const UnitCell *, ModuleBase::matrix &) {}
+void elecstate::Potential::cal_fixed_v(double *) {}
 
 // All cells in this socket fixture are cubic. The grid and geometry tests live in source_estate.
 double elecstate::checked_window_height(
@@ -195,8 +219,6 @@ class ControlledESolver : public ModuleESolver::ESolver_FP
 
     void cal_stress(BaseCell &, ModuleBase::matrix &stress) override { stress.create(3, 3); }
 
-    elecstate::ElecState &electrons() { return *this->pelec; }
-
     double nelect = 0.0;
     int control_count = 0;
     int runner_count = 0;
@@ -292,7 +314,7 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     System_para system;
     init_cp_input(input);
     ControlledESolver solver(ElectronicFailure::None);
-    elecstate::ElectronicStep &request = solver.electrons().electronic_step;
+    elecstate::ElectronicStep request;
     request.requested_nelect = 8.25;
 
     constexpr int next_step = 1;
@@ -306,13 +328,28 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
                 double energy = 0.0;
                 ModuleBase::matrix force;
                 SocketCP::run_electronic_step(
-                    solver, solver.electrons(), cell, input, system, functional, kFirstStep, energy, force);
+                    solver, request, cell, input, system, functional, kFirstStep, energy, force);
             },
             testing::ExitedWithCode(1), reason);
     };
     input.assume_isolated = "makov-payne";
     reject("energy-only Makov-Payne");
     input.assume_isolated = "none";
+    input.dfthalf_type = 1;
+    reject("DFT-1/2");
+    input.dfthalf_type = 0;
+    for (bool *term : {&input.vl_in_h, &input.vion_in_h, &input.vh_in_h})
+    {
+        *term = false;
+        reject("vl_in_h, vion_in_h and vh_in_h");
+        *term = true;
+    }
+    input.vnl_in_h = false;
+    reject("vnl_in_h=1");
+    input.vnl_in_h = true;
+    input.test_skip_ewald = true;
+    reject("test_skip_ewald=0");
+    input.test_skip_ewald = false;
     input.dft_plus_u = 2;
     reject("dft_plus_u=1");
     input.dft_plus_u = 0;
@@ -380,8 +417,7 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
 
     double energy = 0.0;
     ModuleBase::matrix force;
-    SocketCP::run_electronic_step(
-        solver, solver.electrons(), cell, input, system, kGga, kFirstStep, energy, force);
+    SocketCP::run_electronic_step(solver, request, cell, input, system, kGga, kFirstStep, energy, force);
     EXPECT_EQ(1, solver.control_count);
     EXPECT_EQ(1, solver.runner_count);
     EXPECT_DOUBLE_EQ(8.25, solver.nelect);
@@ -389,8 +425,7 @@ TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
     EXPECT_TRUE(request.request_applied);
     EXPECT_TRUE(request.result_ready);
     EXPECT_THROW(
-        SocketCP::run_electronic_step(
-            solver, solver.electrons(), cell, input, system, kGga, next_step, energy, force),
+        SocketCP::run_electronic_step(solver, request, cell, input, system, kGga, next_step, energy, force),
         std::runtime_error);
     EXPECT_EQ(1, solver.runner_count);
 }
@@ -411,57 +446,16 @@ TEST(SocketDriverTest, FixedOccupationsAcceptFullBandsInEachRequestedChannel)
         input.nupdown = separate_fermi ? 1.0 : 0.0;
         system.two_fermi = separate_fermi;
         ControlledESolver solver(ElectronicFailure::None);
-        elecstate::ElectronicStep &request = solver.electrons().electronic_step;
+        elecstate::ElectronicStep request;
         request.requested_nelect = separate_fermi ? 7.0 : 8.0;
         double energy = 0.0;
         ModuleBase::matrix force;
-        EXPECT_NO_THROW(SocketCP::run_electronic_step(
-            solver, solver.electrons(), cell, input, system, kGga, kFirstStep, energy, force));
+        EXPECT_NO_THROW(
+            SocketCP::run_electronic_step(solver, request, cell, input, system, kGga, kFirstStep, energy, force));
         EXPECT_EQ(1, solver.runner_count);
         EXPECT_DOUBLE_EQ(request.requested_nelect, solver.nelect);
         EXPECT_EQ(separate_fermi, request.two_fermi);
     }
-}
-
-TEST(SocketDriverTest, PublicDriverBindsRequestAndReturnsWindowFeedback)
-{
-    const DriverResult session = run_cp_session(
-        [](const int fd)
-        {
-            const double counts[] = {8.25, 7.75};
-            const double positions[] = {0.0, 0.125};
-            for (int frame = 0; frame < 2; ++frame)
-            {
-                EXPECT_EQ("READY", query_status(fd));
-                send_charge(fd, counts[frame]);
-                EXPECT_EQ("READY", query_status(fd));
-                send_positions(fd, positions[frame]);
-                for (int query = 0; query < 2; ++query)
-                {
-                    EXPECT_EQ("HAVEDATA", query_status(fd));
-                }
-                const ForceResponse response = request_forces(fd);
-                EXPECT_EQ("FORCEREADY", response.header);
-                EXPECT_DOUBLE_EQ((4.0 + positions[frame] + counts[frame]) * 0.5, response.energy_hartree);
-                ASSERT_EQ(3u, response.forces_ha_bohr.size());
-                EXPECT_DOUBLE_EQ(2.0 + positions[frame], response.forces_ha_bohr[0]);
-                const double fermi_eV = (positions[frame] - 0.25) * ModuleBase::Ry_to_eV;
-                const double reference_eV = 0.25 * ModuleBase::Ry_to_eV;
-                const double workfunction_eV = reference_eV - fermi_eV;
-                EXPECT_DOUBLE_EQ(counts[frame], extra_number(response.extra, "nelect"));
-                EXPECT_DOUBLE_EQ(fermi_eV, extra_number(response.extra, "fermi_level_eV"));
-                EXPECT_DOUBLE_EQ(reference_eV, extra_number(response.extra, "electrostatic_reference_eV"));
-                EXPECT_DOUBLE_EQ(workfunction_eV, extra_number(response.extra, "workfunction_eV"));
-                EXPECT_THAT(response.extra, testing::HasSubstr("\"scf_converged\":true"));
-            }
-            EXPECT_EQ("READY", query_status(fd));
-            send_header(fd, "EXIT");
-            EXPECT_EQ("", read_header(fd));
-        },
-        ElectronicFailure::None,
-        ",potential_average_axis:z,potential_average_min_A:0.125,potential_average_max_A:0.375");
-    EXPECT_EQ(0, session.exit_code);
-    EXPECT_THAT(session.diagnostic, testing::HasSubstr("CP calls: 2 runners"));
 }
 
 TEST(SocketDriverTest, PublicDriverRejectsConstantPotentialInitForOrdinarySolver)

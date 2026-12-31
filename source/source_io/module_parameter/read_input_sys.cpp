@@ -231,7 +231,7 @@ input example and electronic feedback fields.)";
 * `snap`: Spectral Neighbor Analysis Potential (SNAP).
 * `ks-lr`: Kohn-Sham density functional theory followed by linear-response time-dependent density functional theory (LR-TDDFT; under development).
 * `lr`: Linear-response time-dependent density functional theory (LR-TDDFT) using precomputed Kohn-Sham orbitals (under development).
-* `dfpt`: Density functional perturbation theory (DFPT; under development).
+* `dfpt`: Plane-wave density functional perturbation theory (under development). Requires `-DENABLE_LIBXC=ON`.
 
 [NOTE] Excited-state forces (`cal_force = 1`) and atomic relaxation with `ks-lr` or `lr` currently require `gamma_only = 1` and pseudopotentials without nonlinear core correction (NLCC). NLCC core-density response-force and XC-kernel derivative terms are not implemented; these force requests are rejected after reading the pseudopotentials, before force evaluation. Multi-k spectra and spectra with NLCC pseudopotentials remain available with `cal_force = 0`. Ground-state forces are unaffected by this LR restriction.)";
         item.default_rule = InputDefault(InputStage::Calculation, InputValue(std::string("ksdft")));
@@ -437,6 +437,13 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             if (para.input.bndpar > 1 && para.input.esolver_type != "sdft" && para.input.ks_solver != "bpcg")
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "bndpar > 1 requires esolver_type=sdft or ks_solver=bpcg");
+            }
+            if (para.input.bndpar > 1 && para.input.cal_cond && para.input.esolver_type == "ksdft"
+                && para.input.basis_type == "pw")
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput",
+                    "cal_cond with esolver_type=ksdft does not support bndpar > 1; please set bndpar = 1");
             }
             if (GlobalV::NPROC % para.input.bndpar != 0)
             {

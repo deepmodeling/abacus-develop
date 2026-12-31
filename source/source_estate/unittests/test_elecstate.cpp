@@ -200,7 +200,6 @@ class ElecStateTest : public ::testing::Test
     {
         elecstate = new elecstate::ElecState;
         TestParameters::reset();
-        GlobalV::KPAR = 1;
         GlobalV::NPROC_IN_POOL = 1;
     }
     void TearDown()

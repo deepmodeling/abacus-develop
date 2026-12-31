@@ -6,6 +6,7 @@
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <sys/socket.h>
@@ -129,17 +130,21 @@ std::string read_header(int fd)
     return value;
 }
 
-void send_positions(const int fd, const double x)
+static void send_scaled_positions(const int fd, const double x, const double length)
 {
-    const double identity[9] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+    const double inverse = 1.0 / length;
+    const double cell[9] = {length, 0.0, 0.0, 0.0, length, 0.0, 0.0, 0.0, length};
+    const double inv_cell[9] = {inverse, 0.0, 0.0, 0.0, inverse, 0.0, 0.0, 0.0, inverse};
     const std::int32_t nat = 1;
-    const double position[3] = {x, 0.0, 0.0};
+    const double position[3] = {x * length, 0.0, 0.0};
     send_header(fd, "POSDATA");
-    send_all(fd, identity, sizeof(identity));
-    send_all(fd, identity, sizeof(identity));
+    send_all(fd, cell, sizeof(cell));
+    send_all(fd, inv_cell, sizeof(inv_cell));
     send_value(fd, nat);
     send_all(fd, position, sizeof(position));
 }
+
+void send_positions(const int fd, const double x) { send_scaled_positions(fd, x, 1.0); }
 
 void send_charge(const int fd, const double nelect)
 {
@@ -213,15 +218,145 @@ TEST(SocketDriverTest, CrossingUsesRequestedDisplacementConvention)
     const std::vector<double> positions = {0.05, 0.95, 0.5};
     const ModuleBase::Vector3<double> initial(0.95, 0.05, 0.5);
     cell.atoms[0].taud[0] = initial;
-    constexpr bool direct = false;
-    constexpr bool minimum_image = true;
-    SocketUtils::set_positions_from_ipi_bohr(cell, positions, direct);
+    const SocketFrame::Matrix9 inverse = {{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}};
+    std::vector<double> scales;
+    SocketUtils::set_positions_from_ipi_bohr(cell, positions, nullptr, scales);
+    EXPECT_TRUE(scales.empty());
     EXPECT_NEAR(cell.atoms[0].dis[0].x, -0.9, 1e-14);
     EXPECT_NEAR(cell.atoms[0].dis[0].y, 0.9, 1e-14);
     cell.atoms[0].taud[0] = initial;
-    SocketUtils::set_positions_from_ipi_bohr(cell, positions, minimum_image);
+    SocketUtils::set_positions_from_ipi_bohr(cell, positions, &inverse, scales);
     EXPECT_NEAR(cell.atoms[0].dis[0].x, 0.1, 1e-14);
     EXPECT_NEAR(cell.atoms[0].dis[0].y, -0.1, 1e-14);
+}
+
+TEST(SocketDriverTest, UnwrappedPositionsUseTheSameImageAsTheDisplacement)
+{
+    UnitCell cell;
+    init_cell(cell);
+    cell.latvec.e11 = 2.0;
+    Atom &atom = cell.atoms[0];
+    atom.taud[0].set(0.95, 0.05, 0.5);
+    const std::vector<double> positions = {4.10, -2.05, 3.5};
+    const SocketFrame::Matrix9 inverse = {{0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}};
+    std::vector<double> scales;
+    SocketUtils::set_positions_from_ipi_bohr(cell, positions, &inverse, scales);
+
+    EXPECT_NEAR(atom.dis[0].x, 0.1, 1e-14);
+    EXPECT_NEAR(atom.dis[0].y, -0.1, 1e-14);
+    EXPECT_NEAR(atom.dis[0].z, 0.0, 1e-14);
+    EXPECT_NEAR(atom.taud[0].x, 0.05, 1e-14);
+    EXPECT_NEAR(atom.taud[0].y, 0.95, 1e-14);
+    EXPECT_NEAR(atom.taud[0].z, 0.5, 1e-14);
+    EXPECT_NEAR(atom.tau[0].x, 0.1, 1e-14);
+    EXPECT_EQ(atom.boundary_shift[0][0], -1);
+    EXPECT_EQ(atom.boundary_shift[0][1], 1);
+    EXPECT_EQ(atom.boundary_shift[0][2], 0);
+}
+
+TEST(SocketDriverTest, TriclinicWireImagesUseTheSameFractionalCoordinates)
+{
+    UnitCell cell;
+    init_cell(cell);
+    cell.lat0 = 2.0;
+    cell.latvec.e21 = 0.5;
+    Atom &atom = cell.atoms[0];
+    atom.taud[0].set(0.95, 0.05, 0.5);
+    constexpr double scale = 0.9999996;
+    constexpr double length = 2.0 * scale;
+    constexpr double inv = 1.0 / length;
+    const SocketFrame::Matrix9 inverse = {{inv, -0.5 * inv, 0.0, 0.0, inv, 0.0, 0.0, 0.0, inv}};
+    // A far image of the initial atom must also pass the initial atom-order check.
+    const std::vector<double> initial = {(50.95 + 0.5 * 0.05) * length, 0.05 * length, 0.5 * length};
+    EXPECT_NEAR(SocketUtils::max_wrapped_direct_delta_from_unitcell(cell, initial, &inverse), 0.0, 1e-13);
+    const std::vector<double> crossing = {(2.05 - 0.5 * 2.05) * length, -2.05 * length, 3.5 * length};
+    std::vector<double> scales;
+    SocketUtils::set_positions_from_ipi_bohr(cell, crossing, &inverse, scales);
+    EXPECT_NEAR(atom.dis[0].x, 0.1, 1e-14);
+    EXPECT_NEAR(atom.dis[0].y, -0.1, 1e-14);
+    EXPECT_NEAR(atom.taud[0].x, 0.05, 1e-14);
+    EXPECT_NEAR(atom.taud[0].y, 0.95, 1e-14);
+    EXPECT_NEAR(atom.tau[0].x, 0.525, 1e-14);
+    EXPECT_EQ(atom.boundary_shift[0][0], -1);
+    EXPECT_EQ(atom.boundary_shift[0][1], 1);
+}
+
+TEST(SocketDriverTest, EquivalentImagesGiveExactlyZeroDisplacement)
+{
+    UnitCell cell;
+    init_cell(cell);
+    constexpr double length = 10.26;
+    cell.lat0 = length;
+    Atom &atom = cell.atoms[0];
+    constexpr double inv = 1.0 / length;
+    const SocketFrame::Matrix9 inverse = {{inv, 0.0, 0.0, 0.0, inv, 0.0, 0.0, 0.0, inv}};
+    std::vector<double> scales;
+    std::vector<double> xyz = {2.4, 0.0, 0.0};
+    SocketUtils::set_positions_from_ipi_bohr(cell, xyz, &inverse, scales);
+    const double initial = atom.taud[0].x;
+    for (const int image : {2, -100, 0})
+    {
+        xyz[0] = 2.4 + image * length;
+        SocketUtils::set_positions_from_ipi_bohr(cell, xyz, &inverse, scales);
+        EXPECT_EQ(0.0, atom.dis[0].x);
+        EXPECT_EQ(initial, atom.taud[0].x);
+        EXPECT_EQ(0, atom.boundary_shift[0][0]);
+    }
+
+    // Move to a far image, then resend that position in the primary cell.
+    xyz[0] = 2.41 + 100 * length;
+    SocketUtils::set_positions_from_ipi_bohr(cell, xyz, &inverse, scales);
+    const double motion = 0.01 / length;
+    EXPECT_NEAR(motion, atom.dis[0].x, 1e-13);
+    const double moved = atom.taud[0].x;
+    xyz[0] = 2.41;
+    SocketUtils::set_positions_from_ipi_bohr(cell, xyz, &inverse, scales);
+    EXPECT_EQ(0.0, atom.dis[0].x);
+    EXPECT_EQ(moved, atom.taud[0].x);
+    xyz[0] += 1e-10 * length;
+    SocketUtils::set_positions_from_ipi_bohr(cell, xyz, &inverse, scales);
+    EXPECT_NEAR(1e-10, atom.dis[0].x, 1e-13);
+}
+
+TEST(SocketDriverTest, SkewCellImageCancelsWithoutSuppressingMotionOnOtherAxes)
+{
+    UnitCell cell;
+    init_cell(cell);
+    cell.latvec.e21 = 0.5;
+    Atom &atom = cell.atoms[0];
+    atom.taud[0].set(0.23, 0.25, 0.5);
+    const SocketFrame::Matrix9 inverse = {{1.0, -0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}};
+    std::vector<double> scales;
+    const double y = 200.25;
+    const std::vector<double> xyz = {0.23 + 0.5 * y, y, 0.5 + 1e-10};
+    SocketUtils::set_positions_from_ipi_bohr(cell, xyz, &inverse, scales);
+    EXPECT_EQ(0.0, atom.dis[0].x);
+    EXPECT_EQ(0.0, atom.dis[0].y);
+    EXPECT_NEAR(1e-10, atom.dis[0].z, 1e-15);
+}
+
+TEST(SocketDriverTest, UnitConversionPreservesEquivalentImages)
+{
+    const DriverResult session = run_cp_session(
+        [](const int fd)
+        {
+            // The two clients use slightly different Bohr-to-angstrom conversions.
+            constexpr double length = 0.5291770 * 1.8897261;
+            for (double x : {50.000001, 0.95, 2.05, -2.95, 0.05})
+            {
+                send_charge(fd, 8.0);
+                send_scaled_positions(fd, x, length);
+                const ForceResponse result = request_forces(fd);
+                ASSERT_EQ(3u, result.forces_ha_bohr.size());
+                const double wrapped = x - std::floor(x);
+                EXPECT_NEAR(2.0 + wrapped, result.forces_ha_bohr[0], 1e-12);
+            }
+            send_header(fd, "EXIT");
+            EXPECT_EQ("", read_header(fd));
+        },
+        ElectronicFailure::None, "");
+    EXPECT_EQ(0, session.exit_code);
+    EXPECT_THAT(session.diagnostic, testing::Not(testing::HasSubstr("not PBC-equivalent")));
 }
 
 TEST(SocketElectronicFrameTest, SerializationUsesPublishedSnapshotWithoutCollectingAgain)
@@ -231,7 +366,7 @@ TEST(SocketElectronicFrameTest, SerializationUsesPublishedSnapshotWithoutCollect
     step.result_ready = true;
     step.occupied_nelect = 8.125;
     step.fermi_ry = -0.125;
-    const SocketCP::Configuration config = SocketCP::parse_init("NELECT:8,neutral_electrons:8");
+    const SocketCP::ElectronControlConfig config = SocketCP::parse_init("NELECT:8,neutral_electrons:8");
     SocketUtils::ComputedFrame frame;
     frame.valid = true;
     frame.forces_present = true;

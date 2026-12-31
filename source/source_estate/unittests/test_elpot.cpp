@@ -64,7 +64,7 @@ namespace
 int process_count = 1;
 int process_rank = 0;
 
-class ElectrostaticPotentialTest : public testing::Test
+class PotGrid : public testing::Test
 {
   protected:
     void set_grid(int planes)
@@ -103,13 +103,78 @@ class ElectrostaticPotentialTest : public testing::Test
         double upper,
         double expected)
     {
-        const double actual = elecstate::planar_potential_average(cell, basis, potential, axis, lower, upper);
+        const double actual = elecstate::planar_pot_average(cell, basis, potential, axis, lower, upper);
         EXPECT_NEAR(actual, expected, 1.0e-12);
     }
 
     UnitCell cell;
     ModulePW::PW_Basis basis;
     std::vector<double> potential;
+};
+
+class PotWindowDeathTest : public PotGrid
+{
+  protected:
+    void SetUp() override
+    {
+        // Re-exec the child without the MPI runtime from an earlier repetition.
+        ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    }
+};
+
+TEST_F(PotWindowDeathTest, RejectsWindowOutsideCell)
+{
+    set_grid(20);
+    EXPECT_EXIT(elecstate::checked_window_height(cell, 2, 18.5, 20.001), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(PotWindowDeathTest, RejectsInvalidGrid)
+{
+    set_grid(5);
+    basis.nx = 0;
+    EXPECT_EXIT(elecstate::pot_window_planes(cell, basis, 2, 0.0, 1.0), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(PotWindowDeathTest, RejectsEmptyWindow)
+{
+    set_grid(5);
+    const double below_one = std::nextafter(1.0, 0.0);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        EXPECT_EXIT(elecstate::pot_window_planes(cell, basis, axis, below_one, 1.0), testing::ExitedWithCode(1), "");
+    }
+    EXPECT_EXIT(elecstate::planar_pot_average(cell, basis, potential, 2, 0.1, 0.2), testing::ExitedWithCode(1), "");
+}
+
+struct MpiSession
+{
+    MpiSession()
+    {
+        int thread_count = 1;
+        Parallel_Global::read_pal_param(0, nullptr, process_count, thread_count, process_rank);
+#ifdef __MPI
+        POOL_WORLD = MPI_COMM_NULL;
+        KP_WORLD = MPI_COMM_NULL;
+        INT_BGROUP = MPI_COMM_NULL;
+        BP_WORLD = MPI_COMM_NULL;
+        GRID_WORLD = MPI_COMM_NULL;
+        DIAG_WORLD = MPI_COMM_NULL;
+#endif
+    }
+
+#ifdef __MPI
+    ~MpiSession() { Parallel_Global::finalize_mpi(); }
+#endif
+};
+
+class ElectrostaticPotentialTest : public PotGrid
+{
+  protected:
+    static void SetUpTestSuite()
+    {
+        // GoogleTest repeats the suite, but MPI can only be initialized once per process.
+        static const MpiSession mpi;
+    }
 };
 
 TEST_F(ElectrostaticPotentialTest, SccsAndPccAreAddedOnce)
@@ -126,7 +191,7 @@ TEST_F(ElectrostaticPotentialTest, SccsAndPccAreAddedOnce)
     // SCCS does not initialize the legacy delta_phi array.
     ASSERT_EQ(solvent.delta_phi, nullptr);
     const std::vector<double> result =
-        elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), &solvent, input, &pcc, &sccs);
+        elecstate::electrostatic_pot(cell, basis, charge, fixed.data(), &solvent, input, &pcc, &sccs);
     ASSERT_EQ(result.size(), static_cast<std::size_t>(basis.nrxx));
     for (const double value : result)
     {
@@ -148,7 +213,7 @@ TEST_F(ElectrostaticPotentialTest, LegacySolventAndVacuumRemainUnchanged)
     {
         input.imp_sol = model;
         const std::vector<double> result =
-            elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), &solvent, input, nullptr, nullptr);
+            elecstate::electrostatic_pot(cell, basis, charge, fixed.data(), &solvent, input, nullptr, nullptr);
         const double expected = model == 0 ? 5.0 : 5.75;
         for (const double value : result)
         {
@@ -168,7 +233,7 @@ TEST_F(ElectrostaticPotentialTest, SolventGridMismatchIsRejected)
     const std::vector<double> fixed(basis.nrxx, 3.0);
     const std::vector<double> wrong_grid(basis.nrxx + 1, 0.5);
     EXPECT_THROW(
-        elecstate::electrostatic_potential(cell, basis, charge, fixed.data(), &solvent, input, nullptr, &wrong_grid),
+        elecstate::electrostatic_pot(cell, basis, charge, fixed.data(), &solvent, input, nullptr, &wrong_grid),
         std::runtime_error);
 }
 
@@ -184,17 +249,22 @@ TEST_F(ElectrostaticPotentialTest, HalfOpenWindowsOnAllAxes)
 TEST_F(ElectrostaticPotentialTest, WindowPreflightMatchesCubePointsAtAdjacentDoubles)
 {
     set_grid(5);
-    const double below_one = std::nextafter(1.0, 0.0);
     const double above_one = std::nextafter(1.0, 2.0);
     for (int axis = 0; axis < 3; ++axis)
     {
-        EXPECT_THROW(elecstate::potential_window_planes(cell, basis, axis, below_one, 1.0), std::runtime_error);
-        const std::pair<int, int> planes = elecstate::potential_window_planes(cell, basis, axis, 1.0, above_one);
+        const std::pair<int, int> planes = elecstate::pot_window_planes(cell, basis, axis, 1.0, above_one);
         EXPECT_EQ(1, planes.first);
         EXPECT_EQ(2, planes.second);
     }
     expect_average(2, 1.0, above_one, 166.0);
-    EXPECT_THROW(elecstate::checked_window_height(cell, 2, 20.0, 30.0), std::runtime_error);
+}
+
+TEST_F(ElectrostaticPotentialTest, NominalCellHeightIncludesLastPlane)
+{
+    set_grid(20);
+    // The 20 angstrom Al example gives this height with ABACUS's Bohr conversion.
+    cell.latvec.e33 = 19.9999920284 / cell.lat0_angstrom;
+    expect_average(2, 18.5, 20.0, 184.0);
 }
 
 TEST_F(ElectrostaticPotentialTest, UnequalPartitionsUsePointCounts)
@@ -202,12 +272,6 @@ TEST_F(ElectrostaticPotentialTest, UnequalPartitionsUsePointCounts)
     set_grid(5);
     // Four ranks hold 2/1/1/1 planes; averaging rank means would be wrong.
     expect_average(2, 0.0, 5.0, 167.0);
-}
-
-TEST_F(ElectrostaticPotentialTest, EmptyGlobalWindowFailsOnEveryRank)
-{
-    set_grid(5);
-    EXPECT_THROW(elecstate::planar_potential_average(cell, basis, potential, 2, 0.1, 0.2), std::runtime_error);
 }
 
 TEST_F(ElectrostaticPotentialTest, EmptyLocalPlanesContributeZero)
@@ -244,23 +308,3 @@ TEST_F(ElectrostaticPotentialTest, TriclinicWindowsUseNormalHeights)
     }
 }
 } // namespace
-
-int main(int argc, char **argv)
-{
-    int thread_count = 1;
-    Parallel_Global::read_pal_param(argc, argv, process_count, thread_count, process_rank);
-#ifdef __MPI
-    POOL_WORLD = MPI_COMM_NULL;
-    KP_WORLD = MPI_COMM_NULL;
-    INT_BGROUP = MPI_COMM_NULL;
-    BP_WORLD = MPI_COMM_NULL;
-    GRID_WORLD = MPI_COMM_NULL;
-    DIAG_WORLD = MPI_COMM_NULL;
-#endif
-    testing::InitGoogleTest(&argc, argv);
-    const int result = RUN_ALL_TESTS();
-#ifdef __MPI
-    Parallel_Global::finalize_mpi();
-#endif
-    return result;
-}

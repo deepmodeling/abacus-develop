@@ -1,3 +1,4 @@
+#include "source_base/constants.h"
 #include "test_socket_driver.h"
 #ifdef __MPI
 #include "source_base/parallel_global.h"
@@ -232,6 +233,47 @@ DriverResult run_session(const std::function<void()> &driver_action, const std::
         std::rethrow_exception(peer_error);
     }
     return session;
+}
+
+TEST(SocketDriverTest, PublicDriverBindsRequestAndReturnsWindowFeedback)
+{
+    const DriverResult session = run_cp_session(
+        [](const int fd)
+        {
+            const double counts[] = {8.25, 7.75};
+            const double positions[] = {0.0, 0.125};
+            for (int frame = 0; frame < 2; ++frame)
+            {
+                EXPECT_EQ("READY", query_status(fd));
+                send_charge(fd, counts[frame]);
+                EXPECT_EQ("READY", query_status(fd));
+                send_positions(fd, positions[frame]);
+                for (int query = 0; query < 2; ++query)
+                {
+                    EXPECT_EQ("HAVEDATA", query_status(fd));
+                }
+                const ForceResponse response = request_forces(fd);
+                EXPECT_EQ("FORCEREADY", response.header);
+                EXPECT_DOUBLE_EQ((4.0 + positions[frame] + counts[frame]) * 0.5, response.energy_hartree);
+                ASSERT_EQ(3u, response.forces_ha_bohr.size());
+                EXPECT_DOUBLE_EQ(2.0 + positions[frame], response.forces_ha_bohr[0]);
+                const double fermi_eV = (positions[frame] - 0.25) * ModuleBase::Ry_to_eV;
+                const double reference_eV = 0.25 * ModuleBase::Ry_to_eV;
+                const double workfunction_eV = reference_eV - fermi_eV;
+                EXPECT_DOUBLE_EQ(counts[frame], extra_number(response.extra, "nelect"));
+                EXPECT_DOUBLE_EQ(fermi_eV, extra_number(response.extra, "fermi_level_eV"));
+                EXPECT_DOUBLE_EQ(reference_eV, extra_number(response.extra, "electrostatic_reference_eV"));
+                EXPECT_DOUBLE_EQ(workfunction_eV, extra_number(response.extra, "workfunction_eV"));
+                EXPECT_THAT(response.extra, testing::HasSubstr("\"scf_converged\":true"));
+            }
+            EXPECT_EQ("READY", query_status(fd));
+            send_header(fd, "EXIT");
+            EXPECT_EQ("", read_header(fd));
+        },
+        ElectronicFailure::None,
+        ",potential_average_axis:z,potential_average_min_A:0.125,potential_average_max_A:0.375");
+    EXPECT_EQ(0, session.exit_code);
+    EXPECT_THAT(session.diagnostic, testing::HasSubstr("CP calls: 2 runners"));
 }
 
 TEST(SocketDriverTest, ConstantPotentialPositionRequiresFreshCharge)

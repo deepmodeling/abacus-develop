@@ -1,8 +1,8 @@
 #ifndef ABACUS_SOCKET_CP_H
 #define ABACUS_SOCKET_CP_H
 
-#include "source_estate/electronic_control.h"
 #include "source_base/matrix.h"
+#include "source_estate/electronic_control.h"
 #include <string>
 
 class UnitCell;
@@ -10,16 +10,16 @@ struct Input_para;
 struct System_para;
 namespace ModuleESolver
 {
-class ESolver;
+class ESolver_FP;
 }
 namespace SocketCP
 {
-struct Configuration
+struct ElectronControlConfig
 {
     bool enabled = false;
     int axis = -1;
-    double minimum_A = 0.0;
-    double maximum_A = 0.0;
+    double min_angstrom = 0.0;
+    double max_angstrom = 0.0;
 };
 
 struct Observables
@@ -33,8 +33,8 @@ struct Observables
 
 // Apply one external electron-number request and evaluate the current geometry.
 void run_electronic_step(
-    ModuleESolver::ESolver &solver,
-    elecstate::ElecState &electrons,
+    ModuleESolver::ESolver_FP &solver,
+    elecstate::ElectronicStep &step,
     UnitCell &cell,
     const Input_para &input,
     const System_para &system,
@@ -43,10 +43,10 @@ void run_electronic_step(
     double &energy_ry,
     ModuleBase::matrix &force);
 
-Configuration parse_init(const std::string &metadata);
-double checked_nelect(const Configuration &config, double nelect, int flags);
+ElectronControlConfig parse_init(const std::string &metadata);
+double checked_nelect(const ElectronControlConfig &config, double nelect, int flags);
 // Converts only the physical result completed after this frame's force calculation.
-Observables collect_observables(const Configuration &config, const elecstate::ElectronicStep &step);
+Observables collect_observables(const ElectronControlConfig &config, const elecstate::ElectronicStep &step);
 // Serializes only the completed frame, without calling the solver or MPI.
 std::string serialize_observables(const Observables &feedback);
 } // namespace SocketCP

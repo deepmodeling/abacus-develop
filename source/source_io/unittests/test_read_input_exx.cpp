@@ -101,6 +101,36 @@ ModuleIO::Input_Item item_named(const ModuleIO::ReadInput& reader, const std::st
 }
 } // namespace
 
+TEST(ReadInputExx, NormalizesPwThresholdBeforeValidation)
+{
+    const ModuleIO::ReadInput reader(0);
+    Parameter parameter;
+    EXPECT_EQ(parameter.inp.exx_thr_type, "density");
+    const ModuleIO::Input_Item energy_threshold = item_named(reader, "exx_ene_thr");
+    for (const std::string spelling : {"energy", "ENERGY", "EnErGy", "density", "DENSITY", "DeNsItY", "unknown"})
+    {
+        SCOPED_TRACE(spelling);
+        ModuleIO::Input_Item item = item_named(reader, "exx_thr_type");
+        item.str_values = {spelling};
+        ASSERT_TRUE(item.domain.validate_explicit(item.label, item.str_values).empty());
+        item.read_value(item, parameter);
+        const ModuleIO::InputValues values = {{item.label, item.domain.value(parameter)}};
+        const std::string error = item.domain.validate_requirements(item.label, values);
+        if (spelling == "unknown")
+        {
+            EXPECT_THAT(error, testing::HasSubstr("exx_thr_type in [energy, density]"));
+            continue;
+        }
+        EXPECT_TRUE(error.empty()) << error;
+        const bool energy = spelling.front() == 'e' || spelling.front() == 'E';
+        const std::string expected = energy ? "energy" : "density";
+        EXPECT_EQ(parameter.inp.exx_thr_type, expected);
+        EXPECT_EQ(ModuleIO::evaluate_input_condition(energy_threshold.get_availability_expr(), values), energy);
+        item.get_final_value(item, parameter);
+        EXPECT_EQ(item.final_value.str(), expected);
+    }
+}
+
 TEST(ReadInputExx, HybridDefaults)
 {
     ModuleIO::ReadInput reader(0);

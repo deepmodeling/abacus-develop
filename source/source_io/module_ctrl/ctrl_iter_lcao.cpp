@@ -54,11 +54,16 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
 #ifdef __MLALGO
             exx_outer_step = real_number ? exx_nao.exd->get_two_level_step() : exx_nao.exc->get_two_level_step();
 #endif
-            real_number ?
-              exx_nao.exd->exx_iter_finish(kv, ucell, *p_hamilt, *pelec, &dm,
-                pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver) :
-              exx_nao.exc->exx_iter_finish(kv, ucell, *p_hamilt, *pelec, &dm,
-                pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver);
+            if (real_number)
+            {
+                exx_nao.exd->exx_iter_finish(
+                    kv, ucell, inp, *pelec, &dm, pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver);
+            }
+            else
+            {
+                exx_nao.exc->exx_iter_finish(
+                    kv, ucell, inp, *pelec, &dm, pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver);
+            }
         }
     }
 #endif

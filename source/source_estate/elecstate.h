@@ -1,13 +1,13 @@
 #ifndef ELECSTATE_H
 #define ELECSTATE_H
 
-#include "fp_energy.h"
 #include "electronic_control.h"
+#include "fp_energy.h"
+#include "module_pot/potential_new.h"
 #include "source_cell/klist.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_psi/psi.h"
-#include "module_pot/potential_new.h"
 
 namespace ModulePW
 {

@@ -4,7 +4,6 @@
 #include "exx_lri.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
-#include "source_hamilt/hamilt.h"
 #include "source_hamilt/module_xc/exx_info_global.h"
 #include "source_lcao/module_ri/hybrid_gauge_phase.h"
 #include "source_lcao/module_ri/mix_dmk_2d.h"
@@ -16,6 +15,7 @@ class Charge_Mixing;
 namespace elecstate
 {
     class ElecState;
+    class TDFieldManager;
 }
 namespace module_dm
 {
@@ -159,7 +159,7 @@ public:
         const bool update_symmetry,
         const bool use_gpu);
 
-    /// @brief in eachiterinit:  do DM mixing and calculate Hexx when entering 2nd SCF
+    /// @brief in eachiterinit:  do DM mixing and calculate Hexx for hybrid SCF
     void exx_eachiterinit(const int istep,
                           const UnitCell& ucell,
                           const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
@@ -172,33 +172,36 @@ public:
     void exx_hamilt2rho(elecstate::ElecState& elec, const Parallel_Orbitals& pv, const int iter);
 
     /// @brief in iter_finish: write Hexx, do something according to whether SCF is converged
-    void exx_iter_finish(const K_Vectors& kv,
-                         const UnitCell& ucell,
-                         hamilt::Hamilt<T>& hamilt,
-                         elecstate::ElecState& elec,
-                         module_dm::DensityMatrix<T,double>* dm, // mohan add 2025-11-04
-                         const Parallel_Orbitals& pv,
-                         Charge_Mixing& chgmix,
-                         const double& scf_ene_thr,
-                         int& iter,
-                         const int istep,
-                         bool& conv_esolver);
+    void exx_iter_finish(
+        const K_Vectors &kv,
+        const UnitCell &ucell,
+        const Input_para &inp,
+        elecstate::ElecState &elec,
+        module_dm::DensityMatrix<T, double> *dm, // mohan add 2025-11-04
+        const Parallel_Orbitals &pv,
+        Charge_Mixing &chgmix,
+        const double &scf_ene_thr,
+        int &iter,
+        const int istep,
+        bool &conv_esolver);
     /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
-    bool exx_after_converge(const UnitCell& ucell,
-                            hamilt::Hamilt<T>& hamilt,
-                            const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
-                            const K_Vectors& kv,
-                            const Parallel_Orbitals& pv,
-                            const int& nspin,
-                            int& iter,
-                            const int& istep,
-                            const elecstate::ElecState& elec,
-                            const double& scf_ene_thr);
+    bool exx_after_converge(
+        const UnitCell &ucell,
+        const module_dm::DensityMatrix<T, double> &dm /**< double should be Tdata if complex-PBE-DM is supported*/,
+        const K_Vectors &kv,
+        const Parallel_Orbitals &pv,
+        const int &nspin,
+        int &iter,
+        const int &istep,
+        const double &etot,
+        const double density_thr,
+        const double &scf_ene_thr,
+        const elecstate::TDFieldManager *field,
+        const bool require_exx_convergence);
 
     /// @brief  the step of the outer loop.
-    /// nullptr: no dependence on the number of two_level_step, contributeHk will do enerything normally.
-    /// 0: the first outer loop. If restart, contributeHk will directly add Hexx to Hloc. else, do nothing.
-    /// >0: not the first outer loop. contributeHk will do enerything normally.
+    /// 0: the first outer loop. On restart from Hexx, DM(k) or wavefunctions, contributeHR adds Hexx directly.
+    /// >0: not the first outer loop. contributeHR adds Hexx normally.
     int two_level_step = 0;
     double etot_last_outer_loop = 0.0;
     module_dm::DensityMatrix<T, double>* dm_last_step;

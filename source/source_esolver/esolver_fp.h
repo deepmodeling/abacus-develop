@@ -41,7 +41,7 @@ class ESolver_FP : public ESolver
 
     virtual void after_all_runners(BaseCell &basecell) override;
 
-    elecstate::ElecState *get_elecstate() const { return this->pelec; }
+    elecstate::ElectronicControl get_electronic_control() { return elecstate::ElectronicControl(this->pelec); }
 
   protected:
     virtual void before_scf(UnitCell &ucell, const int istep);

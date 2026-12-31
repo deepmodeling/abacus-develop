@@ -3,6 +3,7 @@
 
 #include "dfpt_convergence.h"
 #include "dfpt_pw_data.h"
+#include "dfpt_xc_response.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -19,65 +20,81 @@
 namespace ModuleDFPT
 {
 
-void DFPT_PW::Impl::assemble_v_sc(
+DFPT_PW::ResponseResult DFPT_PW::Impl::xc_potential(
+    const ModuleBase::Vector3<double> &q_cart,
+    const std::vector<std::complex<double>> &drho_g,
+    const std::vector<std::complex<double>> *drhoc_g,
+    std::vector<std::complex<double>> &dvxc_r) const
+{
+    const int npw = pw_rho_->npw;
+    const int nrxx = pw_rho_->nrxx;
+    if (static_cast<int>(drho_g.size()) != npw)
+    {
+        return ResponseResult::failure("Missing valence density response for XC");
+    }
+    if (drhoc_g != nullptr && static_cast<int>(drhoc_g->size()) != npw)
+    {
+        return ResponseResult::failure("Missing core density response for XC");
+    }
+    std::vector<std::complex<double>> drho_r(nrxx);
+    const std::complex<double> *val_recip = drho_g.data();
+    std::complex<double> *val_real = drho_r.data();
+    pw_rho_->recip2real(val_recip, val_real);
+    if (drhoc_g != nullptr)
+    {
+        std::vector<std::complex<double>> drhoc_r(nrxx);
+        const std::complex<double> *core_recip = drhoc_g->data();
+        std::complex<double> *core_real = drhoc_r.data();
+        pw_rho_->recip2real(core_recip, core_real);
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            drho_r[ir] += drhoc_r[ir];
+        }
+    }
+    dvxc_r.resize(nrxx);
+    if (xc_ == nullptr || !compute_dvxc(*xc_, *pw_rho_, q_cart, drho_r, dvxc_r))
+    {
+        return ResponseResult::failure("Invalid DFPT XC kernel or response grid");
+    }
+    return ResponseResult::success();
+}
+
+DFPT_PW::ResponseResult DFPT_PW::Impl::assemble_v_sc(
     int q_idx,
+    int moved_atom,
     const ModuleBase::Vector3<double> &q_cart,
     const std::vector<std::complex<double>> &drho_in_g,
     std::vector<std::complex<double>> &v_sc_r) const
 {
-    const int nrxx = pw_rho_->nrxx;
-    v_sc_r.assign(nrxx, std::complex<double>(0.0, 0.0));
-    if (drho_in_g.empty() || static_cast<int>(drho_in_g.size()) != pw_rho_->npw)
+    if (moved_atom >= ucell_->nat)
     {
-        return;
+        return ResponseResult::failure("Unknown atom in screening potential");
     }
-    // Hartree q-shifted response: V_H(q,G) = 4pi / |G+q|^2 * drho(G)
+    const bool with_core = moved_atom >= 0 && ucell_->atoms[ucell_->iat2it[moved_atom]].ncpp.nlcc;
+    std::vector<std::complex<double>> drhoc_g;
+    if (with_core)
+    {
+        drhoc_g = data_.get_drhoc_g(q_idx);
+    }
+    const std::vector<std::complex<double>> *core_g = with_core ? &drhoc_g : nullptr;
+    std::vector<std::complex<double>> dvxc_r;
+    const ResponseResult xc_status = xc_potential(q_cart, drho_in_g, core_g, dvxc_r);
+    if (!xc_status.ok)
+    {
+        return xc_status;
+    }
     std::vector<std::complex<double>> dv_ha_g;
     rho_.v_hartree_q(q_cart, drho_in_g, dv_ha_g);
-    std::vector<std::complex<double>> vh_r(nrxx);
-    pw_rho_->recip2real(dv_ha_g.data(), vh_r.data());
+    const int nrxx = pw_rho_->nrxx;
+    v_sc_r.resize(nrxx);
+    const std::complex<double> *vh_recip = dv_ha_g.data();
+    std::complex<double> *vh_real = v_sc_r.data();
+    pw_rho_->recip2real(vh_recip, vh_real);
     for (int ir = 0; ir < nrxx; ++ir)
     {
-        v_sc_r[ir] = vh_r[ir];
+        v_sc_r[ir] += dvxc_r[ir];
     }
-    // XC kernel response: v_xc(r) = f_xc(r,rho0) * drho(r); the
-    // XC_First_Order provider returns zero-size output for any
-    // unsupported / pure-LDA-kernel path, so the size check is the
-    // correct existence guard.
-    if (xc_ == nullptr)
-    {
-        return;
-    }
-    // per-q context: analytic GGA kernels act with i(G + q) on the
-    // physical carrier of the q-shifted amplitude
-    xc_->set_context(q_cart);
-    std::vector<std::complex<double>> a_r(nrxx);
-    pw_rho_->recip2real(drho_in_g.data(), a_r.data());
-    // nlcc: the first-order core density enters the XC channel only (the
-    // core Coulomb is already in the ionic pseudopotential, so the Hartree
-    // above correctly uses the valence density alone). The q index is
-    // passed explicitly: the drhoc slot is per q and last_q_ can be stale
-    // on the first assembly of a new q.
-    const std::vector<std::complex<double>> drhoc_g = data_.get_drhoc_g(q_idx);
-    if (static_cast<int>(drhoc_g.size()) == pw_rho_->npw)
-    {
-        std::vector<std::complex<double>> drhoc_r(nrxx);
-        pw_rho_->recip2real(drhoc_g.data(), drhoc_r.data());
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            a_r[ir] += drhoc_r[ir];
-        }
-    }
-    std::vector<std::complex<double>> b_r;
-    xc_->compute_dvxc(*pw_rho_, a_r, b_r);
-    if (static_cast<int>(b_r.size()) != nrxx)
-    {
-        return;
-    }
-    for (int ir = 0; ir < nrxx; ++ir)
-    {
-        v_sc_r[ir] += b_r[ir];
-    }
+    return ResponseResult::success();
 }
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::sternheimer_per_band(
@@ -138,26 +155,12 @@ void DFPT_PW::Impl::stash_converged_disp_response(
     int nbands)
 {
     data_.set_vsc_r(iat, idir, v_sc_r_last);
-    // stash the converged density response too: the two-pass accumulation
-    // rebuilds f_xc.(drho_val + drhoc) per displacement after the working
-    // drho slots have moved on; only needed when some species carries
-    // a nonlinear core correction (skip the 3*nat*npw complex copies
-    // for coreless runs)
+    // An NLCC species couples to every converged displacement column.
+    if (has_nlcc())
     {
-        bool nlcc_any_solve = false;
-        for (int it = 0; it < ucell_->ntype; ++it)
-        {
-            if (ucell_->atoms[it].ncpp.nlcc)
-            {
-                nlcc_any_solve = true;
-                break;
-            }
-        }
-        if (nlcc_any_solve)
-        {
-            const std::vector<std::complex<double>> drho_conv = data_.get_drho_g(q_idx, 0);
-            data_.set_drho_disp(iat, idir, drho_conv);
-        }
+        const int spin = 0;
+        const std::vector<std::complex<double>> drho_g = data_.get_drho_g(q_idx, spin);
+        data_.set_drho_disp(iat, idir, drho_g);
     }
     std::vector<std::vector<std::vector<std::complex<double>>>> disp(
         nk, std::vector<std::vector<std::complex<double>>>(nbands));
@@ -243,8 +246,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
     const bool dbg = (getenv("DFPT_DEBUG") != nullptr);
 
     pert_.build_dv(q_idx, iat, idir, data_);
-    // nlcc: q-shifted core-density derivative for the displaced atom
-    // (fixed per displacement, consumed by assemble_v_sc's XC channel)
+    // The core response is fixed throughout this displacement solve.
     rho_.compute_drhoc(*ucell_, iat, idir, q_idx, data_);
     rho_.reset_mixing(q_idx);
     data_.set_drho_g(q_idx, 0, std::vector<std::complex<double>>(npw, std::complex<double>(0.0, 0.0)));
@@ -256,22 +258,12 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
     double residual = 0.0;
     int n_iter_done = 0;
     std::vector<std::complex<double>> v_sc_r_last;
-    // v_sc mode: the SCF mixes the screening potential instead of the
-    // density. For a fixed linear kernel the density and potential
-    // fixed-point maps have similar Jacobians (chi*K vs K*chi on the
-    // responsive subspace), so scalar plain mixing keeps the same
-    // spectrum: the variable change alone is not an inverse-kernel
-    // preconditioner. What changes is the metric the Broyden least
-    // squares works in (the K-weighted inner product), which is why
-    // v_sc_broyden is the stabilized default while v_sc_plain tracks
-    // the plain density mixing
+    // Potential mixing and density mixing use different residual metrics.
     const bool vsc_mode = (mix_type_ == "v_sc_plain" || mix_type_ == "v_sc_broyden");
     std::vector<std::complex<double>> v_sc_in_r(nrxx, std::complex<double>(0.0, 0.0));
     if (!v_sc_seed.empty())
     {
-        // symmetry-reduced restart: the screening potential starts from
-        // the projected orbit average of the previous outer pass instead
-        // of zero (the nosym path passes the empty seed and is unchanged)
+        // Restart from the projected screening potential, if supplied.
         if (static_cast<int>(v_sc_seed.size()) == nrxx)
         {
             v_sc_in_r = v_sc_seed;
@@ -281,9 +273,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
             ModuleBase::WARNING("DFPT_PW::solve_displacement", "v_sc seed size mismatch; ignoring");
         }
     }
-    // v_sc Broyden: a separate instance from the density Broyden because
-    // the array length differs (nrxx real-space potential vs npw G-space
-    // density); init and bind the Mixing_Data once per displacement cycle
+    // Real-space potentials and reciprocal-space densities need separate Broyden histories.
     const bool vsc_broyden = (mix_type_ == "v_sc_broyden");
     if (vsc_broyden && !vsc_broyden_)
     {
@@ -307,7 +297,11 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
         else
         {
             const std::vector<std::complex<double>> drho_in_g = data_.get_drho_g(q_idx, 0);
-            assemble_v_sc(q_idx, q_cart, drho_in_g, v_sc_r);
+            const ResponseResult screening = assemble_v_sc(q_idx, iat, q_cart, drho_in_g, v_sc_r);
+            if (!screening.ok)
+            {
+                return screening;
+            }
         }
         if (dbg)
         {
@@ -356,12 +350,14 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
         rho_.compute_drho(gs_psi_, wg_, q_idx, data_);
         if (vsc_mode)
         {
-            // v_sc mode: rebuild v_sc from the OUTPUT density, then mix
-            // the potential (not the density); the residual measures the
-            // potential self-consistency
+            // Mix the potential obtained from the output density.
             std::vector<std::complex<double>> v_sc_out_r;
             const std::vector<std::complex<double>> drho_out_g = data_.get_drho_g(q_idx, 0);
-            assemble_v_sc(q_idx, q_cart, drho_out_g, v_sc_out_r);
+            const ResponseResult screening = assemble_v_sc(q_idx, iat, q_cart, drho_out_g, v_sc_out_r);
+            if (!screening.ok)
+            {
+                return screening;
+            }
             if (vsc_broyden)
             {
                 // Broyden on the real-space potential: push, cal_coef, mix

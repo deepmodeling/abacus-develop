@@ -15,6 +15,7 @@ class PW_Basis;
 namespace elecstate
 {
 class Potential;
+// Window bounds are in angstrom along the normal to the selected cell face.
 double electrostatic_reference(
     const UnitCell &cell,
     ModulePW::PW_Basis &basis,
@@ -22,38 +23,38 @@ double electrostatic_reference(
     const Potential &pot,
     const Input_para &input,
     int axis,
-    double minimum_A,
-    double maximum_A);
+    double min_angstrom,
+    double max_angstrom);
 
 // Same local electrostatic reference for cube output and electronic observables.
-std::vector<double> electrostatic_potential(
+std::vector<double> electrostatic_pot(
     const UnitCell &cell,
     ModulePW::PW_Basis &basis,
     const Charge &charge,
     const double *fixed,
     const surchem *solvent,
     const Input_para &input,
-    const std::vector<double> *pcc_potential,
-    const std::vector<double> *solvent_potential);
-// Validate cell bounds and return the normal cell height in angstrom.
+    const std::vector<double> *pcc_pot,
+    const std::vector<double> *solvent_pot);
+// Validate [min_angstrom, max_angstrom) and return the normal cell height in angstrom.
 double checked_window_height(
     const UnitCell &cell,
     int axis,
-    double minimum_A,
-    double maximum_A);
+    double min_angstrom,
+    double max_angstrom);
 // Return the nonempty half-open interval of global FFT plane indices.
-std::pair<int, int> potential_window_planes(
+std::pair<int, int> pot_window_planes(
     const UnitCell &cell,
     const ModulePW::PW_Basis &basis,
     int axis,
-    double minimum_A,
-    double maximum_A);
-double planar_potential_average(
+    double min_angstrom,
+    double max_angstrom);
+double planar_pot_average(
     const UnitCell &cell,
     const ModulePW::PW_Basis &basis,
     const std::vector<double> &potential,
     int axis,
-    double minimum_A,
-    double maximum_A);
+    double min_angstrom,
+    double max_angstrom);
 } // namespace elecstate
 #endif

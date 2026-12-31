@@ -3,7 +3,7 @@
 #include "source_base/global_function.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver.h"
-#include "source_estate/elecstate.h"
+#include "source_estate/electronic_control.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
@@ -90,11 +90,14 @@ PosdataPayload read_posdata(IpiSocket &socket, const SocketSession &session)
                 const std::vector<double> cell_values = socket.read_doubles(cell_size);
                 const std::vector<double> inverse_values = socket.read_doubles(cell_size);
                 std::copy(cell_values.begin(), cell_values.end(), payload.cell.begin());
-                std::copy(inverse_values.begin(), inverse_values.end(), payload.inv_cell.begin());
+                SocketFrame::Matrix9 received_inverse;
+                std::copy(inverse_values.begin(), inverse_values.end(), received_inverse.begin());
                 payload.nat_socket = socket.read_int32();
                 const SocketFrame::CellValidation validation = SocketFrame::validate_ipi_cell(
-                    payload.cell, payload.inv_cell, kMaxCellCondition, kInverseAbsoluteTolerance,
+                    payload.cell, received_inverse, kMaxCellCondition, kInverseAbsoluteTolerance,
                     kInverseRelativeTolerance);
+                // The protocol accepts either orientation of the received inverse.
+                payload.inv_cell = validation.computed_inverse_wire_bohr_inv;
                 if (!validation.ok)
                 {
                     io_failed = 1;
@@ -155,14 +158,15 @@ void check_posdata_geometry(SocketSession &session, const PosdataPayload &payloa
     double cell_tolerance = unchanged_cell_tolerance(payload.cell);
     if (session.cp.enabled && session.cp_wire_cell.empty())
     {
-        // Allow the two applications' rounded length constants once; lock later wire cells.
+        // Only the initial cell comparison spans different Bohr-to-angstrom conversions.
+        constexpr double kInitialCellRelativeTolerance = 1.0e-6;
         double scale = 1.0;
         for (const double value : session.reference_cell)
         {
             const double magnitude = std::abs(value);
             scale = std::max(scale, magnitude);
         }
-        cell_tolerance = 1.0e-6 * scale;
+        cell_tolerance = kInitialCellRelativeTolerance * scale;
     }
     if (max_abs_delta(wire_cell, expected_cell) > cell_tolerance)
     {
@@ -172,28 +176,27 @@ void check_posdata_geometry(SocketSession &session, const PosdataPayload &payloa
     {
         session.cp_wire_cell = wire_cell;
     }
-    if (!session.checked_initial_positions)
+}
+
+void run_esolver_for_positions(
+    SocketSession &session,
+    const PosdataPayload &payload,
+    elecstate::ElectronicStep &step,
+    double &electronic_energy_ry,
+    ModuleBase::matrix &electronic_force)
+{
+    try
     {
-        session.checked_initial_positions = true;
-        if (max_wrapped_direct_delta_from_unitcell(*session.ucell, payload.positions) > 1.0e-5 && is_root())
+        const SocketFrame::Matrix9 *cp_inverse = session.cp.enabled ? &payload.inv_cell : nullptr;
+        if (session.istep == 0 && is_root() &&
+            max_wrapped_direct_delta_from_unitcell(*session.ucell, payload.positions, cp_inverse) > 1.0e-5)
         {
             ModuleBase::WARNING(
                 "ABACUS socket", "first POSDATA positions are not PBC-equivalent to STRU atom order; "
                                  "i-PI POSDATA carries no species, so the client atoms should use the same atom order "
                                  "as STRU.");
         }
-    }
-}
-
-void run_esolver_for_positions(
-    SocketSession &session,
-    const std::vector<double> &positions,
-    double &electronic_energy_ry,
-    ModuleBase::matrix &electronic_force)
-{
-    try
-    {
-        set_positions_from_ipi_bohr(*session.ucell, positions, session.cp.enabled);
+        set_positions_from_ipi_bohr(*session.ucell, payload.positions, cp_inverse, session.cp_position_scale);
     }
     catch (const std::exception &exc)
     {
@@ -207,16 +210,15 @@ void run_esolver_for_positions(
     {
         if (session.cp.enabled)
         {
-            elecstate::ElectronicStep &step = session.electrons->electronic_step;
             step.requested_nelect = session.pending_nelect;
             step.axis = session.cp.axis;
-            step.minimum_A = session.cp.minimum_A;
-            step.maximum_A = session.cp.maximum_A;
+            step.min_angstrom = session.cp.min_angstrom;
+            step.max_angstrom = session.cp.max_angstrom;
             session.charge_pending = false;
             const int functional_type = XC_Functional::get_func_type();
             SocketCP::run_electronic_step(
-                *session.esolver, *session.electrons, *session.ucell, *session.inp, *session.system, functional_type,
-                session.istep, electronic_energy_ry, electronic_force);
+                *session.fp_solver, step, *session.ucell, *session.inp, *session.system, functional_type, session.istep,
+                electronic_energy_ry, electronic_force);
         }
         else
         {
@@ -351,13 +353,14 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     PosdataPayload payload = read_posdata(socket, session);
     bcast_posdata(payload);
     check_posdata_geometry(session, payload);
+    elecstate::ElectronicStep step;
     double electronic_energy_ry = 0.0;
     ModuleBase::matrix electronic_force;
 #ifdef __JSON
     // Each POSDATA frame is one electronic-structure output step.
     Json::init_output_array_obj();
 #endif
-    run_esolver_for_positions(session, payload.positions, electronic_energy_ry, electronic_force);
+    run_esolver_for_positions(session, payload, step, electronic_energy_ry, electronic_force);
 
     ComputedFrame computed;
     if (session.cp.enabled)
@@ -399,7 +402,6 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
     }
     if (session.cp.enabled)
     {
-        elecstate::ElectronicStep &step = session.electrons->electronic_step;
         try
         {
             computed.electronic = SocketCP::collect_observables(session.cp, step);
@@ -413,7 +415,6 @@ void handle_posdata(IpiSocket &socket, SocketSession &session, std::ofstream &of
             fail_during_collective_stage("electronic_observables", "unknown electronic observables failure");
         }
         computed.electronic_present = true;
-        step = elecstate::ElectronicStep();
     }
     computed.valid = true;
     session.published = std::move(computed);

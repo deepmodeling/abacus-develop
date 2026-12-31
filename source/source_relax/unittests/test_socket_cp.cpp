@@ -11,8 +11,8 @@
 namespace elecstate
 {
 // The protocol tests link socket_cp.cpp without the SCF implementation.
-void prepare_electronic_step(const UnitCell &, ElecState &, const Input_para &) {}
-void complete_electronic_step(const UnitCell &, ElecState &, const Input_para &, bool) {}
+void ElectronicControl::prepare(const UnitCell &, const Input_para &, const ElectronicStep &) {}
+ElectronicStep ElectronicControl::complete(const UnitCell &, const Input_para &, bool) { return ElectronicStep(); }
 } // namespace elecstate
 
 namespace
@@ -24,12 +24,12 @@ TEST(SocketConstantPotentialTest, OrdinaryInitDoesNotEnableElectronControl)
 {
     EXPECT_FALSE(SocketCP::parse_init("").enabled);
     EXPECT_FALSE(SocketCP::parse_init("label:ordinary,unused:123").enabled);
-    EXPECT_THROW(SocketCP::checked_nelect(SocketCP::Configuration(), 8.0, 1), std::runtime_error);
+    EXPECT_THROW(SocketCP::checked_nelect(SocketCP::ElectronControlConfig(), 8.0, 1), std::runtime_error);
 }
 
 TEST(SocketConstantPotentialTest, FractionalElectronRequestIsPreserved)
 {
-    const SocketCP::Configuration config = SocketCP::parse_init(metadata);
+    const SocketCP::ElectronControlConfig config = SocketCP::parse_init(metadata);
     const double nelect = SocketCP::checked_nelect(config, 8.3125, 0);
     EXPECT_TRUE(config.enabled);
     EXPECT_DOUBLE_EQ(8.3125, nelect);
@@ -55,12 +55,12 @@ TEST(SocketConstantPotentialTest, PotentialWindowsSupportEachCartesianAxis)
 {
     for (int axis = 0; axis < 3; ++axis)
     {
-        const SocketCP::Configuration config = SocketCP::parse_init(
+        const SocketCP::ElectronControlConfig config = SocketCP::parse_init(
             metadata + ",potential_average_axis:" + std::string(1, 'x' + axis) +
             ",potential_average_min_A:12.5,potential_average_max_A:15");
         EXPECT_EQ(axis, config.axis);
-        EXPECT_DOUBLE_EQ(12.5, config.minimum_A);
-        EXPECT_DOUBLE_EQ(15.0, config.maximum_A);
+        EXPECT_DOUBLE_EQ(12.5, config.min_angstrom);
+        EXPECT_DOUBLE_EQ(15.0, config.max_angstrom);
     }
 }
 
@@ -81,7 +81,7 @@ TEST(SocketConstantPotentialTest, PotentialWindowRejectsInvalidOrMissingBounds)
 
 TEST(SocketConstantPotentialTest, RejectsNeElectrodeAndUnknownFlags)
 {
-    const SocketCP::Configuration config = SocketCP::parse_init(metadata);
+    const SocketCP::ElectronControlConfig config = SocketCP::parse_init(metadata);
     EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, 1), std::runtime_error);
     EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, 2), std::runtime_error);
     EXPECT_THROW(SocketCP::checked_nelect(config, 8.0, 3), std::runtime_error);
@@ -91,7 +91,7 @@ TEST(SocketConstantPotentialTest, RejectsNeElectrodeAndUnknownFlags)
 
 TEST(SocketConstantPotentialTest, RejectsInvalidElectronRequests)
 {
-    const SocketCP::Configuration config = SocketCP::parse_init(metadata);
+    const SocketCP::ElectronControlConfig config = SocketCP::parse_init(metadata);
     EXPECT_THROW(SocketCP::checked_nelect(config, 0.0, 0), std::runtime_error);
     EXPECT_THROW(SocketCP::checked_nelect(config, -1.0, 0), std::runtime_error);
     EXPECT_THROW(SocketCP::checked_nelect(config, std::numeric_limits<double>::quiet_NaN(), 0), std::runtime_error);
@@ -141,7 +141,7 @@ TEST(SocketElectronicFrameTest, CollectionConvertsPhysicalUnitsAndKeepsZeroFermi
     step.occupied_nelect = 8.125;
     step.fermi_ry = 0.0;
     step.reference_ry = 0.25;
-    const SocketCP::Configuration config = SocketCP::parse_init(
+    const SocketCP::ElectronControlConfig config = SocketCP::parse_init(
         "NELECT:8,neutral_electrons:8,potential_average_axis:y,potential_average_min_A:2,potential_average_max_A:3");
     const SocketCP::Observables values = SocketCP::collect_observables(config, step);
     EXPECT_DOUBLE_EQ(0.0, values.fermi_eV);
@@ -154,8 +154,8 @@ TEST(SocketElectronicFrameTest, CollectionConvertsPhysicalUnitsAndKeepsZeroFermi
 TEST(SocketElectronicFrameTest, CollectionRejectsMissingOrInvalidPhysicalObservables)
 {
     elecstate::ElectronicStep step;
-    const SocketCP::Configuration config = SocketCP::parse_init("NELECT:8,neutral_electrons:8");
-    const SocketCP::Configuration ordinary;
+    const SocketCP::ElectronControlConfig config = SocketCP::parse_init("NELECT:8,neutral_electrons:8");
+    const SocketCP::ElectronControlConfig ordinary;
     EXPECT_THROW(SocketCP::collect_observables(ordinary, step), std::runtime_error);
     EXPECT_THROW(SocketCP::collect_observables(config, step), std::runtime_error);
     step.result_ready = true;

@@ -1,13 +1,13 @@
 #include "gtest/gtest.h"
 
 #include "source_base/module_mixing/plain_mixing.h"
-#include "source_estate/module_charge/chg_dmr.h"
+#include "source_estate/module_dm/dmr_mixing.h"
 #include "source_estate/module_charge/chg_mix_cfg.h"
 
 #include <vector>
 
 /************************************************
- *  unit test of module_charge/chg_dmr.cpp
+ *  unit test of module_dm/dmr_mixing.cpp
  ***********************************************/
 
 /**
@@ -69,7 +69,7 @@ TEST_F(ChgDmrTest, InitMixingDmrNspin1AllocatesAndResets)
 {
     const int nnr = 10;
     MixingConfig cfg = make_cfg(1, 0.5, 0.5, 2);
-    module_charge::init_mixing_dmr(&mixing, mdata, nnr, cfg);
+    module_dm::init_mixing_dmr(&mixing, mdata, nnr, cfg);
 
     // dmr_nspin = 1 for nspin == 1
     EXPECT_EQ(mdata.length, static_cast<size_t>(nnr * 1));
@@ -82,7 +82,7 @@ TEST_F(ChgDmrTest, InitMixingDmrNspin2AllocatesTwoChannels)
 {
     const int nnr = 7;
     MixingConfig cfg = make_cfg(2, 0.5, 0.8, 2);
-    module_charge::init_mixing_dmr(&mixing, mdata, nnr, cfg);
+    module_dm::init_mixing_dmr(&mixing, mdata, nnr, cfg);
 
     // dmr_nspin = 2 for nspin == 2
     EXPECT_EQ(mdata.length, static_cast<size_t>(nnr * 2));
@@ -93,20 +93,20 @@ TEST_F(ChgDmrTest, InitMixingDmrPwThresholdAborts)
 {
     const int nnr = 5;
     MixingConfig cfg = make_cfg(1, 0.5, 0.5, 1); // scf_thr_type == 1
-    EXPECT_DEATH(module_charge::init_mixing_dmr(&mixing, mdata, nnr, cfg), "");
+    EXPECT_DEATH(module_dm::init_mixing_dmr(&mixing, mdata, nnr, cfg), "");
 }
 
 TEST_F(ChgDmrTest, InitMixingDmrNullMixingAborts)
 {
     const int nnr = 5;
     MixingConfig cfg = make_cfg(1, 0.5, 0.5, 2);
-    EXPECT_DEATH(module_charge::init_mixing_dmr(nullptr, mdata, nnr, cfg), "");
+    EXPECT_DEATH(module_dm::init_mixing_dmr(nullptr, mdata, nnr, cfg), "");
 }
 
 TEST_F(ChgDmrTest, InitMixingDmrNegativeNnrAborts)
 {
     MixingConfig cfg = make_cfg(1, 0.5, 0.5, 2);
-    EXPECT_DEATH(module_charge::init_mixing_dmr(&mixing, mdata, -1, cfg), "");
+    EXPECT_DEATH(module_dm::init_mixing_dmr(&mixing, mdata, -1, cfg), "");
 }
 
 // ---------------------------------------------------------------------------
@@ -119,14 +119,14 @@ TEST_F(ChgDmrTest, MixDmrNspin1PlainStep)
     MixingConfig cfg = make_cfg(1, 0.5, 0.5, 2);
     mixing.mixing_beta = 0.5;
 
-    module_charge::init_mixing_dmr(&mixing, mdata, nnr, cfg);
+    module_dm::init_mixing_dmr(&mixing, mdata, nnr, cfg);
 
     std::vector<double> dmr_in(nnr, 1.0);   // saved (previous) density matrix
     std::vector<double> dmr_out(nnr, 3.0);  // new density matrix from this step
     std::vector<double*> out_ptrs = {dmr_out.data()};
     std::vector<const double*> in_ptrs = {dmr_in.data()};
 
-    module_charge::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg);
+    module_dm::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg);
 
     // plain mixing: out = in + beta * (out_new - in) = 1 + 0.5 * (3 - 1) = 2
     for (int i = 0; i < nnr; ++i)
@@ -147,7 +147,7 @@ TEST_F(ChgDmrTest, MixDmrNspin2ChargeConservation)
     MixingConfig cfg = make_cfg(2, beta, beta_mag, 2);
     mixing.mixing_beta = beta;
 
-    module_charge::init_mixing_dmr(&mixing, mdata, nnr, cfg);
+    module_dm::init_mixing_dmr(&mixing, mdata, nnr, cfg);
 
     // up/down saved and new
     std::vector<double> up_in(nnr, 1.0);
@@ -158,7 +158,7 @@ TEST_F(ChgDmrTest, MixDmrNspin2ChargeConservation)
     std::vector<double*> out_ptrs = {up_out.data(), dn_out.data()};
     std::vector<const double*> in_ptrs = {up_in.data(), dn_in.data()};
 
-    module_charge::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg);
+    module_dm::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg);
 
     // charge channel: c_save = 1+2 = 3, c_new = 3+4 = 7
     // c_mix = 3 + 0.5 * (7 - 3) = 5
@@ -183,14 +183,14 @@ TEST_F(ChgDmrTest, MixDmrNspin4SingleChannel)
     MixingConfig cfg = make_cfg(4, 0.5, 0.5, 2);
     mixing.mixing_beta = 0.5;
 
-    module_charge::init_mixing_dmr(&mixing, mdata, nnr, cfg);
+    module_dm::init_mixing_dmr(&mixing, mdata, nnr, cfg);
 
     std::vector<double> dmr_in(nnr, 2.0);
     std::vector<double> dmr_out(nnr, 6.0);
     std::vector<double*> out_ptrs = {dmr_out.data()};
     std::vector<const double*> in_ptrs = {dmr_in.data()};
 
-    module_charge::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg);
+    module_dm::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg);
 
     // out = 2 + 0.5 * (6 - 2) = 4
     for (int i = 0; i < nnr; ++i)
@@ -207,12 +207,12 @@ TEST_F(ChgDmrTest, MixDmrZeroNnrAllowsNullBuffers)
 {
     const int nnr = 0;
     MixingConfig cfg = make_cfg(1, 0.5, 0.5, 2);
-    module_charge::init_mixing_dmr(&mixing, mdata, nnr, cfg);
+    module_dm::init_mixing_dmr(&mixing, mdata, nnr, cfg);
 
     // null buffers are legitimate when the rank owns no DMR elements
     std::vector<double*> out_ptrs = {nullptr};
     std::vector<const double*> in_ptrs = {nullptr};
-    EXPECT_NO_THROW(module_charge::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg));
+    EXPECT_NO_THROW(module_dm::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg));
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ TEST_F(ChgDmrTest, MixDmrNullMixingAborts)
     std::vector<double> buf(nnr, 0.0);
     std::vector<double*> out_ptrs = {buf.data()};
     std::vector<const double*> in_ptrs = {buf.data()};
-    EXPECT_DEATH(module_charge::mix_dmr(out_ptrs, in_ptrs, nnr, nullptr, mdata, cfg), "");
+    EXPECT_DEATH(module_dm::mix_dmr(out_ptrs, in_ptrs, nnr, nullptr, mdata, cfg), "");
 }
 
 TEST_F(ChgDmrTest, MixDmrBadNspinAborts)
@@ -236,7 +236,7 @@ TEST_F(ChgDmrTest, MixDmrBadNspinAborts)
     std::vector<double> buf(nnr, 0.0);
     std::vector<double*> out_ptrs = {buf.data()};
     std::vector<const double*> in_ptrs = {buf.data()};
-    EXPECT_DEATH(module_charge::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg), "");
+    EXPECT_DEATH(module_dm::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg), "");
 }
 
 TEST_F(ChgDmrTest, MixDmrNullBufferWithPositiveNnrAborts)
@@ -247,5 +247,5 @@ TEST_F(ChgDmrTest, MixDmrNullBufferWithPositiveNnrAborts)
     // dmr_out is null while nnr > 0
     std::vector<double*> out_ptrs = {nullptr};
     std::vector<const double*> in_ptrs = {buf.data()};
-    EXPECT_DEATH(module_charge::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg), "");
+    EXPECT_DEATH(module_dm::mix_dmr(out_ptrs, in_ptrs, nnr, &mixing, mdata, cfg), "");
 }

@@ -4,6 +4,8 @@
 #include "potential_new.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/module_parallel/para_world.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_hamilt/module_surchem/surchem.h"
 #include "source_io/module_parameter/input_parameter.h"
@@ -13,14 +15,14 @@
 
 namespace
 {
-int first_plane_at_or_after(int count, double height_A, double bound)
+int first_plane_at_or_after(int count, double height_angstrom, double bound)
 {
     int lo = 0;
     int hi = count;
     while (lo < hi)
     {
         const int mid = lo + (hi - lo) / 2;
-        if (static_cast<double>(mid) / count * height_A < bound)
+        if (static_cast<double>(mid) / count * height_angstrom < bound)
         {
             lo = mid + 1;
         }
@@ -42,33 +44,33 @@ double electrostatic_reference(
     const Potential &pot,
     const Input_para &input,
     int axis,
-    double minimum_A,
-    double maximum_A)
+    double min_angstrom,
+    double max_angstrom)
 {
     const double *fixed = basis.nrxx > 0 ? pot.get_fixed_v() : nullptr;
-    const std::vector<double> *pcc_potential = pot.pcc_electron_potential();
-    const std::vector<double> *solvent_potential = pot.find_sol_pot();
+    const std::vector<double> *pcc_pot = pot.pcc_electron_potential();
+    const std::vector<double> *solvent_pot = pot.find_sol_pot();
     const surchem *solvent = pot.solvent();
     const std::vector<double> potential =
-        electrostatic_potential(cell, basis, charge, fixed, solvent, input, pcc_potential, solvent_potential);
-    return planar_potential_average(cell, basis, potential, axis, minimum_A, maximum_A);
+        electrostatic_pot(cell, basis, charge, fixed, solvent, input, pcc_pot, solvent_pot);
+    return planar_pot_average(cell, basis, potential, axis, min_angstrom, max_angstrom);
 }
 
-std::vector<double> electrostatic_potential(
+std::vector<double> electrostatic_pot(
     const UnitCell &cell,
     ModulePW::PW_Basis &basis,
     const Charge &charge,
     const double *fixed,
     const surchem *solvent,
     const Input_para &input,
-    const std::vector<double> *pcc_potential,
-    const std::vector<double> *solvent_potential)
+    const std::vector<double> *pcc_pot,
+    const std::vector<double> *solvent_pot)
 {
     if (basis.nrxx > 0 && (!fixed || (input.imp_sol == 1 && (!solvent || !solvent->delta_phi))))
     {
         throw std::runtime_error("electrostatic reference requires initialized fixed and solvent potentials");
     }
-    if (solvent_potential && solvent_potential->size() != static_cast<std::size_t>(basis.nrxx))
+    if (solvent_pot && solvent_pot->size() != static_cast<std::size_t>(basis.nrxx))
     {
         throw std::runtime_error("Solvent potential does not match the output grid");
     }
@@ -91,13 +93,13 @@ std::vector<double> electrostatic_potential(
         {
             potential[ir] += dipole(0, ir);
         }
-        if (pcc_potential)
+        if (pcc_pot)
         {
-            potential[ir] += (*pcc_potential)[ir];
+            potential[ir] += (*pcc_pot)[ir];
         }
-        if (solvent_potential)
+        if (solvent_pot)
         {
-            potential[ir] += (*solvent_potential)[ir];
+            potential[ir] += (*solvent_pot)[ir];
         }
         if (input.imp_sol == 1 && solvent && solvent->delta_phi)
         {
@@ -110,11 +112,11 @@ std::vector<double> electrostatic_potential(
 double checked_window_height(
     const UnitCell &cell,
     int axis,
-    double minimum_A,
-    double maximum_A)
+    double min_angstrom,
+    double max_angstrom)
 {
-    if (axis < 0 || axis > 2 || !std::isfinite(minimum_A) || !std::isfinite(maximum_A) || minimum_A < 0 ||
-        maximum_A <= minimum_A)
+    if (axis < 0 || axis > 2 || !std::isfinite(min_angstrom) || !std::isfinite(max_angstrom) || min_angstrom < 0 ||
+        max_angstrom <= min_angstrom)
     {
         throw std::runtime_error("invalid electrostatic averaging axis/window");
     }
@@ -132,53 +134,59 @@ double checked_window_height(
         area2 += cross[i] * cross[i];
         volume += lattice[axis][i] * cross[i];
     }
-    const double height_A = cell.lat0_angstrom * std::abs(volume) / std::sqrt(area2);
-    constexpr double tolerance_A = 1.0e-10;
-    if (!std::isfinite(height_A) || height_A <= 0.0 || maximum_A > height_A + tolerance_A)
+    const double height_angstrom = cell.lat0_angstrom * std::abs(volume) / std::sqrt(area2);
+    // Allow for different Bohr-to-angstrom conversions at the upper cell boundary.
+    constexpr double kRelativeHeightTolerance = 1.0e-6;
+    if (!std::isfinite(height_angstrom) || height_angstrom <= 0.0 ||
+        max_angstrom > height_angstrom * (1.0 + kRelativeHeightTolerance))
     {
-        throw std::runtime_error("electrostatic averaging window lies outside the cell height");
+        ModuleBase::WARNING_QUIT(
+            "checked_window_height", "electrostatic averaging window lies outside the cell height");
     }
-    return height_A;
+    return height_angstrom;
 }
 
-std::pair<int, int> potential_window_planes(
+std::pair<int, int> pot_window_planes(
     const UnitCell &cell,
     const ModulePW::PW_Basis &basis,
     int axis,
-    double minimum_A,
-    double maximum_A)
+    double min_angstrom,
+    double max_angstrom)
 {
-    const double height_A = checked_window_height(cell, axis, minimum_A, maximum_A);
+    const double height_angstrom = checked_window_height(cell, axis, min_angstrom, max_angstrom);
     const int grid[3] = {basis.nx, basis.ny, basis.nz};
     if (grid[0] <= 0 || grid[1] <= 0 || grid[2] <= 0)
     {
-        throw std::runtime_error("invalid distributed FFT grid for electrostatic averaging");
+        ModuleBase::WARNING_QUIT("pot_window_planes", "invalid distributed FFT grid for electrostatic averaging");
     }
 
     // Use the same i/n coordinates as the cube writer, including at roundoff-sensitive edges.
     const int count = grid[axis];
-    const int first = first_plane_at_or_after(count, height_A, minimum_A);
-    const int end = first_plane_at_or_after(count, height_A, maximum_A);
+    const int first = first_plane_at_or_after(count, height_angstrom, min_angstrom);
+    const int end = first_plane_at_or_after(count, height_angstrom, max_angstrom);
     if (first == end)
     {
-        throw std::runtime_error("no FFT points in averaging window");
+        ModuleBase::WARNING_QUIT("pot_window_planes", "no FFT points in averaging window");
     }
     return {first, end};
 }
 
-double planar_potential_average(
+double planar_pot_average(
     const UnitCell &cell,
     const ModulePW::PW_Basis &basis,
     const std::vector<double> &potential,
     int axis,
-    double minimum_A,
-    double maximum_A)
+    double min_angstrom,
+    double max_angstrom)
 {
-    const std::pair<int, int> planes = potential_window_planes(cell, basis, axis, minimum_A, maximum_A);
-    if (basis.nrxx < 0 || (basis.nrxx > 0 && basis.nplane <= 0) ||
-        potential.size() != static_cast<std::size_t>(basis.nrxx))
+    const std::pair<int, int> planes = pot_window_planes(cell, basis, axis, min_angstrom, max_angstrom);
+    // Check partitions across all pools before each pool averages its own grid.
+    int invalid = basis.nrxx < 0 || (basis.nrxx > 0 && basis.nplane <= 0) ||
+                  potential.size() != static_cast<std::size_t>(basis.nrxx);
+    Parallel_Reduce::reduce_max(invalid);
+    if (invalid)
     {
-        throw std::runtime_error("invalid distributed FFT grid for electrostatic averaging");
+        ModuleBase::WARNING_QUIT("planar_pot_average", "invalid distributed FFT grid for electrostatic averaging");
     }
     double reduction[3] = {0.0, 0.0, 0.0};
     for (int ir = 0; ir < basis.nrxx; ++ir)

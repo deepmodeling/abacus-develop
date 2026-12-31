@@ -36,7 +36,7 @@ void write_elecstat_pot(
     std::vector<double> v_elecstat;
     try
     {
-        v_elecstat = elecstate::electrostatic_potential(
+        v_elecstat = elecstate::electrostatic_pot(
             *ucell, *rho_basis, *chr, v_eff, &solvent, PARAM.inp, pcc_potential, solvent_potential);
     }
     catch (const std::exception &error)

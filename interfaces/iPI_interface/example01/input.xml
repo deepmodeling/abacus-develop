@@ -12,7 +12,7 @@
 
   <total_steps>100</total_steps>
 
-  <ffsocket name="abacus" mode="unix">
+  <ffsocket name="abacus" mode="unix" pbc="true">
     <address>abacus_al36_example</address>
     <timeout>600</timeout>
     <latency>0.01</latency>

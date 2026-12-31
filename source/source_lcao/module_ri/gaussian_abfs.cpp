@@ -8,6 +8,8 @@
 
 #include "gaussian_abfs.h"
 
+#include "ewald_gaussian_cutoff.h"
+
 #include <algorithm>
 // #include <chrono>
 
@@ -43,7 +45,6 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     this->tpiba = ucell.tpiba;
     this->lat0 = ucell.lat0;
     this->omega = ucell.omega;
-    const double eta = 35;
     std::vector<ModuleBase::Vector3<double>> Gvec;
     Gvec.resize(3);
     Gvec[0].x = G.e11;
@@ -68,7 +69,10 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     for (size_t ik = 0; ik != nks0; ++ik)
     {
         ModuleBase::Vector3<double> qvec = this->kvec_c[ik];
-        const double Gmax = std::sqrt(eta * this->lambda) + qvec.norm() * this->tpiba;
+        // The reciprocal sum is cut where the Gaussian has decayed for the
+        // largest angular momentum that is needed.
+        const double Gmax = EwaldGaussianCutoff::reciprocal_radius(this->lambda, Lmax)
+                          + qvec.norm() * this->tpiba;
         std::vector<int> n_supercells = get_n_supercells(this->lat0, G, Gmax);
         int total_cells = std::accumulate(n_supercells.begin(), n_supercells.end(), 1, [](int a, int b) {
             return a * (2 * b + 1);
@@ -169,6 +173,28 @@ auto Gaussian_Abfs::get_dVq(const int& lp_max,
 
     ModuleBase::timer::end("Gaussian_Abfs", "get_dVq");
     return res;
+}
+
+std::array<RI::Tensor<std::complex<double>>, 3> Gaussian_Abfs::strain_Vq(
+    int lp, int lq, size_t ik, double chi, const Strain& dchi, size_t b,
+    const ModuleBase::Vector3<double>& tau, const ModuleBase::realArray& gaunt)
+{
+    using Column = std::array<RI::Tensor<std::complex<double>>, 3>;
+    const T_func_DPcal_lattice_sum<ComplexGradient> strain =
+        [&](double power, double exponent, bool exclude_gamma, int lmax) {
+            std::vector<ComplexGradient> sum = strain_sum(ik, b, power, exponent, exclude_gamma, lmax, tau);
+            if (exclude_gamma)
+            {
+                const double y00 = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
+                for (size_t a = 0; a < 3; ++a)
+                {
+                    sum[0][a] += y00 * dchi[a][b];
+                }
+                sum[0][b] -= y00 * (chi - exponent);
+            }
+            return sum;
+        };
+    return DPcal_Vq_dVq<Column>(omega, lp, lq, ik, chi, tau, gaunt, strain);
 }
 
 template <typename Tout, typename Tin>

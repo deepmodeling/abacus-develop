@@ -175,7 +175,52 @@ std::vector<double> ipi_cell_bohr_from_unitcell(const UnitCell &ucell)
     };
 }
 
-double max_wrapped_direct_delta_from_unitcell(const UnitCell &ucell, const std::vector<double> &positions_bohr)
+namespace
+{
+ModuleBase::Vector3<double> direct_position(
+    const UnitCell &ucell, const double *position_bohr, const SocketFrame::Matrix9 *cp_inverse)
+{
+    ModuleBase::Vector3<double> position;
+    if (cp_inverse)
+    {
+        // Remove the wire cell's length conversion before choosing a periodic image.
+        // The columns of the i-PI cell are lattice vectors in Bohr.
+        const SocketFrame::Matrix9 &inverse = *cp_inverse;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int row = 3 * axis;
+            position[axis] = inverse[row] * position_bohr[0] + inverse[row + 1] * position_bohr[1] +
+                             inverse[row + 2] * position_bohr[2];
+        }
+    }
+    else
+    {
+        const double tau_x = position_bohr[0] / ucell.lat0;
+        const double tau_y = position_bohr[1] / ucell.lat0;
+        const double tau_z = position_bohr[2] / ucell.lat0;
+        ModuleBase::Mathzone::Cartesian_to_Direct(
+            tau_x, tau_y, tau_z, ucell.latvec.e11, ucell.latvec.e12, ucell.latvec.e13, ucell.latvec.e21,
+            ucell.latvec.e22, ucell.latvec.e23, ucell.latvec.e31, ucell.latvec.e32, ucell.latvec.e33, position.x,
+            position.y, position.z);
+    }
+    return position;
+}
+
+// Use the absolute terms of the dot product to account for cancellation in skew cells.
+double direct_position_scale(const SocketFrame::Matrix9 &inverse, const double *xyz, const int axis)
+{
+    double scale = 0.0;
+    for (int j = 0; j < 3; ++j)
+    {
+        const double term = inverse[3 * axis + j] * xyz[j];
+        scale += std::abs(term);
+    }
+    return std::max(1.0, scale);
+}
+} // namespace
+
+double max_wrapped_direct_delta_from_unitcell(
+    const UnitCell &ucell, const std::vector<double> &positions_bohr, const SocketFrame::Matrix9 *cp_inverse)
 {
     if (positions_bohr.size() != static_cast<std::size_t>(3 * ucell.nat))
     {
@@ -189,29 +234,14 @@ double max_wrapped_direct_delta_from_unitcell(const UnitCell &ucell, const std::
         const Atom *atom = &ucell.atoms[it];
         for (int ia = 0; ia < atom->na; ++ia)
         {
-            const double tau_x = positions_bohr[3 * iat + 0] / ucell.lat0;
-            const double tau_y = positions_bohr[3 * iat + 1] / ucell.lat0;
-            const double tau_z = positions_bohr[3 * iat + 2] / ucell.lat0;
-
-            double dx = 0.0;
-            double dy = 0.0;
-            double dz = 0.0;
-            ModuleBase::Mathzone::Cartesian_to_Direct(
-                tau_x, tau_y, tau_z, ucell.latvec.e11, ucell.latvec.e12, ucell.latvec.e13, ucell.latvec.e21,
-                ucell.latvec.e22, ucell.latvec.e23, ucell.latvec.e31, ucell.latvec.e32, ucell.latvec.e33, dx, dy, dz);
-
-            double ddx = dx - atom->taud[ia].x;
-            double ddy = dy - atom->taud[ia].y;
-            double ddz = dz - atom->taud[ia].z;
-            ddx -= std::round(ddx);
-            ddy -= std::round(ddy);
-            ddz -= std::round(ddz);
-            const double abs_dx = std::abs(ddx);
-            const double abs_dy = std::abs(ddy);
-            const double abs_dz = std::abs(ddz);
-            out = std::max(out, abs_dx);
-            out = std::max(out, abs_dy);
-            out = std::max(out, abs_dz);
+            const double *xyz = &positions_bohr[3 * iat];
+            const ModuleBase::Vector3<double> position = direct_position(ucell, xyz, cp_inverse);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const double delta = position[axis] - atom->taud[ia][axis];
+                const double distance = std::abs(delta - std::round(delta));
+                out = std::max(out, distance);
+            }
             ++iat;
         }
     }
@@ -246,11 +276,18 @@ double unchanged_cell_tolerance(const SocketFrame::Matrix9 &cell)
 }
 
 void set_positions_from_ipi_bohr(
-    UnitCell &ucell, const std::vector<double> &positions_bohr, bool minimum_image_displacement)
+    UnitCell &ucell,
+    const std::vector<double> &positions_bohr,
+    const SocketFrame::Matrix9 *cp_inverse,
+    std::vector<double> &cp_position_scale)
 {
     if (positions_bohr.size() != static_cast<std::size_t>(3 * ucell.nat))
     {
         ModuleBase::WARNING_QUIT("ABACUS socket", "POSDATA atom count does not match STRU.");
+    }
+    if (cp_inverse)
+    {
+        cp_position_scale.resize(positions_bohr.size(), 1.0);
     }
 
     int iat = 0;
@@ -259,32 +296,35 @@ void set_positions_from_ipi_bohr(
         Atom *atom = &ucell.atoms[it];
         for (int ia = 0; ia < atom->na; ++ia)
         {
-            const double tau_x = positions_bohr[3 * iat + 0] / ucell.lat0;
-            const double tau_y = positions_bohr[3 * iat + 1] / ucell.lat0;
-            const double tau_z = positions_bohr[3 * iat + 2] / ucell.lat0;
-
-            double dx = 0.0;
-            double dy = 0.0;
-            double dz = 0.0;
-            ModuleBase::Mathzone::Cartesian_to_Direct(
-                tau_x, tau_y, tau_z, ucell.latvec.e11, ucell.latvec.e12, ucell.latvec.e13, ucell.latvec.e21,
-                ucell.latvec.e22, ucell.latvec.e23, ucell.latvec.e31, ucell.latvec.e32, ucell.latvec.e33, dx, dy, dz);
-
-            atom->dis[ia].x = dx - atom->taud[ia].x;
-            atom->dis[ia].y = dy - atom->taud[ia].y;
-            atom->dis[ia].z = dz - atom->taud[ia].z;
-            if (minimum_image_displacement)
+            const double *xyz = &positions_bohr[3 * iat];
+            ModuleBase::Vector3<double> position = direct_position(ucell, xyz, cp_inverse);
+            if (cp_inverse)
             {
-                atom->dis[ia].x -= std::round(atom->dis[ia].x);
-                atom->dis[ia].y -= std::round(atom->dis[ia].y);
-                atom->dis[ia].z -= std::round(atom->dis[ia].z);
+                // Keep the local crossing for periodic_boundary_adjustment to record.
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const double previous = atom->taud[ia][axis];
+                    const double delta = position[axis] - previous;
+                    position[axis] -= std::round(delta);
+                    // A roundoff-only displacement can become a divisor in second-order charge extrapolation.
+                    // Keep the scale of the accepted coordinate since either image may be far from the origin.
+                    double &previous_scale = cp_position_scale[3 * iat + axis];
+                    const double scale = direct_position_scale(*cp_inverse, xyz, axis);
+                    const double image_scale = std::max(previous_scale, scale);
+                    const double tolerance = 8.0 * std::numeric_limits<double>::epsilon() * image_scale;
+                    const double displacement = position[axis] - previous;
+                    if (std::abs(displacement) <= tolerance)
+                    {
+                        position[axis] = previous;
+                    }
+                    else
+                    {
+                        previous_scale = scale;
+                    }
+                }
             }
-            atom->taud[ia].x = dx;
-            atom->taud[ia].y = dy;
-            atom->taud[ia].z = dz;
-            atom->tau[ia].x = tau_x;
-            atom->tau[ia].y = tau_y;
-            atom->tau[ia].z = tau_z;
+            atom->dis[ia] = position - atom->taud[ia];
+            atom->taud[ia] = position;
             ++iat;
         }
     }

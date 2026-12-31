@@ -14,8 +14,8 @@ struct ElectronicStep
     double requested_nelect = 0.0;
     bool two_fermi = false;
     int axis = -1;
-    double minimum_A = 0.0;
-    double maximum_A = 0.0;
+    double min_angstrom = 0.0;
+    double max_angstrom = 0.0;
 
     double occupied_nelect = 0.0;
     double fermi_ry = 0.0;
@@ -24,9 +24,20 @@ struct ElectronicStep
     bool result_ready = false;
 };
 
-void prepare_electronic_step(const UnitCell &cell, ElecState &electrons, const Input_para &input);
-void complete_electronic_step(
-    const UnitCell &cell, ElecState &electrons, const Input_para &input, bool converged);
+// Non-owning access to the request and feedback for one SCF evaluation.
+class ElectronicControl
+{
+  public:
+    explicit ElectronicControl(ElecState *electrons) : electrons_(electrons) {}
+
+    bool available() const { return electrons_ != nullptr; }
+    void prepare(const UnitCell &cell, const Input_para &input, const ElectronicStep &request);
+    ElectronicStep complete(const UnitCell &cell, const Input_para &input, bool converged);
+
+  private:
+    ElecState *electrons_;
+};
+
 void update_electron_count(
     ElecState &electrons,
     double nelect,

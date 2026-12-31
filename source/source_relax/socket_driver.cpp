@@ -178,9 +178,13 @@ void handle_init(IpiSocket &socket, SocketSession &session, std::ofstream &ofs_r
     try
     {
         session.cp = SocketCP::parse_init(params);
-        if (session.cp.enabled && session.electrons == nullptr)
+        if (session.cp.enabled)
         {
-            throw std::runtime_error("constant-potential socket requires an electronic state");
+            session.fp_solver = dynamic_cast<ModuleESolver::ESolver_FP *>(session.esolver);
+            if (!session.fp_solver || !session.fp_solver->get_electronic_control().available())
+            {
+                throw std::runtime_error("constant-potential socket requires an electronic state");
+            }
         }
         const Input_para &inp = *session.inp;
         const bool symmetry_ok = inp.symmetry == "0" || inp.symmetry == "-1";
@@ -192,8 +196,8 @@ void handle_init(IpiSocket &socket, SocketSession &session, std::ofstream &ofs_r
         }
         if (session.cp.axis >= 0)
         {
-            const SocketCP::Configuration &window = session.cp;
-            elecstate::checked_window_height(*session.ucell, window.axis, window.minimum_A, window.maximum_A);
+            const SocketCP::ElectronControlConfig &window = session.cp;
+            elecstate::checked_window_height(*session.ucell, window.axis, window.min_angstrom, window.max_angstrom);
         }
     }
     catch (const std::exception &exc)
@@ -248,7 +252,6 @@ bool run_socket_driver(
     UnitCell &ucell,
     const Input_para &inp,
     const System_para *system,
-    elecstate::ElecState *electrons,
     std::ofstream &ofs_running)
 {
     ModuleBase::TITLE("Socket_Driver", "run_socket_driver");
@@ -269,7 +272,6 @@ bool run_socket_driver(
         session.ucell = &ucell;
         session.inp = &inp;
         session.system = system;
-        session.electrons = electrons;
         session.nat_return = ucell.nat;
         session.reference_cell = ipi_cell_bohr_from_unitcell(ucell);
 
@@ -335,7 +337,7 @@ void Socket_Driver::socket_driver(
     const Input_para &input,
     std::ofstream &log)
 {
-    run_socket_driver(solver, cell, input, nullptr, nullptr, log);
+    run_socket_driver(solver, cell, input, nullptr, log);
 }
 
 bool Socket_Driver::socket_driver(
@@ -345,7 +347,5 @@ bool Socket_Driver::socket_driver(
     const System_para &system,
     std::ofstream &log)
 {
-    ModuleESolver::ESolver_FP *fp_solver = dynamic_cast<ModuleESolver::ESolver_FP *>(solver);
-    elecstate::ElecState *electrons = fp_solver == nullptr ? nullptr : fp_solver->get_elecstate();
-    return run_socket_driver(solver, cell, input, &system, electrons, log);
+    return run_socket_driver(solver, cell, input, &system, log);
 }

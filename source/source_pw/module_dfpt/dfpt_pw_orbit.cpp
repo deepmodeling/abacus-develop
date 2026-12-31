@@ -99,12 +99,7 @@ void mix_orbit(
 
 void DFPT_PW::Impl::prepare_orbit_mode(int q_idx, int mode, bool electric_field)
 {
-    if (electric_field)
-    {
-        const std::vector<Complex> zero(pw_rho_->npw);
-        data_.set_drhoc_g(q_idx, zero);
-    }
-    else
+    if (!electric_field)
     {
         const int atom = mode / 3;
         const int direction = mode % 3;
@@ -197,11 +192,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
     {
         return ResponseResult::failure("cannot project the symmetry-reduced response");
     }
-    bool nlcc_any = false;
-    for (int it = 0; it < ucell_->ntype; ++it)
-    {
-        nlcc_any = nlcc_any || ucell_->atoms[it].ncpp.nlcc;
-    }
+    const bool nlcc_any = has_nlcc();
     std::vector<ModeOpImage> ops = orbit_ops_;
     if (electric_field)
     {
@@ -259,7 +250,13 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
             }
             else
             {
-                assemble_v_sc(q_idx, q_cart, seed, potential);
+                const int moved_atom = electric_field ? -1 : mode / 3;
+                const ResponseResult screening = assemble_v_sc(q_idx, moved_atom, q_cart, seed, potential);
+                if (!screening.ok)
+                {
+                    data_.discard_responses();
+                    return screening;
+                }
             }
             const ResponseResult result = solve_orbit_mode(q_idx, mode, electric_field, potential);
             if (!result.ok)
@@ -293,7 +290,13 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
             if (potential_mixing)
             {
                 prepare_orbit_mode(q_idx, mode, electric_field);
-                assemble_v_sc(q_idx, q_cart, sym_drho_g[mode], next);
+                const int moved_atom = electric_field ? -1 : mode / 3;
+                const ResponseResult screening = assemble_v_sc(q_idx, moved_atom, q_cart, sym_drho_g[mode], next);
+                if (!screening.ok)
+                {
+                    data_.discard_responses();
+                    return screening;
+                }
             }
             const int offset = mode * stride;
             const std::vector<Complex>::iterator destination = scf_response.begin() + offset;

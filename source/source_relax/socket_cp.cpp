@@ -2,8 +2,7 @@
 #include "source_base/constants.h"
 #include "source_base/formatter.h"
 #include "source_base/tool_quit.h"
-#include "source_esolver/esolver.h"
-#include "source_estate/elecstate.h"
+#include "source_esolver/esolver_fp.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "source_io/module_parameter/system_parameter.h"
@@ -57,8 +56,8 @@ double parse_init_number(const std::map<std::string, std::string> &tokens, const
 namespace SocketCP
 {
 void run_electronic_step(
-    ModuleESolver::ESolver &solver,
-    elecstate::ElecState &electrons,
+    ModuleESolver::ESolver_FP &solver,
+    elecstate::ElectronicStep &step,
     UnitCell &cell,
     const Input_para &inp,
     const System_para &system,
@@ -67,7 +66,6 @@ void run_electronic_step(
     double &energy_ry,
     ModuleBase::matrix &force)
 {
-    elecstate::ElectronicStep &step = electrons.electronic_step;
     if (step.result_ready)
     {
         throw std::runtime_error("electron control requires a new electronic step");
@@ -88,6 +86,26 @@ void run_electronic_step(
             "run_electronic_step",
             "constant-potential control requires CPU double-precision PW/LCAO KSDFT with "
             "norm-conserving pseudopotentials; specialized solver corrections are not supported");
+    }
+    if (inp.basis_type == "pw" && inp.dfthalf_type == 1)
+    {
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "constant-potential PW calculations do not support DFT-1/2 forces");
+    }
+    if (!inp.vl_in_h || !inp.vion_in_h || !inp.vh_in_h)
+    {
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "constant-potential calculations require vl_in_h, vion_in_h and vh_in_h");
+    }
+    if (!inp.vnl_in_h)
+    {
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "constant-potential forces require vnl_in_h=1 for nonlocal pseudopotentials");
+    }
+    if (inp.test_skip_ewald)
+    {
+        ModuleBase::WARNING_QUIT(
+            "run_electronic_step", "constant-potential forces require test_skip_ewald=0 to include the Ewald energy");
     }
     if (inp.basis_type == "lcao" &&
         (inp.dm_to_rho || inp.ks_solver == "pexsi" || inp.ks_solver == "cusolver" || inp.ks_solver == "cusolvermp"))
@@ -168,7 +186,7 @@ void run_electronic_step(
             "fractional electron populations per occupied band require a smearing occupation method");
     }
     step.two_fermi = two_fermi;
-    elecstate::prepare_electronic_step(cell, electrons, inp);
+    solver.get_electronic_control().prepare(cell, inp, step);
     solver.runner(cell, istep);
     if (!solver.conv_esolver)
     {
@@ -176,14 +194,14 @@ void run_electronic_step(
     }
     energy_ry = solver.cal_energy();
     solver.cal_force(cell, force);
-    elecstate::complete_electronic_step(cell, electrons, inp, solver.conv_esolver);
+    step = solver.get_electronic_control().complete(cell, inp, solver.conv_esolver);
     if (!std::isfinite(energy_ry))
     {
         throw std::runtime_error("socket energy is not finite");
     }
 }
 
-Configuration parse_init(const std::string &metadata)
+ElectronControlConfig parse_init(const std::string &metadata)
 {
     const std::string init_fields[] = {
         "NELECT", "neutral_electrons", "potential_average_axis", "potential_average_min_A", "potential_average_max_A"};
@@ -212,7 +230,7 @@ Configuration parse_init(const std::string &metadata)
             tokens[field] = trim(value_text);
         }
     }
-    Configuration config;
+    ElectronControlConfig config;
     if (tokens.empty())
     {
         return config;
@@ -235,9 +253,9 @@ Configuration parse_init(const std::string &metadata)
             throw std::runtime_error("INIT potential_average_axis must be x, y or z");
         }
         config.axis = axis[0] - 'x';
-        config.minimum_A = parse_init_number(tokens, "potential_average_min_A");
-        config.maximum_A = parse_init_number(tokens, "potential_average_max_A");
-        if (config.minimum_A < 0.0 || config.maximum_A <= config.minimum_A)
+        config.min_angstrom = parse_init_number(tokens, "potential_average_min_A");
+        config.max_angstrom = parse_init_number(tokens, "potential_average_max_A");
+        if (config.min_angstrom < 0.0 || config.max_angstrom <= config.min_angstrom)
         {
             throw std::runtime_error("INIT potential window must satisfy 0 <= min < max");
         }
@@ -245,7 +263,7 @@ Configuration parse_init(const std::string &metadata)
     return config;
 }
 
-double checked_nelect(const Configuration &config, double nelect, int flags)
+double checked_nelect(const ElectronControlConfig &config, double nelect, int flags)
 {
     if (!config.enabled)
     {
@@ -267,7 +285,7 @@ double checked_nelect(const Configuration &config, double nelect, int flags)
     return nelect;
 }
 
-Observables collect_observables(const Configuration &config, const elecstate::ElectronicStep &step)
+Observables collect_observables(const ElectronControlConfig &config, const elecstate::ElectronicStep &step)
 {
     if (!config.enabled)
     {

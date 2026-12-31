@@ -299,7 +299,11 @@ ESolver_KS::DensityStage ESolver_KS::density_stage(const int istep, const int it
 
 bool ESolver_KS::defer_iter_output(const int istep) const { return false; }
 
-void ESolver_KS::iter_finish(UnitCell &ucell, const int istep, int &iter, bool &conv_esolver)
+void ESolver_KS::iter_finish(
+    UnitCell &ucell,
+    const int istep,
+    int &iter,
+    bool &conv_esolver)
 {
     const int iter_limit = this->scf_iter_limit(istep);
     const bool two_fermi = PARAM.globalv.two_fermi;
@@ -331,15 +335,8 @@ void ESolver_KS::iter_finish(UnitCell &ucell, const int istep, int &iter, bool &
         this->pelec->nelec_spin.data());
 
     // 2.2) charge mixing
-    // SCF will continue if U is not converged for uramping calculation
-    bool converged_u = true;
-    // to avoid unnecessary dependence on dft+u, refactor is needed
-#ifdef __LCAO
-    if (this->inp_->dft_plus_u)
-    {
-        converged_u = this->dftu_->u_converged();
-    }
-#endif
+    // Keep mixing until a ramped Hubbard U has converged.
+    const bool converged_u = !this->inp_->dft_plus_u || this->dftu_->u_converged();
 
     module_charge::ScfMixingCtx ctx;
     ctx.iter_limit = iter_limit;
@@ -369,8 +366,8 @@ void ESolver_KS::iter_finish(UnitCell &ucell, const int istep, int &iter, bool &
     this->oscillate_esolver = ctx.oscillate_esolver;
     // The first single-loop Fock operator may still use the previous occupations.
     const bool refresh_exx = iter == 1 && general_exx_info_.cal_exx && !general_exx_info_.separate_loop;
-    conv_esolver = ctx.conv_esolver &&
-                   !(this->pelec->electronic_step.request_applied && (ctx.oscillate_esolver || refresh_exx));
+    conv_esolver =
+        ctx.conv_esolver && !(this->pelec->electronic_step.request_applied && (ctx.oscillate_esolver || refresh_exx));
 
     // 2.3) Update potentials (should be done every SF iter)
     elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);

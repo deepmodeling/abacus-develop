@@ -12,40 +12,41 @@
 
 namespace elecstate
 {
-void prepare_electronic_step(const UnitCell &cell, ElecState &electrons, const Input_para &input)
+void ElectronicControl::prepare(const UnitCell &cell, const Input_para &input, const ElectronicStep &request)
 {
-    ElectronicStep &step = electrons.electronic_step;
+    if (!available() || !electrons_->charge || !electrons_->pot || !electrons_->charge->rhopw)
+    {
+        throw std::runtime_error("electronic state is not initialized for electron control");
+    }
+    ElectronicStep &step = electrons_->electronic_step;
     if (step.request_applied)
     {
         throw std::runtime_error("an electronic step is already active");
     }
-    if (!electrons.charge || !electrons.pot || !electrons.charge->rhopw)
+    if (request.axis >= 0)
     {
-        throw std::runtime_error("electronic state is not initialized for electron control");
-    }
-    if (step.axis >= 0)
-    {
-        potential_window_planes(cell, *electrons.charge->rhopw, step.axis, step.minimum_A, step.maximum_A);
+        pot_window_planes(cell, *electrons_->charge->rhopw, request.axis, request.min_angstrom, request.max_angstrom);
     }
 
+    step.requested_nelect = request.requested_nelect;
+    step.two_fermi = request.two_fermi;
+    step.axis = request.axis;
+    step.min_angstrom = request.min_angstrom;
+    step.max_angstrom = request.max_angstrom;
     ParamUpdater::update_nelect(step.requested_nelect);
-    update_electron_count(electrons, step.requested_nelect, input.nspin, input.nupdown, step.two_fermi);
+    update_electron_count(*electrons_, step.requested_nelect, input.nspin, input.nupdown, step.two_fermi);
     step.request_applied = true;
 }
 
-void complete_electronic_step(
-    const UnitCell &cell, ElecState &electrons, const Input_para &input, bool converged)
+ElectronicStep ElectronicControl::complete(const UnitCell &cell, const Input_para &input, bool converged)
 {
-    ElectronicStep &step = electrons.electronic_step;
-    if (step.result_ready)
-    {
-        throw std::runtime_error("electronic observables have already been collected");
-    }
-    if (!step.request_applied || !converged || !electrons.charge || !electrons.pot || !electrons.charge->rhopw)
+    if (!available() || !electrons_->electronic_step.request_applied || !converged)
     {
         throw std::runtime_error("electronic observables require an applied request and a converged SCF state");
     }
 
+    const ElecState &electrons = *electrons_;
+    ElectronicStep step = electrons.electronic_step;
     const int npool = input.kpar * input.bndpar;
     const std::string error = check_occupations(
         electrons.wg, step.requested_nelect, npool, electrons.charge->rhopw->poolnproc, step.occupied_nelect);
@@ -57,13 +58,20 @@ void complete_electronic_step(
     if (step.axis >= 0)
     {
         step.reference_ry = electrostatic_reference(
-            cell, *electrons.charge->rhopw, *electrons.charge, *electrons.pot, input, step.axis, step.minimum_A,
-            step.maximum_A);
+            cell, *electrons.charge->rhopw, *electrons.charge, *electrons.pot, input, step.axis, step.min_angstrom,
+            step.max_angstrom);
     }
     step.result_ready = true;
+    electrons_->electronic_step = ElectronicStep();
+    return step;
 }
 
-void update_electron_count(ElecState &electrons, double nelect, int nspin, double nupdown, bool two_fermi)
+void update_electron_count(
+    ElecState &electrons,
+    double nelect,
+    int nspin,
+    double nupdown,
+    bool two_fermi)
 {
     electrons.eferm.two_efermi = two_fermi;
     electrons.init_nelec_spin(nspin, nelect, nupdown);
