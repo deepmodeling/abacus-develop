@@ -52,6 +52,18 @@ to use the original ground-state projectors.
 
 ## Gamma response
 
+DFPT uses the fractional wavevector supplied by `QList` after input processing.
+For example, when reading Direct coordinates from `QFILE`, the shared grid
+conversion can already have set components smaller than `1e-10` in magnitude
+to zero. DFPT classifies the resulting vector as Gamma when its squared
+fractional norm is strictly below `1e-20`. The response uses exact zero
+for these points before conversion to Cartesian coordinates. All other points
+use a shifted basis, even in a cell where the Cartesian shift is very small.
+This criterion also applies to the first q point required by `dfpt_compute_q0`.
+For shifted harmonics, density, Hartree, Kerker, local perturbation and
+Ewald terms test the sum of integer G and fractional q before conversion.
+A Cartesian round trip can move a boundary point below the cutoff.
+
 Actual GS sampling facts are passed explicitly during initialization.
 For symmetry 0, compare the original and stored MP counts. For symmetry 1,
 inspect the appended TR k-star members. Complete omitted conjugate partners

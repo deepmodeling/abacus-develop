@@ -37,6 +37,48 @@
  *     - per-(q, irrep) SCF ledger (B4: sunk from DFPT_IrrepData)
  */
 
+TEST(DFPTGammaTest, CanonicalizesOnlyFractionalGamma)
+{
+    const ModuleBase::Vector3<double> q_tiny(3e-11, 4e-11, 0);
+    const ModuleBase::Vector3<double> q_diag(8e-11, 8e-11, 0);
+    const ModuleBase::Vector3<double> q_boundary(0, 0, 1e-10);
+    const ModuleBase::Vector3<double> q_finite(0, 0, 1e-8);
+    ModuleCell::QList qlist;
+    qlist.kvec_d = {q_tiny, q_diag, q_boundary, q_finite};
+    qlist.nkstot = 4;
+    const int nk = 1;
+    const int nbands = 1;
+    const int npw_max = 1;
+    const int nrxx = 1;
+    const int nspin = 1;
+    const int nat = 1;
+    ModuleDFPT::DFPT_PW_Data response;
+    response.init(&qlist, nk, nbands, npw_max, nrxx, nspin, nat, nullptr);
+    const int first_q = 0;
+    const ModuleBase::Vector3<double> q_raw = qlist.get_q(first_q);
+    EXPECT_EQ(q_raw, q_tiny);
+    const ModuleBase::Vector3<double> gamma;
+    const ModuleBase::Vector3<double> canonical_q[] = {gamma, q_diag, q_boundary, q_finite};
+    for (int iq = 0; iq < qlist.nkstot; ++iq)
+    {
+        const ModuleBase::Vector3<double> q_frac = response.get_qvec(iq);
+        EXPECT_EQ(q_frac, canonical_q[iq]);
+    }
+    const bool compute_q0 = true;
+    EXPECT_NO_THROW(ModuleDFPT::validate_q_ordering(qlist, compute_q0));
+
+    qlist.kvec_d[first_q] = q_boundary;
+    const int exit_code = 1;
+    const ::testing::ExitedWithCode failed(exit_code);
+    EXPECT_EXIT(
+        {
+            std::streambuf *diagnostic = std::cerr.rdbuf();
+            std::cout.rdbuf(diagnostic);
+            ModuleDFPT::validate_q_ordering(qlist, compute_q0);
+        },
+        failed, "requires Gamma .* as the FIRST q point");
+}
+
 class DFPT_PW_DataTest : public ::testing::Test
 {
   protected:

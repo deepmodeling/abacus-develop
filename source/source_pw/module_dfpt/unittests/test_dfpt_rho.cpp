@@ -1,8 +1,4 @@
-// Serial unit tests of the DFPT_Rho response kernels (dfpt_rho.cpp):
-// compute_drho against a brute-force G-space double sum and the
-// real-space manifest 2 Re[e^{iqr} u* du] direct sums, the Gamma charge
-// conservation (the Delta = -q harmonic drop), the q-shifted Hartree
-// closed form, and the nlcc core-response localization/phase regression.
+// DFPT_Rho direct sums, charge conservation, Hartree and NLCC response.
 
 #include "gtest/gtest.h"
 
@@ -113,6 +109,8 @@ class DFPTRhoTest : public ::testing::Test
     }
 
     // Only band 0 contributes to the direct-sum and charge checks.
+    void check_drho_g(const int first_g, const int end_g);
+
     void occupied_drho(const psi::Psi<std::complex<double>> &psi, double weight)
     {
         ModuleBase::matrix wg(1, nbands_);
@@ -175,6 +173,24 @@ TEST_F(DFPTRhoTest, EqualOccupationSubspaceRotationPreservesTheDensity)
 
 TEST_F(DFPTRhoTest, ComputeDrhoMatchesBruteForceGSpace)
 {
+    const int first_g = 0;
+    check_drho_g(first_g, pw_rho_.npw);
+}
+
+TEST_F(DFPTRhoTest, SmallFiniteQPreservesComplexDensity)
+{
+    // Both components are tiny, but the fractional norm exceeds the Gamma tolerance.
+    const ModuleBase::Vector3<double> q_frac(8.0e-11, 8.0e-11, 0.0);
+    const ModuleBase::Vector3<double> k_frac;
+    SetupRho(k_frac, q_frac);
+    const int origin = pw_rho_.ig_gge0;
+    ASSERT_GE(origin, 0);
+    const int end_g = origin + 1;
+    check_drho_g(origin, end_g);
+}
+
+void DFPTRhoTest::check_drho_g(const int first_g, const int end_g)
+{
     const int npw_kq = kq_.get_npwk();
     const unsigned pw_seed = 296522271u;
     const psi::Psi<std::complex<double>> psi = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, pw_seed);
@@ -190,19 +206,9 @@ TEST_F(DFPTRhoTest, ComputeDrhoMatchesBruteForceGSpace)
     const double g_tol = 1.0e-6;
     double err2 = 0.0;
     double ref2 = 0.0;
-    for (int ig = 0; ig < pw_rho_.npw; ++ig)
+    for (int ig = first_g; ig < end_g; ++ig)
     {
-        // rho-grid ig -> cartesian Delta through the stick/cell position
-        const int isz = pw_rho_.ig2isz[ig];
-        const int iz = isz % pw_rho_.nz;
-        const int is = isz / pw_rho_.nz;
-        const int ixy = pw_rho_.is2fftixy[is];
-        const int ix = ixy / pw_rho_.fftny;
-        const int iy = ixy % pw_rho_.fftny;
-        const int mx = (ix <= pw_rho_.nx / 2) ? ix : ix - pw_rho_.nx;
-        const int my = (iy <= pw_rho_.ny / 2) ? iy : iy - pw_rho_.ny;
-        const int mz = (iz <= pw_rho_.nz / 2) ? iz : iz - pw_rho_.nz;
-        const ModuleBase::Vector3<double> delta = ModuleBase::Vector3<double>(mx, my, mz) * ucell_.G;
+        const ModuleBase::Vector3<double> delta = pw_rho_.gdirect[ig] * ucell_.G;
         // A_Delta = (2 w / omega) * sum_G c*_G d_{G+Delta}: the spin factor
         // 2 sits in the band weight w1 = 2 w / omega (the QE incdrhoscf
         // convention, a915352cd), brute-forced over the lists
@@ -228,6 +234,7 @@ TEST_F(DFPTRhoTest, ComputeDrhoMatchesBruteForceGSpace)
         err2 += std::norm(drho_g[ig] - aref);
         ref2 += std::norm(aref);
     }
+    ASSERT_GT(ref2, 0.0);
     EXPECT_LT(std::sqrt(err2 / ref2), 1.0e-10);
 }
 
@@ -241,9 +248,7 @@ TEST_F(DFPTRhoTest, ComputeDrhoRealSpaceMatchesDirectSum)
     const std::vector<double> drho_r = data_.get_drho_r(0, 0);
     ASSERT_EQ(drho_r.size(), static_cast<size_t>(pw_rho_.nrxx));
 
-    // direct real-space sums u(r) = sum c_G e^{i 2pi G.r} at sample points;
-    // PW_Basis_K::gcar is a per-k array indexed by ik*npwk_max + igl, so for
-    // k=0 the entry igl pairs directly with the coefficient psi(0,0,igl)
+    // At k=0, gcar[igl] pairs directly with psi(0,0,igl) in the real-space sums.
     const std::vector<ModuleBase::Vector3<double>> &dgl = kq_.get_gcar_all();
     const std::vector<std::complex<double>> dcl = data_.get_dpsi(only_q, only_k, first_band);
     ASSERT_EQ(dcl.size(), dgl.size());
@@ -296,13 +301,8 @@ TEST_F(DFPTRhoTest, ChargeConservationAtGamma)
     occupied_drho(psi, occupation);
     const std::vector<std::complex<double>> drho_g = data_.get_drho_g(0, 0);
     ASSERT_EQ(drho_g.size(), static_cast<size_t>(pw_rho_.npw));
-    for (int ig = 0; ig < pw_rho_.npw; ++ig)
-    {
-        if (pw_rho_.gcar[ig].norm() < 1.0e-10)
-        {
-            EXPECT_EQ(drho_g[ig], std::complex<double>(0.0, 0.0));
-        }
-    }
+    ASSERT_GE(pw_rho_.ig_gge0, 0);
+    EXPECT_EQ(drho_g[pw_rho_.ig_gge0], std::complex<double>());
     // the manifest density integrates (grid-sums) to zero
     const std::vector<double> drho_r = data_.get_drho_r(0, 0);
     double sum = 0.0;
@@ -317,44 +317,76 @@ TEST_F(DFPTRhoTest, ChargeConservationAtGamma)
 
 TEST_F(DFPTRhoTest, VHartreeQClosedFormAndZeroMode)
 {
-    int ig_star = 0;
-    while (ig_star < pw_rho_.npw && (pw_rho_.gcar[ig_star] + q_cart_).norm2() <= 1.0e-4)
-    {
-        ++ig_star;
-    }
+    const int ig_star = pw_rho_.ig_gge0 == 0 ? 1 : 0;
     ASSERT_LT(ig_star, pw_rho_.npw);
-
-    std::vector<std::complex<double>> drho_g(pw_rho_.npw, std::complex<double>(0.0, 0.0));
+    const std::vector<std::complex<double>> zero(pw_rho_.npw);
+    std::vector<std::complex<double>> drho_g = zero;
     drho_g[ig_star] = std::complex<double>(0.3, -0.7);
-    std::vector<std::complex<double>> dv;
-    rho_.v_hartree_q(q_cart_, drho_g, dv);
-    ASSERT_EQ(dv.size(), static_cast<size_t>(pw_rho_.npw));
+    std::vector<std::complex<double>> dv_ha_g;
+    rho_.v_hartree_frac(q_d_, drho_g, dv_ha_g);
+    ASSERT_EQ(dv_ha_g.size(), static_cast<size_t>(pw_rho_.npw));
     const ModuleBase::Vector3<double> w = pw_rho_.gcar[ig_star] + q_cart_;
     const std::complex<double> expect =
         ModuleBase::e2 * ModuleBase::FOUR_PI / (pw_rho_.tpiba2 * (w * w)) * drho_g[ig_star];
-    for (int ig = 0; ig < pw_rho_.npw; ++ig)
+    EXPECT_NEAR(dv_ha_g[ig_star].real(), expect.real(), 1.0e-10);
+    EXPECT_NEAR(dv_ha_g[ig_star].imag(), expect.imag(), 1.0e-10);
+    dv_ha_g[ig_star] = 0.0;
+    EXPECT_EQ(dv_ha_g, zero);
+    // The nonzero G harmonic vanishes at q=-G.
+    const ModuleBase::Vector3<double> q_minus = pw_rho_.gdirect[ig_star] * (-1.0);
+    rho_.v_hartree_frac(q_minus, drho_g, dv_ha_g);
+    EXPECT_EQ(dv_ha_g, zero);
+    drho_g.pop_back();
+    rho_.v_hartree_frac(q_d_, drho_g, dv_ha_g);
+    EXPECT_TRUE(dv_ha_g.empty());
+}
+
+TEST(DFPTRhoHartree, SmallQIsIndependentOfLatticeScale)
+{
+    const double boundary = 1.0e-10;
+    const double below = std::nextafter(boundary, 0.0);
+    const double above = std::nextafter(boundary, 1.0);
+    const double cutoff_ry = 4.0;
+    const bool gamma_only = false;
+    const int fft_mode = 0;
+    const double amplitude = 1.0e-12;
+    for (const double lat0 : {10.0, 40.0, 14.0, 2.0})
     {
-        if (ig == ig_star)
+        const bool skew = lat0 == 10.0 || lat0 == 40.0;
+        const double edge_bohr = skew ? 10.0 : 14.0;
+        const double side = edge_bohr / lat0;
+        const double shear = skew ? side : 0.0;
+        const ModuleBase::Matrix3 lattice(side, 0, 0, shear, side, 0, 0, 0, side);
+        ModulePW::PW_Basis grid;
+        grid.initgrids(lat0, lattice, cutoff_ry);
+        grid.initparameters(gamma_only, cutoff_ry);
+        grid.fft_bundle.initfftmode(fft_mode);
+        grid.setuptransform();
+        grid.collect_local_pw();
+        ModuleDFPT::DFPT_Rho rho;
+        const ModuleDFPT::DFPT_Rho::Config cfg = {1, grid.nrxx, &grid, nullptr, grid.G, "rho_plain", 0.4, 0.0, 0};
+        rho.init(cfg);
+        ASSERT_GE(grid.ig_gge0, 0);
+        std::vector<std::complex<double>> density(grid.npw);
+        density[grid.ig_gge0] = amplitude;
+        // The skew cell maps fractional (f,f,0) to the Cartesian x axis.
+        for (const double fraction : {0.0, 8.0e-11, 5.0e-7, -5.0e-7, below, -below, boundary, -boundary, above, -above})
         {
-            EXPECT_NEAR(dv[ig].real(), expect.real(), 1.0e-10);
-            EXPECT_NEAR(dv[ig].imag(), expect.imag(), 1.0e-10);
-        }
-        else
-        {
-            EXPECT_EQ(dv[ig], std::complex<double>(0.0, 0.0));
+            const double qy = skew ? fraction : 0.0;
+            const ModuleBase::Vector3<double> q_frac(fraction, qy, 0.0);
+            std::vector<std::complex<double>> dv_g;
+            rho.v_hartree_frac(q_frac, density, dv_g);
+            ASSERT_EQ(dv_g.size(), density.size());
+            const double q_bohr_inv = ModuleBase::TWO_PI * fraction / edge_bohr;
+            const bool zero_mode = fraction * fraction + qy * qy < 1.0e-20;
+            const double expected =
+                zero_mode ? 0.0 : ModuleBase::e2 * ModuleBase::FOUR_PI * amplitude / (q_bohr_inv * q_bohr_inv);
+            const std::complex<double> delta = dv_g[grid.ig_gge0] - expected;
+            const double error = std::abs(delta);
+            const double tolerance = 1.0e-13 * expected;
+            EXPECT_LE(error, tolerance) << lat0 << " " << fraction;
         }
     }
-
-    // |G+q| = 0 (ig = -q) is skipped like v_hartree skips ig_gge0
-    const ModuleBase::Vector3<double> q_minus = pw_rho_.gcar[ig_star] * (-1.0);
-    std::vector<std::complex<double>> dv0;
-    rho_.v_hartree_q(q_minus, drho_g, dv0);
-    EXPECT_EQ(dv0[ig_star], std::complex<double>(0.0, 0.0));
-
-    // a wrong-size drho clears the output instead of aliasing it
-    std::vector<std::complex<double>> short_input(3, std::complex<double>(1.0, 1.0));
-    rho_.v_hartree_q(q_cart_, short_input, dv0);
-    EXPECT_TRUE(dv0.empty());
 }
 
 TEST_F(DFPTRhoTest, DrhocLocalizesAtTheAtomNotItsMirror)

@@ -14,6 +14,7 @@
 // ============================================================
 
 #include "dfpt_write_dyn.h"
+#include "dfpt_validation.h"
 
 #include "dfpt_pw_data.h"
 
@@ -167,9 +168,7 @@ bool DFPT_Write_Dyn(
         // and this export consistent); independent of get_loto(): with
         // compute_q0=true and loto=false the tensors are still computed
         // and should be exported
-        const double gamma_tol = 1.0e-8; ///< empirical parameter: fractional-q Gamma tolerance (dfpt_phon.cpp value)
-        const bool q_is_gamma =
-            std::abs(q_frac.x) <= gamma_tol && std::abs(q_frac.y) <= gamma_tol && std::abs(q_frac.z) <= gamma_tol;
+        const bool q_is_gamma = is_gamma_q(q_frac);
         if (q_is_gamma && data.get_compute_q0())
         {
             const ModuleBase::matrix &eps = data.get_dielectric();
