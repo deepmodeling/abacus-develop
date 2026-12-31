@@ -47,6 +47,13 @@ TEST_F(ParameterHelpTest, GetMetadataKnownParameter) {
     EXPECT_EQ(meta.unit, "Ry");
 }
 
+TEST_F(ParameterHelpTest, RealTimeStressRestriction) {
+    const ModuleIO::ParameterMetadata stress = ModuleIO::ParameterHelp::get_metadata("cal_stress");
+    EXPECT_NE(stress.requirements.find("When esolver_type==tddft and basis_type==lcao: require cal_stress==false"),
+              std::string::npos);
+    EXPECT_NE(stress.description.find("LCAO RT-TDDFT"), std::string::npos);
+}
+
 TEST_F(ParameterHelpTest, MovingGaugeModes) {
     const ModuleIO::ParameterMetadata propagator = ModuleIO::ParameterHelp::get_metadata("td_propagator");
     EXPECT_EQ(propagator.default_value, "3 for LCAO on CPU, 0 otherwise");
