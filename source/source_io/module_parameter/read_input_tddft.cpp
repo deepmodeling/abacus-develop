@@ -293,8 +293,8 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Integer";
         item.description = R"(Method used to calculate the energy-density matrix for the overlap contribution to forces in LCAO RT-TDDFT.
-* `0`: Use $\mathrm{EDM}_{\boldsymbol{k}}=\frac{1}{2}\left(S_{\boldsymbol{k}}^{-1}H_{\boldsymbol{k}}\rho_{\boldsymbol{k}}+\rho_{\boldsymbol{k}}H_{\boldsymbol{k}}S_{\boldsymbol{k}}^{-1}\right)$.
-* `1`: Use the ground-state eigenvalue-weighted expression $\mathrm{EDM}_{\mu\nu,\boldsymbol{k}}=\sum_i w_{i\boldsymbol{k}}\epsilon_{i\boldsymbol{k}}C_{\mu i,\boldsymbol{k}}C_{\nu i,\boldsymbol{k}}^*$. This expression is deprecated for RT-TDDFT and is generally not valid when the propagated wave functions are not Hamiltonian eigenstates.)";
+* `0`: For collinear MPI calculations in length or hybrid gauge, contract the full $X=S^{-1}H\rho$ with the ket overlap derivatives. Hermitian averaging can discard force contributions from propagated states. The conventional stress path still uses $(X+X^\dagger)/2$.
+* `1`: Outside hybrid gauge, use the ground-state eigenvalue-weighted expression $\mathrm{EDM}_{\mu\nu,\boldsymbol{k}}=\sum_i w_{i\boldsymbol{k}}\epsilon_{i\boldsymbol{k}}C_{\mu i,\boldsymbol{k}}C_{\nu i,\boldsymbol{k}}^*$. This expression is deprecated for RT-TDDFT and is generally not valid when the propagated wave functions are not Hamiltonian eigenstates. Hybrid overlap forces always use the full product.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==lcao");

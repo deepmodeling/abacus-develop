@@ -11,6 +11,7 @@
 
 #include <map>
 
+struct Input_para; // Defined in source_io/module_parameter/input_parameter.h
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 namespace module_rt
@@ -27,6 +28,7 @@ class TD_info
             const Parallel_Blkcyclic& layout,
             const LCAO_Orbitals& orb,
             const elecstate::TDFieldManager& field_manager,
+            const Input_para& inp,
             const module_rt::TD_OverlapGrad& dsr,
             const module_rt::TD_MovingGauge* moving_gauge);
     ~TD_info();
@@ -45,6 +47,8 @@ class TD_info
 
     /** @brief Read the solver-owned field state without copying or publishing it. */
     const elecstate::TDFieldManager& field() const { return field_manager_; }
+    /// Contract the full energy-weighted density with ket derivatives, independent of moving gauge.
+    bool use_rt_overlap() const;
     /// Null when moving-basis propagation is disabled, including hybrid-only runs.
     const module_rt::TD_MovingGauge* moving_gauge() const { return moving_gauge_; }
 
@@ -107,6 +111,7 @@ class TD_info
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& layout_;
     const elecstate::TDFieldManager& field_manager_;
+    const bool rt_overlap_;
     const module_rt::TD_OverlapGrad& dsr_;
     const module_rt::TD_MovingGauge* const moving_gauge_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge

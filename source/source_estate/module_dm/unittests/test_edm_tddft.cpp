@@ -1,5 +1,6 @@
 #include "gtest/gtest.h"
 #include "source_base/module_device/types.h"
+#include "source_base/parallel_cell.h"
 #include "source_base/parallel_comm.h"
 #include "source_estate/module_dm/edm_tddft.h"
 
@@ -61,7 +62,7 @@ void check_edm(const MPI_Comm comm,
         }
         else
         {
-            module_dm::edm_tddft(layout, h_mat, s_mat, dmk.data(), edmk);
+            module_dm::edm_tddft(layout, h_mat, s_mat, dmk.data(), edmk, module_dm::EdmForm::Hermitian);
         }
         EXPECT_EQ(edmk.nr, ncol);
         EXPECT_EQ(edmk.nc, nrow);
@@ -154,6 +155,66 @@ TEST(EdmTddft, ComplexMatricesInSuppliedLayout)
 TEST(EdmTddft, NoncommutingOverlap)
 {
     check_noncommuting_overlap(MPI_COMM_WORLD, 1);
+}
+
+TEST(EdmTddft, DirectedKetForceFromPropagatedState)
+{
+    // Two orbitals. S_12 = 1/2, H_21 = 1+i, occupied state c = (1,0).
+    // S^-1 H c = (-2/3,4/3) * (1+i). Only the first ket column of X is nonzero.
+    Parallel_Blkcyclic layout;
+    layout.init(2, 2, 1, MPI_COMM_WORLD, false);
+    const std::size_t rows = layout.nrloc();
+    const std::size_t cols = layout.ncloc();
+    std::vector<Complex> h(layout.size());
+    std::vector<Complex> s(layout.size());
+    std::vector<Complex> dmk(layout.size());
+    for (int col = 0; col < layout.ncloc(); ++col)
+    {
+        const int j = layout.icglb(col);
+        for (int row = 0; row < layout.nrloc(); ++row)
+        {
+            const int i = layout.irglb(row);
+            const std::size_t index = col * rows + row;
+            h[index] = i == j ? Complex{} : Complex(1., i - j);
+            s[index] = i == j ? 1. : 0.5;
+            dmk[index] = i == 0 && j == 0 ? 1. : 0.;
+        }
+    }
+    const ModuleBase::MatrixBlock<Complex> hk{h.data(), rows, cols, layout.desc()};
+    const ModuleBase::MatrixBlock<Complex> sk{s.data(), rows, cols, layout.desc()};
+    const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
+    for (const module_dm::EdmForm form : {module_dm::EdmForm::Full, module_dm::EdmForm::Hermitian})
+    {
+        ModuleBase::ComplexMatrix x;
+        module_dm::edm_tddft(layout, hk, sk, dmk.data(), x, form);
+        // B_21 = 1+2i and B_12 = -conj(B_21) belong to different atoms.
+        double force[2] = {};
+        for (int col = 0; col < layout.ncloc(); ++col)
+        {
+            const int j = layout.icglb(col);
+            for (int row = 0; row < layout.nrloc(); ++row)
+            {
+                const int i = layout.irglb(row);
+                if (i != j)
+                {
+                    const Complex derivative(i - j, 2.);
+                    force[j] += 2. * (std::conj(x(col, row)) * derivative).real();
+                }
+            }
+        }
+        world.sum(force, 2);
+        // Direct wave-function expression gives 2 Re[(S^-1 H c)^H B_I c] = (8,0).
+        if (form == module_dm::EdmForm::Full)
+        {
+            EXPECT_NEAR(force[0], 8., 1.e-12);
+            EXPECT_NEAR(force[1], 0., 1.e-12);
+        }
+        else
+        {
+            EXPECT_NEAR(force[0], 4., 1.e-12);
+            EXPECT_NEAR(force[1], -4., 1.e-12);
+        }
+    }
 }
 
 TEST(EdmTddft, ThinAndEmptyLocalBlocks)

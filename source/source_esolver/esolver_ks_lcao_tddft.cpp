@@ -106,7 +106,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
 
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, *this->basis_index_, this->pv.para_2d(), this->orb_,
-                       *td_field_manager_, dsr_, td_mg_.get());
+                       *td_field_manager_, inp, dsr_, td_mg_.get());
     totstep += restart_step_;
 
     if (this->inp_->init_wfc == "file")
@@ -169,7 +169,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
     }
 
     // Geometry and half-step velocities are fixed throughout the electronic iterations.
-    if (td_mg_ || hybrid)
+    if (td_mg_ || td_p->use_rt_overlap())
     {
         const hamilt::HContainer<TR> *sr = hamilt_lcao->getSR();
         module_rt::TD_OverlapGrad::Components *contracted_hessian = nullptr;
@@ -477,9 +477,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
         this->inp_->mdp.md_restart && !restart_done && estep == 0 && restart_step_ % this->inp_->estep_per_md == 0;
     const bool last_endpoint = estep == estep_max - 1 || replay_endpoint;
 
-    // Refresh the energy-density matrix at convergence or the iteration limit for forces and stress.
+    // RT overlap forces form the full product directly. Only stress and legacy paths need the Hermitian EDM.
     if (accept_state && last_endpoint && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0 &&
-        this->inp_->td_stype != 2)
+        this->inp_->td_stype != 2 && (!td_p->use_rt_overlap() || this->inp_->cal_stress))
     {
         hamilt::Hamilt<std::complex<double>> *hamilt =
             static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt);
@@ -499,7 +499,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
             }
             else
             {
-                module_dm::edm_tddft(layout, h_mat, s_mat, dmk, edmk);
+                module_dm::edm_tddft(layout, h_mat, s_mat, dmk, edmk, module_dm::EdmForm::Hermitian);
             }
         }
     }

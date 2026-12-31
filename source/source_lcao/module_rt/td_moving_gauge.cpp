@@ -2,7 +2,6 @@
 
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/tool_quit.h"
-#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "td_folding.h"
 
@@ -13,28 +12,6 @@
 
 namespace module_rt
 {
-
-namespace
-{
-
-// The propagation and force derivatives use the same translation phase as S(k).
-void fold_derivative(const hamilt::HContainer<double> &derivative,
-                     std::complex<double> *output,
-                     const ModuleBase::Vector3<double> &kvec_d,
-                     const int ld,
-                     const HybridPhaseMap *hybrid)
-{
-    if (hybrid != nullptr)
-    {
-        folding_HR_td(derivative, output, kvec_d, *hybrid, ld, 1);
-    }
-    else
-    {
-        hamilt::folding_HR(derivative, output, kvec_d, ld, 1);
-    }
-}
-
-} // namespace
 
 std::unique_ptr<TD_MovingGauge> TD_MovingGauge::create(const Input_para &inp,
                                                        const TD_OverlapGrad &dsr,

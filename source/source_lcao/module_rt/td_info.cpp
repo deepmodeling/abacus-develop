@@ -4,7 +4,7 @@
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/libm/libm.h"
-#include "source_io/module_parameter/parameter.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 bool TD_info::out_mat_R = false;
 int TD_info::out_current = 0;
@@ -16,18 +16,29 @@ TD_info::TD_info(const UnitCell* ucell_in,
                  const Parallel_Blkcyclic& layout,
                  const LCAO_Orbitals& orb,
                  const elecstate::TDFieldManager& field_manager,
+                 const Input_para& inp,
                  const module_rt::TD_OverlapGrad& dsr,
                  const module_rt::TD_MovingGauge* moving_gauge)
     : basis_(basis), layout_(layout), field_manager_(field_manager),
+      rt_overlap_(inp.cal_force && inp.nspin != 4
+                  && (inp.td_stype == 2 || (inp.td_stype == 0 && inp.td_edm == 0))),
       dsr_(dsr), moving_gauge_(moving_gauge)
 {
     if (out_current == 2 || field_manager_.gauge() == 2)
     {
-        const bool cal_force = PARAM.inp.cal_force;
-        const int nlocal = PARAM.globalv.nlocal;
-        r_calculator.init(*ucell_in, layout, orb, cal_force, nlocal);
+        const int nlocal = layout.nrglb();
+        r_calculator.init(*ucell_in, layout, orb, inp.cal_force, nlocal);
     }
     return;
+}
+
+bool TD_info::use_rt_overlap() const
+{
+#ifdef __MPI
+    return rt_overlap_;
+#else
+    return false;
+#endif
 }
 
 AtomBasisView TD_info::row_basis(const int iat) const

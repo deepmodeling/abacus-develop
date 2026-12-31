@@ -1,7 +1,7 @@
 #ifndef TD_FOLDING_H
 #define TD_FOLDING_H
 #include "source_base/vector3.h"
-#include "source_hamilt/module_hcontainer/hcontainer.h"
+#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 
 #include <complex>
 #include <map>
@@ -20,6 +20,24 @@ void folding_HR_td(const hamilt::HContainer<TR>& hR,
                 const HybridPhaseMap& phase_hybrid,
                 const int ncol,
                 const int hk_type);
+
+// The propagation and force derivatives use the same translation phase as S(k).
+inline void fold_derivative(const hamilt::HContainer<double> &derivative,
+                            std::complex<double> *output,
+                            const ModuleBase::Vector3<double> &kvec_d,
+                            const int ld,
+                            const HybridPhaseMap *hybrid)
+{
+    if (hybrid != nullptr)
+    {
+        folding_HR_td(derivative, output, kvec_d, *hybrid, ld, 1);
+    }
+    else
+    {
+        hamilt::folding_HR(derivative, output, kvec_d, ld, 1);
+    }
+}
+
 template<typename TR>
 void folding_partial_HR(const UnitCell& ucell,
                 const hamilt::HContainer<TR>& hR,

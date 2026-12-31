@@ -7,15 +7,18 @@
 
 namespace module_dm
 {
-// Compute one k point from host matrices in the supplied block-cyclic layout.
-// Both kernels require Hermitian H, S and DMK. The caller excludes hybrid gauge.
-// Inputs are read-only. EDM keeps the DMK storage convention.
+// Full is X = S^-1 H P in DMK storage order, including for non-Hermitian hybrid H.
+// Hermitian is (X + X^H)/2 for the conventional two-centre force/stress operator.
+enum class EdmForm { Full, Hermitian };
+
 void edm_tddft(const Parallel_Blkcyclic& layout,
               const ModuleBase::MatrixBlock<std::complex<double>>& h_mat,
               const ModuleBase::MatrixBlock<std::complex<double>>& s_mat,
               std::complex<double>* dmk,
-              ModuleBase::ComplexMatrix& edmk);
+              ModuleBase::ComplexMatrix& edmk,
+              EdmForm form);
 
+// The tensor kernel serves the conventional Hermitian EDM path.
 template <typename Device>
 void edm_tddft_lapack(const Parallel_Blkcyclic& layout,
                      const ModuleBase::MatrixBlock<std::complex<double>>& h_mat,

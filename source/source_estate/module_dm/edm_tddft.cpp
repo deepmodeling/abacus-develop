@@ -16,7 +16,8 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                const ModuleBase::MatrixBlock<std::complex<double>>& h_mat,
                const ModuleBase::MatrixBlock<std::complex<double>>& s_mat,
                std::complex<double>* dmk,
-               ModuleBase::ComplexMatrix& edmk)
+               ModuleBase::ComplexMatrix& edmk,
+               EdmForm form)
 {
     ModuleBase::TITLE("elecstate", "edm_tddft");
     ModuleBase::timer::start("TD_Efficiency", "edm_tddft");
@@ -140,20 +141,23 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              layout.desc());
 
-    // P H Sinv = X^H. PZTRANC needs a separate source for the distributed adjoint.
-    if (nloc) { std::copy_n(output, nloc, tmp); }
-    ScalapackConnector::tranc(nlocal,
-                              nlocal,
-                              half_complex,
-                              tmp,
-                              one_int,
-                              one_int,
-                              layout.desc(),
-                              half_complex,
-                              output,
-                              one_int,
-                              one_int,
-                              layout.desc());
+    if (form == EdmForm::Hermitian)
+    {
+        // PZTRANC needs a separate source for the distributed adjoint.
+        if (nloc) { std::copy_n(output, nloc, tmp); }
+        ScalapackConnector::tranc(nlocal,
+                                  nlocal,
+                                  half_complex,
+                                  tmp,
+                                  one_int,
+                                  one_int,
+                                  layout.desc(),
+                                  half_complex,
+                                  output,
+                                  one_int,
+                                  one_int,
+                                  layout.desc());
+    }
 
 #else
     // for serial version
@@ -191,7 +195,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
         }
     }
     const ModuleBase::ComplexMatrix x = Sinv * Htmp * dmk_base;
-    edmk = 0.5 * (x + ModuleBase::transpose(x, true));
+    edmk = form == EdmForm::Full ? x : 0.5 * (x + ModuleBase::transpose(x, true));
 #endif
 
     ModuleBase::timer::end("TD_Efficiency", "edm_tddft");

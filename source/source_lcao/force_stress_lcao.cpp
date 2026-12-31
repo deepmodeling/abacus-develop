@@ -300,13 +300,7 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
 {
     const int td_stype = td_info != nullptr ? td_info->field().gauge() : 0;
 
-    // Calculate forces and stresses using new operator-based methods
-    // Step 1: Calculate Energy Density Matrix (EDM) for overlap force
-    // EDM = Σ_k w_k * ε_k * |ψ_k><ψ_k|
-    module_dm::DensityMatrix<T, double> edm = edm_cal.cal_edm(pelec, *psi, *dmat.dm, kv, pv,
-                                                           cfg.nspin, cfg.nbands, ucell, *this->RA);
-
-    // Step 2: Handle different spin cases
+    const bool rt_force = isforce && td_info != nullptr && td_info->use_rt_overlap();
     if (cfg.nspin == 1 || cfg.nspin == 2)
     {
         // For nspin=1 or nspin=2, use double precision
@@ -314,11 +308,9 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         if (cfg.nspin == 2)
         {
             dmat.dm->switch_dmr(1);
-            edm.switch_dmr(1);
         }
 
         const hamilt::HContainer<double>* dmR = dmat.dm->get_dmr_ptr(1);
-        const hamilt::HContainer<double>* edmR = edm.get_dmr_ptr(1);
 
         // Calculate kinetic force/stress (uses DM)
         if (cfg.t_in_h)
@@ -329,13 +321,20 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             tmp_ekinetic.cal_force_stress(isforce, isstress, dmR, parts.ftvnl_dphi, sparts.stvnl_dphi);
         }
 
-        // Calculate overlap force/stress (uses EDM)
-        hamilt::Overlap<hamilt::OperatorLCAO<T, double>> tmp_overlap(
-            nullptr, kv.kvec_d, nullptr, nullptr, basis, pv.para_2d(), &ucell, orb.cutoffs(), &gd,
-            two_center_bundle.overlap_orb.get());
-        if(td_stype != 2)
+        // Keep the Hermitian real-space EDM for stress and conventional forces only.
+        const bool conventional_force = isforce && !rt_force;
+        if (td_stype != 2 && (conventional_force || isstress))
         {
-            tmp_overlap.cal_force_stress(isforce, isstress, edmR, parts.foverlap, sparts.soverlap);
+            module_dm::DensityMatrix<T, double> edm = edm_cal.cal_edm(
+                pelec, *psi, *dmat.dm, kv, pv, cfg.nspin, cfg.nbands, ucell, *this->RA);
+            if (cfg.nspin == 2)
+            {
+                edm.switch_dmr(1);
+            }
+            hamilt::Overlap<hamilt::OperatorLCAO<T, double>> tmp_overlap(
+                nullptr, kv.kvec_d, nullptr, nullptr, basis, pv.para_2d(), &ucell, orb.cutoffs(), &gd,
+                two_center_bundle.overlap_orb.get());
+            tmp_overlap.cal_force_stress(conventional_force, isstress, edm.get_dmr_ptr(1), parts.foverlap, sparts.soverlap);
         }
 
         // Calculate nonlocal force/stress (uses DM)
@@ -349,7 +348,9 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<T, double>> tmp_hybrid(
                 nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr, *td_info);
             tmp_hybrid.cal_force_stress(isforce, dmR, parts.fpothybrid);
-
+        }
+        if (rt_force)
+        {
             cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, basis, pv.para_2d(), ucell, *td_info);
         }
 
@@ -362,7 +363,6 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         if (cfg.nspin == 2)
         {
             dmat.dm->switch_dmr(0);
-            edm.switch_dmr(0);
         }
 
         // Calculate local potential force/stress (vl_dphi)
@@ -385,6 +385,8 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         }
 
         // Overlap force/stress from the complex EDM (nspin=4)
+        module_dm::DensityMatrix<T, double> edm = edm_cal.cal_edm(
+            pelec, *psi, *dmat.dm, kv, pv, cfg.nspin, cfg.nbands, ucell, *this->RA);
         hamilt::Overlap<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>> tmp_overlap(
             nullptr, kv.kvec_d, nullptr, nullptr, basis, pv.para_2d(), &ucell, orb.cutoffs(), &gd,
             two_center_bundle.overlap_orb.get());
