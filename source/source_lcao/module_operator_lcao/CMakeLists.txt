@@ -6,6 +6,7 @@ add_library(
   veff_dh.cpp
   deepks_lcao.cpp
   overlap.cpp
+  overlap_fold.cpp
   ovlp_block.cpp
   overlap_fs.cpp
   ekinetic.cpp
@@ -29,5 +30,6 @@ endif()
 if(BUILD_TESTING)
   if(ENABLE_MPI)
     add_subdirectory(test)
+    add_subdirectory(unittests)
   endif()
 endif()

@@ -1,7 +1,7 @@
 #include "overlap.h"
 #include "ovlp_block.h"
+#include "overlap_fold.h"
 
-#include "source_base/atom_basis_view.h"
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/timer.h"
@@ -15,25 +15,11 @@
 #include "source_lcao/module_rt/td_info.h"
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace
 {
-
-/// @brief Materialize the atom-local basis entries of a lazy view.
-/// @details `cal_overlap_block` still takes offset vectors because one caller only
-/// holds a Parallel_Orbitals; the vector interface is removed together with that
-/// caller in the Parallel_Orbitals output-boundary batch.
-std::vector<int> collect_atom_entries(const AtomBasisView& view)
-{
-    std::vector<int> entries;
-    entries.reserve(view.nloc());
-    for (int k = 0; k < view.nloc(); ++k)
-    {
-        entries.push_back(view[k]);
-    }
-    return entries;
-}
 
 /// @brief Populate an HContainer with atom pairs based on neighbor search
 /// @details Searches for adjacent atoms within orbital cutoff distance and inserts
@@ -116,7 +102,7 @@ template <typename TK, typename TR>
 Overlap<OperatorLCAO<TK, TR>>::Overlap(HS_Matrix_K<TK>* hsk_in,
                                                              const std::vector<ModuleBase::Vector3<double>>& kvec_d_in,
                                                              HContainer<TR>* hR_in,
-                                                             HContainer<TR>* SR_in,
+                                                             HContainer<double>* SR_in,
                                                              const BasisFlattenedIndexing& basis,
                                                              const Parallel_Blkcyclic& para_layout,
                                                              const UnitCell* ucell_in,
@@ -170,21 +156,20 @@ void Overlap<OperatorLCAO<TK, TR>>::calculate_SR()
 #endif
     for (int iap = 0; iap < this->SR->size_atom_pairs(); ++iap)
     {
-        AtomPair<TR>& tmp = this->SR->get_atom_pair(iap);
+        AtomPair<double>& tmp = this->SR->get_atom_pair(iap);
         const int iat1 = tmp.get_atom_i();
         const int iat2 = tmp.get_atom_j();
-        const AtomBasisView rows = AtomBasisView::rows(basis_, para_layout_, iat1);
-        const AtomBasisView cols = AtomBasisView::cols(basis_, para_layout_, iat2);
-        const std::vector<int> row_offsets = collect_atom_entries(rows);
-        const std::vector<int> col_offsets = collect_atom_entries(cols);
+        const Parallel_Orbitals* paraV = this->SR->get_paraV();
+        const std::vector<int> row_offsets = paraV->get_indexes_row(iat1);
+        const std::vector<int> col_offsets = paraV->get_indexes_col(iat2);
 
         for (int iR = 0; iR < tmp.get_R_size(); ++iR)
         {
             const ModuleBase::Vector3<int> R_index = tmp.get_R_index(iR);
             ModuleBase::Vector3<double> dtau = ucell->cal_dtau(iat1, iat2, R_index);
-            TR* data_pointer = tmp.get_pointer(iR);
+            double* data_pointer = tmp.get_pointer(iR);
             const ModuleBase::Vector3<double> displacement = dtau * this->ucell->lat0;
-            cal_overlap_block(*this->ucell,
+            cal_spatial_overlap_block(*this->ucell,
                               *this->intor_,
                               iat1,
                               iat2,
@@ -231,12 +216,12 @@ void Overlap<OperatorLCAO<double, double>>::contributeHk(int ik)
     this->hsk->set_zero_sk();
     if (ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver))
     {
-        const int nrow = this->SR->get_atom_pair(0).get_paraV()->para_2d().nrloc();
+        const int nrow = this->hsk->get_pv()->para_2d().nrloc();
         folding_HR(*this->SR, this->hsk->get_sk(), this->kvec_d[ik], nrow, 1);
     }
     else
     {
-        const int ncol = this->SR->get_atom_pair(0).get_paraV()->para_2d().ncloc();
+        const int ncol = this->hsk->get_pv()->para_2d().ncloc();
         folding_HR(*this->SR, this->hsk->get_sk(), this->kvec_d[ik], ncol, 0);
     }
     
@@ -255,26 +240,30 @@ void Overlap<OperatorLCAO<TK, TR>>::contributeHk(int ik)
     this->hsk->set_zero_sk();
     if (ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver))
     {
-        const int nrow = this->SR->get_atom_pair(0).get_paraV()->para_2d().nrloc();
+        const int nrow = this->hsk->get_pv()->para_2d().nrloc();
         if(this->td_info_ != nullptr && this->td_info_->field().gauge() == 2)
         {
-            module_rt::folding_HR_td(*this->SR, this->hsk->get_sk(), this->kvec_d[ik], this->td_info_->endpoint_A(), this->td_info_->get_phase_hybrid(), nrow, 1);
+            const int npol = this->ucell->get_npol();
+            folding_overlap_hybrid(*this->SR, npol, this->hsk->get_sk(), this->kvec_d[ik], this->td_info_->get_phase_hybrid(), nrow, 1);
         }
         else
         {
-            folding_HR(*this->SR, this->hsk->get_sk(), this->kvec_d[ik], nrow, 1);
+            const int npol = this->ucell->get_npol();
+            folding_overlap(*this->SR, npol, this->hsk->get_sk(), this->kvec_d[ik], nrow, 1);
         }
     }
     else
     {
-        const int ncol = this->SR->get_atom_pair(0).get_paraV()->para_2d().ncloc();
+        const int ncol = this->hsk->get_pv()->para_2d().ncloc();
         if(this->td_info_ != nullptr && this->td_info_->field().gauge() == 2)
         {
-            module_rt::folding_HR_td(*this->SR, this->hsk->get_sk(), this->kvec_d[ik], this->td_info_->endpoint_A(), this->td_info_->get_phase_hybrid(), ncol, 0);
+            const int npol = this->ucell->get_npol();
+            folding_overlap_hybrid(*this->SR, npol, this->hsk->get_sk(), this->kvec_d[ik], this->td_info_->get_phase_hybrid(), ncol, 0);
         }
         else
         {
-            folding_HR(*this->SR, this->hsk->get_sk(), this->kvec_d[ik], ncol, 0);
+            const int npol = this->ucell->get_npol();
+            folding_overlap(*this->SR, npol, this->hsk->get_sk(), this->kvec_d[ik], ncol, 0);
         }
     }
     
@@ -300,7 +289,7 @@ TK* Overlap<OperatorLCAO<TK, TR>>::getSk()
 //==============================================================================
 
 template <typename TK, typename TR>
-HContainer<TR>* Overlap<OperatorLCAO<TK, TR>>::calculate_SR_async(const UnitCell& ucell_in,
+HContainer<double>* Overlap<OperatorLCAO<TK, TR>>::calculate_SR_async(const UnitCell& ucell_in,
                                                                                             const double md_dt,
                                                                                             const Parallel_Orbitals* paraV)
 {
@@ -309,7 +298,7 @@ HContainer<TR>* Overlap<OperatorLCAO<TK, TR>>::calculate_SR_async(const UnitCell
 
     // Initialize SR_async for Hefei-NAMD asynchronous overlap calculation
     // This is done here to use the exact dtau with velocity shifts
-    HContainer<TR>* SR_async = new HContainer<TR>(paraV);
+    HContainer<double>* SR_async = new HContainer<double>(paraV);
 
     // Define velocity shift modifier for dtau
     // This shifts atom1 backward to its position at (t - dt),
@@ -332,13 +321,11 @@ HContainer<TR>* Overlap<OperatorLCAO<TK, TR>>::calculate_SR_async(const UnitCell
 #endif
     for (int iap = 0; iap < SR_async->size_atom_pairs(); ++iap)
     {
-        AtomPair<TR>& atom_pair = SR_async->get_atom_pair(iap);
+        AtomPair<double>& atom_pair = SR_async->get_atom_pair(iap);
         const int iat1 = atom_pair.get_atom_i();
         const int iat2 = atom_pair.get_atom_j();
-        const AtomBasisView rows = AtomBasisView::rows(basis_, para_layout_, iat1);
-        const AtomBasisView cols = AtomBasisView::cols(basis_, para_layout_, iat2);
-        const std::vector<int> row_offsets = collect_atom_entries(rows);
-        const std::vector<int> col_offsets = collect_atom_entries(cols);
+        const std::vector<int> row_offsets = paraV->get_indexes_row(iat1);
+        const std::vector<int> col_offsets = paraV->get_indexes_col(iat2);
 
         // Get atom type and index for velocity lookup
         int T1 = 0;
@@ -357,9 +344,9 @@ HContainer<TR>* Overlap<OperatorLCAO<TK, TR>>::calculate_SR_async(const UnitCell
                 dtau[dim] += atom1->vel[I1][dim] * vel_to_dtau;
             }
 
-            TR* data_pointer = atom_pair.get_pointer(iR);
+            double* data_pointer = atom_pair.get_pointer(iR);
             const ModuleBase::Vector3<double> displacement = dtau * this->ucell->lat0;
-            cal_overlap_block(*this->ucell,
+            cal_spatial_overlap_block(*this->ucell,
                               *this->intor_,
                               iat1,
                               iat2,
@@ -382,7 +369,7 @@ HContainer<TR>* Overlap<OperatorLCAO<TK, TR>>::calculate_SR_async(const UnitCell
 
 template <typename TK, typename TR>
 void Overlap<OperatorLCAO<TK, TR>>::output_SR_async_csr(const int istep,
-                                                                         HContainer<TR>* SR_async,
+                                                                         HContainer<double>* SR_async,
                                                                          const int precision)
 {
     if (SR_async == nullptr)
@@ -393,23 +380,27 @@ void Overlap<OperatorLCAO<TK, TR>>::output_SR_async_csr(const int istep,
     ModuleBase::TITLE("OverlapNew", "output_SR_async_csr");
     ModuleBase::timer::start("OverlapNew", "output_SR_async_csr");
 
-#ifdef __MPI
-    // Gather distributed SR_async to rank 0 for serial output
     const int nbasis = SR_async->get_nbasis();
-
+    const int npol = this->ucell->get_npol();
+    const int output_nbasis = nbasis * npol;
+    Parallel_Orbitals output_paraV;
+    output_paraV.para_2d().set_serial(output_nbasis, output_nbasis);
+    output_paraV.set_atomic_trace(this->ucell->get_iat2iwt(), this->ucell->nat, output_nbasis);
+#ifdef __MPI
     Parallel_Orbitals serial_paraV;
     serial_paraV.para_2d().set_serial(nbasis, nbasis);
-    serial_paraV.set_atomic_trace(this->ucell->get_iat2iwt(), this->ucell->nat, nbasis);
+    serial_paraV.set_atomic_trace(SR_async->get_paraV()->iat2iwt_, this->ucell->nat, nbasis);
 
-    HContainer<TR> SR_async_serial(&serial_paraV);
+    HContainer<double> SR_async_serial(&serial_paraV);
     gatherParallels(*SR_async, &SR_async_serial, 0);
 #else
-    HContainer<TR>& SR_async_serial = *SR_async;
+    HContainer<double>& SR_async_serial = *SR_async;
 #endif
 
     // Only rank 0 writes the output file
     if (GlobalV::MY_RANK == 0)
     {
+        std::unique_ptr<HContainer<TR>> output_overlap = make_output_overlap<TR>(SR_async_serial, &output_paraV);
         const std::string filename = PARAM.globalv.global_out_dir + "syns_nao.csr";
         std::ofstream ofs;
 
@@ -425,13 +416,13 @@ void Overlap<OperatorLCAO<TK, TR>>::output_SR_async_csr(const int istep,
 
         // Write header information
         ofs << "Ionic_Step " << istep + 1 << std::endl;
-        ofs << "Matrix Dimension of S_async(R): " << SR_async_serial.get_nbasis() << std::endl;
-        ofs << "Matrix number of S_async(R): " << SR_async_serial.size_R_loop() << std::endl;
+        ofs << "Matrix Dimension of S_async(R): " << output_overlap->get_nbasis() << std::endl;
+        ofs << "Matrix number of S_async(R): " << output_overlap->size_R_loop() << std::endl;
 
         // Write matrix data in CSR format
         const double unit_conversion = 1.0;
         const double sparse_threshold = 1e-10;
-        Output_HContainer<TR> output_handler(&SR_async_serial, ofs, unit_conversion, sparse_threshold, precision);
+        Output_HContainer<TR> output_handler(output_overlap.get(), ofs, unit_conversion, sparse_threshold, precision);
         output_handler.write();
 
         ofs.close();

@@ -1,5 +1,5 @@
 #include "../overlap.h"
-#include "test_operator_basis.h"
+#include "../test/test_operator_basis.h"
 
 #include "gtest/gtest.h"
 
@@ -97,9 +97,6 @@ class OverlapTest : public ::testing::Test
 };
 TEST_F(OverlapTest, constructHRcd2cd)
 {
-    // Create complex SR container
-    hamilt::HContainer<std::complex<double>>* SR_complex = new hamilt::HContainer<std::complex<double>>(paraV);
-
     std::vector<ModuleBase::Vector3<double>> kvec_d_in(1, ModuleBase::Vector3<double>(0.1, 0.2, 0.3));
     hamilt::HS_Matrix_K<std::complex<double>> hsk(paraV);
     hsk.set_zero_sk();
@@ -107,14 +104,14 @@ TEST_F(OverlapTest, constructHRcd2cd)
 
     const BasisFlattenedIndexing basis = operator_test::make_s_orbital_basis(ucell);
     hamilt::Overlap<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>>
-        op(&hsk, kvec_d_in, nullptr, SR_complex, basis, paraV->para_2d(), &ucell, {1.0}, &gd, &intor_);
+        op(&hsk, kvec_d_in, nullptr, SR, basis, paraV->para_2d(), &ucell, {1.0}, &gd, &intor_);
     op.contributeHR();
 
-    // Check that SR_complex has been initialized
+    // Check that SR has been initialized
     // Note: In MPI parallel runs, some processes may not have any atom pairs
-    if (SR_complex->size_atom_pairs() > 0)
+    if (SR->size_atom_pairs() > 0)
     {
-        EXPECT_GT(SR_complex->size_atom_pairs(), 0);
+        EXPECT_GT(SR->size_atom_pairs(), 0);
     }
 
     // Calculate SK
@@ -132,8 +129,6 @@ TEST_F(OverlapTest, constructHRcd2cd)
         }
     }
     EXPECT_TRUE(has_nonzero);
-
-    delete SR_complex;
 }
 
 // Test getSk method
@@ -640,8 +635,10 @@ TEST_F(OverlapTest, forceCalculationNpol2)
     paraV->set_atomic_trace(ucell.get_iat2iwt(), test_size, global_row);
 #endif
 
-    // Create complex HContainer for npol=2
-    hamilt::HContainer<std::complex<double>>* SR_complex = new hamilt::HContainer<std::complex<double>>(paraV);
+    Parallel_Orbitals spatial_paraV;
+    std::vector<int> spatial_iat2iwt;
+    hamilt::HContainer<double>* SR
+        = operator_test::make_spatial_overlap(ucell, *paraV, spatial_paraV, spatial_iat2iwt);
 
     std::vector<ModuleBase::Vector3<double>> kvec_d_in(1, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
     hamilt::HS_Matrix_K<std::complex<double>> hsk(paraV);
@@ -650,16 +647,16 @@ TEST_F(OverlapTest, forceCalculationNpol2)
 
     const BasisFlattenedIndexing basis = operator_test::make_s_orbital_basis(ucell);
     hamilt::Overlap<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>>
-        op(&hsk, kvec_d_in, nullptr, SR_complex, basis, paraV->para_2d(), &ucell, {1.0}, &gd, &intor_);
+        op(&hsk, kvec_d_in, nullptr, SR, basis, paraV->para_2d(), &ucell, {1.0}, &gd, &intor_);
 
     op.contributeHR();
 
     // Create REAL density matrix (charge density) for force/stress calculation
     // Even with npol=2, the density matrix for force/stress is real-valued
     hamilt::HContainer<double> dmR(paraV);
-    for (int iap = 0; iap < SR_complex->size_atom_pairs(); ++iap)
+    for (int iap = 0; iap < SR->size_atom_pairs(); ++iap)
     {
-        hamilt::AtomPair<std::complex<double>>& sr_pair = SR_complex->get_atom_pair(iap);
+        hamilt::AtomPair<double>& sr_pair = SR->get_atom_pair(iap);
         int iat1 = sr_pair.get_atom_i();
         int iat2 = sr_pair.get_atom_j();
         for (int iR = 0; iR < sr_pair.get_R_size(); ++iR)
@@ -703,7 +700,7 @@ TEST_F(OverlapTest, forceCalculationNpol2)
     // Verify force calculation completed without crash
     EXPECT_TRUE(true);
 
-    delete SR_complex;
+    delete SR;
 
     // Restore npol=1 for other tests
     ucell.set_iat2iwt(1);
@@ -734,8 +731,10 @@ TEST_F(OverlapTest, stressCalculationNpol2)
     paraV->set_atomic_trace(ucell.get_iat2iwt(), test_size, global_row);
 #endif
 
-    // Create complex HContainer for npol=2
-    hamilt::HContainer<std::complex<double>>* SR_complex = new hamilt::HContainer<std::complex<double>>(paraV);
+    Parallel_Orbitals spatial_paraV;
+    std::vector<int> spatial_iat2iwt;
+    hamilt::HContainer<double>* SR
+        = operator_test::make_spatial_overlap(ucell, *paraV, spatial_paraV, spatial_iat2iwt);
 
     std::vector<ModuleBase::Vector3<double>> kvec_d_in(1, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
     hamilt::HS_Matrix_K<std::complex<double>> hsk(paraV);
@@ -744,15 +743,15 @@ TEST_F(OverlapTest, stressCalculationNpol2)
 
     const BasisFlattenedIndexing basis = operator_test::make_s_orbital_basis(ucell);
     hamilt::Overlap<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>>
-        op(&hsk, kvec_d_in, nullptr, SR_complex, basis, paraV->para_2d(), &ucell, {1.0}, &gd, &intor_);
+        op(&hsk, kvec_d_in, nullptr, SR, basis, paraV->para_2d(), &ucell, {1.0}, &gd, &intor_);
 
     op.contributeHR();
 
     // Create REAL density matrix (charge density) for force/stress calculation
     hamilt::HContainer<double> dmR(paraV);
-    for (int iap = 0; iap < SR_complex->size_atom_pairs(); ++iap)
+    for (int iap = 0; iap < SR->size_atom_pairs(); ++iap)
     {
-        hamilt::AtomPair<std::complex<double>>& sr_pair = SR_complex->get_atom_pair(iap);
+        hamilt::AtomPair<double>& sr_pair = SR->get_atom_pair(iap);
         int iat1 = sr_pair.get_atom_i();
         int iat2 = sr_pair.get_atom_j();
         for (int iR = 0; iR < sr_pair.get_R_size(); ++iR)
@@ -799,7 +798,7 @@ TEST_F(OverlapTest, stressCalculationNpol2)
         }
     }
 
-    delete SR_complex;
+    delete SR;
 
     // Restore npol=1 for other tests
     ucell.set_iat2iwt(1);

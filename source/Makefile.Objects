@@ -519,6 +519,7 @@ OBJS_HAMILT_LCAO=hamilt_lcao.o\
     nonlocal_dh.o\
     nonlocal_fs.o\
     overlap.o\
+    overlap_fold.o\
     ovlp_block.o\
     overlap_fs.o\
     td_ekinetic_lcao.o\

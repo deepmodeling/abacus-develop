@@ -1,5 +1,5 @@
 #include "../overlap.h"
-#include "test_operator_basis.h"
+#include "../test/test_operator_basis.h"
 
 #include "gtest/gtest.h"
 
@@ -58,8 +58,7 @@ class OverlapTest : public ::testing::Test
         }
         ucell.set_iat2iwt(2);
         init_parav();
-        // set up a HContainer with ucell
-        SR = new hamilt::HContainer<std::complex<double>>(paraV);
+        SR = operator_test::make_spatial_overlap(ucell, *paraV, spatial_paraV, spatial_iat2iwt);
     }
 
     void TearDown() override
@@ -87,8 +86,10 @@ class OverlapTest : public ::testing::Test
 #endif
 
     UnitCell ucell;
-    hamilt::HContainer<std::complex<double>>* SR;
+    hamilt::HContainer<double>* SR;
     Parallel_Orbitals* paraV;
+    Parallel_Orbitals spatial_paraV;
+    std::vector<int> spatial_iat2iwt;
     TwoCenterIntegrator intor_;
 
     int dsize;
@@ -110,26 +111,17 @@ TEST_F(OverlapTest, constructHRcd2cd)
     // check the value of SR
     for (int iap = 0; iap < SR->size_atom_pairs(); ++iap)
     {
-        hamilt::AtomPair<std::complex<double>>& tmp = SR->get_atom_pair(iap);
+        hamilt::AtomPair<double>& tmp = SR->get_atom_pair(iap);
         int iat1 = tmp.get_atom_i();
         int iat2 = tmp.get_atom_j();
-        auto indexes1 = paraV->get_indexes_row(iat1);
-        auto indexes2 = paraV->get_indexes_col(iat2);
+        std::vector<int> indexes1 = spatial_paraV.get_indexes_row(iat1);
+        std::vector<int> indexes2 = spatial_paraV.get_indexes_col(iat2);
         int i = 0;
-        for (int mu = 0; mu < indexes1.size(); ++mu)
+        for (std::size_t mu = 0; mu < indexes1.size(); ++mu)
         {
-            for (int nu = 0; nu < indexes2.size(); ++nu)
+            for (std::size_t nu = 0; nu < indexes2.size(); ++nu)
             {
-                if (mu % npol == nu % npol)
-                {
-                    EXPECT_EQ(tmp.get_pointer(0)[i].real(), 1.0);
-                    EXPECT_EQ(tmp.get_pointer(0)[i].imag(), 0.0);
-                }
-                else
-                {
-                    EXPECT_EQ(tmp.get_pointer(0)[i].real(), 0.0);
-                    EXPECT_EQ(tmp.get_pointer(0)[i].imag(), 0.0);
-                }
+                EXPECT_EQ(tmp.get_pointer(0)[i], 1.0);
                 ++i;
             }
         }

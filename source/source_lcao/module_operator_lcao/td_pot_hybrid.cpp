@@ -13,7 +13,7 @@ hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::TD_pot_hybrid(
     HS_Matrix_K<TK>* hsk_in,
     const K_Vectors* kv_in,
     hamilt::HContainer<TR>* hR_in,
-    hamilt::HContainer<TR>* SR_in,
+    hamilt::HContainer<double>* SR_in,
     const LCAO_Orbitals& orb,
     const UnitCell* ucell_in,
     const std::vector<double>& orb_cutoff,
@@ -131,7 +131,7 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
             ModuleBase::Vector3<double> dR = this->ucell->cal_dtau(0, 0, R_index2);
 
             hamilt::BaseMatrix<TR>* tmp = this->HR_fixed->find_matrix(iat1, iat2, R_index2);
-            hamilt::BaseMatrix<TR>* tmp_overlap = this->SR->find_matrix(iat1, iat2, R_index2);
+            hamilt::BaseMatrix<double>* tmp_overlap = this->SR->find_matrix(iat1, iat2, R_index2);
             if (tmp != nullptr)
             {
                 this->cal_HR_IJR(iat1, iat2, dtau, dR, tmp->get_pointer(), tmp_overlap->get_pointer());
@@ -153,7 +153,7 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::cal_HR_IJR(const int& 
                                                                    const ModuleBase::Vector3<double>& dtau,
                                                                    const ModuleBase::Vector3<double>& dR,
                                                                    TR* hr_mat_p,
-                                                                   TR* sr_p)
+                                                                   const double* sr_p)
 {
     // ---------------------------------------------
     // get info of orbitals of atom1 and atom2 from ucell
@@ -211,13 +211,12 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::cal_HR_IJR(const int& 
             for (int ipol = 0; ipol < npol; ipol++)
             {
                 hr_mat_p[ipol * step_trace] += tmp_r * Et;
-                hr_mat_p[ipol * step_trace] -= (dR * Et) * sr_p[ipol * step_trace] * this->ucell->lat0;
+                hr_mat_p[ipol * step_trace] -= (dR * Et) * sr_p[0] * this->ucell->lat0;
             }
             hr_mat_p += npol;
-            sr_p += npol;
+            sr_p += 1;
         }
         hr_mat_p += (npol - 1) * cols.nloc();
-        sr_p += (npol - 1) * cols.nloc();
     }
 }
 // init two center integrals and vector potential for td_ekintic term

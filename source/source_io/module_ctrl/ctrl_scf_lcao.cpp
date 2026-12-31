@@ -12,6 +12,7 @@
 
 #include <complex>
 #include <fstream>
+#include <memory>
 
 // functions
 #include "../module_unk/berryphase.h"                          // use berryphase
@@ -53,6 +54,7 @@
 #include "source_lcao/module_rdmft/rdmft.h" // use RDMFT codes
 #include "source_lcao/rho_tau_lcao.h"       // mohan add 2025-10-24
 #include "source_lcao/module_operator_lcao/overlap.h" // use hamilt::Overlap for NAMD
+#include "source_lcao/module_operator_lcao/overlap_fold.h"
 
 #ifdef __EXX
 template <typename TK>
@@ -334,12 +336,11 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         ModuleBase::ensure_directory(global_mat_dir);
         const int precision = inp.out_hsr[1];
         std::vector<hamilt::HContainer<TR>*> hr_vec = p_hamilt->getHR_vector();
-        const hamilt::HContainer<TR>* sr = p_hamilt->getSR();
+        const std::unique_ptr<hamilt::HContainer<TR>> sr = hamilt::make_output_overlap<TR>(*p_hamilt->getSR(), &pv);
 
-        ModuleIO::write_hsr(hr_vec, sr, &ucell, inp.out_hsr[0], precision, pv.para_2d(),
+        ModuleIO::write_hsr(hr_vec, sr.get(), &ucell, inp.out_hsr[0], precision, pv.para_2d(),
                             out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
-                            global_mat_dir, pelec->eferm,
-                            ofs_running);
+                            global_mat_dir, pelec->eferm, ofs_running);
     }
 
     //------------------------------------------------------------------
@@ -351,12 +352,11 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         ModuleBase::ensure_directory(global_mat_dir);
         const int precision = inp.out_hsr[1];
         std::vector<hamilt::HContainer<TR>*> hr_vec = p_hamilt->getHR_vector();
-        const hamilt::HContainer<TR>* sr = p_hamilt->getSR();
+        const std::unique_ptr<hamilt::HContainer<TR>> sr = hamilt::make_output_overlap<TR>(*p_hamilt->getSR(), &pv);
 
-        ModuleIO::write_hsr_compact(hr_vec, sr, &ucell, precision,
+        ModuleIO::write_hsr_compact(hr_vec, sr.get(), &ucell, precision,
                                     my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
-                                    global_mat_dir, pelec->eferm,
-                                    ofs_running);
+                                    global_mat_dir, pelec->eferm, ofs_running);
     }
 
     //------------------------------------------------------------------
@@ -368,7 +368,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
         std::string zipname = global_mat_dir + "sr_nao.npz";
-        ModuleIO::output_mat_npz(ucell, zipname, *(p_hamilt->getSR()));
+        ModuleIO::output_mat_npz(ucell, zipname, *hamilt::make_output_overlap<TR>(*p_hamilt->getSR(), &pv));
     }
 
     if (output_hsr_npz)
@@ -1027,7 +1027,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         // Use precision from cal_syns[1] (default 8 if not specified)
         const int precision = inp.cal_syns[1];
         const Parallel_Orbitals* paraV = p_hamilt->getSR()->get_paraV();
-        hamilt::HContainer<TR>* SR_async = overlap_async->calculate_SR_async(ucell, PARAM.mdp.md_dt, paraV);
+        hamilt::HContainer<double>* SR_async = overlap_async->calculate_SR_async(ucell, PARAM.mdp.md_dt, paraV);
         overlap_async->output_SR_async_csr(istep, SR_async, precision);
 
         // Clean up

@@ -1,6 +1,7 @@
 #ifndef HAMILT_LCAO_H
 #define HAMILT_LCAO_H
 
+#include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_basis/module_nao/two_center_bundle.h"
 #include "source_cell/klist.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -116,12 +117,12 @@ class HamiltLCAO : public Hamilt<TK>
         return this->hR.get();
     }
 
-    /// get SR pointer of *this->sR, which is a HContainer<TR> and contains S(R)
-    HContainer<TR>* getSR()
+    /// Real spatial overlap S(R); spinor structure is introduced during folding or output.
+    HContainer<double>* getSR()
     {
         return this->sR.get();
     }
-    const HContainer<TR>* getSR() const
+    const HContainer<double>* getSR() const
     {
         return this->sR.get();
     }
@@ -182,8 +183,12 @@ class HamiltLCAO : public Hamilt<TK>
     //! Real space Hamiltonian H(R), where R is the Bravis lattice vector
     std::unique_ptr<HContainer<TR>> hR;
 
-    //! Real space overlap matrix S(R), where R is the Bravis lattice vector
-    std::unique_ptr<HContainer<TR>> sR;
+    //! Real spatial overlap matrix S(R), independent of the H(R) value type.
+    std::unique_ptr<HContainer<double>> sR;
+
+    Parallel_Orbitals sR_paraV;
+    std::vector<int> sR_iat2iwt;
+    void initialize_SR(const UnitCell& ucell, const Parallel_Orbitals* paraV);
 
 #ifdef __MLALGO
     HContainer<TR>* V_delta_R = nullptr;

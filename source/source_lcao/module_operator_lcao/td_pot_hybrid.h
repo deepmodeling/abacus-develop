@@ -42,7 +42,7 @@ class TD_pot_hybrid<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     TD_pot_hybrid<OperatorLCAO<TK, TR>>(HS_Matrix_K<TK>* hsk_in,
                                       const K_Vectors* kv_in,
                                       HContainer<TR>* hR_in,
-                                      HContainer<TR>* SR_in,
+                                      HContainer<double>* SR_in,
                                       const LCAO_Orbitals& orb,
                                       const UnitCell* ucell_in,
                                       const std::vector<double>& orb_cutoff,
@@ -77,7 +77,7 @@ class TD_pot_hybrid<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     hamilt::HContainer<TR>* HR_fixed = nullptr;
 
-    hamilt::HContainer<TR>* SR = nullptr;
+    hamilt::HContainer<double>* SR = nullptr;
 
     const TwoCenterIntegrator* intor_ = nullptr;
 
@@ -118,7 +118,7 @@ class TD_pot_hybrid<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
                     const ModuleBase::Vector3<double>& dtau,
                     const ModuleBase::Vector3<double>& dR,
                     TR* hr_mat_p,
-                    TR* sr_p);
+                    const double* sr_p);
 
     /// @brief exact the nearest neighbor atoms from all adjacent atoms
     std::vector<AdjacentAtomInfo> adjs_all;

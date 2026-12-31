@@ -21,5 +21,10 @@ void cal_overlap_block(const UnitCell& cell, const TwoCenterIntegrator& integrat
     int atom_i, int atom_j,
     const std::vector<int>& row_offsets, const std::vector<int>& col_offsets,
     const ModuleBase::Vector3<double>& displacement, TR* values);
+
+void cal_spatial_overlap_block(const UnitCell& cell, const TwoCenterIntegrator& integrator,
+    int atom_i, int atom_j,
+    const std::vector<int>& row_offsets, const std::vector<int>& col_offsets,
+    const ModuleBase::Vector3<double>& displacement, double* values);
 }
 #endif
