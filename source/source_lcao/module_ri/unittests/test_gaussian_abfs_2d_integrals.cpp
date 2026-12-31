@@ -181,7 +181,8 @@ TEST(GaussianAbfs2dIntegrals, ScaledExpressionsStayFiniteForLargeGaussianExponen
     EXPECT_NEAR(GaussianAbfs2D::i2(q, 0.0, beta), expected, 1e-8 * expected);
     EXPECT_TRUE(std::isfinite(GaussianAbfs2D::i2(q, 0.3, beta)));
     EXPECT_TRUE(std::isfinite(GaussianAbfs2D::di2_dtau(q, 0.3, beta)));
-    EXPECT_TRUE(std::isfinite(GaussianAbfs2D::coulomb_l1(0, q, 0.0, 0.3, beta)));
+    const std::complex<double> l1 = GaussianAbfs2D::coulomb_l1(0, q, 0.0, 0.3, beta);
+    EXPECT_TRUE(std::isfinite(l1.real()) && std::isfinite(l1.imag()));
 
     // The other extreme: a wide Gaussian and two well separated planes.
     const double wide_beta = 0.001;

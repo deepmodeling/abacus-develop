@@ -317,7 +317,7 @@ auto Ewald_Vq<Tdata>::set_Vq_dVq(const UnitCell& ucell,
             // check the Fourier transformed V(q)
             // whether ccp_rmesh_times * Rcut >= rIJ
             // skip some IJ pairs
-            const std::map<TA, std::map<TAK, Tout>>::const_iterator it_outer
+            const typename std::map<TA, std::map<TAK, Tout>>::const_iterator it_outer
                 = Vq_dVq_minus_gauss.find(list_A0_pair_k[i0]);
             const bool has_short_range = it_outer != Vq_dVq_minus_gauss.end()
                                          && it_outer->second.find(re_index) != it_outer->second.end();
