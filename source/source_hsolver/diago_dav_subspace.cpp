@@ -715,44 +715,28 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
     {
         if (this->diag_subspace == 0)
         {
+            int status[2] = {};
             if (this->diag_comm.rank == 0)
             {
-                std::vector<std::vector<T>> h_diag(nbase, std::vector<T>(nbase, *this->zero));
-                std::vector<std::vector<T>> s_diag(nbase, std::vector<T>(nbase, *this->zero));
-
-                for (size_t i = 0; i < nbase; i++)
-                {
-                    for (size_t j = 0; j < nbase; j++)
-                    {
-                        h_diag[i][j] = hcc[i * this->nbase_x + j];
-                        s_diag[i][j] = scc[i * this->nbase_x + j];
-                    }
-                }
-                hegvx_op<T, Device>()(this->ctx,
-                                      nbase,
-                                      this->nbase_x,
-                                      this->hcc,
-                                      this->scc,
-                                      nband,
-                                      (*eigenvalue_iter).data(),
-                                      this->vcc);
-                // reset:
-                for (size_t i = 0; i < nbase; i++)
-                {
-                    for (size_t j = 0; j < nbase; j++)
-                    {
-                        hcc[i * this->nbase_x + j] = h_diag[i][j];
-                        scc[i * this->nbase_x + j] = s_diag[i][j];
-                    }
-
-                    for (size_t j = nbase; j < this->nbase_x; j++)
-                    {
-                        hcc[i * this->nbase_x + j] = *this->zero;
-                        hcc[j * this->nbase_x + i] = *this->zero;
-                        scc[i * this->nbase_x + j] = *this->zero;
-                        scc[j * this->nbase_x + i] = *this->zero;
-                    }
-                }
+                hegvx_op<T, base_device::DEVICE_CPU> solver;
+                Real* const values = eigenvalue_iter->data();
+                const HegvxStatus result = solver.solve_davidson(nbase, nbase_x, hcc, scc, nband, values, vcc);
+                status[0] = result.info;
+                status[1] = result.found;
+            }
+#ifdef __MPI
+            if (this->diag_comm.nproc > 1)
+            {
+                Parallel_Common::bcast_data(status, 2, this->diag_comm.comm, 0);
+            }
+#endif
+            if (status[0] != 0 || status[1] != nband)
+            {
+                std::ostringstream message;
+                message << "CPU projected solve failed, dimension=" << nbase << ", requested=" << nband
+                        << ", INFO=" << status[0] << ", found=" << status[1];
+                const std::string reason = message.str();
+                ModuleBase::WARNING_QUIT("Diago_DavSubspace::diag_zhegvx", reason);
             }
         }
         else

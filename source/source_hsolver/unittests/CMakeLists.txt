@@ -34,7 +34,7 @@ endif()
 addtest(
   TARGET MODULE_HSOLVER_dav_subspace
   LIBS ${DAV_SUBSPACE_TEST_LIBS}
-  SOURCES ${DAV_SUBSPACE_TEST_SOURCES})
+  SOURCES test_hegvd_op.cpp ${DAV_SUBSPACE_TEST_SOURCES})
 if(ENABLE_MPI)
   add_test(
     NAME MODULE_HSOLVER_dav_subspace_parallel
