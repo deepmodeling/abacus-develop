@@ -30,7 +30,7 @@ void Stress_PW<FPTYPE, Device>::stress_us(
         ModuleBase::WARNING_QUIT("stress_us", "Missing USPP projector occupations.");
     }
     const ModuleBase::matrix &veff = this->pelec->pot->get_eff_v();
-    const ModuleBase::ComplexMatrix potential = pw::uspp::fourier_potential(*rho_basis, veff);
+    const ModuleBase::ComplexMatrix potential = pw::uspp::weighted_fourier_potential(*rho_basis, veff);
     const pw::uspp::AugmentationGrid grid(nlpp, rho_basis->npw, ucell.tpiba, rho_basis->gcar);
     pw::uspp::AugmentationResponse response(*weights, ucell.nat, nlpp.nhm, potential);
     ModuleBase::matrix contribution(3, 3);

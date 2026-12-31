@@ -64,8 +64,10 @@ struct AugmentationGrid
         ModuleBase::ComplexMatrix &q) const;
 };
 
-// Rows contain the reciprocal-space potential for each spin.
-ModuleBase::ComplexMatrix fourier_potential(const ModulePW::PW_Basis &basis, const ModuleBase::matrix &potential);
+// Spin rows include conjugate multiplicities for real-valued projections
+// on a half grid. These weights must not be used for an inverse FFT.
+ModuleBase::ComplexMatrix weighted_fourier_potential(
+    const ModulePW::PW_Basis &basis, const ModuleBase::matrix &potential);
 
 // Cartesian derivative with respect to the physical reciprocal vector.
 // angular_derivative is dY/dg_axis for the dimensionless input g.

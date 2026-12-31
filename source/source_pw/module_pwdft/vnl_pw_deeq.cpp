@@ -165,7 +165,7 @@ void pseudopot_cell_vnl::cal_effective_D(
     }
 }
 
-ModuleBase::ComplexMatrix pw::uspp::fourier_potential(
+ModuleBase::ComplexMatrix pw::uspp::weighted_fourier_potential(
     const ModulePW::PW_Basis &basis, const ModuleBase::matrix &potential)
 {
     // Empty local partitions must still participate in the collective FFT.
@@ -177,18 +177,37 @@ ModuleBase::ComplexMatrix pw::uspp::fourier_potential(
         std::complex<double> *const spectrum = &reciprocal(spin, 0);
         basis.real2recip(real_space, spectrum);
     }
+    if (basis.gamma_only)
+    {
+        // The real FFT truncates just one axis. The zero and (for even
+        // sizes) Nyquist planes retain both conjugate modes across the
+        // pool. Only interior planes need their missing partner's weight.
+        const int extent = basis.xprime ? basis.nx : basis.ny;
+        for (int k = 0; k < basis.npw; ++k)
+        {
+            const ModuleBase::Vector3<double> &g = basis.gdirect[k];
+            const int index = static_cast<int>(basis.xprime ? g.x : g.y);
+            if (index > 0 && 2 * index < extent)
+            {
+                for (int spin = 0; spin < potential.nr; ++spin)
+                {
+                    reciprocal(spin, k) *= 2.0;
+                }
+            }
+        }
+    }
     return reciprocal;
 }
 
 // D^I_ij - D^0_ij = Omega Re sum_G [ V(G) exp(i G.R_I) conj(Q_ij(G)) ].
 // Interleaved real/imaginary components turn this real inner product into
-// a real matrix product. A gamma-only grid stores the origin just once.
+// a real matrix product. The potential already includes FFT multiplicities.
 void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW_Basis *basis, UnitCell &cell)
 {
     ModuleBase::TITLE("pseudopot_cell_vnl", "newq");
     deeq.zero_out();
     const pw::uspp::AugmentationGrid grid(*this, basis->npw, cell.tpiba, basis->gcar);
-    const ModuleBase::ComplexMatrix potential = pw::uspp::fourier_potential(*basis, veff);
+    const ModuleBase::ComplexMatrix potential = pw::uspp::weighted_fourier_potential(*basis, veff);
     const int width = 2 * grid.npw;
     const std::complex<double> phase_unit = ModuleBase::IMAG_UNIT * ModuleBase::TWO_PI;
     for (int type = 0; type < cell.ntype; ++type)
@@ -214,8 +233,7 @@ void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW
             {
                 const double cycles = grid.g[k] * species.tau[site];
                 const std::complex<double> angle = phase_unit * cycles;
-                const double multiplicity = basis->gamma_only && k != basis->ig_gge0 ? 2.0 : 1.0;
-                const std::complex<double> phase = multiplicity * ModuleBase::libm::exp(angle);
+                const std::complex<double> phase = ModuleBase::libm::exp(angle);
                 for (int spin = 0; spin < veff.nr; ++spin)
                 {
                     translated(spin, k) = phase * potential(spin, k);
