@@ -1,18 +1,115 @@
-// This file contains realizations of gradient correction to correlation part
-// Spin unpolarized ones:
-//  1. perdew86 : P86
-//  2. ggac : PW91
-//  3. pbec
-//  4. glyp
-// And some of their spin polarized counterparts:
-//  1. perdew86_spin
-//  2. ggac_spin
-//  3. pbec_spin
+// Generalized-gradient approximation (GGA) correlation functionals in Hartree atomic units:
+//   - Perdew86 (perdew86, perdew86_spin): J. P. Perdew, Phys. Rev. B 33, 8822 (1986)
+//   - PW91 correlation (ggac): J. P. Perdew et al., Phys. Rev. B 46, 6671 (1992)
+//   - PBE / PBEsol correlation (pbec, pbec_spin): J. P. Perdew, K. Burke, and M. Ernzerhof,
+//     Phys. Rev. Lett. 77, 3865 (1996); J. P. Perdew et al., Phys. Rev. Lett. 100, 136406 (2008)
+//   - Closed-shell LYP gradient correlation (glyp): C. Lee, W. Yang, and R. G. Parr,
+//     Phys. Rev. B 37, 785 (1988); B. Miehlich et al., Chem. Phys. Lett. 157, 200 (1989)
 
 #include "xc_functional.h"
 #include "xc_math.h"
 
-// Perdew gradient correction on correlation: PRB 33, 8822 (1986)
+#include <cassert>
+#include <cmath>
+
+namespace
+{
+
+// Wigner-Seitz radius prefactor (3 / (4 * pi))^(1/3).
+constexpr double WIGNER_SEITZ_PREFACTOR = 0.62035049089940;
+// Fermi wavevector prefactor from rs: (9 * pi / 4)^(1/3).
+constexpr double KF_FROM_RS_PREFACTOR = 1.9191582926775130;
+// Thomas-Fermi screening prefactor: sqrt(4 / pi).
+constexpr double KS_FROM_SQRT_KF_PREFACTOR = 1.1283791670955130;
+
+// Spin-unpolarized Perdew86 gradient correlation core (Phys. Rev. B 33, 8822 (1986), Eqs. (4)-(9)):
+//   S_0(rho, grho) = (grho / rho^(4/3)) * C(rs) * exp(-Phi),
+//   Phi = f_tilde * (C(inf) / C(rs)) * sqrt(grho) / rho^(7/6),  with f_tilde = 0.192 (Eq. (9)).
+void eval_perdew86_unpolarized(
+    const double rho,
+    const double grho,
+    double &sc0,
+    double &dsc0_drho,
+    double &v2c0)
+{
+    constexpr double c1 = 0.001667;
+    constexpr double c2 = 0.002568;
+    constexpr double c_inf = c1 + c2;
+    constexpr double a1 = 0.023266;
+    constexpr double a2 = 7.389e-6;
+    constexpr double b1 = 8.723;
+    constexpr double b2 = 0.472;
+    constexpr double b3 = 1.0e4 * a2;
+    constexpr double f_tilde = 0.192;
+
+    const double rho_cbrt = std::cbrt(rho);
+    const double rho_43 = rho * rho_cbrt;
+    const double rs = WIGNER_SEITZ_PREFACTOR / rho_cbrt;
+    const double rs2 = rs * rs;
+    const double rs3 = rs2 * rs;
+
+    const double p_rs = c2 + a1 * rs + a2 * rs2;
+    const double q_rs = 1.0 + b1 * rs + b2 * rs2 + b3 * rs3;
+    const double c_rs = c1 + p_rs / q_rs;
+
+    const double drs_drho = -rs / (3.0 * rho);
+    const double dp_drs = a1 + 2.0 * a2 * rs;
+    const double dq_drs = b1 + 2.0 * b2 * rs + 3.0 * b3 * rs2;
+    const double dc_drho = ((dp_drs * q_rs - p_rs * dq_drs) / (q_rs * q_rs)) * drs_drho;
+
+    const double rho_76 = rho * std::sqrt(rho_cbrt);
+    const double grad_norm = std::sqrt(grho);
+    const double phi = f_tilde * (c_inf / c_rs) * grad_norm / rho_76;
+    const double neg_phi = -phi;
+    const double exp_minus_phi = std::exp(neg_phi);
+    const double coeff = c_rs * exp_minus_phi / rho_43;
+
+    sc0 = grho * coeff;
+    dsc0_drho = sc0 * ((1.0 + phi) * (dc_drho / c_rs) + ((7.0 / 6.0) * phi - (4.0 / 3.0)) / rho);
+    v2c0 = coeff * (2.0 - phi);
+}
+
+// Shared logarithmic gradient-correlation term H_0(rho, grho) for unpolarized PW91 (Eq. (13))
+// and PBE / PBEsol (Eqs. (7)-(8)):
+//   H_0 = gamma * ln(1 + (beta / gamma) * t^2 * P(y)),
+//   where y = A * t^2, P(y) = (1 + y) / (1 + y + y^2), A = (beta / gamma) / (exp(-ec / gamma) - 1).
+void eval_logarithmic_h0(
+    const double rho,
+    const double grho,
+    const double rs,
+    const double ec,
+    const double vc,
+    const double gamma_val,
+    const double beta_val,
+    double &h0,
+    double &dh0_density_term,
+    double &v2_h0)
+{
+    const double kf = KF_FROM_RS_PREFACTOR / rs;
+    const double ks = KS_FROM_SQRT_KF_PREFACTOR * std::sqrt(kf);
+    const double t = std::sqrt(grho) / (2.0 * ks * rho);
+
+    const double beta_over_gamma = beta_val / gamma_val;
+    const double exp_arg_in = -ec / gamma_val;
+    const double exp_arg = std::exp(exp_arg_in);
+    const double a_func = beta_over_gamma * (1.0 / (exp_arg - 1.0));
+    const double y = a_func * t * t;
+
+    const double denom_pade = 1.0 + y + y * y;
+    const double pade = (1.0 + y) / denom_pade;
+    const double q_pade = y * y * (2.0 + y) / (denom_pade * denom_pade);
+
+    const double log_arg = 1.0 + beta_over_gamma * t * t * pade;
+    h0 = gamma_val * std::log(log_arg);
+
+    const double delta_vc_ec = exp_arg * (vc - ec);
+    const double da_term = (a_func * delta_vc_ec) / beta_val;
+    dh0_density_term = (beta_val * t * t / log_arg) * (-(7.0 / 3.0) * pade - q_pade * (da_term - (7.0 / 3.0)));
+    v2_h0 = (beta_val / (2.0 * ks * ks * rho)) * (pade - q_pade) / log_arg;
+}
+
+} // namespace
+
 void XC_Functional::perdew86(
     const double rho,
     const double grho,
@@ -20,186 +117,9 @@ void XC_Functional::perdew86(
     double &v1c,
     double &v2c)
 {
-
-    double p1 = 0.0232660;
-    double p2 = 7.389e-6;
-    double p3 = 8.7230;
-    double p4 = 0.4720;
-    double pc1 = 0.0016670;
-    double pc2 = 0.0025680;
-    double pci = pc1 + pc2;
-    double third = 1.0 / 3.0;
-    double pi34 = 0.62035049089940; // pi34=(3/4pi)^(1/3)
-    double rho13 = pow(rho, third);
-    double rho43 = pow(rho13, 4);
-    double rs = pi34 / rho13;
-    double rs2 = rs * rs;
-    double rs3 = rs * rs2;
-    double cna = pc2 + p1 * rs + p2 * rs2;
-    double cnb = 1.0 + p3 * rs + p4 * rs2 + 1.e4 * p2 * rs3;
-    double cn = pc1 + cna / cnb;
-    double drs = -third * pi34 / rho43;
-    double dcna = (p1 + 2.0 * p2 * rs) * drs;
-    double dcnb = (p3 + 2.0 * p4 * rs + 3.e4 * p2 * rs2) * drs;
-    double dcn = dcna / cnb - cna / (cnb * cnb) * dcnb;
-    double phi = 0.1920 * pci / cn * sqrt(grho) * pow(rho, (-7.0 / 6.0));
-    // SdG: in the original paper 1.745*0.11=0.19195 is used
-    double ephi = exp(-phi);
-    sc = grho / rho43 * cn * ephi;
-    v1c = sc * ((1.0 + phi) * dcn / cn - ((4.0 / 3.0) - (7.0 / 6.0) * phi) / rho);
-    v2c = cn * ephi / rho43 * (2.0 - phi);
-
-    return;
+    eval_perdew86_unpolarized(rho, grho, sc, v1c, v2c);
 }
 
-// Perdew-Wang GGA (PW91) correlation part
-void XC_Functional::ggac(
-    const double &rho,
-    const double &grho,
-    double &sc,
-    double &v1c,
-    double &v2c)
-{
-    double al = 0.090;
-    double pa = 0.0232660;
-    double pb = 7.389e-6;
-    double pc = 8.7230;
-    double pd = 0.4720;
-    double cx = -0.0016670;
-    double cxc0 = 0.0025680;
-    double cc0 = -cx + cxc0;
-    double third = 1.0 / 3.0;
-    double pi34 = 0.62035049089940;
-    // pi34=(3/4pi)^(1/3),  nu=(16/pi)*(3 pi^2)^(1/3)
-    // xkf=(9 pi/4)^(1/3), xks= sqrt(4/pi)
-    double nu = 15.7559203494831440;
-    double be = nu * cc0;
-    double xkf = 1.9191582926775130;
-    double xks = 1.1283791670955130;
-    double rs = pi34 / pow(rho, third);
-    double rs2 = rs * rs;
-    double rs3 = rs * rs2;
-
-    // call function: pw
-    double ec = 0.0;
-    double vc = 0.0;
-    XC_Functional::pw(rs, 0, ec, vc);
-
-    double kf = xkf / rs;
-    double ks = xks * sqrt(kf);
-    double t = sqrt(grho) / (2.0 * ks * rho);
-    double expe = exp(-2.0 * al * ec / (be * be));
-    double af = 2.0 * al / be * (1.0 / (expe - 1.0));
-    double bf = expe * (vc - ec);
-    double y = af * t * t;
-    double xy = (1.0 + y) / (1.0 + y + y * y);
-
-    double x = 1.0 + y + y * y;
-    double qy = y * y * (2.0 + y) / (x * x);
-    double s1 = 1.0 + 2.0 * al / be * t * t * xy;
-    double h0 = be * be / (2.0 * al) * log(s1);
-    double dh0 = be * t * t / s1 * (-7.0 / 3.0 * xy - qy * (af * bf / be - 7.0 / 3.0));
-    double ddh0 = be / (2.0 * ks * ks * rho) * (xy - qy) / s1;
-
-    x = ks / kf * t;
-    double ee = -100.0 * (x * x);
-    double cna = cxc0 + pa * rs + pb * rs2;
-    double dcna = pa * rs + 2.0 * pb * rs2;
-    double cnb = 1.0 + pc * rs + pd * rs2 + 1.e4 * pb * rs3;
-    double dcnb = pc * rs + 2.0 * pd * rs2 + 3.e4 * pb * rs3;
-    double cn = cna / cnb - cx;
-    double dcn = dcna / cnb - cna * dcnb / (cnb * cnb);
-    double h1 = nu * (cn - cc0 - 3.0 / 7.0 * cx) * t * t * exp(ee);
-    double dh1 = -third * (h1 * (7.0 + 8.0 * ee) + nu * t * t * exp(ee) * dcn);
-    double ddh1 = 2.0 * h1 * (1.0 + ee) * rho / grho;
-    sc = rho * (h0 + h1);
-    v1c = h0 + h1 + dh0 + dh1;
-    v2c = ddh0 + ddh1;
-
-    return;
-}
-
-// PBE correlation (without LDA part)
-// iflag=0: J.P.Perdew, K.Burke, M.Ernzerhof, PRL 77, 3865 (1996).
-// iflag=1: J.P.Perdew et al., PRL 100, 136406 (2008).
-void XC_Functional::pbec(
-    const double &rho,
-    const double &grho,
-    const int &iflag,
-    double &sc,
-    double &v1c,
-    double &v2c)
-{
-    const double ga = 0.0310906908696548950;
-    const double be[2] = {0.06672455060314922, 0.046};
-
-    const double third = 1.0 / 3.0;
-    const double pi34 = 0.62035049089940;
-    const double xkf = 1.9191582926775130;
-    const double xks = 1.1283791670955130;
-
-    // pi34=(3/4pi)^(1/3), xkf=(9 pi/4)^(1/3), xks= sqrt(4/pi)
-    double ec = 0.0;
-    double vc = 0.0;
-
-    const double rs = pi34 / pow(rho, third);
-
-    XC_Functional::pw(rs, 0, ec, vc);
-
-    const double kf = xkf / rs;
-    const double ks = xks * sqrt(kf);
-    const double t = sqrt(grho) / (2.0 * ks * rho);
-    const double expe = exp(-ec / ga);
-    const double af = be[iflag] / ga * (1.0 / (expe - 1.0));
-    const double bf = expe * (vc - ec);
-    const double y = af * t * t;
-    const double xy = (1.0 + y) / (1.0 + y + y * y);
-
-    const double x = 1.0 + y + y * y;
-    const double qy = y * y * (2.0 + y) / (x * x);
-    const double s1 = 1.0 + be[iflag] / ga * t * t * xy;
-    const double h0 = ga * log(s1);
-    const double dh0 = be[iflag] * t * t / s1 * (-7.0 / 3.0 * xy - qy * (af * bf / be[iflag] - 7.0 / 3.0));
-    const double ddh0 = be[iflag] / (2.0 * ks * ks * rho) * (xy - qy) / s1;
-
-    sc = rho * h0;
-    v1c = h0 + dh0;
-    v2c = ddh0;
-
-    return;
-}
-
-// Lee Yang Parr: gradient correction part
-void XC_Functional::glyp(
-    const double &rho,
-    const double &grho,
-    double &sc,
-    double &v1c,
-    double &v2c)
-{
-    double a = 0.049180;
-    double b = 0.1320;
-    double c = 0.25330;
-    double d = 0.3490;
-    double rhom13 = pow(rho, (-1.0 / 3.0));
-    double om = exp(-c * rhom13) / (1.0 + d * rhom13);
-    double xl = 1.0 + (7.0 / 3.0) * (c * rhom13 + d * rhom13 / (1.0 + d * rhom13));
-    double ff = a * b * grho / 24.0;
-    double rhom53 = pow(rhom13, 5);
-    sc = ff * rhom53 * om * xl;
-    double dom = -om * (c + d + c * d * rhom13) / (1.0 + d * rhom13);
-
-    double x = 1.0 + d * rhom13;
-    double dxl = (7.0 / 3.0) * (c + d + 2.0 * c * d * rhom13 + c * d * d * rhom13 * rhom13) / (x * x);
-    double rhom43 = pow(rhom13, 4);
-    v1c = -ff * rhom43 / 3.0 * (5.0 * rhom43 * om * xl + rhom53 * dom * xl + rhom53 * om * dxl);
-    v2c = 2.0 * sc / grho;
-
-    return;
-}
-
-// Perdew gradient correction on correlation: PRB 33, 8822 (1986)
-// spin-polarized case
 void XC_Functional::perdew86_spin(
     double rho,
     double zeta,
@@ -209,147 +129,178 @@ void XC_Functional::perdew86_spin(
     double &v1cdw,
     double &v2c)
 {
-    double p1 = 0.0232660;
-    double p2 = 7.389e-6;
-    double p3 = 8.7230;
-    double p4 = 0.4720;
-    double pc1 = 0.0016670;
-    double pc2 = 0.0025680;
-    double pci = pc1 + pc2;
-    double third = 1.0 / 3.0;
-    double pi34 = 0.62035049089940;
-    // pi34=(3/4pi)^(1/3)
+    double sc0 = 0.0;
+    double dsc0_drho = 0.0;
+    double v2c0 = 0.0;
+    eval_perdew86_unpolarized(rho, grho, sc0, dsc0_drho, v2c0);
 
-    double rho13 = pow(rho, third);
-    double rho43 = pow(rho13, 4);
-    double rs = pi34 / rho13;
-    double rs2 = rs * rs;
-    double rs3 = rs * rs2;
-    double cna = pc2 + p1 * rs + p2 * rs2;
-    double cnb = 1.0 + p3 * rs + p4 * rs2 + 1.e4 * p2 * rs3;
-    double cn = pc1 + cna / cnb;
-    double drs = -third * pi34 / rho43;
-    double dcna = (p1 + 2.0 * p2 * rs) * drs;
-    double dcnb = (p3 + 2.0 * p4 * rs + 3.e4 * p2 * rs2) * drs;
-    double dcn = dcna / cnb - cna / (cnb * cnb) * dcnb;
-    double phi = 0.1920 * pci / cn * sqrt(grho) * pow(rho, (-7.0 / 6.0));
+    // Spin-scaling factor d(zeta) from Perdew (1986), Eq. (8):
+    //   d(zeta) = 2^(1/3) * sqrt(((1 + zeta) / 2)^(5/3) + ((1 - zeta) / 2)^(5/3)).
+    constexpr double two_cbrt = 1.2599210498948732;
+    constexpr double two_minus_43 = 0.3968502629920499; // 2^(-4/3)
 
-    // SdG: in the original paper 1.745*0.11=0.19195 is used
-    double dd =
-        pow((2.0), third) * sqrt(pow(((1.0 + zeta) * 0.50), (5.0 / 3.0)) + pow(((1.0 - zeta) * 0.50), (5.0 / 3.0)));
-    double ddd = pow((2.0), (-4.0 / 3.0)) * 5.0 *
-                 (pow(((1.0 + zeta) * 0.50), (2.0 / 3.0)) - pow(((1.0 - zeta) * 0.50), (2.0 / 3.0))) / (3.0 * dd);
-    double ephi = exp(-phi);
-    sc = grho / rho43 * cn * ephi / dd;
-    v1cup =
-        sc * ((1.0 + phi) * dcn / cn - ((4.0 / 3.0) - (7.0 / 6.0) * phi) / rho) - sc * ddd / dd * (1.0 - zeta) / rho;
-    v1cdw =
-        sc * ((1.0 + phi) * dcn / cn - ((4.0 / 3.0) - (7.0 / 6.0) * phi) / rho) + sc * ddd / dd * (1.0 + zeta) / rho;
-    v2c = cn * ephi / rho43 * (2.0 - phi) / dd;
+    const double up_frac = 0.5 * (1.0 + zeta);
+    const double dw_frac = 0.5 * (1.0 - zeta);
+    const double up_cbrt = std::cbrt(up_frac);
+    const double dw_cbrt = std::cbrt(dw_frac);
+    const double up_23 = up_cbrt * up_cbrt;
+    const double dw_23 = dw_cbrt * dw_cbrt;
+    const double up_53 = up_frac * up_23;
+    const double dw_53 = dw_frac * dw_23;
 
-    return;
+    const double sum_53 = up_53 + dw_53;
+    const double d_zeta = two_cbrt * std::sqrt(sum_53);
+    const double dd_dzeta = (5.0 * two_minus_43 / (3.0 * d_zeta)) * (up_23 - dw_23);
+
+    sc = sc0 / d_zeta;
+    const double base_v1 = dsc0_drho / d_zeta;
+    const double spin_shift = (sc * dd_dzeta) / (d_zeta * rho);
+    v1cup = base_v1 - spin_shift * (1.0 - zeta);
+    v1cdw = base_v1 + spin_shift * (1.0 + zeta);
+    v2c = v2c0 / d_zeta;
 }
 
-// There seems to be something wrong with it
-// lots of terms evaluates to inf / nan in unit test
-/*
-void XC_Functional::ggac_spin(double rho, double zeta, double grho, double &sc,
-               double &v1cup, double &v1cdw, double &v2c)
+void XC_Functional::ggac(
+    const double &rho,
+    const double &grho,
+    double &sc,
+    double &v1c,
+    double &v2c)
 {
-    //-------------------------------------------------------------------
-    // Perdew-Wang GGA (PW91) correlation part - spin-polarized
+    // Perdew-Wang 1991 correlation gradient term H = H_0 + H_1 (Phys. Rev. B 46, 6671 (1992), Eqs. (13)-(15)).
+    constexpr double alpha_pw91 = 0.09;
+    constexpr double cx = -0.001667;
+    constexpr double cxc0 = 0.002568;
+    constexpr double cc0 = -cx + cxc0;
+    constexpr double nu = 15.7559203494831440; // (16 / pi) * (3 * pi^2)^(1/3)
+    constexpr double beta_pw91 = nu * cc0;
+    constexpr double gamma_eff = (beta_pw91 * beta_pw91) / (2.0 * alpha_pw91);
 
-    // USE kinds
-    // implicit none
-    // real(kind=DP) :: rho, zeta, grho, sc, v1cup, v1cdw, v2c
-    double al, pa, pb, pc, pd, cx, cxc0, cc0;
-    // parameter :
-    al = 0.090;
-    pa = 0.0232660;
-    pb = 7.389e-6;
-    pc = 8.7230;
-    pd = 0.4720;
-    // parameter :
-    cx = - 0.0016670;
-    cxc0 = 0.0025680;
-    cc0 = - cx + cxc0;
+    constexpr double a1 = 0.023266;
+    constexpr double a2 = 7.389e-6;
+    constexpr double b1 = 8.723;
+    constexpr double b2 = 0.472;
+    constexpr double b3 = 1.0e4 * a2;
 
-    double third, pi34, nu, be, xkf, xks;
-    // parameter :
-    third = 1.0 / 3.0;
-    pi34 = 0.6203504908994e0l;
-    // parameter :
-    nu = 15.7559203494831440;
-    be = nu * cc0;
-    // parameter :
-    xkf = 1.9191582926775130;
-    xks = 1.1283791670955130;
-    // pi34=(3/4pi)^(1/3),  nu=(16/pi)*(3 pi^2)^(1/3)
-    // xkf=(9 pi/4)^(1/3), xks= sqrt(4/pi)
-    double kf, ks, rs, rs2, rs3, ec, vcup, vcdw, t, expe, af, y,
-    xy, qy, s1, h0, ddh0, ee, cn, dcn, cna, dcna, cnb, dcnb, h1, dh1,
-    ddh1, fz, fz2, fz3, fz4, dfz, bfup, dh0up, dh0zup, //bfdw, dh0dw,
-    dh0zdw, dh1zup, dh1zdw;
+    constexpr double one_third = 1.0 / 3.0;
+    const double rho_cbrt = std::pow(rho, one_third);
+    const double rs = WIGNER_SEITZ_PREFACTOR / rho_cbrt;
 
-    rs = pi34 / pow(rho, third);
-    rs2 = rs * rs;
-    rs3 = rs * rs2;
-    XC_Functional::pw_spin(rs, zeta, ec, vcup, vcdw);
-    kf = xkf / rs;
-    ks = xks * sqrt(kf);
-    fz = 0.50 * (pow((1.0 + zeta) , (2.0 / 3.0)) + pow((1.0 - zeta) , (
-                     2.0 / 3.0)));
-    fz2 = fz * fz;
-    fz3 = fz2 * fz;
-    fz4 = fz3 * fz;
-    dfz = (pow((1.0 + zeta) , (- 1.0 / 3.0)) - pow((1.0 - zeta) , (-
-            1.0 / 3.0))) / 3.0;
-    t = sqrt(grho) / (2.0 * fz * ks * rho);
-    expe = exp(- 2.0 * al * ec / (fz3 * be * be));
-    af = 2.0 * al / be * (1.0 / (expe - 1.0));
-    bfup = expe * (vcup - ec) / fz3;
-    //bfdw = expe * (vcdw - ec) / fz3;
-    y = af * t * t;
-    xy = (1.0 + y) / (1.0 + y + y * y);
-    qy = y * y * (2.0 + y) / (1.0 + y + y * y) ;    // **2;
-    qy *= qy;
-    s1 = 1.0 + 2.0 * al / be * t * t * xy;
-    h0 = fz3 * be * be / (2.0 * al) * log(s1);
-    dh0up = be * t * t * fz3 / s1 * (- 7.0 / 3.0 * xy - qy *
-                                     (af * bfup / be - 7.0 / 3.0));
-    //dh0dw = be * t * t * fz3 / s1 * (- 7.0 / 3.0 * xy - qy *
-    //                                 (af * bfdw / be - 7.0 / 3.0));
-    dh0zup = (3.0 * h0 / fz - be * t * t * fz2 / s1 * (2.0 * xy -
-              qy * (3.0 * af * expe * ec / fz3 / be + 2.0))) * dfz * (1.0 -
-                      zeta);
-    dh0zdw = - (3.0 * h0 / fz - be * t * t * fz3 / s1 * (2.0 * xy -
-                qy * (3.0 * af * expe * ec / fz3 / be + 2.0))) * dfz * (1.0 +
-                        zeta);
-    ddh0 = be * fz / (2.0 * ks * ks * rho) * (xy - qy) / s1;
-    ee = - 100.0 * fz4 * (ks / kf * t);    // **2;
-    ee *= ee;
-    cna = cxc0 + pa * rs + pb * rs2;
-    dcna = pa * rs + 2.0 * pb * rs2;
-    cnb = 1.0 + pc * rs + pd * rs2 + 1.e4 * pb * rs3;
-    dcnb = pc * rs + 2.0 * pd * rs2 + 3.e4 * pb * rs3;
-    cn = cna / cnb - cx;
-    dcn = dcna / cnb - cna * dcnb / (cnb * cnb);
-    h1 = nu * (cn - cc0 - 3.0 / 7.0 * cx) * fz3 * t * t * exp(ee);
-    dh1 = - third * (h1 * (7.0 + 8.0 * ee) + fz3 * nu * t * t * exp
-                     (ee) * dcn);
-    ddh1 = 2.0 * h1 * (1.0 + ee) * rho / grho;
-    dh1zup = (1.0 - zeta) * dfz * h1 * (1.0 + 2.0 * ee / fz);
-    dh1zdw = - (1.0 + zeta) * dfz * h1 * (1.0 + 2.0 * ee / fz);
+    double ec = 0.0;
+    double vc = 0.0;
+    const int pw_flag = 0;
+    XC_Functional::pw(rs, pw_flag, ec, vc);
+
+    double h0 = 0.0;
+    double dh0_term = 0.0;
+    double v2_h0 = 0.0;
+    eval_logarithmic_h0(rho, grho, rs, ec, vc, gamma_eff, beta_pw91, h0, dh0_term, v2_h0);
+
+    // H_1(rs, t, s) = nu * (C_c(rs) - C_c(0) - (3/7) * C_x) * t^2 * exp(-100 * s^2).
+    const double kf = KF_FROM_RS_PREFACTOR / rs;
+    const double ks = KS_FROM_SQRT_KF_PREFACTOR * std::sqrt(kf);
+    const double t2 = grho / (4.0 * ks * ks * rho * rho);
+    const double s2 = (ks * ks / (kf * kf)) * t2;
+    const double u_exp = -100.0 * s2;
+    const double exp_u = std::exp(u_exp);
+
+    const double rs2 = rs * rs;
+    const double rs3 = rs2 * rs;
+    const double p_rs = cxc0 + a1 * rs + a2 * rs2;
+    const double q_rs = 1.0 + b1 * rs + b2 * rs2 + b3 * rs3;
+    const double cc_rs = p_rs / q_rs - cx;
+
+    const double rs_dp_drs = a1 * rs + 2.0 * a2 * rs2;
+    const double rs_dq_drs = b1 * rs + 2.0 * b2 * rs2 + 3.0 * b3 * rs3;
+    const double rs_dcc_drs = rs_dp_drs / q_rs - (p_rs * rs_dq_drs) / (q_rs * q_rs);
+
+    const double k1_prefactor = nu * (cc_rs - cc0 - (3.0 / 7.0) * cx) * exp_u;
+    const double h1 = k1_prefactor * t2;
+    const double dh1_term = -(1.0 / 3.0) * (h1 * (7.0 + 8.0 * u_exp) + nu * t2 * exp_u * rs_dcc_drs);
+    const double v2_h1 = (k1_prefactor * (1.0 + u_exp)) / (2.0 * ks * ks * rho);
+
     sc = rho * (h0 + h1);
-    v1cup = h0 + h1 + dh0up + dh1 + dh0zup + dh1zup;
-    v1cdw = h0 + h1 + dh0up + dh1 + dh0zdw + dh1zdw;
-    v2c = ddh0 + ddh1;
-    return;
-} // end subroutine ggac_spin
-*/
+    v1c = h0 + h1 + dh0_term + dh1_term;
+    v2c = v2_h0 + v2_h1;
+}
 
-// PBE correlation (without LDA part) - spin-polarized
-// J.P.Perdew, K.Burke, M.Ernzerhof, PRL 77, 3865 (1996).
+void XC_Functional::pbec(
+    const double &rho,
+    const double &grho,
+    const int &iflag,
+    double &sc,
+    double &v1c,
+    double &v2c)
+{
+    // Unpolarized PBE (iflag = 0) and PBEsol (iflag = 1) gradient correlation
+    // (note: pbec_spin uses 1-based iflag = 1 for PBE and 2 for PBEsol):
+    //   gamma = (1 - ln 2) / pi^2,  beta_PBE = 0.06672455060314922,  beta_PBEsol = 0.046.
+    assert(iflag == 0 || iflag == 1);
+    constexpr double gamma_pbe = 0.031090690869654895;
+    constexpr double beta_pbe = 0.06672455060314922;
+    constexpr double beta_pbesol = 0.046;
+
+    constexpr double one_third = 1.0 / 3.0;
+    const double rho_cbrt = std::pow(rho, one_third);
+    const double rs = WIGNER_SEITZ_PREFACTOR / rho_cbrt;
+
+    double ec = 0.0;
+    double vc = 0.0;
+    const int pw_flag = 0;
+    XC_Functional::pw(rs, pw_flag, ec, vc);
+
+    const double beta_val = (iflag == 0) ? beta_pbe : beta_pbesol;
+    double h0 = 0.0;
+    double dh0_term = 0.0;
+    double v2_h0 = 0.0;
+    eval_logarithmic_h0(rho, grho, rs, ec, vc, gamma_pbe, beta_val, h0, dh0_term, v2_h0);
+
+    sc = rho * h0;
+    v1c = h0 + dh0_term;
+    v2c = v2_h0;
+}
+
+void XC_Functional::glyp(
+    const double &rho,
+    const double &grho,
+    double &sc,
+    double &v1c,
+    double &v2c)
+{
+    // Closed-shell Miehlich-Savin-Stoll-Preuss form of LYP gradient correlation
+    // (Chem. Phys. Lett. 157, 200 (1989), Eq. (2) specialized to rho_alpha = rho_beta = rho / 2):
+    //   s_c = G(u) * grho,  where u = rho^(-1/3),
+    //   G(u) = (a * b / 24) * u^5 * omega(u) * (1 + (7/3) * delta(u)),
+    //   omega(u) = exp(-c * u) / (1 + d * u),  delta(u) = c * u + d * u / (1 + d * u).
+    constexpr double a_lyp = 0.04918;
+    constexpr double b_lyp = 0.132;
+    constexpr double c_lyp = 0.2533;
+    constexpr double d_lyp = 0.349;
+    constexpr double prefactor = (a_lyp * b_lyp) / 24.0;
+
+    const double u = 1.0 / std::cbrt(rho);
+    const double u2 = u * u;
+    const double u4 = u2 * u2;
+    const double u5 = u4 * u;
+
+    const double q = 1.0 + d_lyp * u;
+    const double neg_c_u = -c_lyp * u;
+    const double omega = std::exp(neg_c_u) / q;
+    const double delta = c_lyp * u + (d_lyp * u) / q;
+    const double l_factor = 1.0 + (7.0 / 3.0) * delta;
+
+    const double g_coeff = prefactor * u5 * omega * l_factor;
+
+    const double domega_du = -omega * (c_lyp + d_lyp / q);
+    const double dl_du = (7.0 / 3.0) * (c_lyp + d_lyp / (q * q));
+    const double dg_du = prefactor * u4 * (5.0 * omega * l_factor + u * domega_du * l_factor + u * omega * dl_du);
+    const double du_drho = -u4 / 3.0;
+
+    sc = g_coeff * grho;
+    v1c = dg_du * du_drho * grho;
+    v2c = 2.0 * g_coeff;
+}
+
 void XC_Functional::pbec_spin(
     double rho,
     double zeta,

@@ -1,32 +1,51 @@
 #include "source_pw/module_rt/td_hamilt_pw.h"
+#include "source_pw/module_rt/td_pw.h"
 
 namespace pw
 {
 template <typename T, typename Device>
 TDHamiltPW<T, Device>::TDHamiltPW(
-    hamilt::HamiltPW<T, Device> *hamilt, const ModulePW::PW_Basis_K &basis, const bool &motion)
-    : op_(hamilt, &basis), motion_(motion)
+    hamilt::Hamilt<T, Device> *hamilt,
+    const ModulePW::PW_Basis_K &basis,
+    const Input_para &input,
+    hamilt::Veff<hamilt::OperatorPW<T, Device>> *veff,
+    hamilt::TDEkineticPW<T, Device> *kinetic,
+    hamilt::TDNonlocalPW<T, Device> *nonlocal)
+    : hamilt::HamiltHSOperator<T, Device>(hamilt, &basis), veff_(veff), kinetic_(kinetic), nonlocal_(nonlocal),
+      motion_(input.td_nl_motion), coupling_(input.td_vg_nl)
 {
-    // Keep RT-specific operator discovery and borrowing inside this adapter to the common Hamiltonian.
-    for (hamilt::Operator<T, Device> *term = hamilt->ops; term != nullptr; term = term->next_op)
-    {
-        if (term->get_cal_type() == hamilt::calculation_type::pw_veff)
-        {
-            veff_ = static_cast<hamilt::Veff<hamilt::OperatorPW<T, Device>> *>(term);
-        }
-        else if (term->get_cal_type() == hamilt::calculation_type::pw_ekinetic_td)
-        {
-            kinetic_ = static_cast<hamilt::TDEkineticPW<T, Device> *>(term);
-        }
-        else if (term->get_cal_type() == hamilt::calculation_type::pw_nonlocal)
-        {
-            nonlocal_ = dynamic_cast<hamilt::TDNonlocalPW<T, Device> *>(term);
-            if (nonlocal_ == nullptr)
-            {
-                ModuleBase::WARNING_QUIT("TDHamiltPW", "An RT Hamiltonian requires the TD nonlocal operator.");
-            }
-        }
-    }
+}
+
+template <typename T, typename Device>
+ModuleBase::Vector3<double> TDHamiltPW<T, Device>::nl_shift_rate(const elecstate::TDFieldManager &field) const
+{
+    return field.gauge() == 1 ? coupling_.shift_rate(field.efield_ha()) : ModuleBase::Vector3<double>{0.0, 0.0, 0.0};
+}
+
+template <typename T, typename Device>
+void TDHamiltPW<T, Device>::prepare_interval(
+    const UnitCell &cell,
+    pseudopot_cell_vnl *pp,
+    double qmax,
+    const Real *veff,
+    const elecstate::TDFieldManager &field,
+    const unitcell::IonicState &left,
+    const unitcell::IonicState &sample)
+{
+    const std::vector<ModuleBase::Vector3<double>> vel = td_ion_vel(cell, motion_);
+    const double amax = coupling_.max_shift(field.A_left_ha(), field.A_right_ha(), field.A_prop_ha());
+    const double bound = td_sample_bound(qmax, amax, vel, sample, left, motion_ && !left.atoms.empty());
+    pp->ensure_vnl_range(cell, bound);
+    bind(veff, field.A_right_ha(), vel, unitcell::cell_positions(cell));
+}
+
+template <typename T, typename Device>
+hamilt::NLOrbData TDHamiltPW<T, Device>::bind_endpoint(
+    const UnitCell &cell, const Real *veff, const ModuleBase::Vector3<double> &a)
+{
+    hamilt::NLOrbData nl = hamilt::NLOrbData::sample(coupling_, a, td_ion_vel(cell, motion_));
+    bind(veff, a, nl.velocities(), unitcell::cell_positions(cell));
+    return nl;
 }
 
 template <typename T, typename Device>
@@ -46,7 +65,7 @@ void TDHamiltPW<T, Device>::bind(
     }
     if (nonlocal_ != nullptr)
     {
-        nonlocal_->bind(vecpot_ha, vel, tau);
+        nonlocal_->bind(coupling_.hamilt_shift(vecpot_ha), vel, tau);
     }
 }
 
@@ -79,40 +98,13 @@ void TDHamiltPW<T, Device>::bind_sample(
 template <typename T, typename Device>
 hamilt::NLProjPW<typename TDHamiltPW<T, Device>::Real, Device> *TDHamiltPW<T, Device>::projectors() const
 {
-    return nonlocal_ == nullptr ? nullptr : &nonlocal_->projectors();
+    return nonlocal_ == nullptr ? nullptr : nonlocal_->projectors();
 }
 
 template <typename T, typename Device>
 const T *TDHamiltPW<T, Device>::projections() const
 {
     return nonlocal_ == nullptr ? nullptr : nonlocal_->projections();
-}
-
-template <typename T, typename Device>
-void TDHamiltPW<T, Device>::update_k(int ik)
-{
-    // Select cached projectors and the current local potential for this k point.
-    op_.update_k(ik);
-}
-
-template <typename T, typename Device>
-void TDHamiltPW<T, Device>::hpsi(
-    const T *x,
-    T *hx,
-    int ld,
-    int bands) const
-{
-    op_.hpsi(x, hx, ld, bands);
-}
-
-template <typename T, typename Device>
-void TDHamiltPW<T, Device>::spsi(
-    const T *x,
-    T *sx,
-    int ld,
-    int bands) const
-{
-    op_.spsi(x, sx, ld, bands);
 }
 
 template class TDHamiltPW<std::complex<float>, base_device::DEVICE_CPU>;

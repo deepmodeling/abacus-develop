@@ -4,14 +4,22 @@
 #include "source_base/vector3.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_pw/module_rt/td_ion_accel.h"
-#include "source_pw/module_rt/td_obs_pw.h"
 
+#include <array>
 #include <fstream>
 #include <ostream>
 #include <string>
 
 namespace ModuleIO
 {
+//! Write the two occupation-weighted orbital derivative norms on the output rank.
+void write_orb_deriv(
+    const std::string &directory,
+    int totstep,
+    double time_fs,
+    const std::array<double, 2> &deriv,
+    std::ofstream *log);
+
 //! Print accepted endpoint forces and optionally their effective-inertia residual.
 void out_ion_force(
     std::ofstream *log,
@@ -44,14 +52,14 @@ void out_td_energy(
     const std::string &out_dir,
     int totstep,
     double dt,
+    double potential,
     double total,
     double total_field,
-    double elec_field,
-    double ion_field,
     double kinetic,
     double vel_corr,
-    double potential,
     double smearing,
+    double elec_field,
+    double ion_field,
     bool out_stat,
     int rank,
     std::ofstream *log,
@@ -86,23 +94,5 @@ void print_td_step(
 
 //! Print the prepared Cartesian vector potential in Hartree atomic units.
 void print_td_vecpot(const ModuleBase::Vector3<double> &vecpot, std::ofstream *log);
-
-//! Write precomputed PW endpoint currents and spin observables on the designated output rank.
-void out_curr_spin_pw(
-    const pw::TDCurrentResult &currents,
-    const pw::TDSpinResultPW &moments,
-    const pw::CurrentRequest &request,
-    const std::string &mag_partition,
-    const std::string &orbital_dir,
-    double onsite_radius,
-    bool calc_torque,
-    const std::vector<std::string> &orbital_fn,
-    int totstep,
-    double dt_ha,
-    int nspin,
-    int nkstot,
-    int rank,
-    const std::string &directory,
-    std::ofstream *log);
 } // namespace ModuleIO
 #endif

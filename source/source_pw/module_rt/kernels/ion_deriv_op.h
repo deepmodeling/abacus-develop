@@ -35,7 +35,9 @@ class ion_deriv_op
         int npol,
         const int *offsets,
         const double *weight,
-        const std::complex<Real> *coeff,
+        const std::complex<Real> *grad_b,
+        const std::complex<Real> *dproj,
+        const std::complex<Real> *dgrad,
         const std::complex<Real> *hpsi,
         const std::complex<Real> *phase,
         const std::complex<Real> *hess,
@@ -70,7 +72,9 @@ class ion_deriv_op<Real, base_device::DEVICE_GPU>
         int npol,
         const int *offsets,
         const double *weight,
-        const std::complex<Real> *coeff,
+        const std::complex<Real> *grad_b,
+        const std::complex<Real> *dproj,
+        const std::complex<Real> *dgrad,
         const std::complex<Real> *hpsi,
         const std::complex<Real> *phase,
         const std::complex<Real> *hess,
@@ -85,7 +89,8 @@ __host__ __device__
 #endif
     double ion_pair(const Complex &a, const Complex &b)
 {
-    return static_cast<double>(a.real()) * static_cast<double>(b.real()) + static_cast<double>(a.imag()) * static_cast<double>(b.imag());
+    return static_cast<double>(a.real()) * static_cast<double>(b.real()) +
+           static_cast<double>(a.imag()) * static_cast<double>(b.imag());
 }
 
 template <typename Complex>
@@ -101,12 +106,15 @@ __host__ __device__
         int npol,
         const int *offsets,
         const double *weight,
-        const Complex *coeff,
+        const Complex *grad_b,
+        const Complex *dproj,
+        const Complex *dgrad,
         const Complex *hpsi,
         const Complex *phase,
         const Complex *hess)
 {
-    // The first six outputs pack the symmetric velocity Hessian as xx, xy, xz, yy, yz, zz, followed by three rate components.
+    // The first six outputs pack the symmetric velocity Hessian as xx, xy, xz, yy, yz, zz, followed by three rate
+    // components.
     constexpr int ai[6] = {0, 0, 0, 1, 1, 2};
     constexpr int aj[6] = {0, 1, 2, 1, 2, 2};
     const std::int64_t block = static_cast<std::int64_t>(nkb) * cols;
@@ -116,28 +124,30 @@ __host__ __device__
         const std::int64_t ip = static_cast<std::int64_t>(p) * cols + col;
         if (d < 6)
         {
-            // The energy Hessian combines a second projector derivative paired with beta and two first derivatives paired together.
-            const std::int64_t ig = block + (3 * static_cast<std::int64_t>(col) + ai[d]) * nkb + p;
-            const std::int64_t ih =
-                d == 0 ? static_cast<std::int64_t>(col) * nkb + p : block + (5 * static_cast<std::int64_t>(col) + d - 1) * nkb + p;
-            const std::int64_t idg = (5 + aj[d]) * block + ip;
-            sum += ion_pair(hess[ih], coeff[4 * block + ip]) + ion_pair(coeff[ig], coeff[idg]);
+            // The energy Hessian combines a second projector derivative paired with beta and two first derivatives
+            // paired together.
+            const std::int64_t ig = (3 * static_cast<std::int64_t>(col) + ai[d]) * nkb + p;
+            const std::int64_t ih = d == 0 ? static_cast<std::int64_t>(col) * nkb + p
+                                           : block + (5 * static_cast<std::int64_t>(col) + d - 1) * nkb + p;
+            const std::int64_t idg = aj[d] * block + ip;
+            sum += ion_pair(hess[ih], dproj[ip]) + ion_pair(grad_b[ig], dgrad[idg]);
         }
         else
         {
             const int dir = d - 6;
             const std::int64_t ib = static_cast<std::int64_t>(col) * nkb + p;
             const std::int64_t ig = block + (3 * static_cast<std::int64_t>(col) + dir) * nkb + p;
-            // dot(psi)=-iHpsi and the moving translation phase both contribute to each projected amplitude.
-            Complex db(hpsi[ib].imag(), -hpsi[ib].real());
-            Complex dg(hpsi[ig].imag(), -hpsi[ig].real());
+            // Convert H psi from Ry to Hartree for dot(psi) = -i H psi before adding the translation phase rate.
+            constexpr typename Complex::value_type half = 0.5;
+            Complex db(half * hpsi[ib].imag(), -half * hpsi[ib].real());
+            Complex dg(half * hpsi[ig].imag(), -half * hpsi[ig].real());
             if (phase != nullptr)
             {
                 db += phase[ib];
                 dg += phase[ig];
             }
             // The minus sign converts momentum gradients into nuclear velocity derivatives of the shifted projector.
-            sum -= ion_pair(dg, coeff[4 * block + ip]) + ion_pair(coeff[(5 + dir) * block + ip], db);
+            sum -= ion_pair(dg, dproj[ip]) + ion_pair(dgrad[dir * block + ip], db);
         }
     }
     return 2.0 * weight[col / npol] * sum;

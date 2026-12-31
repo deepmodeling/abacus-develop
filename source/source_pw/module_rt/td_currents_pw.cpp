@@ -35,10 +35,8 @@ TDCurrentResult TDCurrentPW<Real, Device>::cal_current(
     const psi::Psi<Complex, Device> &psi,
     const elecstate::ElecState &state,
     const ModuleBase::Vector3<double> &a,
-    const ModuleBase::Vector3<double> &nonlocal_a,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
     const CurrentRequest &request,
-    const hamilt::NLOrbData<Real, Device> *nl_orbs)
+    const hamilt::NLOrbData &nl_orbs)
 {
     ModuleBase::timer::start("TDCurrentPW", "cal_current");
     if (cell_ == nullptr)
@@ -46,7 +44,7 @@ TDCurrentResult TDCurrentPW<Real, Device>::cal_current(
         ModuleBase::WARNING_QUIT("TDCurrentPW", "Initialize before sampling observables.");
     }
     TDCurrentResult result;
-    if (!request.charge_total && !request.charge_per_k && !request.spin_current)
+    if (!need_current(request))
     {
         ModuleBase::timer::end("TDCurrentPW", "cal_current");
         return result;
@@ -73,12 +71,7 @@ TDCurrentResult TDCurrentPW<Real, Device>::cal_current(
     const int npwx = basis_->npwk_max;
     const int nbands = psi.get_nbands();
     const int ncols = nbands * npol;
-    const bool reuse = nl_orbs != nullptr && pp_->nkb > 0 &&
-                       nl_orbs->matches(*cell_, nonlocal_a, ion_vel, basis_->nks, npwx, ncols, pp_->nkb, 3);
-    if (nl_orbs != nullptr && !reuse)
-    {
-        ModuleBase::WARNING_QUIT("RT observables", "Shared products belong to another endpoint.");
-    }
+    const bool reuse = nl_orbs.has_gradients();
     const int old_k = psi.get_current_k();
     if (psi.get_nbasis() != npwx * npol || npol != cell_->get_npol() || (request.spin_current && npol != 2))
     {
@@ -120,11 +113,11 @@ TDCurrentResult TDCurrentPW<Real, Device>::cal_current(
         {
             Zero()(vpsi, 0, vel_size);
         }
-        vel_->init(ik, a, nonlocal_a, ion_vel);
+        vel_->init(ik, a, nl_orbs.shift(), nl_orbs.velocities());
         vel_->act(&psi, ncols, data, vpsi, false);
         if (reuse && basis_->poolrank == 0)
         {
-            add_nl_current(*nl_orbs, ik, state.wg, request, &result);
+            add_nl_current(nl_orbs, ik, state.wg, request, &result);
         }
         if (npw == 0)
         {
@@ -232,7 +225,7 @@ TDCurrentResult TDCurrentPW<Real, Device>::cal_current(
 
 template <typename Real, typename Device>
 void TDCurrentPW<Real, Device>::add_nl_current(
-    const hamilt::NLOrbData<Real, Device> &orbs,
+    const hamilt::NLOrbData &orbs,
     const int &ik,
     const ModuleBase::matrix &weights,
     const CurrentRequest &request,
@@ -245,10 +238,10 @@ void TDCurrentPW<Real, Device>::add_nl_current(
     const int64_t size = static_cast<int64_t>(ncomp) * bands;
     ct::reserve_buffer<double, Device>(&nl_dots_, size);
     nl_host_.resize(size);
-    const Complex *proj = orbs.proj(ik);
-    const Complex *grad = orbs.grad(ik);
-    const Complex *dproj = orbs.dproj(ik);
-    const Complex *dgrad = orbs.dgrad(ik);
+    const Complex *proj = orbs.proj<Complex>(ik);
+    const Complex *grad = orbs.grad<Complex>(ik);
+    const Complex *dproj = orbs.dproj<Complex>(ik);
+    const Complex *dgrad = orbs.dgrad<Complex>(ik);
     nl_current_op<Real, Device>()(
         orbs.nkb(), bands, npol, ncomp, proj, grad, dproj, dgrad, nl_dots_.template data<double>());
     base_device::memory::synchronize_memory_op<double, base_device::DEVICE_CPU, Device>()(

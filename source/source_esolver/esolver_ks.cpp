@@ -303,6 +303,7 @@ void ESolver_KS::iter_finish(
     bool &conv_esolver)
 {
     const int iter_limit = this->scf_iter_limit(istep);
+    const bool output_now = !this->defer_iter_output(istep);
     const bool two_fermi = PARAM.globalv.two_fermi;
     const bool model_changed =
         module_charge::update_pot_model(iter, this->drho, this->kv, *this->pelec->pot, this->p_chgmix);
@@ -318,7 +319,7 @@ void ESolver_KS::iter_finish(
     }
 
     // 1.2) print out eigenvalues and occupations
-    if (this->inp_->out_band[0] && !this->defer_iter_output(istep))
+    if (this->inp_->out_band[0] && output_now)
     {
         if (iter % this->inp_->out_freq_elec == 0 || iter == iter_limit || conv_esolver)
         {
@@ -398,7 +399,7 @@ void ESolver_KS::iter_finish(
     // Iter finish
     const bool output_charge = iter % this->inp_->out_freq_elec == 0 || conv_esolver || iter == iter_limit;
     const bool write_restart = this->inp_->out_chg[0] != -1 && this->inp_->calculation != "nscf";
-    if (!this->defer_iter_output(istep) && output_charge && write_restart)
+    if (output_now && output_charge && write_restart)
     {
         const System_para &system = PARAM.globalv;
         const bool write_tau = XC_Functional::get_ked_flag();
@@ -421,7 +422,7 @@ void ESolver_KS::iter_finish(
 
     module_charge::print_corr_iter(this->kv, this->inp_->sccs_debug, this->drho, *this->pelec->pot);
 
-    if (!this->defer_iter_output(istep))
+    if (output_now)
     {
         this->record_iteration(ucell, this->drho, duration);
     }
