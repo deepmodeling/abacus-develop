@@ -64,7 +64,9 @@ TEST_F(ParameterHelpTest, MovingGaugeModes) {
     EXPECT_NE(meta.description.find("md_nstep=1"), std::string::npos);
     EXPECT_NE(meta.description.find("momentum-conserving (MC)"), std::string::npos);
     EXPECT_NE(meta.requirements.find("td_propagator==3"), std::string::npos);
-    EXPECT_NE(meta.requirements.find("td_stype in [0, 2]"), std::string::npos);
+    EXPECT_NE(meta.requirements.find("td_stype in [0, 1, 2]"), std::string::npos);
+    EXPECT_NE(meta.description.find("velocity gauge"), std::string::npos);
+    EXPECT_NE(meta.description.find("total force is incomplete"), std::string::npos);
 }
 
 TEST_F(ParameterHelpTest, NbandsDefaultAndSolverModes) {

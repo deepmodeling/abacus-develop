@@ -355,11 +355,12 @@ For a nonorthogonal LCAO basis:
         Input_Item item("td_moving_gauge");
         item.domain.set_choices({"0", "1", "2"});
         item.domain.add_requirement("td_moving_gauge>0", "esolver_type==tddft and basis_type==lcao and calculation==md "
-                                    "and td_propagator==3 and td_stype in [0, 2] and device==cpu and nspin==1");
+                                    "and td_propagator==3 and td_stype in [0, 1, 2] and device==cpu and nspin==1");
         item.annotation = "moving-basis corrections for LCAO Ehrenfest dynamics";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Integer";
-        item.description = R"(Controls the moving-basis connection in LCAO molecular dynamics. Nonzero values require MPI, CPU, `nspin=1`, `td_propagator=3` and `td_stype=0` (field-free or length gauge) or `td_stype=2` (hybrid gauge).
+        item.description = R"(Controls the moving-basis connection in LCAO molecular dynamics. Nonzero values require MPI, CPU, `nspin=1`, `td_propagator=3` and one of `td_stype=0` (field-free or length gauge), `1` (velocity gauge) or `2` (hybrid gauge).
+Velocity gauge uses the same moving-basis connection as length gauge. Its total force is incomplete in a field because the vector-potential corrections to the kinetic and nonlocal pseudopotential forces are missing.
 With `md_nstep=1`, the ions stay fixed and these corrections are skipped even if STRU contains velocities.
 * `0`: Disable moving-basis corrections.
 * `1`: Include the connection in electronic propagation only.
