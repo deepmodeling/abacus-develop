@@ -21,7 +21,7 @@ The first semilocal SCF supplies a density metric for local fits of orbital prod
 - `exx_rirs_precision` selects the atomic quadrature and fitting neighbourhood. Start with `normal`, use `fast` for exploratory runs and check accuracy with `tight`.
 - `exx_rirs_gpu_cache_mb` limits resident interaction blocks in MiB per GPU. Additional blocks stream from host memory. CPU runs keep all blocks in host memory and ignore this setting. The limit excludes workspaces. A value of 0 keeps all blocks resident.
 
-The preset sets a common radial step. Each species has its own angular projection limit, estimated from the maximum orbital product degree $2L_{\max}$ and the root-mean-square radial wave number of its numerical atomic orbitals. Inner shells use fewer multipoles.
+All presets use the same regularized fitting metric $D + 0.003 I$, where $D$ is the spin-averaged semilocal density matrix. The preset sets a common radial step. Each species has its own angular projection limit, estimated from the maximum orbital product degree $2L_{\max}$ and the root-mean-square radial wave number of its numerical atomic orbitals. Inner shells use fewer multipoles.
 
 Every pair in the normalized Becke partition uses the same inverse length $k=1/W$, with $W=2.5$ bohr. For separation $D$ the transition width is $D/\sqrt{1+D^2/W^2}<W$. The angular orders of distant species therefore leave local pair factors unchanged.
 
@@ -29,7 +29,7 @@ For an orbital cutoff radius R, `fast`, `normal` and `tight` share points within
 
 CUDA evaluates and differentiates the partition and the tabulated NAOs through angular momentum 5. Each integration shell feeds its orbital values directly into the GPU projection. MPI ranks on the same node share read-only fitting coefficients for the current geometry.
 
-Analytic derivatives hold the density metric and fit support fixed in the rotating atomic frame. Independent SCF runs at displaced geometries rebuild both, which can affect finite differences. Converge forces against the interpolation and quadrature settings for the system of interest.
+Analytic derivatives include the derivatives of the smooth support weights while holding the density metric and selected row identities fixed in the rotating atomic frame. Independent SCF runs at displaced geometries rebuild the metric and select the rows again, which can affect finite differences. Check force convergence for each system since increasing the point count can change the interpolation sites and increase individual force errors.
 
 ## References
 

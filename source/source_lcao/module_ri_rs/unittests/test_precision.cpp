@@ -54,6 +54,9 @@ TEST(Precision, ShellsAndPhysicalRange)
     EXPECT_LT(normal.angular,tight.angular);
     EXPECT_DOUBLE_EQ(.82,normal.share_fraction);
     EXPECT_LT(normal.domain_fraction,tight.domain_fraction);
+    EXPECT_DOUBLE_EQ(.003,normal.floor);
+    EXPECT_DOUBLE_EQ(normal.floor,fast.floor);
+    EXPECT_DOUBLE_EQ(normal.floor,tight.floor);
     EXPECT_EQ(16.,normal.radius);
     const double metal = normal.pair_cutoff(7.,7.,3);
     EXPECT_EQ(1.,normal.pair_window(5.551,metal).value);

@@ -74,7 +74,7 @@ inline Switch support_window(double r, double cutoff)
     return support_window(r,cutoff,width);
 }
 
-/// Radial and angular resolution, fractions of the orbital support and density regularization.
+/// Radial and angular resolution and fractions of the orbital support.
 struct Resolution
 {
     double radial_step;
@@ -83,10 +83,9 @@ struct Resolution
     int inner_rule;
     double domain_fraction;
     double share_fraction;
-    double floor;
 };
 
-constexpr Resolution normal_resolution = {.225, 8,  974, 110, .33, .82, .003};
+constexpr Resolution normal_resolution = {.225, 8, 974, 110, .33, .82};
 constexpr int max_multipoles = 11;
 
 /// Products of two harmonics through order L require a Lebedev rule exact through 2L.
@@ -117,6 +116,8 @@ struct StaticOptions : Resolution
 {
     double radius;
     const double taper = 1.;
+    // Keep the semilocal density metric D + eta I fixed when refining the grid.
+    const double floor = .003;
     const double ridge = 1.e-12;
     double gamma;
     const double boundary = 7.;
@@ -174,8 +175,8 @@ struct StaticOptions : Resolution
 
     StaticOptions(const std::string& preset, double omega, size_t cache) : cache_mb(cache)
     {
-        constexpr Resolution fast   = {.235, 7,  770, 110, .33, .70, .003};
-        constexpr Resolution tight  = {.215, 9, 1454, 110, .39, .84, .006};
+        constexpr Resolution fast   = {.235, 7,  770, 110, .33, .70};
+        constexpr Resolution tight  = {.215, 9, 1454, 110, .39, .84};
         Resolution& rule = *this;
         if (preset == "fast") rule = fast;
         else if (preset == "normal") rule = normal_resolution;
