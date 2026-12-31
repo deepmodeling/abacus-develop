@@ -24,7 +24,7 @@ void write_elecstat_pot(
     const surchem& solvent,
     const std::vector<double>* pcc_potential,
     const std::vector<double>* solvent_potential,
-    const int precision,
+    const Input_para& input,
     const bool append,
     std::ofstream& ofs_running)
 {
@@ -38,10 +38,10 @@ void write_elecstat_pot(
         ModuleBase::WARNING_QUIT("write_elecstat_pot", "Solvent potential does not match the output grid");
     }
 
-    const int nspin = PARAM.inp.nspin;
-    const int efield = PARAM.inp.efield_flag;
-    const int dip_corr = PARAM.inp.dip_cor_flag;
-    const int imp_sol = PARAM.inp.imp_sol;
+    const int nspin = input.nspin;
+    const int efield = input.efield_flag;
+    const int dip_corr = input.dip_cor_flag;
+    const int imp_sol = input.imp_sol;
 
     //==========================================
     // Hartree potential
@@ -93,6 +93,7 @@ void write_elecstat_pot(
     //! Get the vacuum level of the system
     //-------------------------------------------
     ModuleIO::output_vacuum_level(ucell,
+                                  input,
                                   chr->rho,
                                   v_elecstat.data(),
                                   rho_basis->nx,
@@ -119,7 +120,7 @@ void write_elecstat_pot(
         fn,
         ef_tmp,
         ucell,
-        precision,
+        input.out_pot[1],
         out_fermi,
         PARAM.globalv.two_fermi,
         false,

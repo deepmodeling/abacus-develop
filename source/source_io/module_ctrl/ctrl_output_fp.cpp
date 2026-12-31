@@ -205,7 +205,7 @@ void ctrl_output_fp(UnitCell& ucell,
             solvent,
             pcc_potential,
             solvent_potential,
-            inp.out_pot[1],
+            inp,
             append_cube,
             ofs_running);
     }

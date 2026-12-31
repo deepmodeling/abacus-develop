@@ -36,6 +36,7 @@ class PotBase
     virtual const std::vector<double>* isolated_potential() const { return nullptr; }
     virtual void add_force(const UnitCell&, ModuleBase::matrix&) const {}
     virtual void correct_stress(ModuleBase::matrix&) const {}
+    virtual void project_stress(ModuleBase::matrix&) const {}
 
     //! Electronic and ionic external scalar-field energies in Ry.
     virtual void field_energy(const Charge &, double *electronic, double *ionic) const

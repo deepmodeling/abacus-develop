@@ -8,8 +8,10 @@
 #include "source_base/parallel_reduce.h"
 #include "source_estate/fp_energy.h"
 #include "source_io/module_parameter/parameter.h"
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 
 #ifdef __MPI
 #include <mpi.h>
@@ -73,18 +75,7 @@ void output_efermi(const bool &convergence, const elecstate::Efermi &eferm, std:
     }
 }
 
-void output_vacuum_level(
-    const UnitCell *ucell,
-    const double *const *rho,
-    const double *v_elecstat,
-    const int &nx,
-    const int &ny,
-    const int &nz,
-    const int &nxyz,
-    const int &nrxx,
-    const int &nplane,
-    const int &startz_current,
-    std::ofstream &ofs_running)
+static int vacuum_direction(const UnitCell *ucell)
 {
     // determine the vacuum direction
     double vacuum[3] = {0.0};
@@ -124,72 +115,85 @@ void output_vacuum_level(
         direction = 1;
     }
 
-    int length = nz;
-    if (direction == 0)
-    {
-        length = nx;
-    }
-    else if (direction == 1)
-    {
-        length = ny;
-    }
+    return direction;
+}
 
-    // get the average along the direction in real space
-    void (*average)(
-        const int &, const int &, const int &, const int &, const int &, const int &, const int &, const double *,
-        double *, bool) = [](const int &ny, const int &nxyz, const int &nrxx, const int &nplane,
-                              const int &startz_current, const int &direction, const int &length, const double *v,
-                              double *ave, bool abs)
+static void output_slab_vacuum(const std::vector<double> &density, const std::vector<double> &potential,
+                               std::ostream &log)
+{
+    // Require a resolved vacuum region and agreement across both faces of the slab.
+    constexpr double density_limit = 1.0e-7; // electrons/Bohr^3
+    constexpr double tolerance_ev = 1.0e-3;
+    double low = std::numeric_limits<double>::max();
+    double high = std::numeric_limits<double>::lowest();
+    double sum = 0.0;
+    int count = 0;
+    bool has_three_planes = false;
+    const int length = static_cast<int>(density.size());
+    for (int i = 0; i < length; ++i)
     {
-        for (int ir = 0; ir < nrxx; ++ir)
+        if (density[i] < density_limit)
         {
-            int index = 0;
-            if (direction == 0)
-            {
-                index = ir / (ny * nplane);
-            }
-            else if (direction == 1)
-            {
-                int i = ir / (ny * nplane);
-                index = ir / nplane - i * ny;
-            }
-            else if (direction == 2)
-            {
-                index = ir % nplane + startz_current;
-            }
-
-            double value = abs ? std::fabs(v[ir]) : v[ir];
-
-            ave[index] += value;
+            low = std::min(low, potential[i]);
+            high = std::max(high, potential[i]);
+            sum += potential[i];
+            ++count;
+            const int previous = (i + length - 1) % length;
+            const int next = (i + 1) % length;
+            has_three_planes |= density[previous] < density_limit && density[next] < density_limit;
         }
+    }
+    if (count < 3 || !has_three_planes || (high - low) * ModuleBase::Ry_to_eV > tolerance_ev)
+    {
+        log << "No single vacuum plateau along the open axis.\n";
+        return;
+    }
+    log << "The vacuum level is " << sum / count * ModuleBase::Ry_to_eV << " eV\n";
+}
 
-#ifdef __MPI
-        Parallel_Reduce::reduce_pool(ave, length);
-#endif
-
-        int surface = nxyz / length;
-        for (int i = 0; i < length; ++i)
-        {
-            ave[i] /= surface;
-        }
-    };
-
-    // average charge density along direction
-    std::vector<double> totchg(nrxx, 0.0);
+void output_vacuum_level(
+    const UnitCell *ucell,
+    const Input_para &input,
+    const double *const *rho,
+    const double *v_elecstat,
+    const int &nx,
+    const int &ny,
+    const int &nz,
+    const int &nxyz,
+    const int &nrxx,
+    const int &nplane,
+    const int &startz_current,
+    std::ostream &ofs_running)
+{
+    const bool slab = input.assume_isolated == "mt_2d" || input.assume_isolated == "pcc_2d";
+    const int direction = slab ? input.isolated_2d_axis : vacuum_direction(ucell);
+    const int dimensions[] = {nx, ny, nz};
+    const int length = dimensions[direction];
+    std::vector<double> density(length, 0.0);
+    std::vector<double> potential(length, 0.0);
     for (int ir = 0; ir < nrxx; ++ir)
     {
-        totchg[ir] = rho[0][ir];
+        const int indices[] = {ir / nplane / ny, ir / nplane % ny, ir % nplane + startz_current};
+        const int plane = indices[direction];
+        const double total = input.nspin == 2 ? rho[0][ir] + rho[1][ir] : rho[0][ir];
+        density[plane] += std::abs(total);
+        potential[plane] += v_elecstat[ir];
     }
-    if (PARAM.inp.nspin == 2)
+#ifdef __MPI
+    Parallel_Reduce::reduce_pool(density.data(), length);
+    Parallel_Reduce::reduce_pool(potential.data(), length);
+#endif
+    const int surface = nxyz / length;
+    for (int i = 0; i < length; ++i)
     {
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            totchg[ir] += rho[1][ir];
-        }
+        density[i] /= surface;
+        potential[i] /= surface;
     }
-
-    std::vector<double> ave(length, 0.0);
-    average(ny, nxyz, nrxx, nplane, startz_current, direction, length, totchg.data(), ave.data(), true);
+    if (slab)
+    {
+        output_slab_vacuum(density, potential, ofs_running);
+        return;
+    }
 
     // set vacuum to be the point in space where the electronic charge density is the minimum
     // get the index corresponding to the minimum charge density
@@ -199,12 +203,12 @@ void output_vacuum_level(
     for (int i = 0; i < length; i++)
     {
         double sum = 0;
-        int temp = i - 3 + length;
+        const int temp = i + length - (3 % length);
         // use a sliding average to smoothen in charge density
         for (int win = 0; win < 7; win++)
         {
             int index = (temp + win) % length;
-            sum += ave[index] * windows[win];
+            sum += density[index] * windows[win];
         }
 
         if (sum < min_value)
@@ -214,12 +218,8 @@ void output_vacuum_level(
         }
     }
 
-    // average electrostatic potential along direction
-    ave.assign(ave.size(), 0.0);
-    average(ny, nxyz, nrxx, nplane, startz_current, direction, length, v_elecstat, ave.data(), false);
-
     // get the vacuum level
-    double vacuum_level = ave[min_index] * ModuleBase::Ry_to_eV;
+    const double vacuum_level = potential[min_index] * ModuleBase::Ry_to_eV;
     ofs_running << "The vacuum level is " << vacuum_level << " eV" << std::endl;
 }
 

@@ -255,6 +255,8 @@ class Potential : public PotBase
     const std::vector<double>* isolated_electron_potential() const;
     void add_isolated_force(const UnitCell& cell, ModuleBase::matrix& force) const;
     void correct_isolated_stress(ModuleBase::matrix& stress) const;
+    /// Subtract the target pressure in the same subspace as the reported stress.
+    void subtract_external_pressure(const Input_para& input, ModuleBase::matrix& stress) const;
 
   private:
     void cal_v_eff(const Charge* const chg, const UnitCell* const ucell, ModuleBase::matrix& v_eff) override;

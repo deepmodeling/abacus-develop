@@ -3,6 +3,7 @@
 #include "sol_grid_field.h"
 
 #include "pot_ml_exx.h"
+#include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
 #include "source_base/memory_recorder.h"
@@ -12,6 +13,7 @@
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <cmath>
 #include <map>
 
 namespace elecstate
@@ -406,6 +408,21 @@ void Potential::correct_isolated_stress(ModuleBase::matrix& stress) const
     {
         correction->correct_stress(stress);
     }
+}
+
+void Potential::subtract_external_pressure(const Input_para& input, ModuleBase::matrix& stress) const
+{
+    const double to_kbar = ModuleBase::RYDBERG_SI / std::pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
+    ModuleBase::matrix pressure(3, 3);
+    pressure(0, 0) = input.press1 / to_kbar;
+    pressure(1, 1) = input.press2 / to_kbar;
+    pressure(2, 2) = input.press3 / to_kbar;
+    const PotBase* correction = this->isolated_component();
+    if (correction)
+    {
+        correction->project_stress(pressure);
+    }
+    stress -= pressure;
 }
 
 void Potential::sum_sol_force(const UnitCell& cell, ModuleBase::matrix& force) const

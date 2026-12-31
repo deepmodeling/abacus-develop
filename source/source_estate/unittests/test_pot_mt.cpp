@@ -49,6 +49,39 @@ class PotMtTest : public testing::Test
         charge.nspin = 1;
     }
 
+    double slab_energy(double shear, ModuleBase::matrix* stress)
+    {
+        // x -> x + shear*y at fixed fractional ion and electron coordinates.
+        const double bx = 12.0 * shear;
+        const ModuleBase::Matrix3 lattice(14, 0, 0, bx, 12, 0, 0, 0, 12);
+        initialize(lattice, false);
+        const Vector3<double> fractional(0.1, 0.3, 0.0);
+        atom.tau[0] = fractional * lattice;
+
+        // A unit ion and a 0.6-electron Gaussian sheet modulated by 1 + 0.8 cos(2 pi (u+v)).
+        std::vector<std::complex<double>> density(basis.npw);
+        for (int ig = 0; ig < basis.npw; ++ig)
+        {
+            const Vector3<double>& mode = basis.gdirect[ig];
+            if (mode.x == mode.y && std::abs(mode.x) <= 1.0)
+            {
+                const double amplitude = mode.x == 0.0 ? 0.6 : 0.24;
+                const double gz = basis.gcar[ig].z * cell.tpiba;
+                const double exponent = -0.5 * gz * gz;
+                density[ig] = amplitude * std::exp(exponent) / cell.omega;
+            }
+        }
+        basis.recip2real(density.data(), rho.data());
+        PotMt correction(&basis, PotMt::Dimension::slab, 2, PotMt::Density::affine);
+        ModuleBase::matrix v(1, basis.nrxx);
+        correction.cal_v_eff(&charge, &cell, v);
+        if (stress)
+        {
+            correction.correct_stress(*stress);
+        }
+        return correction.get_energy();
+    }
+
     void check_pair(double count)
     {
         // One electronic Gaussian at the origin and a displaced positive
@@ -198,6 +231,19 @@ TEST_P(GaussianSheetTest, ChargedPlaneReference)
 }
 
 INSTANTIATE_TEST_SUITE_P(Vacuum, GaussianSheetTest, testing::Values(20.0, 24.0));
+
+TEST_F(PotMtTest, ChargedModulatedSlabShear)
+{
+    ModuleBase::matrix stress(3, 3);
+    slab_energy(0.0, &stress);
+    const double virial = stress(0, 1) * cell.omega;
+    const double step = 1.e-4;
+    const double plus = slab_energy(step, nullptr);
+    const double minus = slab_energy(-step, nullptr);
+    const double difference = (minus - plus) / (2.0 * step);
+    EXPECT_GT(std::abs(difference), 1.e-6);
+    EXPECT_NEAR(virial, difference, 1.e-9);
+}
 
 TEST_F(PotMtTest, SlabSymmetryPreservesSelectedAxis)
 {

@@ -261,6 +261,14 @@ void PotMt::correct_stress(ModuleBase::matrix& stress) const
         stress(i, i) += (energy_ - electronic) / basis.omega;
     }
     stress -= derivative;
-    mt::project_stress(slab_.normal, stress);
+    project_stress(stress);
+}
+
+void PotMt::project_stress(ModuleBase::matrix& stress) const
+{
+    if (dimension_ == Dimension::slab)
+    {
+        mt::project_stress(slab_.normal, stress);
+    }
 }
 } // namespace elecstate

@@ -344,14 +344,7 @@ void assemble_stress(
 
     potential.correct_isolated_stress(scs);
     raw_stress = scs;
-    double unit_transform = 0.0;
-    unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
-    double external_stress[3] = {PARAM.inp.press1, PARAM.inp.press2, PARAM.inp.press3};
-
-    for (int i = 0; i < 3; i++)
-    {
-        scs(i, i) -= external_stress[i] / unit_transform;
-    }
+    potential.subtract_external_pressure(PARAM.inp, scs);
 }
 
 void print_stress(

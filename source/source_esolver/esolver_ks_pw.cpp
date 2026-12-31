@@ -442,14 +442,7 @@ void ESolver_KS_PW<T, Device>::cal_stress(BaseCell &basecell, ModuleBase::matrix
         this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, sigma_exx,
         this->stp.template get_psi_d<T, Device>());
 
-    // external stress
-    double unit_transform = 0.0;
-    unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
-    double external_stress[3] = {this->inp_->press1, this->inp_->press2, this->inp_->press3};
-    for (int i = 0; i < 3; i++)
-    {
-        stress(i, i) -= external_stress[i] / unit_transform;
-    }
+    this->pelec->pot->subtract_external_pressure(*this->inp_, stress);
 }
 
 template <typename T, typename Device>

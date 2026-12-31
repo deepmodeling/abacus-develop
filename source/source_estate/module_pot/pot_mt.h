@@ -24,6 +24,7 @@ class PotMt : public PotBase
     const std::vector<double>* isolated_potential() const override { return &potential_; }
     void add_force(const UnitCell& cell, ModuleBase::matrix& force) const override;
     void correct_stress(ModuleBase::matrix& stress) const override;
+    void project_stress(ModuleBase::matrix& stress) const override;
 
   private:
     void prepare_screen(const UnitCell& cell);

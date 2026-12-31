@@ -8,6 +8,7 @@
 #include "source_base/matrix.h"
 #include "source_base/vector3.h"
 #include "source_cell/unitcell.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_pw/module_pwdft/force_result.h"
 
 namespace elecstate
@@ -57,15 +58,17 @@ void output_after_relax(bool conv_ion, bool conv_esolver, std::ofstream &ofs_run
 void output_efermi(const bool &convergence, const elecstate::Efermi &eferm, std::ofstream &ofs_running);
 
 /// @brief calculate and output the vacuum level
-/// We first determine the vacuum direction, then get the vacuum position based on the minimum of charge density,
-/// finally output the vacuum level, i.e., the electrostatic potential at the vacuum position.
+/// Isolated slabs require a single plateau along the configured open axis.
+/// Other cells use the potential at the smoothed density minimum.
 ///
 /// @param ucell the unitcell
+/// @param input spin and isolation settings
 /// @param rho charge density
 /// @param v_elecstat electrostatic potential
 /// @param ofs_running the output stream
 void output_vacuum_level(
     const UnitCell *ucell,
+    const Input_para &input,
     const double *const *rho,
     const double *v_elecstat,
     const int &nx,
@@ -75,7 +78,7 @@ void output_vacuum_level(
     const int &nrxx,
     const int &nplane,
     const int &startz_current,
-    std::ofstream &ofs_running);
+    std::ostream &ofs_running);
 
 /// @brief Write a per-atom force table to the running log. MD requires test_force.
 /// @param ofs the output stream

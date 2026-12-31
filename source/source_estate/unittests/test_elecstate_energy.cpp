@@ -1,3 +1,4 @@
+#include "source_base/constants.h"
 #include "source_base/parallel_global.h"
 #include "source_estate/elecstate.h"
 #include "source_estate/module_pot/efield.h"
@@ -7,6 +8,7 @@
 #include "gtest/gtest.h"
 
 #include "source_cell/klist.h"
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -263,6 +265,29 @@ TEST_F(ElecStateEnergyTest, CalBandgapUpDwBoundaryConditions)
     // dw: Only CBM found, VBM is set to eferm.ef_dw, so gap should be cbm_dw - eferm.ef_dw
     EXPECT_DOUBLE_EQ(elecstate->bandgap_up, 5.0);
     EXPECT_DOUBLE_EQ(elecstate->bandgap_dw, 5.0);
+}
+
+TEST_F(ElecStateEnergyTest, SlabProjectsExternalPressure)
+{
+    Input_para input;
+    input.press1 = 2.0;
+    input.press3 = 5.0;
+    const double to_kbar = ModuleBase::RYDBERG_SI / std::pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
+    ModuleBase::matrix stress(3, 3);
+    elecstate->pot->subtract_external_pressure(input, stress);
+    EXPECT_NEAR(stress(2, 2) * to_kbar, -5.0, 1.e-12);
+
+    input.assume_isolated = "mt_2d";
+    input.isolated_2d_axis = 2;
+    cell.tpiba = basis.tpiba;
+    elecstate->pot->pot_register({input.assume_isolated}, input);
+    elecstate->pot->update_from_charge(&charge, &cell);
+    stress.zero_out();
+    elecstate->pot->correct_isolated_stress(stress);
+    const double xx = stress(0, 0);
+    elecstate->pot->subtract_external_pressure(input, stress);
+    EXPECT_NEAR((stress(0, 0) - xx) * to_kbar, -2.0, 1.e-12);
+    EXPECT_DOUBLE_EQ(stress(2, 2), 0.0);
 }
 
 TEST_F(ElecStateEnergyTest, AddsSccsEnergyOnceAndResetsVacuum)
