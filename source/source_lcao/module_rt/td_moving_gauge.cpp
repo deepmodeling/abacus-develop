@@ -40,7 +40,8 @@ std::unique_ptr<TD_MovingGauge> TD_MovingGauge::create(const Input_para &inp,
                                                        const TD_OverlapGrad &dsr,
                                                        const bool use_tensor)
 {
-    if (inp.td_moving_gauge == 0)
+    // With one MD frame the ions stay fixed, even if STRU supplies velocities.
+    if (inp.td_moving_gauge == 0 || inp.mdp.md_nstep == 1)
     {
         return nullptr;
     }

@@ -360,6 +360,7 @@ For a nonorthogonal LCAO basis:
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Integer";
         item.description = R"(Controls the moving-basis connection in LCAO molecular dynamics. Nonzero values require MPI, CPU, `nspin=1`, `td_propagator=3` and `td_stype=0` (field-free or length gauge) or `td_stype=2` (hybrid gauge).
+With `md_nstep=1`, the ions stay fixed and these corrections are skipped even if STRU contains velocities.
 * `0`: Disable moving-basis corrections.
 * `1`: Include the connection in electronic propagation only.
 * `2`: Also include the velocity-dependent BB and C terms in the overlap force.)";

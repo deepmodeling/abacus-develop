@@ -28,6 +28,26 @@ TEST(MovingGauge, SelectsPropagationAndForce)
     EXPECT_FALSE(gauge->includes_force());
 }
 
+TEST(MovingGauge, FixedIonsSkipConnectionAndForce)
+{
+    Input_para inp;
+    inp.mdp.md_nstep = 1;
+    inp.estep_per_md = 4;
+    inp.propagator = 3;
+    inp.cal_force = true;
+    module_rt::TD_OverlapGrad dsr;
+    for (const int mode : {1, 2})
+    {
+        inp.td_moving_gauge = mode;
+        EXPECT_EQ(module_rt::TD_MovingGauge::create(inp, dsr, false), nullptr);
+    }
+
+    inp.mdp.md_nstep = 2;
+    const std::unique_ptr<module_rt::TD_MovingGauge> gauge = module_rt::TD_MovingGauge::create(inp, dsr, false);
+    ASSERT_NE(gauge, nullptr);
+    EXPECT_TRUE(gauge->includes_force());
+}
+
 TEST(MovingGauge, TwoCentreForceAndHybridPhase)
 {
     ModuleBase::Ylm::set_coefficients();
