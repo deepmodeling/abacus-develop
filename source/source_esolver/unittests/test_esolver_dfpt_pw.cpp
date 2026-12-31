@@ -3,15 +3,16 @@
 #include "source_cell/unitcell.h"
 #include "source_io/module_parameter/input_parameter.h"
 
-#include <gtest/gtest.h>
-#ifndef __LIBXC
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <iostream>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 #ifdef __MPI
 #include "source_base/parallel_global.h"
-#endif
 #endif
 
 namespace
@@ -19,6 +20,19 @@ namespace
 class DfptGroundState : public ModuleESolver::ESolver_DFPT_PW
 {
   public:
+    void wire_unbound(const std::string &output_dir)
+    {
+        const int writer_rank = 0;
+        std::string error;
+        if (!dfpt_session_.begin(output_dir, writer_rank, nullptr, error))
+        {
+            std::cerr << error << std::endl;
+            return;
+        }
+        UnitCell cell;
+        init_dfpt(cell);
+    }
+
     double next_diag_thr(const Input_para &scf_params, const double prev_drho)
     {
         inp_ = &scf_params;
@@ -46,9 +60,26 @@ TEST(DfptGroundState, AdaptiveDiag)
     EXPECT_EQ("dfpt", scf_params.esolver_type);
 }
 
-#ifndef __LIBXC
-void start_dfpt(const std::string &suffix)
+// The threadsafe death-test mode reruns the test in a new process.
+// Both processes can identify the run by the test name and the parent PID.
+std::string session_suffix(pid_t parent)
 {
+    const testing::TestInfo *test = testing::UnitTest::GetInstance()->current_test_info();
+    const std::string name = test->name();
+    return "dfpt-" + name + "-" + std::to_string(parent);
+}
+
+std::string init_child()
+{
+    const std::string scratch = testing::TempDir();
+    const std::string suffix = session_suffix(::getppid());
+    const std::string output_dir = "OUT." + suffix;
+    // Only the child changes directory. Never reuse a stale session.
+    if (::chdir(scratch.c_str()) != 0 || ::mkdir(output_dir.c_str(), S_IRWXU) != 0)
+    {
+        return {};
+    }
+
 #ifdef __MPI
     // The production entry queries the world rank. Only the child uses MPI.
     const int argc = 0;
@@ -67,23 +98,13 @@ void start_dfpt(const std::string &suffix)
 #endif
     std::streambuf *diagnostics = std::cerr.rdbuf();
     std::cout.rdbuf(diagnostics);
-    UnitCell cell;
-    Input_para scf_params;
-    scf_params.suffix = suffix;
-    ModuleESolver::ESolver_DFPT_PW solver;
-    solver.before_all_runners(cell, scf_params);
+    return suffix;
 }
 
-TEST(DfptGroundState, RequiresLibxc)
+void expect_failed()
 {
-    char scratch[] = "OUT.dfpt-xc-XXXXXX";
-    ASSERT_NE(nullptr, mkdtemp(scratch));
-    const std::string output_dir = scratch;
-    const std::string prefix = "OUT.";
-    const std::string suffix = output_dir.substr(prefix.size());
-    ::testing::FLAGS_gtest_death_test_style = "fast";
-    EXPECT_EXIT(start_dfpt(suffix), ::testing::ExitedWithCode(1), "PW-DFPT requires Libxc.*-DENABLE_LIBXC=ON");
-
+    const std::string suffix = session_suffix(::getpid());
+    const std::string output_dir = testing::TempDir() + "/OUT." + suffix;
     const std::string status_path = output_dir + "/dfpt.status";
     std::ifstream status(status_path);
     std::string header;
@@ -95,6 +116,7 @@ TEST(DfptGroundState, RequiresLibxc)
     int products = -1;
     std::getline(status, header);
     status >> run_key >> run_id >> state_key >> state >> count_key >> products;
+    ASSERT_TRUE(status);
     EXPECT_EQ("run_id", run_key);
     EXPECT_EQ("state", state_key);
     EXPECT_EQ("product_count", count_key);
@@ -108,6 +130,38 @@ TEST(DfptGroundState, RequiresLibxc)
     EXPECT_EQ(0, std::remove(run_dir.c_str()));
     EXPECT_EQ(0, std::remove(status_path.c_str()));
     EXPECT_EQ(0, std::remove(output_dir.c_str()));
+}
+
+TEST(DfptGroundState, UnboundState)
+{
+    ASSERT_EXIT(
+        {
+            const std::string suffix = init_child();
+            ASSERT_FALSE(suffix.empty());
+            const std::string output_dir = "OUT." + suffix;
+            DfptGroundState solver;
+            solver.wire_unbound(output_dir);
+        },
+        ::testing::ExitedWithCode(1), "ground state is not ready");
+    expect_failed();
+}
+
+#ifndef __LIBXC
+void start_dfpt()
+{
+    const std::string suffix = init_child();
+    ASSERT_FALSE(suffix.empty());
+    UnitCell cell;
+    Input_para scf_params;
+    scf_params.suffix = suffix;
+    ModuleESolver::ESolver_DFPT_PW solver;
+    solver.before_all_runners(cell, scf_params);
+}
+
+TEST(DfptGroundState, RequiresLibxc)
+{
+    ASSERT_EXIT(start_dfpt(), ::testing::ExitedWithCode(1), "PW-DFPT requires Libxc.*-DENABLE_LIBXC=ON");
+    expect_failed();
 }
 #endif
 } // namespace
