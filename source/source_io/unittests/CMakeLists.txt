@@ -9,6 +9,7 @@ target_sources(
   MODULE_IO_read_item_serial
   PRIVATE test_read_input_exx.cpp test_read_input_dftu.cpp
           test_read_input_estruc_mix.cpp)
+target_sources(MODULE_IO_input_domain_reader PRIVATE test_read_input_relax.cpp)
 
 if(ENABLE_LIBRI_GPU)
   # Exercise the real device probe while keeping DeviceContext free of MPI.
