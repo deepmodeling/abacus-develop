@@ -254,7 +254,7 @@ template <typename T>
 HegvxStatus hegvx_op<T, base_device::DEVICE_CPU>::operator()(
     const base_device::DEVICE_CPU*, int n, int ld, T* h, T* s, int wanted, Real* w, T* z)
 {
-    HegvxStatus status = {0, 0};
+    HegvxStatus status = {0, 0, false};
     const size_t real_size = 7 * static_cast<size_t>(n);
     const size_t int_size = 5 * static_cast<size_t>(n);
     std::vector<Real> rwork(real_size);
@@ -270,7 +270,7 @@ HegvxStatus hegvx_op<T, base_device::DEVICE_CPU>::operator()(
     const double requested = get_real(query);
     if (!std::isfinite(requested) || requested < 1 || requested > std::numeric_limits<int>::max())
     {
-        return {-1001, 0};
+        return {-1001, 0, false};
     }
     const int lwork = static_cast<int>(requested);
     std::vector<T> work(lwork);
@@ -444,7 +444,7 @@ HegvxStatus hegvx_op<T, base_device::DEVICE_CPU>::solve_davidson(
         }
         if (!valid_ritz_pairs(h, s, ld, keep, vectors.data(), w, wanted))
         {
-            return {-1004, status.found};
+            return {-1004, status.found, true};
         }
     }
 
@@ -458,19 +458,20 @@ HegvxStatus hegvx_op<T, base_device::DEVICE_CPU>::solve_davidson(
         }
         if (!std::isfinite(w[j]))
         {
-            return {-1003, status.found};
+            return {-1003, status.found, dependent};
         }
         for (int i = 0; i < rank; ++i)
         {
             const T coefficient = vectors[j * rank + i];
             if (!std::isfinite(std::abs(coefficient)))
             {
-                return {-1003, status.found};
+                return {-1003, status.found, dependent};
             }
             const int row = dependent ? keep[i] : i;
             column[row] = coefficient;
         }
     }
+    status.reduced = dependent;
     return status;
 }
 

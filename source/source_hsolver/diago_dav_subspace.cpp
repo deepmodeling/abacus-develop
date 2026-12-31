@@ -142,19 +142,9 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
     const int matrix_ld = std::max(this->dim, 1);
     const int psi_ld = std::max(psi_in_dmax, 1);
 
-    // the eigenvalues in dav iter
     std::vector<Real> eigenvalue_iter(this->nbase_x, 0.0);
-
-    // convflag[m] = true if the m th band is convergent
-    std::vector<bool> convflag(this->n_band, false);
-
-    // unconv[m] store the number of the m th unconvergent band
     std::vector<int> unconv(this->n_band);
-
-    // the dimension of the reduced psi set
     int nbase = 0;
-
-    // the number of the unconvergent bands
     this->notconv = this->n_band;
 
     ModuleBase::timer::start("Diago_DavSubspace", "first");
@@ -165,13 +155,8 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
         unconv[m] = m;
     }
 
-    // compute h*psi_in_iter
-    // NOTE: bands after the first n_band should yield zero
-    // hpsi[:, 0:nbase_x] = H * psi_in_iter[:, 0:nbase_x]
     op.hpsi(this->psi_in_iter, this->hpsi, this->dim, this->notconv);
 
-    // compute s*psi_in_iter
-    // spsi[:, 0:nbase_x] = S * psi_in_iter[:, 0:nbase_x]
     op.spsi(this->psi_in_iter, this->spsi, this->dim, this->notconv);
 
     this->cal_elem(this->dim, nbase, this->notconv, this->psi_in_iter, this->spsi, this->hpsi, this->hcc, this->scc);
@@ -186,6 +171,7 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
     ModuleBase::timer::end("Diago_DavSubspace", "first");
 
     int dav_iter = 0;
+    bool reduced = false;
 
     do
     {
@@ -202,6 +188,7 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
                        unconv.data(),
                        &eigenvalue_iter,
                        ethr_band,
+                       reduced,
                        ik);
 
         if (this->notconv > 0)
@@ -215,7 +202,12 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
                            this->hcc,
                            this->scc);
 
-            this->diag_zhegvx(nbase, this->n_band, this->hcc, this->scc, this->nbase_x, &eigenvalue_iter, this->vcc);
+            reduced = this->diag_zhegvx(
+                nbase, this->n_band, this->hcc, this->scc, this->nbase_x, &eigenvalue_iter, this->vcc);
+            if (reduced && dav_iter == this->iter_nmax)
+            {
+                ModuleBase::WARNING_QUIT("Diago_DavSubspace", "Iteration limit reached before checking recovered Ritz residuals.");
+            }
 
             // check convergence and update eigenvalues
             ModuleBase::timer::start("Diago_DavSubspace", "check_update");
@@ -223,9 +215,10 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
             this->notconv = 0;
             for (int m = 0; m < this->n_band; m++)
             {
-                convflag[m] = (std::abs(eigenvalue_iter[m] - eigenvalue_in_hsolver[m]) < ethr_band[m]);
-
-                if (!convflag[m])
+                // Truncation can hide a large residual even when the Ritz values barely move.
+                // Restart and let cal_grad check every recovered vector in the full space.
+                const Real delta = std::abs(eigenvalue_iter[m] - eigenvalue_in_hsolver[m]);
+                if (reduced || !(delta < ethr_band[m]))
                 {
                     unconv[this->notconv] = m;
                     this->notconv++;
@@ -237,11 +230,10 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
             ModuleBase::timer::end("Diago_DavSubspace", "check_update");
         }
 
-        if ((this->notconv == 0) || (nbase + this->notconv + 1 > this->nbase_x) || (dav_iter == this->iter_nmax))
+        if (reduced || (this->notconv == 0) || (nbase + this->notconv + 1 > this->nbase_x) || (dav_iter == this->iter_nmax))
         {
             ModuleBase::timer::start("Diago_DavSubspace", "last");
 
-            // updata eigenvectors of Hamiltonian
             setmem_complex_op()(psi_in, 0, n_band * psi_in_dmax);
 
 #ifdef __DSP
@@ -314,6 +306,7 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
                                             int* unconv,
                                             const std::vector<Real>* eigenvalue_iter,
                                             const std::vector<double>& ethr_band,
+                                            const bool after_reduction,
                                             const int ik)
 {
     ModuleBase::timer::start("Diago_DavSubspace", "cal_grad");
@@ -498,7 +491,6 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
         return;
     }
 
-    // Precondition section
 #if defined(__CUDA) || defined(__ROCM)
     if (this->device == base_device::GpuDevice)
     {
@@ -512,6 +504,9 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
     }
     else
 #endif
+    // A strongly anisotropic preconditioner may have made independent residuals
+    // parallel. Use the raw residuals for the first expansion after a reduction.
+    if (!after_reduction)
     {
         precondition_op<T, Device>()(this->dim,
                                     psi_iter,
@@ -668,7 +663,7 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
 }
 
 template <typename T, typename Device>
-void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
+bool Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
                                                const int& nband,
                                                T* hcc,
                                                T* scc,
@@ -678,6 +673,7 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
 {
     ModuleBase::timer::start("Diago_DavSubspace", "diag_zhegvx");
     assert(nbase_x >= std::max(1, nbase));
+    bool reduced = false;
 
     if (this->device == base_device::GpuDevice)
     {
@@ -715,7 +711,7 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
     {
         if (this->diag_subspace == 0)
         {
-            int status[2] = {};
+            int status[3] = {};
             if (this->diag_comm.rank == 0)
             {
                 hegvx_op<T, base_device::DEVICE_CPU> solver;
@@ -723,13 +719,15 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
                 const HegvxStatus result = solver.solve_davidson(nbase, nbase_x, hcc, scc, nband, values, vcc);
                 status[0] = result.info;
                 status[1] = result.found;
+                status[2] = result.reduced;
             }
 #ifdef __MPI
             if (this->diag_comm.nproc > 1)
             {
-                Parallel_Common::bcast_data(status, 2, this->diag_comm.comm, 0);
+                Parallel_Common::bcast_data(status, 3, this->diag_comm.comm, 0);
             }
 #endif
+            reduced = status[2] != 0;
             if (status[0] != 0 || status[1] != nband)
             {
                 std::ostringstream message;
@@ -799,7 +797,7 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
 #endif
 
     ModuleBase::timer::end("Diago_DavSubspace", "diag_zhegvx");
-    return;
+    return reduced;
 }
 
 // In single precision the Davidson subspace basis can become numerically

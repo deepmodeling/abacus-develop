@@ -111,6 +111,7 @@ struct HegvxStatus
     // (insufficient rank), -1003 (nonfinite output), -1004 (invalid Ritz pairs).
     int info;
     int found;
+    bool reduced;
     bool complete(int wanted) const { return info == 0 && found == wanted; }
 };
 

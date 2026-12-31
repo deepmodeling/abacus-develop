@@ -24,14 +24,14 @@ TEST(HegvxCpu, RejectsInsufficientInitialRank)
     EXPECT_FALSE(status.complete(2));
     EXPECT_GT(status.info, 2);
     EXPECT_EQ(status.found, 0);
-    const hsolver::HegvxStatus partial = {0, 1};
+    const hsolver::HegvxStatus partial = {0, 1, false};
     EXPECT_FALSE(partial.complete(2));
 }
 
 TEST(HegvxCpu, RejectsTinyPivotEvenWhenCholeskySucceeds)
 {
-    // The second column is almost the first. Its tiny independent part
-    // would otherwise introduce a spurious zero root. Keep columns 0 and 2.
+    // The exact zero root lives in a direction below the numerical
+    // rank cutoff. Report truncation and solve on columns 0 and 2.
     const Z h[9] = {2, 0, 0, 2, 2, 0, 0, 0, 3};
     const Z s[9] = {1, 0, 0, 1, 1 + 1.e-14, 0, 0, 0, 1};
     Z z[3] = {};
@@ -39,6 +39,7 @@ TEST(HegvxCpu, RejectsTinyPivotEvenWhenCholeskySucceeds)
     hsolver::hegvx_op<Z, base_device::DEVICE_CPU> solver;
     const hsolver::HegvxStatus status = solver.solve_davidson(3, 3, h, s, 1, w, z);
     ASSERT_TRUE(status.complete(1));
+    EXPECT_TRUE(status.reduced);
     EXPECT_NEAR(w[0], 2, 1.e-12);
     EXPECT_NEAR(std::abs(z[0]), 1, 1.e-12);
     EXPECT_EQ(z[1], Z(0));
@@ -151,5 +152,58 @@ TEST(DavSubspace, DependentCorrectionsInCpuHegvx)
             EXPECT_LE(std::abs(overlap - target), 1.e-10);
         }
     }
+}
+
+TEST(DavSubspace, TruncatedDirectionCannotHideLargeResidual)
+{
+    ModuleBase::CommunicationDomain pool;
+#ifdef __MPI
+    pool.initialize(POOL_WORLD);
+#endif
+    const int rank = pool.rank();
+    const int size = pool.size();
+#ifdef __MPI
+    const hsolver::diag_comm_info comm(POOL_WORLD, rank, size);
+#else
+    const hsolver::diag_comm_info comm(rank, size);
+#endif
+    // A large preconditioner at row 3 makes the two corrections almost
+    // parallel, even though the unpreconditioned second residual is O(1).
+    BlockHamiltonian op;
+    op.rows = {0, 1, 2, 3, 4};
+    op.h[1][1] = 1;
+    op.h[2][2] = 4;
+    op.h[3][3] = 2;
+    op.h[4][4] = 9;
+    op.h[0][2] = 5.e-7;
+    op.h[2][0] = 5.e-7;
+    op.h[1][2] = 5.e-7;
+    op.h[2][1] = 5.e-7;
+    op.h[1][3] = 1;
+    op.h[3][1] = 1;
+    const std::vector<double> prec = {1, 1, 1, 1.e12, 1};
+    const std::vector<double> tol(2, 1.e-12);
+    Z psi[10] = {};
+    if (rank == 0)
+    {
+        psi[0] = 1;
+        psi[6] = 1;
+    }
+    double ev[2] = {};
+    hsolver::Diago_DavSubspace<Z> solver(prec, 2, 5, 2, 1.e-12, 50, comm, 0, 16);
+    solver.diag(op, psi, 5, ev, tol, true);
+    // The e1/e3 block has this lower root up to O((5e-7)^2).
+    const double lower = (3 - std::sqrt(5.)) / 2;
+    EXPECT_NEAR(ev[1], lower, 1.e-10);
+    Z hx[10] = {};
+    op.hpsi(psi, hx, 5, 2);
+    double residual = 0;
+    for (int i = 0; i < 10; ++i)
+    {
+        const Z difference = hx[i] - ev[i / 5] * psi[i];
+        residual += std::norm(difference);
+    }
+    Parallel_Reduce::reduce_pool(residual);
+    EXPECT_LT(std::sqrt(residual), 1.e-6);
 }
 } // namespace

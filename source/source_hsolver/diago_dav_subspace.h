@@ -116,6 +116,7 @@ class Diago_DavSubspace
                   int* unconv,
                   const std::vector<Real>* eigenvalue_iter,
                   const std::vector<double>& ethr_band,
+                  const bool after_reduction,
                   const int ik);
 
     void cal_elem(const int& dim,
@@ -146,7 +147,8 @@ class Diago_DavSubspace
     //                   Real* e,
     //                   T* vcc);
 
-    void diag_zhegvx(const int& nbase,
+    // True when CPU rank truncation requires full-space residual validation.
+    bool diag_zhegvx(const int& nbase,
                      const int& nband,
                      T* hcc,
                      T* scc,
