@@ -176,7 +176,10 @@ TEST(GaussianAbfs2dIntegrals, ScaledExpressionsStayFiniteForLargeGaussianExponen
     const double beta = 1000.0;
     const double x = std::sqrt(beta) * q;
     ASSERT_GT(x, 26.0);
-    const double expected = ModuleBase::PI / (q * std::sqrt(ModuleBase::PI) * x);
+    // The closed form contains exp(beta q^2) erfc(x), whose factors overflow
+    // and underflow separately. The defining integral is the stable reference;
+    // its leading asymptotic term alone misses the 1 / (2 x^2) correction.
+    const double expected = i2_by_quadrature(q, 0.0, beta);
     EXPECT_TRUE(std::isfinite(GaussianAbfs2D::i2(q, 0.0, beta)));
     EXPECT_NEAR(GaussianAbfs2D::i2(q, 0.0, beta), expected, 1e-8 * expected);
     EXPECT_TRUE(std::isfinite(GaussianAbfs2D::i2(q, 0.3, beta)));
