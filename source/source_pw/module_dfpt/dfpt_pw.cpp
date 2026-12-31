@@ -3,7 +3,6 @@
 
 #include "dfpt_hamilt_shift.h"
 #include "dfpt_kq_basis.h"
-#include "dfpt_metal.h"
 #include "dfpt_pert.h"
 #include "dfpt_phon.h"
 #include "dfpt_pw_data.h"

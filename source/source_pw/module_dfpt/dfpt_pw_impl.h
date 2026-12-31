@@ -3,7 +3,6 @@
 
 #include "dfpt_hamilt_shift.h"
 #include "dfpt_kq_basis.h"
-#include "dfpt_metal.h"
 #include "dfpt_pert.h"
 #include "dfpt_phon.h"
 #include "dfpt_pw.h"
@@ -31,7 +30,6 @@ class PW_Basis;
 class PW_Basis_K;
 } // namespace ModulePW
 
-class Plus_U_Base;
 class Structure_Factor;
 
 namespace ModuleDFPT
@@ -225,7 +223,6 @@ class DFPT_PW::Impl
     DFPT_Rho rho_;
     DFPT_Phon phon_;
     DFPT_Q0 q0_;
-    DFPT_Metal metal_;
     ModuleCell::QList qlist_;
     std::unique_ptr<DFPT_HamiltShift> hamilt_;
 
@@ -245,9 +242,7 @@ class DFPT_PW::Impl
     ModuleBase::matrix wg_;
     ModuleBase::matrix eig_;
     const XC_First_Order *xc_ = nullptr;
-    double nelec_ = 0.0;
     double ecutwfc_ = 0.0;
-    const Plus_U_Base *dftu_ = nullptr;
 
     /// Occupied k+q states in the projector basis. Gamma reuses the ground state.
     std::vector<std::vector<std::vector<std::complex<double>>>> occ_kq_;
