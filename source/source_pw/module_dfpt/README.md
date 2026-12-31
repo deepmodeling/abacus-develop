@@ -1,5 +1,15 @@
 # PW DFPT symmetry
 
+Build with `-DENABLE_LIBXC=ON` for analytic LDA and GGA response at Gamma
+and finite q. A build without Libxc rejects PW DFPT before ground-state setup.
+
+The converged valence and core densities determine a single set of real-space
+XC derivatives. The screening potential and all NLCC displacement columns
+use the same fields. Each application takes the response basis and Cartesian
+q explicitly. The real-space grids must agree even when the two reciprocal
+cutoffs differ. A missing kernel, incompatible grid or absent ground-state
+XC potential for an NLCC species stops the response before publication.
+
 The response implementation currently supports single-rank, nonmagnetic,
 insulating NC-pseudopotential calculations. It rejects an unconverged GS SCF
 endpoint and an occupied/empty degeneracy or inversion, including a degenerate
@@ -28,6 +38,13 @@ This can change previous finite-q results for `symmetry -1`.
 - An explicit `symmetry -1` list retains its original k coordinates, order
   and weights. Each displacement converges separately. An IBZ list alone
   cannot supply the original mesh required for `symmetry 0` or `1`.
+
+For pseudopotentials with a nonlinear core correction (NLCC), the model
+core retains the actual ground-state density cutoff on the complete FFT
+grid. The first derivative uses the shifted G+q sphere. The diagonal
+second derivative uses the unshifted G sphere because the two wavevectors
+cancel. Both include the cutoff shell. Valence and exchange-correlation
+operators still use the complete response grid.
 
 The driver restores the ground-state basis, wavefunctions, occupations and
 energies after each finite q, including a failed response. Gamma continues
@@ -67,6 +84,26 @@ bilinear contractions sum over occupied bands before completing the k stars;
 independent phases and unitary rotations inside equally occupied degenerate
 subspaces therefore cancel. Averaging individual response wavefunctions from
 different k points would require an additional band-gauge transformation.
+
+The driver checks occupations at initialization and verifies the borrowed
+basis and wavefunction dimensions before the Gamma projection. The driver
+and standalone callers use the same `compute_eps` and `compute_born` entry
+points. Each checks basis bounds and tests every band weight for finiteness
+while checking the three position responses, even at zero-weight k points.
+
+Both polar tensors require all three position responses for each occupied
+band at each k point. The dielectric tensor also needs the three electric
+field responses, and Born charges need every Cartesian displacement.
+Each contraction borrows one column per direction or displacement through
+`DFPT_PW_Data::DpsiView`. Access bands by k point and band index. A missing
+band returns a null pointer. An existing band can have zero local plane
+waves. Discard the view before changing or clearing the response. The
+existing snapshot getters still return copies.
+
+All occupied response lengths must match the local plane-wave count. An incomplete
+response or a nonfinite tensor stops the run before tensor symmetrization,
+matrix assembly and LO–TO output. Each contraction clears its previous
+tensor before retrying.
 
 After electronic and ionic matrix assembly, `reconstruct_gamma_matrix`
 completes the weighted Gamma matrix as
@@ -117,8 +154,7 @@ the analytic GGA kernel accepts that basis explicitly while retaining its
 GS kernel fields. Gamma continues to use the original GS basis and band
 ordering. The `si_q_unitary` regression at the Si L point compares the
 four representative response pairs with an independent eight-pair solve
-using `symmetry 0`. Analytic GGA requires Libxc. The existing amplitude
-finite-difference fallback supports LDA.
+using `symmetry 0`.
 
 Each finite-q NSCF solve retains up to the requested ground-state band
 count within the actual basis capacity. All occupied states must fit.

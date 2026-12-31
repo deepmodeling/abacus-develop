@@ -8,6 +8,7 @@
 #include "source_cell/stru_fac.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
 #include "source_pw/module_dfpt/dfpt_symm.h"
+#include "source_pw/module_dfpt/dfpt_xc_response.h"
 
 #include "gtest/gtest.h"
 
@@ -32,6 +33,7 @@ class DFPTResponseTest : public ::testing::Test
     ModulePW::PW_Basis rho_;
     ModulePW::PW_Basis_K wfc_;
     Structure_Factor structure_;
+    XC_First_Order xc_kernel_;
     DFPT_PW driver_;
     std::string scratch_;
     std::string qfile_;

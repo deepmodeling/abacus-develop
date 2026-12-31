@@ -23,6 +23,58 @@ Input_para hse_input()
 }
 }
 
+TEST(ExxInfo, StartsHybridScfFromDmkOrWavefunctions)
+{
+    Input_para input = hse_input();
+    Exx_Info info;
+    for (const char *solver : {"ksdft", "ks-lr"})
+    {
+        input.esolver_type = solver;
+        for (const bool from_wfc : {false, true})
+        {
+            input.init_chg = from_wfc ? "atomic" : "dmk";
+            input.init_wfc = from_wfc ? "file" : "atomic";
+            for (const bool separate_loop : {true, false})
+            {
+                input.exx_separate_loop = separate_loop;
+                input.init_exx = "none";
+                init_exx_info(info, input);
+                EXPECT_TRUE(info.info_ri.has_initial_dm);
+
+                input.init_exx = "file";
+                init_exx_info(info, input);
+                EXPECT_FALSE(info.info_ri.has_initial_dm);
+            }
+        }
+    }
+}
+
+TEST(ExxInfo, LimitsDmkRestartToHybridScf)
+{
+    Input_para input = hse_input();
+    input.esolver_type = "ksdft";
+    Exx_Info info;
+    input.init_chg = "dmr";
+    init_exx_info(info, input);
+    EXPECT_FALSE(info.info_ri.has_initial_dm);
+
+    input.init_chg = "dmk";
+    input.calculation = "nscf";
+    init_exx_info(info, input);
+    EXPECT_FALSE(info.info_ri.has_initial_dm);
+
+    input.calculation = "scf";
+    input.esolver_type = "tddft";
+    input.exx_real_number = "0";
+    init_exx_info(info, input);
+    EXPECT_FALSE(info.info_ri.has_initial_dm);
+
+    input.esolver_type = "ksdft";
+    input.dft_functional = "pbe";
+    init_exx_info(info, input);
+    EXPECT_FALSE(info.info_ri.has_initial_dm);
+}
+
 TEST(ExxInfo, RejectsRealHybridGaugeBeforeRiSetup)
 {
     const Input_para input = hse_input();

@@ -89,18 +89,18 @@ namespace unitcell {
     /**
      * @brief Calculate the total number of local basis.
      *
-     * Target: nwfc, lmax, atoms[].stapos_wf, PARAM.inp.nbands
+     * Target: nwfc, lmax, atoms[].stapos_wf
      *
-     * @param log output file stream [in]
+     * @param log output file stream [in] (retained for API compatibility; unused)
      * @param ucell unit cell [in/out]
      * @param atoms atom pointer [in/out]
      * @param nspin number of spin components [in]
      * @param nlocal total number of local basis [in]
      * @param npol number of polarizations [in]
-     * @param basis_type basis type [in]
-     * @param esolver_type solver type [in]
-     * @param init_wfc initial wavefunction type [in]
-     * @param nbands number of bands [in]
+     * @param basis_type basis type [in] (retained for API compatibility; unused)
+     * @param esolver_type solver type [in] (retained for API compatibility; unused)
+     * @param init_wfc initial wavefunction type [in] (retained for API compatibility; unused)
+     * @param nbands number of bands [in] (retained for API compatibility; NBANDS is logged in cal_nbands())
      */
     void cal_nwfc(std::ofstream& log, UnitCell& ucell,Atom* atoms, const int nspin, const int nlocal, const int npol,
                const std::string& basis_type, const std::string& esolver_type, const std::string& init_wfc, const int nbands);

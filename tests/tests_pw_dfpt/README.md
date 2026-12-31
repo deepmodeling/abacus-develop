@@ -1,4 +1,8 @@
-# PW DFPT Gamma regressions
+# PW DFPT regressions
+
+Build with `-DENABLE_LIBXC=ON` for the analytic XC kernel. The two Si Gamma
+anchors `dfpt_si_g` and `dfpt_si_g_symm` check the full and reduced paths
+with their original frequency references.
 
 Run `ctest --test-dir build -V -R '^tests_pw_dfpt$'` from the repository root.
 For one case, enter `tests/tests_pw_dfpt` and run
@@ -10,6 +14,8 @@ OPENBLAS_NUM_THREADS=1 bash ../integrate/Autotest.sh \
 
 The executable runs directly as one process. Each case reads only its own
 inputs and references and the shared pseudopotential directory.
+
+## Small Gamma cases
 
 | Case | k points before and after reduction | Main checks |
 | --- | --- | --- |
@@ -52,6 +58,4 @@ The standard Autotest energy and frequency tolerances remain unchanged.
 
 When an input changes, recompute the complete k list and verify the reduced
 calculation against it before updating the component files. Autotest `-g`
-only regenerates `result.ref` and refuses a failed comparison. The two
-larger Si regressions remain in `tests/tests_pw_ksdft` with their original
-inputs and references.
+only regenerates `result.ref` and refuses a failed comparison.

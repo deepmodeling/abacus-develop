@@ -1,0 +1,40 @@
+Ionic_Step 1
+ # print Hexxs_0 matrix in real space Hexxs_0(R), E_exx = -1.653595063742252 Ry
+ 1 # number of spin directions
+ 1 # spin index
+ 6 # number of localized basis
+ 1 # number of Bravais lattice vector R
+
+ user_defined_lattice
+ 1
+ 10 0 0
+ 0 10 0
+ 0 0 10
+ H O
+ 2 1
+ Direct
+ 0.0979299999999057 0.00422000000071421 0
+ 0.971340000000055 0.0937300000005052 0
+ 0 0 0
+
+ #----------------------------------------------------------------------#
+ #                               CSR Format                             #
+ # The outer loop corresponds to the number of Bravais lattice vectors. #
+ # The first line contains the index of the Bravais lattice vector      #
+ # (Rx, Ry, Rz), followed by the number of non-zero elements.           #
+ # The subsequent lines consist of three blocks of data, which are      #
+ # values, column indices, row pointers.                                #
+ #----------------------------------------------------------------------#
+
+ 0 0 0 26
+ # CSR values
+ -1.0443994833981332e+00 -3.9531244681510258e-01 -9.5024979135495291e-01 6.7415975003046869e-01 4.2889797061368806e-02 -3.9531244681510258e-01
+ -1.0408228769423906e+00 -9.5047863733128368e-01 -1.8119467091953520e-01 6.5109905825021086e-01 -9.5024979135495302e-01 -9.5047863733128368e-01
+ -2.1233679228238027e+00 -3.6786879782659154e-02 -4.7841200604815531e-02 -1.8067641737684479e+00 6.7415975003046880e-01 -1.8119467091953523e-01
+ -3.6786879782659154e-02 -1.4056401132438545e+00 -4.3419839765150355e-02 4.2889797061368820e-02 6.5109905825021097e-01 -4.7841200604815559e-02
+ -4.3419839765150341e-02 -1.4382637024579488e+00
+ # CSR column indices
+ 0 1 2 4 5 0 1 2 4 5 0 1 2 4 5 3
+ 0 1 2 4 5 0 1 2 4 5
+ # CSR row pointers
+ 0 5 10 15 16 21 26

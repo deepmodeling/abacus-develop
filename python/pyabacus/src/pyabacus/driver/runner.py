@@ -246,6 +246,34 @@ def _find_abacus_executable() -> Optional[str]:
     return None
 
 
+def _final_scf_energies(content: str) -> Dict[str, float]:
+    """Read the eV column of the last electronic iteration's energy table."""
+    # A new iteration may have started without printing a table yet. Older
+    # logs use ELEC=, and E_KohnSham starts both full and abbreviated tables.
+    start = max(0, content.rfind("#ELEC ITER#"), content.rfind(" ELEC="))
+    energies = {}
+    for line in content[start:].splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        label = fields[0]
+        if label == "E_KohnSham":
+            energies.clear()
+        if len(fields) != 3:
+            continue
+        try:
+            if label == "!FINAL_ETOT_IS" and fields[2] == "eV":
+                # The summary has more precision than the E_KohnSham row.
+                energies["E_KohnSham"] = float(fields[1])
+            elif label.startswith("E_"):
+                # Only accept pairs of numeric Ry and eV columns.
+                _, energy_ev = map(float, fields[1:])
+                energies[label] = energy_ev
+        except ValueError:
+            continue
+    return energies
+
+
 def _parse_running_log(log_path: str) -> CalculationResult:
     """Parse the running log file to extract calculation results (all energies in eV)."""
     result = CalculationResult()
@@ -268,16 +296,16 @@ def _parse_running_log(log_path: str) -> CalculationResult:
             result.converged = True
             break
 
-    # Parse total energy (look for final energy first)
-    # Pattern 1: !FINAL_ETOT_IS -57.02190809937956 eV
-    final_match = re.search(r"!FINAL_ETOT_IS\s+([-\d.]+)\s+eV", content)
-    if final_match:
-        result.etot = float(final_match.group(1))  # Already in eV
-    else:
-        # Pattern 2: E_KohnSham lines - get the last one (Ry, eV)
-        ks_matches = re.findall(r"E_KohnSham\s+([-\d.]+)\s+([-\d.]+)", content)
-        if ks_matches:
-            result.etot = float(ks_matches[-1][1])  # Second value is in eV
+    energies = _final_scf_energies(content)
+    result.etot = energies.get("E_KohnSham", 0.0)
+    result.fermi_energy = energies.get("E_Fermi", 0.0)
+    result.bandgap = energies.get("E_gap(k)", 0.0)
+    result.eband = energies.get("E_band", 0.0)
+    result.hartree_energy = energies.get("E_Hartree", 0.0)
+    result.etxc = energies.get("E_xc", 0.0)
+    result.ewald_energy = energies.get("E_Ewald", 0.0)
+    result.demet = energies.get("E_entropy(-TS)", 0.0)
+    result.exx = energies.get("E_exx", 0.0)
 
     # Parse number of SCF iterations - count ELEC ITER lines
     iter_matches = re.findall(r"#ELEC ITER#\s+(\d+)", content)
@@ -313,49 +341,6 @@ def _parse_running_log(log_path: str) -> CalculationResult:
         nkstot_match = re.search(r"nkstot\s*=\s*(\d+)", content)
         if nkstot_match:
             result.nks = int(nkstot_match.group(1))
-
-    # Parse Fermi energy - format: E_Fermi  0.4657978215  6.3375044881 (Ry, eV)
-    fermi_match = re.search(r"E_Fermi\s+([-\d.]+)\s+([-\d.]+)", content)
-    if fermi_match:
-        result.fermi_energy = float(fermi_match.group(2))  # Second value is in eV
-
-    # Parse band gap - format: E_gap(k)  0.1070873708  1.4569984261 (Ry, eV)
-    gap_match = re.search(r"E_gap\(k\)\s+([-\d.]+)\s+([-\d.]+)", content)
-    if gap_match:
-        result.bandgap = float(gap_match.group(2))  # Second value is in eV
-
-    # Parse energy components from the final SCF iteration
-    # Format: E_xxx  value_Ry  value_eV - we take the eV value (second column)
-
-    # E_band (band energy)
-    eband_match = re.search(r"E_band\s+([-\d.]+)\s+([-\d.]+)", content)
-    if eband_match:
-        result.eband = float(eband_match.group(2))  # eV
-
-    # E_Hartree
-    hartree_match = re.search(r"E_Hartree\s+([-\d.]+)\s+([-\d.]+)", content)
-    if hartree_match:
-        result.hartree_energy = float(hartree_match.group(2))  # eV
-
-    # E_xc (exchange-correlation)
-    etxc_match = re.search(r"E_xc\s+([-\d.]+)\s+([-\d.]+)", content)
-    if etxc_match:
-        result.etxc = float(etxc_match.group(2))  # eV
-
-    # E_Ewald
-    ewald_match = re.search(r"E_Ewald\s+([-\d.]+)\s+([-\d.]+)", content)
-    if ewald_match:
-        result.ewald_energy = float(ewald_match.group(2))  # eV
-
-    # E_entropy(-TS) for metals
-    demet_match = re.search(r"E_entropy\(-TS\)\s+([-\d.]+)\s+([-\d.]+)", content)
-    if demet_match:
-        result.demet = float(demet_match.group(2))  # eV
-
-    # E_exx (exact exchange)
-    exx_match = re.search(r"E_exx\s+([-\d.]+)\s+([-\d.]+)", content)
-    if exx_match:
-        result.exx = float(exx_match.group(2))  # eV
 
     return result
 

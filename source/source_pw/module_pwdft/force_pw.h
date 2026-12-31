@@ -58,18 +58,13 @@ class Forces
 
     /**
      * @brief Evaluate PW force contributions in Ry/Bohr.
-     * @param nl_orbs Borrowed PW RT-TDDFT endpoint projectors and overlaps; nullptr computes them locally.
+     * @param nl_orbs Nonlocal operator sampled for the position force, with optional shared projections.
      * @param esolver_type Selects the RT-TDDFT instantaneous-force treatment for "tddft".
-     * @param nonlocal_a RT-TDDFT nonlocal momentum shift in Hartree atomic units; zero for ground-state calls.
-     * @param ion_vel RT-TDDFT nuclear velocities in type-major order and Hartree atomic units; non-RT callers pass an
-     * empty vector.
      * @param[out] result Force contributions and total force; must point to writable storage.
      */
     void cal_force(
-        const hamilt::NLOrbData<FPTYPE, Device> *nl_orbs,
+        const hamilt::NLOrbData &nl_orbs,
         const std::string &esolver_type,
-        const ModuleBase::Vector3<double> &nonlocal_a,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
         const int &nspin,
         const bool &domag,
         const bool &domag_z,
@@ -95,13 +90,9 @@ class Forces
      * PW RT-TDDFT uses this entry after MD completes the endpoint velocities in the norm-conserving RT model.
      */
     void update_nl_force(
-        const hamilt::NLOrbData<FPTYPE, Device> *nl_orbs,
-        const ModuleBase::Vector3<double> &nonlocal_a,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+        const hamilt::NLOrbData &nl_orbs,
         const elecstate::ElecState &elec,
-        K_Vectors *kv,
-        ModulePW::PW_Basis_K *basis,
-        Structure_Factor *sf,
+        const ModulePW::PW_Basis_K &basis,
         const pseudopot_cell_vnl &pp,
         UnitCell &cell,
         const psi::Psi<std::complex<FPTYPE>, Device> *wave,
@@ -145,12 +136,9 @@ class Forces
      *    (2) calculate becp = <psi | beta> ----- second line in the above equation
      *    (3) calculate dbecp = <psi | \nabla beta> ----- third line in the above equation
      */
-    // nonlocal_a selects the RT-TDDFT projector shift in Hartree atomic units; ground-state calls pass zero.
     void cal_force_nl(
-        const hamilt::NLOrbData<FPTYPE, Device> *nl_orbs,
+        const hamilt::NLOrbData &nl_orbs,
         ModuleBase::matrix &forcenl,
-        const ModuleBase::Vector3<double> &nonlocal_a,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
         const ModuleBase::matrix &wg,
         const ModuleBase::matrix &ekb,
         const K_Vectors *p_kv,

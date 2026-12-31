@@ -18,6 +18,15 @@
 class OccupyTest : public ::testing::Test
 {
 protected:
+  void check_smearing(const std::string& method, const int order)
+  {
+    EXPECT_NO_THROW(occupy.decision("smearing", method, 0.1));
+    EXPECT_EQ(occupy.use_gaussian_broadening, true);
+    EXPECT_EQ(occupy.fixed_occupations, false);
+    EXPECT_EQ(occupy.gaussian_type, order);
+    EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  }
+
   Occupy occupy;
   std::string output;
 };
@@ -52,20 +61,12 @@ TEST_F(OccupyTest, DecisionSmearingFixed)
 
 TEST_F(OccupyTest, DecisionSmearingGaussian)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "gaussian", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, 0);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("gaussian", 0);
 }
 
 TEST_F(OccupyTest, DecisionSmearingGauss)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "gauss", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, 0);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("gauss", 0);
 }
 
 TEST_F(OccupyTest, DecisionSmearingGaussianWarning)
@@ -81,74 +82,42 @@ TEST_F(OccupyTest, DecisionSmearingGaussianWarning)
 
 TEST_F(OccupyTest, DecisionSmearingMethfesselPaxton)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "methfessel-paxton", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, 1);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("methfessel-paxton", 1);
 }
 
 TEST_F(OccupyTest, DecisionSmearingMP)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "mp", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, 1);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("mp", 1);
 }
 
 TEST_F(OccupyTest, DecissionMP2)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "mp2", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, 2);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("mp2", 2);
 }
 
 TEST_F(OccupyTest, DecisionMarzariVanderbilt)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "marzari-vanderbilt", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, -1);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("marzari-vanderbilt", -1);
 }
 
 TEST_F(OccupyTest, DecisionCold)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "cold", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, -1);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("cold", -1);
 }
 
 TEST_F(OccupyTest, DecisionMV)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "mv", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, -1);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("mv", -1);
 }
 
 TEST_F(OccupyTest, DecisionFermiDirac)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "fermi-dirac", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, -99);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("fermi-dirac", -99);
 }
 
 TEST_F(OccupyTest, DecisionFD)
 {
-  EXPECT_NO_THROW(occupy.decision("smearing", "fd", 0.1));
-  EXPECT_EQ(occupy.use_gaussian_broadening, true);
-  EXPECT_EQ(occupy.fixed_occupations, false);
-  EXPECT_EQ(occupy.gaussian_type, -99);
-  EXPECT_DOUBLE_EQ(occupy.gaussian_parameter, 0.1);
+  check_smearing("fd", -99);
 }
 
 TEST_F(OccupyTest, DecisionTetrahedraWarning)
@@ -631,4 +600,26 @@ TEST_F(OccupyTest, SmearingHighPrecisionReference)
         const double tolerance = 32.0 * std::numeric_limits<double>::epsilon() * std::abs(reference.occupation);
         EXPECT_NEAR(value, reference.occupation, tolerance) << reference.order << ", x = " << reference.x;
     }
+}
+
+TEST_F(OccupyTest, PolynomialMomentsAwayFromZero)
+{
+    // Independent physicists' Hermite expansion at x = 5/8, orders 0 through 3.
+    const double weights[] = {0.8116204410942089, 0.9309172435568035, 0.9970896886727738, 1.0358504702346154};
+    const double moments[] = {-0.19087488394015123, -0.02087694043095404, 0.025700072874265966, 0.04564221587137259};
+    for (int order = 0; order <= 3; ++order)
+    {
+        const double weight = occupy_smearing::wgauss(0.625, order);
+        const double moment = occupy_smearing::w1gauss(-0.625, order);
+        EXPECT_NEAR(weight, weights[order], 1e-15);
+        EXPECT_NEAR(moment, moments[order], 1e-15);
+    }
+}
+
+TEST_F(OccupyTest, FermiEntropyTail)
+{
+    const double limit = occupy_smearing::w1gauss(36.0, -99);
+    EXPECT_NEAR(limit, -8.582234471901205e-15, 1e-28);
+    EXPECT_DOUBLE_EQ(occupy_smearing::w1gauss(-36.0, -99), limit);
+    EXPECT_DOUBLE_EQ(occupy_smearing::w1gauss(36.01, -99), 0.0);
 }
