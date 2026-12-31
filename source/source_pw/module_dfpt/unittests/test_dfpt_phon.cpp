@@ -96,53 +96,57 @@ class DFPTPhonSerialTest : public ::testing::Test
 #include <string>
 #include <vector>
 
-TEST_F(DFPTPhonSerialTest, RejectsInvalidSpectraAndRecovers)
+TEST_F(DFPTPhonSerialTest, SpectrumRetry)
 {
     const ModuleBase::Vector3<double> gamma_q;
     SetupPhon(k_d_, gamma_q);
     const int gamma = 0;
-    const int modes = 3 * ucell_.nat;
-    ModuleBase::ComplexMatrix dyn(modes, modes);
+    const int nmodes = 3 * ucell_.nat;
+    ModuleBase::ComplexMatrix dyn(nmodes, nmodes);
     dyn(0, 0) = -1.0;
     data_.set_dynmat(gamma, dyn);
-    const std::string plain = phon_.diagonalize(gamma, data_);
-    ASSERT_TRUE(plain.empty()) << plain;
-    const std::vector<double> reference = data_.get_phon_freq(gamma);
-    ASSERT_EQ(reference.size(), static_cast<std::size_t>(modes));
-    EXPECT_LT(reference.front(), 0.0);
-    const std::string corrected = phon_.diagonalize_loto(data_);
-    ASSERT_TRUE(corrected.empty()) << corrected;
-    EXPECT_EQ(data_.get_phon_freq_loto(), reference);
+    const std::string plain_error = phon_.diagonalize(gamma, data_);
+    ASSERT_TRUE(plain_error.empty()) << plain_error;
+    const std::vector<double> ref_freq = data_.get_phon_freq(gamma);
+    ASSERT_EQ(ref_freq.size(), static_cast<std::size_t>(nmodes));
+    EXPECT_LT(ref_freq.front(), 0.0);
+    const std::string loto_error = phon_.diagonalize_loto(data_);
+    ASSERT_TRUE(loto_error.empty()) << loto_error;
+    ASSERT_EQ(data_.get_phon_freq_loto(), ref_freq);
 
-    // A failed LO-TO solve invalidates its previous value without
-    // overwriting the independently computed plain spectrum.
-    ModuleBase::ComplexMatrix broken = dyn;
-    broken(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    data_.set_dynmat(gamma, broken);
+    // A failed LO-TO solve only invalidates the corrected spectrum.
+    ModuleBase::ComplexMatrix dyn_nan = dyn;
+    dyn_nan(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    data_.set_dynmat(gamma, dyn_nan);
     const std::string bad_loto = phon_.diagonalize_loto(data_);
     EXPECT_EQ(bad_loto, "Non-finite dynamical matrix");
     EXPECT_TRUE(data_.get_phon_freq_loto().empty());
-    EXPECT_EQ(data_.get_phon_freq(gamma), reference);
+    EXPECT_EQ(data_.get_phon_freq(gamma), ref_freq);
 
-    // The row count alone cannot certify the square matrix LAPACK needs.
-    const int short_width = modes - 1;
-    const ModuleBase::ComplexMatrix truncated(modes, short_width);
-    data_.set_dynmat(gamma, truncated);
+    // Start with both spectra populated. Losing the plain Gamma modes invalidates both.
+    data_.set_phon_freq_loto(ref_freq);
+    ASSERT_EQ(data_.get_phon_freq_loto(), ref_freq);
+    const int short_ncol = nmodes - 1;
+    const ModuleBase::ComplexMatrix short_dyn(nmodes, short_ncol);
+    data_.set_dynmat(gamma, short_dyn);
     const std::string bad_plain = phon_.diagonalize(gamma, data_);
     EXPECT_EQ(bad_plain, "Invalid dynamical matrix dimensions");
     EXPECT_TRUE(data_.get_phon_freq(gamma).empty());
+    EXPECT_TRUE(data_.get_phon_freq_loto().empty());
 
     data_.set_dynmat(gamma, dyn);
-    const std::string retry = phon_.diagonalize(gamma, data_);
-    ASSERT_TRUE(retry.empty()) << retry;
+    const std::string retry_plain = phon_.diagonalize(gamma, data_);
+    ASSERT_TRUE(retry_plain.empty()) << retry_plain;
     const std::string retry_loto = phon_.diagonalize_loto(data_);
     ASSERT_TRUE(retry_loto.empty()) << retry_loto;
-    EXPECT_EQ(data_.get_phon_freq(gamma), reference);
-    EXPECT_EQ(data_.get_phon_freq_loto(), reference);
+    EXPECT_EQ(data_.get_phon_freq(gamma), ref_freq);
+    EXPECT_EQ(data_.get_phon_freq_loto(), ref_freq);
 }
 
 TEST_F(DFPTPhonSerialTest, DiagonalizeKnownMatrix)
 {
+    EXPECT_EQ(ModuleBase::LIGHT_SPEED_SI, 299792458.0); // exact value in m/s
+
     // 2-atom layout so nat3 = 6. Hermitian blocks with known closed-form
     // spectra: [[a, c], [conj(c), b]] has eigenvalues (a+b)/2
     // +- sqrt(((a-b)/2)^2 + |c|^2)

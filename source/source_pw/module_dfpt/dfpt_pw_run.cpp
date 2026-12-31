@@ -346,22 +346,22 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePl
         // Correct the Born charges before applying the non-analytic term.
         phon_.apply_asr(asr_type_, q_idx, data_);
     }
-    const std::string error = phon_.diagonalize(q_idx, data_);
-    if (!error.empty())
+    const std::string phon_error = phon_.diagonalize(q_idx, data_);
+    if (!phon_error.empty())
     {
         const std::string message =
-            "DFPT response failure: stage=phonon_spectrum q_index=" + std::to_string(q_idx) + " " + error;
+            "DFPT response failure: stage=phonon_spectrum q_index=" + std::to_string(q_idx) + " " + phon_error;
         return ResponseResult::failure(message);
     }
-    const char *audit = apply_asr ? "asr" : "raw";
-    phon_.audit_asr(audit, q_idx, data_);
+    const char *asr_stage = apply_asr ? "asr" : "raw";
+    phon_.audit_asr(asr_stage, q_idx, data_);
     if (q_idx != 0 || !data_.get_loto())
     {
         return ResponseResult::success();
     }
     // Non-analytic LO-TO correction along the requested Gamma direction.
-    const ModuleBase::Vector3<double> direction = data_.get_loto_dir();
-    phon_.add_loto(direction, data_);
+    const ModuleBase::Vector3<double> loto_dir = data_.get_loto_dir();
+    phon_.add_loto(loto_dir, data_);
     const std::string loto_error = phon_.diagonalize_loto(data_);
     if (!loto_error.empty())
     {

@@ -19,21 +19,8 @@
 // ctor/dtor stubs for the cell/spepot/charge link closures live in the
 // shared dfpt_test_mocks.cpp compiled into every DFPT test binary.
 
-/************************************************
- *  unit test of DFPT_PW::run() (Phase 4 wiring)
- ***********************************************/
-
-/**
- * - Tested Functions:
- *   - DFPT_PW::init() with a reduced q-mesh
- *   - DFPT_PW::run() - the per-irrep SCF loop skeleton. All heavy
- *     solvers (pert / stern / rho) are still design-phase stubs, so
- *     the loop must converge on the first iteration and still invoke
- *     the phonon assembly / diagonalization for every irreducible q.
- *   - DFPT_PW::get_phonon_freq() - one frequency per phonon mode,
- *     i.e. 3*nat entries for each q.
- */
-
+// With no PW bases the driver still tracks each displacement, assembles
+// zero force constants and diagonalizes the matrix at each irreducible q.
 class DFPT_PWRunTest : public ::testing::Test
 {
   protected:
@@ -55,6 +42,38 @@ class DFPT_PWRunTest : public ::testing::Test
         ucell.symm = symm;
     }
 
+    void init_unwired(int mesh_dim)
+    {
+        dfpt.set_qmesh(mesh_dim, mesh_dim, mesh_dim);
+        const psi::Psi<std::complex<double>> gs_psi;
+        const std::vector<double> veff_r;
+        const ModuleBase::matrix wg;
+        const ModuleBase::matrix eig_ry;
+        const double nelec = 1.0;
+        const double cutoff_ry = 15.0;
+        const int rank = 0;
+        dfpt.init(
+            ucell, gs_psi, nullptr, nullptr, nullptr, veff_r, wg, eig_ry, nullptr, nelec, cutoff_ry, nullptr, rank);
+    }
+
+    // The cubic 2x2x2 mesh has four irreducible q points. A failed run invalidates them all.
+    void expect_q_modes(int nmodes) const
+    {
+        const bool complete = nmodes > 0;
+        const std::vector<double> zero_freq(nmodes);
+        const ModuleDFPT::DFPT_PW_Data &response = dfpt.get_data();
+        const int nq = dfpt.get_nq();
+        const int irrep = 0;
+        EXPECT_EQ(nq, 4);
+        for (int q_idx = 0; q_idx < nq; ++q_idx)
+        {
+            EXPECT_EQ(response.get_converged(q_idx, irrep), complete);
+            EXPECT_EQ(response.has_dynmat_raw(q_idx), complete);
+            EXPECT_EQ(response.get_dynmat(q_idx).nr, nmodes);
+            EXPECT_EQ(dfpt.get_phonon_freq(q_idx), zero_freq);
+        }
+    }
+
     void TearDown() override
     {
         ofs_running.close();
@@ -64,74 +83,45 @@ class DFPT_PWRunTest : public ::testing::Test
     }
 };
 
-TEST_F(DFPT_PWRunTest, SpectrumFailureInvalidatesRunAndAllowsRetry)
+TEST_F(DFPT_PWRunTest, FailedRunRetry)
 {
-    const int mesh_size = 1;
-    dfpt.set_qmesh(mesh_size, mesh_size, mesh_size);
-    const psi::Psi<std::complex<double>> states;
-    const std::vector<double> veff_r;
-    const ModuleBase::matrix weights;
-    const ModuleBase::matrix energies;
-    const double electrons = 1.0;
-    const double cutoff_ry = 15.0;
-    const int rank = 0;
-    dfpt.init(
-        ucell, states, nullptr, nullptr, nullptr, veff_r, weights, energies, nullptr, electrons, cutoff_ry, nullptr,
-        rank);
-    const int gamma = 0;
-    const int irrep = 0;
-    const int atoms = ucell.nat;
-    const int modes = 3 * atoms;
-    const ModuleDFPT::DFPT_PW::ResponseResult clean = dfpt.run_report();
-    ASSERT_TRUE(clean.ok) << clean.message;
-    const std::vector<double> reference = dfpt.get_phonon_freq(gamma);
-    ASSERT_EQ(reference.size(), static_cast<std::size_t>(modes));
+    const int mesh_dim = 2;
+    init_unwired(mesh_dim);
+    const ModuleDFPT::DFPT_PW::ResponseResult first_run = dfpt.run_report();
+    ASSERT_TRUE(first_run.ok) << first_run.message;
+    const int nmodes = 3 * ucell.nat;
+    expect_q_modes(nmodes);
 
-    // The unwired driver still assembles its borrowed cell. An empty
-    // mode space must fail even though the displacement pass converged.
+    // A failure at the first q must also invalidate later q points that were never revisited.
+    const int saved_nat = ucell.nat;
     ucell.nat = 0;
-    const ModuleDFPT::DFPT_PW::ResponseResult failed = dfpt.run_report();
-    ucell.nat = atoms;
-    ASSERT_FALSE(failed.ok);
-    EXPECT_THAT(failed.message, ::testing::HasSubstr("stage=phonon_spectrum q_index=0"));
-    const ModuleDFPT::DFPT_PW_Data &response = dfpt.get_data();
-    EXPECT_FALSE(response.get_converged(gamma, irrep));
-    EXPECT_FALSE(response.has_dynmat_raw(gamma));
-    EXPECT_TRUE(dfpt.get_phonon_freq(gamma).empty());
+    const ModuleDFPT::DFPT_PW::ResponseResult failed_run = dfpt.run_report();
+    ucell.nat = saved_nat;
+    ASSERT_FALSE(failed_run.ok);
+    EXPECT_THAT(failed_run.message, ::testing::HasSubstr("stage=phonon_spectrum q_index=0"));
+    const int no_modes = 0;
+    expect_q_modes(no_modes);
 
-    const ModuleDFPT::DFPT_PW::ResponseResult retry = dfpt.run_report();
-    ASSERT_TRUE(retry.ok) << retry.message;
-    EXPECT_TRUE(response.get_converged(gamma, irrep));
-    EXPECT_TRUE(response.has_dynmat_raw(gamma));
-    EXPECT_EQ(dfpt.get_phonon_freq(gamma), reference);
+    const ModuleDFPT::DFPT_PW::ResponseResult retry_status = dfpt.run_report();
+    ASSERT_TRUE(retry_status.ok) << retry_status.message;
+    expect_q_modes(nmodes);
 }
 
 TEST_F(DFPT_PWRunTest, RunsPerIrrepLoopForAllQ)
 {
-    dfpt.set_qmesh(2, 2, 2); // reduced to 4 irreducible q in O_h
-    dfpt.set_max_iter(10);
-    psi::Psi<std::complex<double>> psi;
-    // skeleton mode: no bases wired (design-phase fallback of the irrep loop)
-    dfpt.init(
-        ucell, psi, nullptr, nullptr, nullptr, std::vector<double>(), ModuleBase::matrix(), ModuleBase::matrix(),
-        nullptr, 1.0, 15.0, nullptr, 0);
+    const int mesh_dim = 2;
+    const int max_iter = 10;
+    dfpt.set_max_iter(max_iter);
+    init_unwired(mesh_dim);
     dfpt.run();
-
-    // each of the 4 irreducible q points must expose 3*nat phonon modes
-    const int expected_modes = 3 * ucell.nat;
-    for (int q_idx = 0; q_idx < 4; ++q_idx)
-    {
-        EXPECT_EQ(dfpt.get_phonon_freq(q_idx).size(), expected_modes);
-    }
+    const int nmodes = 3 * ucell.nat;
+    expect_q_modes(nmodes);
 }
 
 TEST_F(DFPT_PWRunTest, DielectricAndBornAreExposed)
 {
-    dfpt.set_qmesh(1, 1, 1); // Gamma-only q mesh
-    psi::Psi<std::complex<double>> psi;
-    dfpt.init(
-        ucell, psi, nullptr, nullptr, nullptr, std::vector<double>(), ModuleBase::matrix(), ModuleBase::matrix(),
-        nullptr, 1.0, 15.0, nullptr, 0);
+    const int gamma_mesh = 1;
+    init_unwired(gamma_mesh);
     dfpt.run();
 
     // design-phase stubs return default-constructed matrices
