@@ -113,6 +113,20 @@ class DFPT_PW_Data
     void set_dynmat_raw(int q_idx, const ModuleBase::ComplexMatrix &dm);
     ModuleBase::ComplexMatrix get_dynmat_raw(int q_idx) const;
     bool has_dynmat_raw(int q_idx) const;
+
+    /// A failed Gamma solve also invalidates the dependent LO-TO branch.
+    void clear_spectrum(int q_idx)
+    {
+        if (q_idx >= 0 && static_cast<std::size_t>(q_idx) < phon_freq_.size())
+        {
+            phon_freq_[q_idx].clear();
+        }
+        if (q_idx == 0)
+        {
+            phon_freq_loto_.clear();
+        }
+    }
+
     void set_phon_freq(int q_idx, const std::vector<double> &freq);
     std::vector<double> get_phon_freq(int q_idx) const;
 
@@ -210,6 +224,10 @@ class DFPT_PW_Data
     void discard_responses()
     {
         converged_.clear();
+        dynmat_.clear();
+        dynmat_raw_.clear();
+        phon_freq_.clear();
+        phon_freq_loto_.clear();
         vsc_r_.clear();
         drho_disp_.clear();
         dpsi_disp_.clear();

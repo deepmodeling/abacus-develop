@@ -64,6 +64,48 @@ class DFPT_PWRunTest : public ::testing::Test
     }
 };
 
+TEST_F(DFPT_PWRunTest, SpectrumFailureInvalidatesRunAndAllowsRetry)
+{
+    const int mesh_size = 1;
+    dfpt.set_qmesh(mesh_size, mesh_size, mesh_size);
+    const psi::Psi<std::complex<double>> states;
+    const std::vector<double> veff_r;
+    const ModuleBase::matrix weights;
+    const ModuleBase::matrix energies;
+    const double electrons = 1.0;
+    const double cutoff_ry = 15.0;
+    const int rank = 0;
+    dfpt.init(
+        ucell, states, nullptr, nullptr, nullptr, veff_r, weights, energies, nullptr, electrons, cutoff_ry, nullptr,
+        rank);
+    const int gamma = 0;
+    const int irrep = 0;
+    const int atoms = ucell.nat;
+    const int modes = 3 * atoms;
+    const ModuleDFPT::DFPT_PW::ResponseResult clean = dfpt.run_report();
+    ASSERT_TRUE(clean.ok) << clean.message;
+    const std::vector<double> reference = dfpt.get_phonon_freq(gamma);
+    ASSERT_EQ(reference.size(), static_cast<std::size_t>(modes));
+
+    // The unwired driver still assembles its borrowed cell. An empty
+    // mode space must fail even though the displacement pass converged.
+    ucell.nat = 0;
+    const ModuleDFPT::DFPT_PW::ResponseResult failed = dfpt.run_report();
+    ucell.nat = atoms;
+    ASSERT_FALSE(failed.ok);
+    EXPECT_THAT(failed.message, ::testing::HasSubstr("stage=phonon_spectrum q_index=0"));
+    const ModuleDFPT::DFPT_PW_Data &response = dfpt.get_data();
+    EXPECT_FALSE(response.get_converged(gamma, irrep));
+    EXPECT_FALSE(response.has_dynmat_raw(gamma));
+    EXPECT_TRUE(dfpt.get_phonon_freq(gamma).empty());
+
+    const ModuleDFPT::DFPT_PW::ResponseResult retry = dfpt.run_report();
+    ASSERT_TRUE(retry.ok) << retry.message;
+    EXPECT_TRUE(response.get_converged(gamma, irrep));
+    EXPECT_TRUE(response.has_dynmat_raw(gamma));
+    EXPECT_EQ(dfpt.get_phonon_freq(gamma), reference);
+}
+
 TEST_F(DFPT_PWRunTest, RunsPerIrrepLoopForAllQ)
 {
     dfpt.set_qmesh(2, 2, 2); // reduced to 4 irreducible q in O_h
