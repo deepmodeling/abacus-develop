@@ -1,6 +1,7 @@
 #ifndef ABACUS_VNL_PW_QRAD_H
 #define ABACUS_VNL_PW_QRAD_H
 
+#include "source_base/parallel_reduce.h"
 #include "vnl_pw.h"
 
 #include <complex>
@@ -26,6 +27,23 @@ RadialSample interpolate(
     double spacing,
     double momentum);
 
+// All ranks in the FFT pool must agree before any local transform or
+// empty-partition return. Recheck the actual vectors after cell changes.
+inline bool radial_table_covers_pool(const int count, const double spacing, const std::vector<double> &lengths)
+{
+    int invalid = 0;
+    for (const double q : lengths)
+    {
+        if (!(spacing > 0.0 && q >= 0.0 && q / spacing < count - 3))
+        {
+            invalid = 1;
+            break;
+        }
+    }
+    Parallel_Reduce::reduce_pool(&invalid, 1);
+    return invalid == 0;
+}
+
 struct AugmentationGrid
 {
     int npw;
@@ -35,7 +53,7 @@ struct AugmentationGrid
     std::vector<double> lengths;
 
     AugmentationGrid(
-        int channels,
+        const pseudopot_cell_vnl &projectors,
         int npw,
         double tpiba,
         const ModuleBase::Vector3<double> *g);

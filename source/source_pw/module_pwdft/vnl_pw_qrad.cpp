@@ -48,22 +48,28 @@ RadialSample interpolate(
 }
 
 AugmentationGrid::AugmentationGrid(
-    const int channels,
+    const pseudopot_cell_vnl &projectors,
     const int npw,
     const double tpiba,
     const ModuleBase::Vector3<double> *g)
     : npw(npw), tpiba(tpiba), g(g)
 {
-    const int rows = channels * channels;
-    harmonics.create(rows, npw);
     lengths.resize(npw);
-    if (npw > 0)
-    {
-        ModuleBase::YlmReal::Ylm_Real(rows, npw, g, harmonics);
-    }
     for (int k = 0; k < npw; ++k)
     {
         lengths[k] = tpiba * g[k].norm();
+    }
+    const int count = projectors.qrad.getBound4();
+    const double spacing = projectors.table_dq();
+    if (!radial_table_covers_pool(count, spacing, lengths))
+    {
+        ModuleBase::WARNING_QUIT("USPP", "Radial Q table too short for the density grid. Increase cell_factor.");
+    }
+    const int rows = projectors.lmaxq * projectors.lmaxq;
+    harmonics.create(rows, npw);
+    if (npw > 0)
+    {
+        ModuleBase::YlmReal::Ylm_Real(rows, npw, g, harmonics);
     }
 }
 

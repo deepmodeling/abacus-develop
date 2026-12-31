@@ -187,7 +187,7 @@ void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW
 {
     ModuleBase::TITLE("pseudopot_cell_vnl", "newq");
     deeq.zero_out();
-    const pw::uspp::AugmentationGrid grid(lmaxq, basis->npw, cell.tpiba, basis->gcar);
+    const pw::uspp::AugmentationGrid grid(*this, basis->npw, cell.tpiba, basis->gcar);
     const ModuleBase::ComplexMatrix potential = pw::uspp::fourier_potential(*basis, veff);
     const int width = 2 * grid.npw;
     const std::complex<double> phase_unit = ModuleBase::IMAG_UNIT * ModuleBase::TWO_PI;

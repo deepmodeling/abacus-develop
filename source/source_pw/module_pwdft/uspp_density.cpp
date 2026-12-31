@@ -8,6 +8,8 @@
 #include "source_base/module_container/ATen/core/tensor.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
+#include "source_pw/module_pwdft/vnl_pw_qrad.h"
 
 #include <cassert>
 
@@ -149,10 +151,6 @@ void add_uspp_density(const UnitCell& ucell,
 
     const int npw = basis.npw;
     assert(static_cast<int>(becsum.size()) == uspp_becsum_size(ucell, ppcell, nspin));
-    if (npw == 0)
-    {
-        return;
-    }
     const int lmaxq = ppcell.lmaxq;
     const int nh_tot = ppcell.nhm * (ppcell.nhm + 1) / 2;
     const std::complex<double> ci_tpi = ModuleBase::NEG_IMAG_UNIT * ModuleBase::TWO_PI;
@@ -160,12 +158,23 @@ void add_uspp_density(const UnitCell& ucell,
     // Add rho_aug(G) = sum_{I,i<=j} Q_ij(G) exp(-i G.R_I) B_ij^I to the existing density.
     // Q(G) already includes 1/omega; becsum holds B_ij^I, including the off-diagonal factor of two.
     std::vector<double> qmod_host(npw);
-    std::vector<std::complex<double>> qgm_host(npw);
     for (int ig = 0; ig < npw; ig++)
     {
         // Convert the dimensionless reciprocal-vector length to inverse bohr for the radial Q tables.
         qmod_host[ig] = static_cast<double>(basis.gcar[ig].norm() * ucell.tpiba);
     }
+
+    const int count = ppcell.qrad.getBound4();
+    const double spacing = ppcell.table_dq();
+    if (!pw::uspp::radial_table_covers_pool(count, spacing, qmod_host))
+    {
+        ModuleBase::WARNING_QUIT("USPP", "Radial Q table too short for the density grid. Increase cell_factor.");
+    }
+    if (npw == 0)
+    {
+        return;
+    }
+    std::vector<std::complex<double>> qgm_host(npw);
 
     // Real spherical harmonics supply the angular dependence of Q_ij(G); radial tables supply its |G| dependence.
     ModuleBase::matrix ylmk0(lmaxq * lmaxq, npw);

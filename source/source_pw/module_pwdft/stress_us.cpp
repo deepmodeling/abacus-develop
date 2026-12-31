@@ -31,7 +31,7 @@ void Stress_PW<FPTYPE, Device>::stress_us(
     }
     const ModuleBase::matrix &veff = this->pelec->pot->get_eff_v();
     const ModuleBase::ComplexMatrix potential = pw::uspp::fourier_potential(*rho_basis, veff);
-    const pw::uspp::AugmentationGrid grid(nlpp.lmaxq, rho_basis->npw, ucell.tpiba, rho_basis->gcar);
+    const pw::uspp::AugmentationGrid grid(nlpp, rho_basis->npw, ucell.tpiba, rho_basis->gcar);
     pw::uspp::AugmentationResponse response(*weights, ucell.nat, nlpp.nhm, potential);
     ModuleBase::matrix contribution(3, 3);
     const int harmonics = grid.harmonics.nr;

@@ -1,7 +1,30 @@
+#include "source_base/parallel_cell.h"
+#include "source_base/parallel_comm.h"
 #include "source_pw/module_pwdft/vnl_pw_qrad.h"
 
 #include <cmath>
 #include <gtest/gtest.h>
+
+TEST(UsppRadial, PoolRejectsOneOutOfRangePartition)
+{
+    ModuleBase::CommunicationDomain pool;
+#ifdef __MPI
+    pool.initialize(POOL_WORLD);
+#endif
+    std::vector<double> lengths;
+    if (pool.rank() == 0)
+    {
+        lengths.push_back(9.989);
+    }
+    EXPECT_TRUE(pw::uspp::radial_table_covers_pool(1002, 0.01, lengths));
+    if (pool.rank() == 0)
+    {
+        lengths.push_back(9.99);
+    }
+    // All peers, including those with no plane waves, must see the error.
+    EXPECT_FALSE(pw::uspp::radial_table_covers_pool(1002, 0.01, lengths));
+    EXPECT_TRUE(pw::uspp::radial_table_covers_pool(1003, 0.01, lengths));
+}
 
 TEST(UsppRadial, PackedIndicesAreSymmetric)
 {
