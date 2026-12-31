@@ -360,8 +360,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePl
         return ResponseResult::success();
     }
     // Non-analytic LO-TO correction along the requested Gamma direction.
-    const ModuleBase::Vector3<double> loto_dir = data_.get_loto_dir();
-    phon_.add_loto(loto_dir, data_);
+    phon_.add_loto(data_.get_loto_dir(), data_);
     const std::string loto_error = phon_.diagonalize_loto(data_);
     if (!loto_error.empty())
     {

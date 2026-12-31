@@ -44,9 +44,7 @@ std::string solve_modes(ModuleBase::ComplexMatrix &dyn, int nat, std::vector<dou
     }
     for (std::size_t i = 0; i < dyn.size; ++i)
     {
-        const double real_part = dyn.c[i].real();
-        const double imag_part = dyn.c[i].imag();
-        if (!std::isfinite(real_part) || !std::isfinite(imag_part))
+        if (!std::isfinite(dyn.c[i].real()) || !std::isfinite(dyn.c[i].imag()))
         {
             return "Non-finite dynamical matrix";
         }
@@ -59,11 +57,10 @@ std::string solve_modes(ModuleBase::ComplexMatrix &dyn, int nat, std::vector<dou
     std::vector<double> rwork(nrwork);
     const double unset_eig = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> eigvals(nmodes, unset_eig);
-    double *const eig_ptr = eigvals.data();
-    double *const rwork_ptr = rwork.data();
     std::complex<double> work_query;
     int info = 0;
-    LapackConnector::zheev(values_only, upper, nmodes, dyn, nmodes, eig_ptr, &work_query, query, rwork_ptr, &info);
+    LapackConnector::zheev(
+        values_only, upper, nmodes, dyn, nmodes, eigvals.data(), &work_query, query, rwork.data(), &info);
     if (info != 0)
     {
         return "zheev query info=" + std::to_string(info);
@@ -79,8 +76,8 @@ std::string solve_modes(ModuleBase::ComplexMatrix &dyn, int nat, std::vector<dou
     }
     const int lwork = static_cast<int>(opt_lwork);
     std::vector<std::complex<double>> zwork(lwork);
-    std::complex<double> *const zwork_ptr = zwork.data();
-    LapackConnector::zheev(values_only, upper, nmodes, dyn, nmodes, eig_ptr, zwork_ptr, lwork, rwork_ptr, &info);
+    LapackConnector::zheev(
+        values_only, upper, nmodes, dyn, nmodes, eigvals.data(), zwork.data(), lwork, rwork.data(), &info);
     if (info != 0)
     {
         return "zheev solve info=" + std::to_string(info);
