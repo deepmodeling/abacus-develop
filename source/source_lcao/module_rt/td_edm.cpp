@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <string>
 #include <vector>
 
@@ -22,194 +21,204 @@ namespace
 {
 using Complex = std::complex<double>;
 using Block = ModuleBase::MatrixBlock<Complex>;
-
-#ifdef __MPI
-void distributed_edm(const Parallel_Blkcyclic& layout,
-                     const Block& hk,
-                     const Block& sk,
-                     const Complex* dmk,
-                     ModuleBase::ComplexMatrix& x)
-{
-    const int n = layout.nrglb();
-    const int* desc = layout.desc();
-    const std::size_t size = layout.size();
-    // Empty ranks also participate in both collectives and need valid storage.
-    const std::size_t length = size ? size : std::max({1, layout.nrloc(), layout.ncloc()});
-    std::vector<Complex> s(length);
-    std::vector<Complex> padding(size ? 0 : 3 * length);
-    const Complex* h = size ? hk.p : padding.data();
-    const Complex* density = size ? dmk : padding.data() + length;
-    Complex* rhs = size ? x.c : padding.data() + 2 * length;
-    if (size)
-    {
-        std::copy_n(sk.p, size, s.data());
-    }
-    // Solve S X = H P directly. Neither input is overwritten.
-    ScalapackConnector::gemm('N', 'N', n, n, n, 1.0, h, 1, 1, desc, density, 1, 1, desc, 0.0, rhs, 1, 1, desc);
-    std::vector<int> ipiv(layout.nrloc() + layout.nb());
-    int info = 0;
-    ScalapackConnector::gesv(n, n, s.data(), 1, 1, desc, ipiv.data(), rhs, 1, 1, desc, &info);
-    if (info != 0)
-    {
-        ModuleBase::WARNING_QUIT("distributed_edm", "Overlap solve failed, PZGESV info=" + std::to_string(info));
-    }
-}
-#endif
-
-// Gather on the BLACS root for the tensor backend. Serial builds already own the dense matrices.
-template <typename Device>
-void tensor_edm(const Parallel_Blkcyclic& layout,
-                const Block& h_mat,
-                const Block& s_mat,
-                Complex* dmk,
-                ModuleBase::ComplexMatrix& edmk)
-{
-    const int nlocal = layout.nrglb();
-    assert(nlocal >= 0);
-
-    // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
-    ct::DeviceType ct_device_type = ct::DeviceTypeToEnum<Device>::value;
-    // ct_Device = ct::DEVICE_CPU or ct::DEVICE_GPU
-    using ct_Device = typename ct::PsiToContainer<Device>::type;
-
-    // Memory operations
-    using syncmem_complex_h2d_op
-        = base_device::memory::synchronize_memory_op<std::complex<double>, Device, base_device::DEVICE_CPU>;
-    using syncmem_complex_d2h_op
-        = base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_CPU, Device>;
-
-#ifdef __CUDA
-    if (ct_device_type == ct::DeviceType::GpuDevice)
-    {
-        // Initialize cuBLAS & cuSOLVER handle
-        ct::kernels::createGpuSolverHandle();
-        ct::kernels::createGpuBlasHandle();
-    }
-#endif // __CUDA
-
-    const std::size_t matrix_size = static_cast<std::size_t>(nlocal) * nlocal;
-    Complex* edm_dest = edmk.c;
-    const std::complex<double>* h_src = h_mat.p;
-    const std::complex<double>* s_src = s_mat.p;
-    const std::complex<double>* dmk_src = dmk;
-#ifdef __MPI
-    const int nprocs = layout.nrproc() * layout.ncproc();
-    const bool is_root = layout.blacs_in_this_processor(0, 0);
-    const int context = layout.ictxt();
-    // A single block on BLACS (0, 0), matching the original gather/scatter layout.
-    int dense_desc[9] = {1, context, nlocal, nlocal, nlocal, nlocal, 0, 0, nlocal};
-    std::array<int, 9> local_desc;
-    std::copy_n(layout.desc(), 9, local_desc.begin());
-
-    std::vector<std::complex<double>> h_global;
-    std::vector<std::complex<double>> s_global;
-    std::vector<std::complex<double>> dmk_global;
-    std::vector<std::complex<double>> edm_global;
-
-    if (nprocs > 1)
-    {
-        // Non-root ranks only supply addressable buffers to the redistribution calls.
-        const std::size_t dense_size = is_root ? matrix_size : 1;
-        h_global.resize(dense_size);
-        s_global.resize(dense_size);
-        dmk_global.resize(dense_size);
-        edm_global.resize(dense_size);
-        std::array<int, 9> h_desc;
-        std::array<int, 9> s_desc;
-        std::copy_n(h_mat.desc, 9, h_desc.begin());
-        std::copy_n(s_mat.desc, 9, s_desc.begin());
-        Cpxgemr2d(nlocal, nlocal, h_mat.p, 1, 1, h_desc.data(), h_global.data(), 1, 1, dense_desc, context);
-        Cpxgemr2d(nlocal, nlocal, s_mat.p, 1, 1, s_desc.data(), s_global.data(), 1, 1, dense_desc, context);
-        Cpxgemr2d(nlocal, nlocal, dmk, 1, 1, local_desc.data(), dmk_global.data(), 1, 1, dense_desc, context);
-        h_src = h_global.data();
-        s_src = s_global.data();
-        dmk_src = dmk_global.data();
-        edm_dest = edm_global.data();
-    }
-
-#else
-    const bool is_root = true;
-#endif
-    if (is_root)
-    {
-        ct::Tensor H_dev;
-        ct::Tensor S_dev;
-        ct::Tensor DMK_dev;
-        ct::Tensor ipiv_dev;
-
-        // Allocate and Copy (H2D)
-        H_dev = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
-        syncmem_complex_h2d_op()(H_dev.template data<std::complex<double>>(), h_src, matrix_size);
-
-        S_dev = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
-        syncmem_complex_h2d_op()(S_dev.template data<std::complex<double>>(), s_src, matrix_size);
-
-        DMK_dev = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
-        syncmem_complex_h2d_op()(DMK_dev.template data<std::complex<double>>(), dmk_src, matrix_size);
-
-        ipiv_dev = ct::Tensor(ct::DataType::DT_INT, ct_device_type, ct::TensorShape({nlocal}));
-        ipiv_dev.zero();
-
-        const Complex one = 1.0;
-        const Complex zero = 0.0;
-        ct::Tensor rhs(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type, ct::TensorShape({nlocal, nlocal}));
-        Complex* x = rhs.template data<Complex>();
-        Complex* s = S_dev.template data<Complex>();
-        int* pivots = ipiv_dev.template data<int>();
-        ct::kernels::blas_gemm<Complex, ct_Device>()('N', 'N', nlocal, nlocal, nlocal,
-                                                    &one, H_dev.template data<Complex>(), nlocal,
-                                                    DMK_dev.template data<Complex>(), nlocal, &zero, x, nlocal);
-        ct::kernels::lapack_getrf<Complex, ct_Device>()(nlocal, nlocal, s, nlocal, pivots);
-        ct::kernels::lapack_getrs<Complex, ct_Device>()('N', nlocal, nlocal, s, nlocal, pivots, x, nlocal);
-        syncmem_complex_d2h_op()(edm_dest, x, matrix_size);
-    }
-
-#ifdef __MPI
-    if (nprocs > 1)
-    {
-        Cpxgemr2d(nlocal, nlocal, edm_global.data(), 1, 1, dense_desc, edmk.c, 1, 1, local_desc.data(), context);
-    }
-#endif
-
-#ifdef __CUDA
-    if (ct_device_type == ct::DeviceType::GpuDevice)
-    {
-        // Destroy cuBLAS & cuSOLVER handle
-        ct::kernels::destroyGpuSolverHandle();
-        ct::kernels::destroyGpuBlasHandle();
-    }
-#endif // __CUDA
-}
 } // namespace
 
-void cal_edm_k(const Parallel_Blkcyclic& layout,
-               const Block& hk,
-               const Block& sk,
-               Complex* dmk,
-               ModuleBase::ComplexMatrix& x,
-               EdmBackend backend)
+// Only the BLACS root owns dense tensors. Reuse one host buffer for each
+// redistribution and reuse the Hamiltonian storage for S after the GEMM.
+struct EdmSolver::TensorWorkspace
 {
-    ModuleBase::TITLE("module_rt", "cal_edm_k");
-    ModuleBase::timer::start("TD_Efficiency", "cal_edm_k");
-    x.create(layout.ncloc(), layout.nrloc());
-    switch (backend)
+    const Parallel_Blkcyclic& layout;
+    int n;
+    std::size_t size;
+    bool root = true;
+    ct::Tensor matrix;
+    ct::Tensor density;
+    ct::Tensor rhs;
+    ct::Tensor pivots;
+#ifdef __MPI
+    std::array<int, 9> dense_desc;
+    std::vector<Complex> staging;
+    Complex empty = {};
+#endif
+
+    TensorWorkspace(const Parallel_Blkcyclic& layout_in, ct::DeviceType device) : layout(layout_in)
+    {
+        n = layout.nrglb();
+        size = static_cast<std::size_t>(n) * n;
+#ifdef __MPI
+        if (layout.nrproc() * layout.ncproc() > 1)
+        {
+            root = layout.blacs_in_this_processor(0, 0);
+            const std::size_t length = root ? size : 1;
+            staging.resize(length);
+            dense_desc = {{1, layout.ictxt(), n, n, n, n, 0, 0, n}};
+        }
+#endif
+        if (!root)
+        {
+            return;
+        }
+#ifdef __CUDA
+        if (device == ct::DeviceType::GpuDevice)
+        {
+            // Propagation can release the shared handles. Ensure they exist
+            // once per force evaluation and leave teardown to the driver.
+            ct::kernels::createGpuSolverHandle();
+            ct::kernels::createGpuBlasHandle();
+        }
+#endif
+        const ct::TensorShape shape({n, n});
+        const ct::TensorShape pivot_shape({n});
+        matrix = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, device, shape);
+        density = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, device, shape);
+        rhs = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, device, shape);
+        pivots = ct::Tensor(ct::DataType::DT_INT, device, pivot_shape);
+    }
+
+    template <typename Device>
+    void load(const Block& block, ct::Tensor& target)
+    {
+        const Complex* source = block.p;
+#ifdef __MPI
+        if (!staging.empty())
+        {
+            std::array<int, 9> desc;
+            std::copy_n(block.desc, 9, desc.begin());
+            Complex* local = layout.size() ? block.p : &empty;
+            Cpxgemr2d(n, n, local, 1, 1, desc.data(), staging.data(), 1, 1, dense_desc.data(), layout.ictxt());
+            source = staging.data();
+        }
+#endif
+        if (root)
+        {
+            base_device::memory::synchronize_memory_op<Complex, Device, base_device::DEVICE_CPU> copy;
+            copy(target.data<Complex>(), source, size);
+        }
+    }
+
+    template <typename Device>
+    void solve(const Block& hk, const Block& sk, Complex* dmk, Complex* output)
+    {
+        using KernelDevice = typename ct::PsiToContainer<Device>::type;
+        load<Device>(hk, matrix);
+#ifdef __MPI
+        const int* desc = layout.desc();
+#else
+        const int* desc = nullptr;
+#endif
+        const Block dm{dmk, hk.row, hk.col, desc};
+        load<Device>(dm, density);
+        if (root)
+        {
+            const Complex one = 1.0;
+            const Complex zero = 0.0;
+            ct::kernels::blas_gemm<Complex, KernelDevice>()('N', 'N', n, n, n, &one, matrix.data<Complex>(), n,
+                                                            density.data<Complex>(), n, &zero, rhs.data<Complex>(), n);
+        }
+        load<Device>(sk, matrix);
+        if (root)
+        {
+            Complex* s = matrix.data<Complex>();
+            Complex* x = rhs.data<Complex>();
+            int* ipiv = pivots.data<int>();
+            ct::kernels::lapack_getrf<Complex, KernelDevice>()(n, n, s, n, ipiv);
+            ct::kernels::lapack_getrs<Complex, KernelDevice>()('N', n, n, s, n, ipiv, x, n);
+            Complex* dest = output;
+#ifdef __MPI
+            if (!staging.empty())
+            {
+                dest = staging.data();
+            }
+#endif
+            base_device::memory::synchronize_memory_op<Complex, base_device::DEVICE_CPU, Device> copy;
+            copy(dest, x, size);
+        }
+#ifdef __MPI
+        if (!staging.empty())
+        {
+            std::array<int, 9> local_desc;
+            std::copy_n(desc, 9, local_desc.begin());
+            Complex* local = layout.size() ? output : &empty;
+            Cpxgemr2d(n, n, staging.data(), 1, 1, dense_desc.data(), local, 1, 1, local_desc.data(), layout.ictxt());
+        }
+#endif
+    }
+};
+
+EdmSolver::EdmSolver(const Parallel_Blkcyclic& layout, EdmBackend backend) : layout_(layout), backend_(backend)
+{
+    x_.create(layout.ncloc(), layout.nrloc(), false);
+    switch (backend_)
     {
 #ifdef __MPI
     case EdmBackend::Distributed:
-        distributed_edm(layout, hk, sk, dmk, x);
+    {
+        // Empty ranks still participate in the ScaLAPACK collectives.
+        const std::size_t length = layout.size() ? layout.size() : std::max({1, layout.nrloc(), layout.ncloc()});
+        overlap_.resize(length);
+        if (!layout.size())
+        {
+            padding_.resize(3 * length);
+        }
+        pivots_.resize(layout.nrloc() + layout.nb());
         break;
+    }
 #endif
     case EdmBackend::TensorCPU:
-        tensor_edm<base_device::DEVICE_CPU>(layout, hk, sk, dmk, x);
+        dense_.reset(new TensorWorkspace(layout, ct::DeviceType::CpuDevice));
         break;
 #ifdef __CUDA
     case EdmBackend::TensorGPU:
-        tensor_edm<base_device::DEVICE_GPU>(layout, hk, sk, dmk, x);
+        dense_.reset(new TensorWorkspace(layout, ct::DeviceType::GpuDevice));
         break;
 #endif
     default:
-        ModuleBase::WARNING_QUIT("cal_edm_k", "Requested EDM backend is unavailable.");
+        ModuleBase::WARNING_QUIT("EdmSolver", "Requested EDM backend is unavailable.");
+    }
+}
+
+EdmSolver::~EdmSolver() = default;
+
+const ModuleBase::ComplexMatrix& EdmSolver::cal_edm_k(const Block& hk, const Block& sk, Complex* dmk)
+{
+    ModuleBase::TITLE("EdmSolver", "cal_edm_k");
+    ModuleBase::timer::start("TD_Efficiency", "cal_edm_k");
+#ifdef __MPI
+    if (backend_ == EdmBackend::Distributed)
+    {
+        const int n = layout_.nrglb();
+        const int* desc = layout_.desc();
+        const std::size_t size = layout_.size();
+        const std::size_t length = overlap_.size();
+        const Complex* h = size ? hk.p : padding_.data();
+        const Complex* density = size ? dmk : padding_.data() + length;
+        Complex* rhs = size ? x_.c : padding_.data() + 2 * length;
+        if (size)
+        {
+            std::copy_n(sk.p, size, overlap_.data());
+        }
+        ScalapackConnector::gemm('N', 'N', n, n, n, 1.0, h, 1, 1, desc, density, 1, 1, desc, 0.0, rhs, 1, 1, desc);
+        int info = 0;
+        ScalapackConnector::gesv(n, n, overlap_.data(), 1, 1, desc, pivots_.data(), rhs, 1, 1, desc, &info);
+        if (info != 0)
+        {
+            const std::string message = "Overlap solve failed, PZGESV info=" + std::to_string(info);
+            ModuleBase::WARNING_QUIT("EdmSolver::cal_edm_k", message);
+        }
+    }
+    else
+#endif
+#ifdef __CUDA
+    if (backend_ == EdmBackend::TensorGPU)
+    {
+        dense_->solve<base_device::DEVICE_GPU>(hk, sk, dmk, x_.c);
+    }
+    else
+#endif
+    {
+        dense_->solve<base_device::DEVICE_CPU>(hk, sk, dmk, x_.c);
     }
     ModuleBase::timer::end("TD_Efficiency", "cal_edm_k");
+    return x_;
 }
 } // namespace module_rt

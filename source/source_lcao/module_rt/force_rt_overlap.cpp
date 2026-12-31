@@ -35,7 +35,7 @@ void cal_foverlap_rt(ModuleBase::matrix& force,
     const std::size_t nloc = layout.size();
     const int nrow = layout.nrloc();
     const int ncol = layout.ncloc();
-    ModuleBase::ComplexMatrix x;
+    EdmSolver solver(layout, backend);
     std::vector<Complex> dsxk(nloc);
     std::vector<Complex> pdsxk(hybrid ? nloc : 0);
     std::vector<std::vector<double>> diagonal(3, std::vector<double>(ncol, 0.0));
@@ -46,7 +46,7 @@ void cal_foverlap_rt(ModuleBase::matrix& force,
         hamilt::MatrixBlock<Complex> s_mat;
         hamiltonian.matrix(h_mat, s_mat);
         Complex* dmk = dm.get_dmk_ptr(ik);
-        cal_edm_k(layout, h_mat, s_mat, dmk, x, backend);
+        const ModuleBase::ComplexMatrix& x = solver.cal_edm_k(h_mat, s_mat, dmk);
 
         for (int dir = 0; dir < 3; ++dir)
         {

@@ -56,12 +56,12 @@ void check_edm(const MPI_Comm comm,
     {
         // Thin and empty local blocks exercise the distributed solve.
         if (tensor_lapack && block != 1) { continue; }
-        ModuleBase::ComplexMatrix edmk(ncol, nrow, true);
         const char* kernel = tensor_lapack ? "Tensor/LAPACK" : "ScaLAPACK";
         SCOPED_TRACE(kernel);
         const module_rt::EdmBackend backend = tensor_lapack ? module_rt::EdmBackend::TensorCPU
                                                             : module_rt::EdmBackend::Distributed;
-        module_rt::cal_edm_k(layout, h_mat, s_mat, dmk.data(), edmk, backend);
+        module_rt::EdmSolver solver(layout, backend);
+        const ModuleBase::ComplexMatrix& edmk = solver.cal_edm_k(h_mat, s_mat, dmk.data());
         EXPECT_EQ(edmk.nr, ncol);
         EXPECT_EQ(edmk.nc, nrow);
         for (int col = 0; col < ncol; ++col)
@@ -181,11 +181,11 @@ TEST(EdmTddft, DirectedKetForceFromPropagatedState)
     const ModuleBase::MatrixBlock<Complex> hk{h.data(), rows, cols, layout.desc()};
     const ModuleBase::MatrixBlock<Complex> sk{s.data(), rows, cols, layout.desc()};
     const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
-    ModuleBase::ComplexMatrix x;
-    module_rt::cal_edm_k(layout, hk, sk, dmk.data(), x, module_rt::EdmBackend::Distributed);
+    module_rt::EdmSolver distributed(layout, module_rt::EdmBackend::Distributed);
+    const ModuleBase::ComplexMatrix& x = distributed.cal_edm_k(hk, sk, dmk.data());
     // The gathered tensor path must also return the full, unsymmetrized product.
-    ModuleBase::ComplexMatrix tensor_x;
-    module_rt::cal_edm_k(layout, hk, sk, dmk.data(), tensor_x, module_rt::EdmBackend::TensorCPU);
+    module_rt::EdmSolver tensor(layout, module_rt::EdmBackend::TensorCPU);
+    const ModuleBase::ComplexMatrix& tensor_x = tensor.cal_edm_k(hk, sk, dmk.data());
     for (std::size_t i = 0; i < layout.size(); ++i)
     {
         EXPECT_NEAR(std::abs(x.c[i] - tensor_x.c[i]), 0., 1.e-12);
@@ -237,8 +237,8 @@ void check_hybrid_product(module_rt::EdmBackend backend)
     }
     const ModuleBase::MatrixBlock<Complex> hk{h.data(), rows, cols, layout.desc()};
     const ModuleBase::MatrixBlock<Complex> sk{s.data(), rows, cols, layout.desc()};
-    ModuleBase::ComplexMatrix x;
-    module_rt::cal_edm_k(layout, hk, sk, dmk.data(), x, backend);
+    module_rt::EdmSolver solver(layout, backend);
+    const ModuleBase::ComplexMatrix& x = solver.cal_edm_k(hk, sk, dmk.data());
     for (int col = 0; col < layout.ncloc(); ++col)
     {
         for (int row = 0; row < layout.nrloc(); ++row)
@@ -248,6 +248,33 @@ void check_hybrid_product(module_rt::EdmBackend backend)
             const double factor = 1. / (2 + i);
             const Complex expected(1., (j - i) * factor);
             EXPECT_NEAR(std::abs(x(col, row) - expected), 0., 1.e-12);
+        }
+    }
+
+    // A second k-point must replace all three inputs, including the overwritten LU factors.
+    // H' = 2H, S' = 3S, P' = diag(2, 3).
+    const Complex* storage = x.c;
+    for (int col = 0; col < layout.ncloc(); ++col)
+    {
+        const int j = layout.icglb(col);
+        for (int row = 0; row < layout.nrloc(); ++row)
+        {
+            const std::size_t index = col * rows + row;
+            h[index] *= 2.;
+            s[index] *= 3.;
+            dmk[index] *= 2. + j;
+        }
+    }
+    const ModuleBase::ComplexMatrix& next = solver.cal_edm_k(hk, sk, dmk.data());
+    EXPECT_EQ(storage, next.c);
+    for (int col = 0; col < layout.ncloc(); ++col)
+    {
+        const int j = layout.icglb(col);
+        for (int row = 0; row < layout.nrloc(); ++row)
+        {
+            const int i = layout.irglb(row);
+            const Complex expected = Complex(1., (j - i) / (2. + i)) * (2. * (2. + j) / 3.);
+            EXPECT_NEAR(std::abs(next(col, row) - expected), 0., 1.e-12);
         }
     }
 }
