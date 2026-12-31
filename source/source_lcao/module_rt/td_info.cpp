@@ -17,12 +17,14 @@ TD_info::TD_info(const UnitCell* ucell_in,
                  const LCAO_Orbitals& orb,
                  const elecstate::TDFieldManager& field_manager,
                  const Input_para& inp,
+                 bool use_lapack,
                  const module_rt::TD_OverlapGrad& dsr,
                  const module_rt::TD_MovingGauge* moving_gauge)
     : basis_(basis), layout_(layout), field_manager_(field_manager),
       rt_overlap_(inp.cal_force && inp.nspin != 4
                   && (inp.td_stype == 2 || (inp.td_stype == 0 && inp.td_edm == 0))),
-      dsr_(dsr), moving_gauge_(moving_gauge)
+      first_edm_step_(inp.td_edm == 0 && inp.td_stype != 2 ? (inp.init_wfc == "file" ? 0 : 1) : -1),
+      use_lapack_(use_lapack), dsr_(dsr), moving_gauge_(moving_gauge)
 {
     if (out_current == 2 || field_manager_.gauge() == 2)
     {
@@ -39,6 +41,11 @@ bool TD_info::use_rt_overlap() const
 #else
     return false;
 #endif
+}
+
+bool TD_info::use_rt_edm() const
+{
+    return first_edm_step_ >= 0 && field_manager_.current_step() >= first_edm_step_;
 }
 
 AtomBasisView TD_info::row_basis(const int iat) const

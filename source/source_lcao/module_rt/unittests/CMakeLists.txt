@@ -131,5 +131,13 @@ function(abacus_add_rt_test_variants name binary labels filter)
   endforeach()
 endfunction()
 
+addtest(
+  TARGET MODULE_LCAO_tddft_edm
+  LIBS parameter base container device
+  SOURCES test_td_edm.cpp ../td_edm.cpp
+          ../../../source_base/test/mpi_test_main.cpp)
+abacus_add_rt_test_variants(MODULE_LCAO_tddft_edm MODULE_LCAO_tddft_edm
+                            "unit;rt" "*")
+
 abacus_add_rt_test_variants(MODULE_LCAO_tddft_boundary_fix
                             MODULE_LCAO_tddft_boundary_fix "unit;rt" "*")

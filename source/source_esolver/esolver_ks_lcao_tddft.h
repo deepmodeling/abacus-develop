@@ -57,14 +57,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
         const int iter,
         const bool conv_esolver);
 
-    //! Finish an electronic iteration and update the saved state and requested energy-density matrix.
-    void iter_finish(
-        UnitCell &ucell,
-        const int istep,
-        const int estep,
-        const int estep_max,
-        int &iter,
-        bool &conv_esolver);
+    //! Save the accepted electronic endpoint for the next propagation step.
+    void iter_finish(UnitCell &ucell, const int istep, int &iter, bool &conv_esolver) override;
 
     //! Write the electronic-step energy and TD observables after the SCF loop.
     virtual void after_scf(UnitCell &ucell, const int istep, const bool conv_esolver) override;

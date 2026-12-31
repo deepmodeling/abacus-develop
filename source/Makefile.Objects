@@ -351,8 +351,6 @@ OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
       dmr_full.o\
       dm_tools.o\
       dm_from_psi.o\
-      edm_tddft.o\
-      edm_tddft_lapack.o\
 
 OBJS_ESOLVER=esolver_factory.o\
     esolver_ks.o\
@@ -993,6 +991,7 @@ OBJS_LCAO=evolve_elec.o\
       propagator_etrs.o\
       td_folding.o\
       td_info.o\
+      td_edm.o\
       velocity_op.o\
       radial_interpolation.o\
       snap_proj_half_tddft.o\

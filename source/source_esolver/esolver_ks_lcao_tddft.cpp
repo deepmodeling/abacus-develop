@@ -18,7 +18,6 @@
 #include "source_estate/module_charge/chg_atomic.h"
 #include "source_estate/module_charge/chg_symm.h"
 #include "source_estate/module_dm/dm_from_psi.h"
-#include "source_estate/module_dm/edm_tddft.h"
 #include "source_estate/module_pot/potential_new.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_estate/write_init.h"
@@ -106,7 +105,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell &basecell, c
 
     restart_step_ = inp.mdp.md_restart ? td_field_manager_->current_step() : 0;
     td_p = new TD_info(&ucell, *this->basis_index_, this->pv.para_2d(), this->orb_,
-                       *td_field_manager_, inp, dsr_, td_mg_.get());
+                       *td_field_manager_, inp, use_lapack, dsr_, td_mg_.get());
     totstep += restart_step_;
 
     if (this->inp_->init_wfc == "file")
@@ -299,7 +298,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell &basecell, const int ist
             this->hamilt2rho(ucell, totstep, iter, this->diag_ethr); // From ESolver_KS
 
             // 2.3) Finish the SCF iteration
-            this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver);
+            this->iter_finish(ucell, totstep, iter, conv_esolver);
 
             // 2.4) Check convergence or density oscillation
             if (conv_esolver || this->oscillate_esolver)
@@ -441,8 +440,6 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
     UnitCell &ucell,
     const int istep,
-    const int estep,
-    const int estep_max,
     int &iter,
     bool &conv_esolver)
 {
@@ -470,39 +467,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(
     const int iter_limit = this->scf_iter_limit(istep);
     const bool accept_state = conv_esolver || iter == iter_limit;
     this->store_h_s_psi(ucell, istep, iter, accept_state);
-
-    // At an ionic-step boundary, runner exits immediately after replaying the restart endpoint.
-    // Refresh EDM here before that early exit leads to force and stress calculations.
-    const bool replay_endpoint =
-        this->inp_->mdp.md_restart && !restart_done && estep == 0 && restart_step_ % this->inp_->estep_per_md == 0;
-    const bool last_endpoint = estep == estep_max - 1 || replay_endpoint;
-
-    // RT overlap forces form the full product directly. Only stress and legacy paths need the Hermitian EDM.
-    if (accept_state && last_endpoint && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0 &&
-        this->inp_->td_stype != 2 && (!td_p->use_rt_overlap() || this->inp_->cal_stress))
-    {
-        hamilt::Hamilt<std::complex<double>> *hamilt =
-            static_cast<hamilt::Hamilt<std::complex<double>> *>(this->p_hamilt);
-        const Parallel_Blkcyclic &layout = this->pv.para_2d();
-        this->dmat.dm->edmk.resize(this->kv.get_nks());
-        for (int ik = 0; ik < this->kv.get_nks(); ++ik)
-        {
-            hamilt->updateHk(ik);
-            ModuleBase::MatrixBlock<std::complex<double>> h_mat;
-            ModuleBase::MatrixBlock<std::complex<double>> s_mat;
-            hamilt->matrix(h_mat, s_mat);
-            std::complex<double> *dmk = this->dmat.dm->get_dmk_ptr(ik);
-            ModuleBase::ComplexMatrix &edmk = this->dmat.dm->edmk[ik];
-            if (use_tensor && use_lapack)
-            {
-                module_dm::edm_tddft_lapack<Device>(layout, h_mat, s_mat, dmk, edmk);
-            }
-            else
-            {
-                module_dm::edm_tddft(layout, h_mat, s_mat, dmk, edmk, module_dm::EdmForm::Hermitian);
-            }
-        }
-    }
 }
 
 template <typename TR, typename Device>

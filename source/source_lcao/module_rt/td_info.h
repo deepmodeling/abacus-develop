@@ -29,6 +29,7 @@ class TD_info
             const LCAO_Orbitals& orb,
             const elecstate::TDFieldManager& field_manager,
             const Input_para& inp,
+            bool use_lapack,
             const module_rt::TD_OverlapGrad& dsr,
             const module_rt::TD_MovingGauge* moving_gauge);
     ~TD_info();
@@ -49,6 +50,9 @@ class TD_info
     const elecstate::TDFieldManager& field() const { return field_manager_; }
     /// Contract the full energy-weighted density with ket derivatives, independent of moving gauge.
     bool use_rt_overlap() const;
+    /// Conventional overlap terms use the Hamiltonian EDM only after propagation or file initialization.
+    bool use_rt_edm() const;
+    bool use_gpu_edm() const { return use_lapack_; }
     /// Null when moving-basis propagation is disabled, including hybrid-only runs.
     const module_rt::TD_MovingGauge* moving_gauge() const { return moving_gauge_; }
 
@@ -112,6 +116,8 @@ class TD_info
     const Parallel_Blkcyclic& layout_;
     const elecstate::TDFieldManager& field_manager_;
     const bool rt_overlap_;
+    const int first_edm_step_;
+    const bool use_lapack_;
     const module_rt::TD_OverlapGrad& dsr_;
     const module_rt::TD_MovingGauge* const moving_gauge_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge

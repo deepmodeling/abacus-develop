@@ -1,8 +1,11 @@
 #include "gtest/gtest.h"
-#include "source_base/module_device/types.h"
 #include "source_base/parallel_cell.h"
 #include "source_base/parallel_comm.h"
-#include "source_estate/module_dm/edm_tddft.h"
+#include "source_lcao/module_rt/td_edm.h"
+
+#ifdef __CUDA
+#include <cuda_runtime.h>
+#endif
 
 #include <array>
 #include <complex>
@@ -56,14 +59,10 @@ void check_edm(const MPI_Comm comm,
         ModuleBase::ComplexMatrix edmk(ncol, nrow, true);
         const char* kernel = tensor_lapack ? "Tensor/LAPACK" : "ScaLAPACK";
         SCOPED_TRACE(kernel);
-        if (tensor_lapack)
-        {
-            module_dm::edm_tddft_lapack<base_device::DEVICE_CPU>(layout, h_mat, s_mat, dmk.data(), edmk);
-        }
-        else
-        {
-            module_dm::edm_tddft(layout, h_mat, s_mat, dmk.data(), edmk, module_dm::EdmForm::Hermitian);
-        }
+        const module_rt::EdmBackend backend = tensor_lapack ? module_rt::EdmBackend::TensorCPU
+                                                            : module_rt::EdmBackend::Distributed;
+        module_rt::cal_edm_k(layout, h_mat, s_mat, dmk.data(), edmk, backend);
+        module_rt::hermitian_edm(layout, edmk);
         EXPECT_EQ(edmk.nr, ncol);
         EXPECT_EQ(edmk.nc, nrow);
         for (int col = 0; col < ncol; ++col)
@@ -183,10 +182,21 @@ TEST(EdmTddft, DirectedKetForceFromPropagatedState)
     const ModuleBase::MatrixBlock<Complex> hk{h.data(), rows, cols, layout.desc()};
     const ModuleBase::MatrixBlock<Complex> sk{s.data(), rows, cols, layout.desc()};
     const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
-    for (const module_dm::EdmForm form : {module_dm::EdmForm::Full, module_dm::EdmForm::Hermitian})
+    ModuleBase::ComplexMatrix x;
+    module_rt::cal_edm_k(layout, hk, sk, dmk.data(), x, module_rt::EdmBackend::Distributed);
+    // The gathered tensor path must also return the full, unsymmetrized product.
+    ModuleBase::ComplexMatrix tensor_x;
+    module_rt::cal_edm_k(layout, hk, sk, dmk.data(), tensor_x, module_rt::EdmBackend::TensorCPU);
+    for (std::size_t i = 0; i < layout.size(); ++i)
     {
-        ModuleBase::ComplexMatrix x;
-        module_dm::edm_tddft(layout, hk, sk, dmk.data(), x, form);
+        EXPECT_NEAR(std::abs(x.c[i] - tensor_x.c[i]), 0., 1.e-12);
+    }
+    for (const bool hermitian : {false, true})
+    {
+        if (hermitian)
+        {
+            module_rt::hermitian_edm(layout, x);
+        }
         // B_21 = 1+2i and B_12 = -conj(B_21) belong to different atoms.
         double force[2] = {};
         for (int col = 0; col < layout.ncloc(); ++col)
@@ -204,7 +214,7 @@ TEST(EdmTddft, DirectedKetForceFromPropagatedState)
         }
         world.sum(force, 2);
         // Direct wave-function expression gives 2 Re[(S^-1 H c)^H B_I c] = (8,0).
-        if (form == module_dm::EdmForm::Full)
+        if (!hermitian)
         {
             EXPECT_NEAR(force[0], 8., 1.e-12);
             EXPECT_NEAR(force[1], 0., 1.e-12);
@@ -216,6 +226,76 @@ TEST(EdmTddft, DirectedKetForceFromPropagatedState)
         }
     }
 }
+
+namespace
+{
+void check_hybrid_product(module_rt::EdmBackend backend)
+{
+    // Non-Hermitian H mimics the hybrid field. S = diag(2,3), P = I.
+    Parallel_Blkcyclic layout;
+    layout.init(2, 2, 1, MPI_COMM_WORLD, false);
+    const std::size_t rows = layout.nrloc();
+    const std::size_t cols = layout.ncloc();
+    std::vector<Complex> h(layout.size());
+    std::vector<Complex> s(layout.size());
+    std::vector<Complex> dmk(layout.size());
+    for (int col = 0; col < layout.ncloc(); ++col)
+    {
+        const int j = layout.icglb(col);
+        for (int row = 0; row < layout.nrloc(); ++row)
+        {
+            const int i = layout.irglb(row);
+            const std::size_t index = col * rows + row;
+            h[index] = Complex(2 + i, j - i);
+            s[index] = i == j ? 2. + i : 0.;
+            dmk[index] = i == j ? 1. : 0.;
+        }
+    }
+    const ModuleBase::MatrixBlock<Complex> hk{h.data(), rows, cols, layout.desc()};
+    const ModuleBase::MatrixBlock<Complex> sk{s.data(), rows, cols, layout.desc()};
+    ModuleBase::ComplexMatrix x;
+    module_rt::cal_edm_k(layout, hk, sk, dmk.data(), x, backend);
+    for (const bool hermitian : {false, true})
+    {
+        if (hermitian)
+        {
+            module_rt::hermitian_edm(layout, x);
+        }
+        for (int col = 0; col < layout.ncloc(); ++col)
+        {
+            for (int row = 0; row < layout.nrloc(); ++row)
+            {
+                const int i = layout.irglb(row);
+                const int j = layout.icglb(col);
+                const double factor = hermitian ? 5. / 12. : 1. / (2 + i);
+                const Complex expected(1., (j - i) * factor);
+                EXPECT_NEAR(std::abs(x(col, row) - expected), 0., 1.e-12);
+            }
+        }
+    }
+}
+} // namespace
+
+TEST(EdmTddft, HybridFullAndHermitianProducts)
+{
+    check_hybrid_product(module_rt::EdmBackend::Distributed);
+    check_hybrid_product(module_rt::EdmBackend::TensorCPU);
+}
+
+#ifdef __CUDA
+TEST(EdmTddft, CudaFullAndHermitianProducts)
+{
+    const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
+    int count = 0;
+    const cudaError_t status = cudaGetDeviceCount(&count);
+    const int unavailable = status != cudaSuccess || count == 0;
+    if (world.max(unavailable))
+    {
+        GTEST_SKIP() << "CUDA device unavailable on at least one rank";
+    }
+    check_hybrid_product(module_rt::EdmBackend::TensorGPU);
+}
+#endif
 
 TEST(EdmTddft, ThinAndEmptyLocalBlocks)
 {

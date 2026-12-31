@@ -3,44 +3,58 @@
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/parallel_blkcyc.h"
 #include "source_base/parallel_reduce.h"
-#include "source_estate/module_dm/edm_tddft.h"
+#include "source_base/tool_quit.h"
+#include "td_edm.h"
 #include "td_folding.h"
 #include "td_info.h"
 
 #include <algorithm>
 #include <complex>
+#include <utility>
 #include <vector>
 
-template <>
-void cal_foverlap_rt(ModuleBase::matrix& foverlap,
-                     const module_dm::Setup_DM<std::complex<double>>& dmat,
-                     hamilt::Hamilt<std::complex<double>>* p_hamilt,
-                     const K_Vectors& kv,
-                     const BasisFlattenedIndexing& basis,
-                     const Parallel_Blkcyclic& layout,
-                     UnitCell& ucell,
-                     TD_info& td_state)
+namespace module_rt
 {
+using Complex = std::complex<double>;
+
+template <>
+void cal_foverlap_rt(ModuleBase::matrix* force,
+                     std::vector<ModuleBase::ComplexMatrix>* edm,
+                     const module_dm::DensityMatrix<Complex, double>& dm,
+                     hamilt::Hamilt<Complex>& hamiltonian,
+                     const K_Vectors& kv,
+                     const UnitCell& ucell,
+                     const TD_info& td_state)
+{
+    const Parallel_Blkcyclic& layout = td_state.layout();
+    const BasisFlattenedIndexing& basis = td_state.basis();
 #ifdef __MPI
-    using Complex = std::complex<double>;
-    const module_rt::HybridPhaseMap* hybrid = td_state.hybrid_phase_ptr();
-    const std::size_t nloc = layout.size();
+    const EdmBackend backend = td_state.use_gpu_edm() ? EdmBackend::TensorGPU : EdmBackend::Distributed;
+#else
+    const EdmBackend backend = EdmBackend::TensorCPU;
+#endif
+    const HybridPhaseMap* hybrid = td_state.hybrid_phase_ptr();
+    const std::size_t nloc = force ? layout.size() : 0;
     const int nrow = layout.nrloc();
     const int ncol = layout.ncloc();
     ModuleBase::ComplexMatrix x;
+    if (edm)
+    {
+        edm->resize(kv.get_nks());
+    }
     std::vector<Complex> dsxk(nloc);
     std::vector<Complex> pdsxk(hybrid ? nloc : 0);
     std::vector<std::vector<double>> diagonal(3, std::vector<double>(ncol, 0.0));
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
-        p_hamilt->updateHk(ik);
+        hamiltonian.updateHk(ik);
         hamilt::MatrixBlock<Complex> h_mat;
         hamilt::MatrixBlock<Complex> s_mat;
-        p_hamilt->matrix(h_mat, s_mat);
-        Complex* dmk = dmat.dm->get_dmk_ptr(ik);
-        module_dm::edm_tddft(layout, h_mat, s_mat, dmk, x, module_dm::EdmForm::Full);
+        hamiltonian.matrix(h_mat, s_mat);
+        Complex* dmk = dm.get_dmk_ptr(ik);
+        cal_edm_k(layout, h_mat, s_mat, dmk, x, backend);
 
-        for (int dir = 0; dir < 3; ++dir)
+        for (int dir = 0; force && dir < 3; ++dir)
         {
             std::fill(dsxk.begin(), dsxk.end(), Complex{});
             const hamilt::HContainer<double>& dsxr = td_state.get_grad_overlap(dir);
@@ -73,6 +87,15 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                 diagonal[dir][col] += 2.0 * main_term - field_term;
             }
         }
+        if (edm)
+        {
+            hermitian_edm(layout, x);
+            (*edm)[ik] = std::move(x);
+        }
+    }
+    if (!force)
+    {
+        return;
     }
 #pragma omp parallel for
     for (int iat = 0; iat < ucell.nat; ++iat)
@@ -85,25 +108,24 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
             {
                 for (int dir = 0; dir < 3; ++dir)
                 {
-                    foverlap(iat, dir) += diagonal[dir][col];
+                    (*force)(iat, dir) += diagonal[dir][col];
                 }
             }
         }
     }
-    const int force_size = foverlap.nr * foverlap.nc;
-    Parallel_Reduce::reduce_all(foverlap.c, force_size);
-    return;
-#endif
+    const int force_size = force->nr * force->nc;
+    Parallel_Reduce::reduce_all(force->c, force_size);
 }
+
 template <>
-void cal_foverlap_rt(ModuleBase::matrix& foverlap,
-                     const module_dm::Setup_DM<double>& dmat,
-                     hamilt::Hamilt<double>* p_hamilt,
+void cal_foverlap_rt(ModuleBase::matrix* force,
+                     std::vector<ModuleBase::ComplexMatrix>* edm,
+                     const module_dm::DensityMatrix<double, double>& dm,
+                     hamilt::Hamilt<double>& hamiltonian,
                      const K_Vectors& kv,
-                     const BasisFlattenedIndexing& basis,
-                     const Parallel_Blkcyclic& layout,
-                     UnitCell& ucell,
-                     TD_info& td_state)
+                     const UnitCell& ucell,
+                     const TD_info& td_state)
 {
-    return;
+    ModuleBase::WARNING_QUIT("cal_foverlap_rt", "RT overlap requires a complex density matrix.");
 }
+} // namespace module_rt

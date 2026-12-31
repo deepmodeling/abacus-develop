@@ -301,6 +301,14 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
     const int td_stype = td_info != nullptr ? td_info->field().gauge() : 0;
 
     const bool rt_force = isforce && td_info != nullptr && td_info->use_rt_overlap();
+    const bool rt_edm = td_info && td_info->use_rt_edm() && (isstress || (isforce && !rt_force));
+    std::vector<ModuleBase::ComplexMatrix> edmk;
+    if (rt_force || rt_edm)
+    {
+        ModuleBase::matrix* force = rt_force ? &parts.foverlap : nullptr;
+        std::vector<ModuleBase::ComplexMatrix>* edm = rt_edm ? &edmk : nullptr;
+        module_rt::cal_foverlap_rt(force, edm, *dmat.dm, *p_hamilt, kv, ucell, *td_info);
+    }
     if (cfg.nspin == 1 || cfg.nspin == 2)
     {
         // For nspin=1 or nspin=2, use double precision
@@ -326,7 +334,7 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         if (td_stype != 2 && (conventional_force || isstress))
         {
             module_dm::DensityMatrix<T, double> edm = edm_cal.cal_edm(
-                pelec, *psi, *dmat.dm, kv, pv, cfg.nspin, cfg.nbands, ucell, *this->RA);
+                pelec, *psi, *dmat.dm, kv, pv, cfg.nspin, cfg.nbands, ucell, *this->RA, edmk);
             if (cfg.nspin == 2)
             {
                 edm.switch_dmr(1);
@@ -348,10 +356,6 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<T, double>> tmp_hybrid(
                 nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr, *td_info);
             tmp_hybrid.cal_force_stress(isforce, dmR, parts.fpothybrid);
-        }
-        if (rt_force)
-        {
-            cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, basis, pv.para_2d(), ucell, *td_info);
         }
 
         if (isforce && td_info != nullptr && td_info->moving_gauge() != nullptr)
@@ -386,7 +390,7 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
 
         // Overlap force/stress from the complex EDM (nspin=4)
         module_dm::DensityMatrix<T, double> edm = edm_cal.cal_edm(
-            pelec, *psi, *dmat.dm, kv, pv, cfg.nspin, cfg.nbands, ucell, *this->RA);
+            pelec, *psi, *dmat.dm, kv, pv, cfg.nspin, cfg.nbands, ucell, *this->RA, edmk);
         hamilt::Overlap<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>> tmp_overlap(
             nullptr, kv.kvec_d, nullptr, nullptr, basis, pv.para_2d(), &ucell, orb.cutoffs(), &gd,
             two_center_bundle.overlap_orb.get());

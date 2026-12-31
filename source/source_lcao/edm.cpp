@@ -12,7 +12,8 @@ module_dm::DensityMatrix<double, double> CalEDM<double>::cal_edm(const elecstate
     const int& nspin, 
     const int& nbands,
     const UnitCell& ucell,
-    Record_adj& ra) const
+    Record_adj& ra,
+    const std::vector<ModuleBase::ComplexMatrix>&) const
 {
     ModuleBase::matrix wg_ekb;
     wg_ekb.create(nspin, nbands);
@@ -58,7 +59,8 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
     const int& nspin, 
     const int& nbands,
     const UnitCell& ucell,
-    Record_adj& ra) const
+    Record_adj& ra,
+    const std::vector<ModuleBase::ComplexMatrix>& edmk) const
 {
 
     // construct a DensityMatrix object
@@ -69,38 +71,31 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
     module_dm::DensityMatrix<std::complex<double>, double> edm(&pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm,
                                                                nspin);
 
-    //--------------------------------------------
-    // calculate the energy density matrix here.
-    //--------------------------------------------
-
-    ModuleBase::matrix wg_ekb;
-    wg_ekb.create(kv.get_nks(), nbands);
-    ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2) schedule(static, 1024)
-#endif
-    for (int ik = 0; ik < kv.get_nks(); ik++)
-    {
-        for (int ib = 0; ib < nbands; ib++)
-        {
-            wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
-        }
-    }
-
-    // use the original formula (Hamiltonian matrix) to calculate energy density matrix
-    if (dm.edmk.size())
+    if (!edmk.empty())
     {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
         for (int ik = 0; ik < kv.get_nks(); ++ik)
         {
-            edm.set_dmk_ptr(ik, dm.edmk[ik].c);
+            edm.set_dmk_ptr(ik, edmk[ik].c);
         }
     }
     else
     {
-        // dm_from_psi
+        ModuleBase::matrix wg_ekb;
+        wg_ekb.create(kv.get_nks(), nbands);
+        ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) schedule(static, 1024)
+#endif
+        for (int ik = 0; ik < kv.get_nks(); ik++)
+        {
+            for (int ib = 0; ib < nbands; ib++)
+            {
+                wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
+            }
+        }
         module_dm::dm_from_psi(&pv, wg_ekb, psi, edm);
     }
 
