@@ -7,8 +7,6 @@
 #include "propagator.h"
 #include "solve_propagation.h"
 #include "source_base/global_function.h"
-#include "source_base/module_container/ATen/kernels/blas.h"   // cuBLAS handle
-#include "source_base/module_container/ATen/kernels/lapack.h" // cuSOLVER handle
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -146,19 +144,8 @@ void evolve_psi_tensor(const int nband,
 
     // ct_device_type = ct::DeviceType::CpuDevice or ct::DeviceType::GpuDevice
     ct::DeviceType ct_device_type = ct::DeviceTypeToEnum<Device>::value;
-    // ct_Device = ct::DEVICE_CPU or ct::DEVICE_GPU
-    using ct_Device = typename ct::PsiToContainer<Device>::type;
     // Memory operations
     using syncmem_complex_h2d_op = base_device::memory::synchronize_memory_op<std::complex<double>, Device, base_device::DEVICE_CPU>;
-
-#if ((defined __CUDA) /* || (defined __ROCM) */)
-    if (ct_device_type == ct::DeviceType::GpuDevice)
-    {
-        // Initialize cuBLAS & cuSOLVER handle
-        ct::kernels::createGpuSolverHandle();
-        ct::kernels::createGpuBlasHandle();
-    }
-#endif // __CUDA
 
 #ifdef __MPI
     hamilt::MatrixBlock<std::complex<double>> h_mat, s_mat;
@@ -319,15 +306,6 @@ void evolve_psi_tensor(const int nband,
         compute_ekb_tensor_lapack<Device>(nband, nlocal, Hold, psi_k, ekb, ofs_running, output_info);
     }
 #endif // __MPI
-
-#if ((defined __CUDA) /* || (defined __ROCM) */)
-    if (ct_device_type == ct::DeviceType::GpuDevice)
-    {
-        // Destroy cuBLAS & cuSOLVER handle
-        ct::kernels::destroyGpuSolverHandle();
-        ct::kernels::destroyGpuBlasHandle();
-    }
-#endif // __CUDA
 
     time_t time_end = time(nullptr);
     ModuleBase::GlobalFunc::OUT_TIME("evolve_psi", time_start, time_end);

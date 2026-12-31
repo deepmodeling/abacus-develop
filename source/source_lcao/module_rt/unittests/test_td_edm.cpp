@@ -4,6 +4,7 @@
 #include "source_lcao/module_rt/td_edm.h"
 
 #ifdef __CUDA
+#include <base/utils/gtest.h>
 #include <cuda_runtime.h>
 #endif
 
@@ -297,6 +298,20 @@ TEST(EdmTddft, CudaFullProduct)
     {
         GTEST_SKIP() << "CUDA device unavailable on at least one rank";
     }
+    // This standalone test bypasses Driver::init_hardware and finalize_hardware.
+    struct GpuHandles
+    {
+        GpuHandles()
+        {
+            base::utils::init_blas_handle();
+            base::utils::init_cusolver_handle();
+        }
+        ~GpuHandles()
+        {
+            base::utils::delete_cusolver_handle();
+            base::utils::delete_blas_handle();
+        }
+    } handles;
     check_hybrid_product(module_rt::EdmBackend::TensorGPU);
 }
 #endif

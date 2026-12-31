@@ -58,15 +58,6 @@ struct EdmSolver::TensorWorkspace
         {
             return;
         }
-#ifdef __CUDA
-        if (device == ct::DeviceType::GpuDevice)
-        {
-            // Propagation can release the shared handles. Ensure they exist
-            // once per force evaluation and leave teardown to the driver.
-            ct::kernels::createGpuSolverHandle();
-            ct::kernels::createGpuBlasHandle();
-        }
-#endif
         const ct::TensorShape shape({n, n});
         const ct::TensorShape pivot_shape({n});
         matrix = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, device, shape);
