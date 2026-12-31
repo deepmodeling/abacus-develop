@@ -47,13 +47,14 @@ run_basic_props() {
          /!!SCF IS NOT CONVERGED!!/ {converged = 0}
          END {print converged}' "$running_path" > scf_converged.out
     record_compare_result "$props_result_file" "CompareScfConvergence_pass" scf_converged.ref scf_converged.out 8
-    if [[ $(<scf_converged.ref) == 0 && -n $(get_input_key_value exx_hybrid_step INPUT) ]]; then
-      run_and_record_status "$props_result_file" "CompareScfIteration_pass" awk -v nmax="$(get_input_key_value scf_nmax INPUT)" '
-        /#ELEC ITER#/ {last = $NF}
-        /^# Iteration / {niter = $3}
-        END {exit !(last > 0 && last < nmax && niter == last)}
-      ' "$running_path" OUT.autotest/eig_occ.txt
-    fi
+  fi
+  if [ -f result.ref ] && grep -q '^CompareExxEarlyStop_pass ' result.ref; then
+    run_and_record_status "$props_result_file" "CompareExxEarlyStop_pass" awk -v nmax="$(get_input_key_value scf_nmax INPUT)" '
+      /#ELEC ITER#/ {last = $NF}
+      /^# Iteration / {niter = $3}
+      /EXX outer loop reached exx_hybrid_step/ {warning_iter = $NF + 0}
+      END {exit !(last > 0 && last < nmax && niter == last && warning_iter == last)}
+    ' "$running_path" OUT.autotest/eig_occ.txt log.txt
   fi
   if [ -f uramping.ref ]; then
     # U-ramping notices are written to stdout (log.txt in Autotest), not
