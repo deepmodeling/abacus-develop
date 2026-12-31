@@ -119,8 +119,6 @@ bool IonCellOptimizer::relax_step(
         assert(inp_->cal_force == 1);
 
         // Calculate and apply atomic movement
-        std::string relax_method = inp_->relax_method;
-
         Relax_Criteria criteria;
         criteria.force_thr = inp_->force_thr;
         criteria.force_thr_ev = inp_->force_thr_ev;
@@ -129,7 +127,7 @@ bool IonCellOptimizer::relax_step(
         criteria.out_level = inp_->out_level;
         criteria.test_relax_method = inp_->test_relax_method;
 
-        IMM.cal_movement(istep, force_step, force, energy, ucell, ofs_running, relax_method, criteria);
+        IMM.cal_movement(istep, force_step, force, energy, ucell, ofs_running, criteria);
         ++force_step;
         atom_relax_performed = true;
         atom_converged = IMM.get_converged();
@@ -199,7 +197,7 @@ bool IonCellOptimizer::relax_step(
             // Reset force_step counter after cell change for fresh atomic relaxation
             force_step = 1;
             stress_step++;
-            IMM.reset_after_cell_change(inp_->relax_method, ofs_running);
+            IMM.reset_after_cell_change(ofs_running);
             ucell.cell_parameter_updated = true;
 
             // Update cell-related parameters after volume change
