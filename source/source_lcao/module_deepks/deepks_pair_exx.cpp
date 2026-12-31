@@ -3,6 +3,7 @@
 #if defined(__EXX) && defined(__MLALGO)
 #include "source_base/formatter.h"
 #include "source_base/tool_quit.h"
+#include "source_base/vector3.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_lri_interface.h"
@@ -51,20 +52,24 @@ void PairExx<TK>::init(
     {
         ModuleBase::WARNING_QUIT("PairExx", "EXX pair labels require a uniform Gamma or MP mesh in KPT.");
     }
-    // Folding images without their phase is valid only when exp(-2 pi i k0.N) = 1.
+    // H(R) needs the image phase when exp(-2 pi i k0.N) differs from 1.
     const ModuleBase::Vector3<double> &k0 = kv.kvec_d.at(0);
     bool shifted = false;
     for (int d = 0; d < 3; ++d)
     {
         const double cycles = k0[d] * kv.nmp[d];
-        if (std::abs(std::remainder(cycles, 0.5)) > 1.0e-10)
+        if (std::abs(std::remainder(cycles, 0.5)) > ModuleBase::epsilon)
         {
             ModuleBase::WARNING_QUIT("PairExx", "EXX pair labels require a time-reversal invariant k mesh.");
         }
-        shifted = shifted || std::abs(std::remainder(cycles, 1.0)) > 1.0e-10;
+        shifted = shifted || std::abs(std::remainder(cycles, 1.0)) > ModuleBase::epsilon;
     }
     if (shifted || inp.deepks_grad || inp.deepks_v_delta < 0)
     {
+        if (inp.cal_force || inp.cal_stress)
+        {
+            derivatives_.init(ucell, info);
+        }
         info.info_ri.unfold_hybrid_images = true;
         info.info_ri.exx_symmetry_realspace = false;
     }
@@ -96,16 +101,19 @@ void PairExx<TK>::prepare_exx_geometry(
 #else
     const bool use_gpu_tables = false;
 #endif
-    if (evaluator.exd)
+    for (Exx_NAO<TK> *exx : {&evaluator, &derivatives_})
     {
-        const Exx_LRI_Interface<TK, double> *source = geometry_source_ ? geometry_source_->exd.get() : nullptr;
-        evaluator.exd->prepare_exx_geometry(source, ucell, kv, orb, pv.para_2d(), use_gpu, use_gpu_tables);
-    }
-    else if (evaluator.exc)
-    {
-        const Exx_LRI_Interface<TK, std::complex<double>> *source =
-            geometry_source_ ? geometry_source_->exc.get() : nullptr;
-        evaluator.exc->prepare_exx_geometry(source, ucell, kv, orb, pv.para_2d(), use_gpu, use_gpu_tables);
+        if (exx->exd)
+        {
+            const Exx_LRI_Interface<TK, double> *source = geometry_source_ ? geometry_source_->exd.get() : nullptr;
+            exx->exd->prepare_exx_geometry(source, ucell, kv, orb, pv.para_2d(), use_gpu, use_gpu_tables);
+        }
+        else if (exx->exc)
+        {
+            const Exx_LRI_Interface<TK, std::complex<double>> *source =
+                geometry_source_ ? geometry_source_->exc.get() : nullptr;
+            exx->exc->prepare_exx_geometry(source, ucell, kv, orb, pv.para_2d(), use_gpu, use_gpu_tables);
+        }
     }
 }
 
@@ -137,6 +145,29 @@ double PairExx<TK>::evaluate(
         return alpha * evaluator.exc->get_Eexx();
     }
     return 0.0;
+}
+
+template <typename TK>
+Exx_NAO<TK> &PairExx<TK>::prepare_force_stress(
+    const module_dm::DensityMatrix<TK, double> &dm,
+    const UnitCell &ucell,
+    const K_Vectors &kv,
+    const Parallel_Orbitals &pv,
+    const int nspin)
+{
+    if (derivatives_.exd)
+    {
+        derivatives_.exd->cal_exx_fixed_density(dm, ucell, kv, pv, nspin);
+    }
+    else if (derivatives_.exc)
+    {
+        derivatives_.exc->cal_exx_fixed_density(dm, ucell, kv, pv, nspin);
+    }
+    else
+    {
+        return evaluator;
+    }
+    return derivatives_;
 }
 
 template class PairExx<double>;

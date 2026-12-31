@@ -1,7 +1,7 @@
 #include "td_field_manager.h"
 
 #include "source_base/constants.h"
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/tool_quit.h"
 #include "source_io/module_parameter/input_parameter.h"
 #include "td_field_profiles.h"

@@ -644,6 +644,7 @@ list(
   device_srcs
   source_pw/module_pwdft/kernels/projector_gradient_op.cpp
   source_pw/module_pwdft/kernels/nonlocal_op.cpp
+  source_pw/module_rt/kernels/pt_op.cpp
   source_pw/module_rt/kernels/ion_pi_op.cpp
   source_pw/module_rt/kernels/nl_current_op.cpp
   source_pw/module_rt/kernels/ion_deriv_op.cpp
@@ -681,6 +682,7 @@ if(USE_CUDA)
     device_srcs
     source_pw/module_pwdft/kernels/cuda/projector_gradient_op.cu
     source_pw/module_pwdft/kernels/cuda/nonlocal_op.cu
+    source_pw/module_rt/kernels/cuda/pt_op.cu
     source_pw/module_rt/kernels/cuda/ion_pi_op.cu
     source_pw/module_rt/kernels/cuda/nl_current_op.cu
     source_pw/module_rt/kernels/cuda/ion_deriv_op.cu
@@ -728,6 +730,7 @@ if(USE_ROCM)
     source_pw/module_pwdft/kernels/cuda/exx_cal_energy_op.cu
     source_pw/module_pwdft/kernels/rocm/projector_gradient_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/nonlocal_op.hip.cu
+    source_pw/module_rt/kernels/rocm/pt_op.hip.cu
     source_pw/module_rt/kernels/rocm/ion_pi_op.hip.cu
     source_pw/module_rt/kernels/rocm/nl_current_op.hip.cu
     source_pw/module_rt/kernels/rocm/ion_deriv_op.hip.cu
@@ -883,6 +886,19 @@ abacus_apply_build_options(${ABACUS_BIN_NAME})
 # Register integration tests only after the final executable and its path are
 # available. Unit tests are added by source subdirectories through AddTest().
 if(BUILD_TESTING)
+  # Distributed DFT+U regressions use block-cyclic matrices owned by four ranks.
+  if(TARGET MODULE_DFTU_op)
+    add_test(
+      NAME MODULE_DFTU_op_mpi4
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_DFTU_op> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=DFTUTest.FullDcConjugateKDensityAndHamiltonian:DFTUTest.LinearOccupationFeedsHamiltonianAcrossReconstruction
+      WORKING_DIRECTORY $<TARGET_FILE_DIR:MODULE_DFTU_op>)
+    set_tests_properties(
+      MODULE_DFTU_op_mpi4 PROPERTIES PROCESSORS 4 ENVIRONMENT
+                                     "OMP_NUM_THREADS=1")
+  endif()
   add_subdirectory("${ABACUS_TEST_DIR}" "${PROJECT_BINARY_DIR}/tests")
   add_subdirectory("${PROJECT_SOURCE_DIR}/interfaces/Wannier90_interface"
                    "${PROJECT_BINARY_DIR}/interfaces/Wannier90_interface")

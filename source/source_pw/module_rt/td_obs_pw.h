@@ -15,6 +15,12 @@ struct CurrentRequest
     bool spin_current = false;
 };
 
+//! Charge and spin currents share the same velocity operator.
+inline bool need_current(const CurrentRequest &request)
+{
+    return request.charge_total || request.charge_per_k || request.spin_current;
+}
+
 /** @brief Globally reduced currents; unrequested arrays stay zero or empty. */
 struct TDCurrentResult
 {

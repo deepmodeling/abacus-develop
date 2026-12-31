@@ -1,6 +1,6 @@
 #include "gtest/gtest.h"
 
-#include "source_base/math_integral.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/matrix3.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_cell/unitcell.h"

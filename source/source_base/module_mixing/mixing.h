@@ -7,6 +7,12 @@
 namespace Base_Mixing
 {
 
+namespace detail
+{
+template <typename T>
+void sum_history_rows(size_t length, int columns, const T* history, const T* weights, T* data_mix);
+}
+
 /**
  * @brief Mixing class can mixing different steps of data to solver the iteration problem.
  *        For equation x = f(x), we can use iterative process to solve it:
@@ -29,7 +35,7 @@ class Mixing
      * @param type_size size of type
      *
      */
-    virtual void init_mixing_data(Mixing_Data& mdata, const int& length, const size_t& type_size) const
+    virtual void init_mixing_data(Mixing_Data& mdata, const size_t& length, const size_t& type_size) const
     {
         mdata.resize(data_ndim, length, type_size);
     }

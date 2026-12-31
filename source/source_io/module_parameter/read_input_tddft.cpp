@@ -18,13 +18,11 @@ void ReadInput::item_rt_tddft()
         item.annotation = "orthonormalization method for PW real-time propagation";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "String";
-        item.description = R"(Orthonormalize each propagated wavefunction before constructing its density. With the wavefunctions as columns of $\boldsymbol{\Psi}$, define the Gram matrix $\boldsymbol{S}=\boldsymbol{\Psi}^{\dagger}\boldsymbol{\Psi}$ and apply $\boldsymbol{\Psi}\leftarrow\boldsymbol{\Psi}\boldsymbol{C}$.
+        item.description = R"(Control orbital orthonormalization in PW real-time propagation. With the wavefunctions as columns of $\boldsymbol{\Psi}$, define the Gram matrix $\boldsymbol{S}=\boldsymbol{\Psi}^{\dagger}\boldsymbol{\Psi}$ and apply $\boldsymbol{\Psi}\leftarrow\boldsymbol{\Psi}\boldsymbol{C}$.
 * `cholesky`: Cholesky orthonormalization. Factor $\boldsymbol{S}=\boldsymbol{R}^{\dagger}\boldsymbol{R}$ with upper-triangular $\boldsymbol{R}$ and use $\boldsymbol{C}=\boldsymbol{R}^{-1}$.
 * `lowdin`: Löwdin symmetric orthonormalization. Compute $\boldsymbol{C}=\boldsymbol{S}^{-1/2}$ by eigendecomposition.
 * `newton_schulz`: Newton-Schulz iteration for a Gram matrix close to the identity. Starting from $\boldsymbol{C}_0=\boldsymbol{I}$, approximate $\boldsymbol{S}^{-1/2}$ using $\boldsymbol{C}_{j+1}=\boldsymbol{C}_j(3\boldsymbol{I}-\boldsymbol{S}\boldsymbol{C}_j^2)/2$.
-* `none`: Disable orthonormalization.
-
-[NOTE] Orthonormalization is applied after each wavefunction propagation. With orthonormalization enabled, the propagated Gram matrix must differ from the identity by at most `1e-6` (single precision) or `1e-12` (double precision) per element; unsuccessful corrections stop the calculation. Wavefunctions within this tolerance are left unchanged. Nonfinite or nonpositive orbital norms are rejected even with `none`.)";
+* `none`: Disable orthonormalization.)";
         item.default_value = "cholesky";
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw");
@@ -157,7 +155,7 @@ Components are ordered $xx,xy,xz,yx,yy,yz,zx,zy,zz$, with flow direction first a
 The initial ground-state diagonalization is controlled by `ks_solver`.)";
         item.default_value = "gmres";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator in [0, 4]");
         read_sync_string(input.lin_solver);
         this->add_item(item);
     }
@@ -167,16 +165,15 @@ The initial ground-state diagonalization is controlled by `ks_solver`.)";
         item.annotation = "right preconditioner for PW real-time propagation";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "String";
-        item.description = R"(Right preconditioner used by PW real-time linear solvers. The Crank-Nicolson operator is $\boldsymbol{L}=\boldsymbol{I}+\mathrm{i}\Delta t\,\boldsymbol{H}/2$, with the propagation Hamiltonian $\boldsymbol{H}$ in Hartree and time step $\Delta t$ in atomic units. Below, $\boldsymbol{M}^{-1}$ denotes the inverse preconditioner and $\boldsymbol{D}$ the kinetic diagonal inverse.
-* `kinetic`: Apply $\boldsymbol{M}^{-1}=\boldsymbol{D}$, with diagonal entries $D_{\boldsymbol{G}\boldsymbol{G}}=(1+\mathrm{i}\Delta t\,T_{\boldsymbol{G}}/2)^{-1}$, where $T_{\boldsymbol{G}}=\lVert\boldsymbol{k}+\boldsymbol{G}+\boldsymbol{A}_{\mathrm{mid}}\rVert^2/2$ is the kinetic energy in Hartree. In the velocity gauge, $\boldsymbol{A}_{\mathrm{mid}}=(\boldsymbol{A}_n+\boldsymbol{A}_{n+1})/2$ is the propagation vector potential in Hartree atomic units; in the length gauge, set $\boldsymbol{A}_{\mathrm{mid}}=\boldsymbol{0}$.
-* `kinetic_recycle`: Apply $\boldsymbol{M}^{-1}=\boldsymbol{D}+(\boldsymbol{Z}_{\mathrm{hist}}-\boldsymbol{D}\boldsymbol{W}_{\mathrm{hist}})\boldsymbol{W}_{\mathrm{hist}}^{\dagger}$, where $\boldsymbol{Z}_{\mathrm{hist}}$ and $\boldsymbol{W}_{\mathrm{hist}}$ are paired response directions and approximate operator images from the preceding successful solve at the same k point, with $\boldsymbol{W}_{\mathrm{hist}}^{\dagger}\boldsymbol{W}_{\mathrm{hist}}\approx\boldsymbol{I}$. The images belong to the historical solve, not necessarily the current $\boldsymbol{L}$. Falls back to `kinetic` when no reliable history is available.
-* `kinetic_subspace`: Apply $\boldsymbol{M}^{-1}=\boldsymbol{D}+(\boldsymbol{U}-\boldsymbol{D}\boldsymbol{L}\boldsymbol{U})(\boldsymbol{U}^{\dagger}\boldsymbol{L}\boldsymbol{U})^{-1}\boldsymbol{U}^{\dagger}$, where the columns of $\boldsymbol{U}$ are the previous-time wavefunctions defining the coarse subspace.
-* `none`: Disable preconditioning.
+        item.description = R"(Preconditioner for the linear solver in PW CN and PT-CN propagation.
 
-Preconditioning changes the convergence rate, while `lin_thr` still controls the residual of the original equation.)";
+* `kinetic`: Use a diagonal preconditioner based on the kinetic energy.
+* `kinetic_recycle`: Enhance the kinetic preconditioner by reusing correction directions from previous linear solves.
+* `kinetic_subspace`: Enhance the kinetic preconditioner with a correction in the orbital subspace.
+* `none`: Disable preconditioning.)";
         item.default_value = "kinetic_recycle";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator in [0, 4]");
         read_sync_string(input.lin_precond);
         this->add_item(item);
     }
@@ -186,14 +183,14 @@ Preconditioning changes the convergence rate, while `lin_thr` still controls the
         item.annotation = "residual tolerance of the linear solver";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Real";
-        item.description = R"(Nonnegative finite residual tolerance for each band in a PW real-time Crank-Nicolson solve $\boldsymbol{L}\boldsymbol{x}=\boldsymbol{b}$, with residual $\boldsymbol{r}=\boldsymbol{b}-\boldsymbol{L}\boldsymbol{x}$. A value of `0` selects $\tau=\max(10^{-10},100\epsilon)$, where $\epsilon$ is machine epsilon for the wavefunction precision. This gives a tolerance of approximately $1.19209\times10^{-5}$ in single precision and $10^{-10}$ in double precision. A positive value specifies $\tau$ directly.
+        item.description = R"(Nonnegative finite residual tolerance for each band in a PW CN or PT-CN linear solve $\boldsymbol{L}\boldsymbol{x}=\boldsymbol{b}$, with residual $\boldsymbol{r}=\boldsymbol{b}-\boldsymbol{L}\boldsymbol{x}$. A value of `0` selects $\tau=\max(10^{-10},100\epsilon)$, where $\epsilon$ is machine epsilon for the wavefunction precision. This gives a tolerance of approximately $1.19209\times10^{-5}$ in single precision and $10^{-10}$ in double precision. A positive value specifies $\tau$ directly.
 * `bicgstab` and `gmres`: Require $\lVert\boldsymbol{r}\rVert\leqslant\tau\max(1,\lVert\boldsymbol{b}\rVert)$.
 * `cgs`: Require $\lVert\boldsymbol{r}\rVert\leqslant\tau\lVert\boldsymbol{b}\rVert$ for nonzero $\boldsymbol{b}$, or $\lVert\boldsymbol{r}\rVert\leqslant\tau$ for zero $\boldsymbol{b}$.
 
 All methods check the residual at the end of the linear solve, before orthonormalization. GMRES can use explicit residual reconstruction with periodic independent checks when `lin_reconstruct` is enabled. Subsequent orthonormalization uses a separate orthogonality tolerance and does not guarantee that the corrected wavefunctions satisfy the same linear residual tolerance.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator in [0, 4]");
         read_sync_double(input.lin_thr);
         this->add_item(item);
     }
@@ -206,7 +203,7 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.description = "Positive maximum number of iterations for each PW real-time linear solve. Failure to converge stops the calculation. Initial-state self-consistency uses `scf_nmax`; real-time self-consistency uses `td_scf_nmax`.";
         item.default_value = "500";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator in [0, 4]");
         read_sync_int(input.lin_maxiter);
         this->add_item(item);
     }
@@ -219,7 +216,7 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.description = "Positive maximum Arnoldi dimension per GMRES cycle. `lin_maxiter` limits the total iterations across all cycles.";
         item.default_value = "20";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator in [0, 4] and lin_solver==gmres");
         read_sync_int(input.lin_gmres_restart);
         this->add_item(item);
     }
@@ -228,10 +225,13 @@ All methods check the residual at the end of the linear solve, before orthonorma
         item.annotation = "CN subspace initial guess and residual reuse";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Boolean";
-        item.description = R"(Project the Crank-Nicolson equation $\boldsymbol{L}\boldsymbol{x}=\boldsymbol{b}$ onto the previous-time wavefunction subspace to initialize the first propagation solve of each time step. With those wavefunctions as the columns of $\boldsymbol{U}$, the projected initial guess is $\boldsymbol{x}_0=\boldsymbol{U}(\boldsymbol{U}^{\dagger}\boldsymbol{L}\boldsymbol{U})^{-1}\boldsymbol{U}^{\dagger}\boldsymbol{b}$. Evaluate and reuse the initial residual $\boldsymbol{r}_0=\boldsymbol{b}-\boldsymbol{L}\boldsymbol{x}_0$ using the stored subspace operator images $\boldsymbol{L}\boldsymbol{U}$, without an additional Hamiltonian application. Available with all linear solvers and preconditioners; later self-consistency iterations retain their current wavefunction guess.)";
+        item.description = R"(Choose the initial guess for the first linear solve of each time step. CN uses the orbitals from the previous time step, while PT-CN uses the predicted orbitals.
+
+* `true`: Refine the initial guess by solving the equation in the subspace spanned by these orbitals.
+* `false`: Use these orbitals directly as the initial guess.)";
         item.default_value = "true";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator in [0, 4]");
         read_sync_bool(input.td_cn_init);
         this->add_item(item);
     }
@@ -247,7 +247,7 @@ Use an internal tolerance of 0.8 times the effective `lin_thr` and independently
 Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.default_value = "true";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
+        item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator in [0, 4] and lin_solver==gmres");
         read_sync_bool(input.lin_reconstruct);
         this->add_item(item);
     }
@@ -317,8 +317,9 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     }
     {
         Input_Item item("td_propagator");
-        item.domain.set_choices({"0", "1", "2", "3"});
-        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "td_propagator in [0, 2]");
+        item.domain.set_choices({"0", "1", "2", "3", "4"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "td_propagator in [0, 2, 4]");
+        item.domain.add_requirement("esolver_type==tddft and basis_type==lcao", "td_propagator in [0, 1, 2, 3]");
         item.domain.add_requirement("esolver_type==tddft and basis_type==lcao and device==gpu", "td_propagator==0");
         item.annotation = "method of propagator";
         item.category = "Real-Time TDDFT (Common)";
@@ -326,16 +327,17 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.description = R"(Method used to propagate the electronic states. The formulas below use Hartree atomic units, with $\Delta t$ denoting the electronic propagation time step and $S$ the LCAO overlap matrix. The Hamiltonian $H$ and overlap matrix $S$ are evaluated as required by each approximation.
 
 For a plane-wave (PW) basis:
-* `0`: Crank-Nicolson, $\left[I+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[I-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system uses the same midpoint Hamiltonian on both sides.
+* `0`: Crank-Nicolson (CN), $\left[I+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[I-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system uses the same midpoint Hamiltonian on both sides.
 * `2`: Enforced time-reversal symmetry (ETRS), $U(t+\Delta t,t)=\exp\left[-\mathrm{i}H(t+\Delta t)\Delta t/2\right]\exp\left[-\mathrm{i}H(t)\Delta t/2\right]$. Select the exponential algorithm with `td_exp_method`.
+* `4`: Parallel transport Crank-Nicolson (PT-CN). $\psi_i(t+\Delta t)+\frac{\mathrm{i}\Delta t}{2}F_i(t+\Delta t)=\psi_i(t)-\frac{\mathrm{i}\Delta t}{2}F_i(t)$, where $F_i=H\psi_i-\sum_{j\,(f_j=f_i)}\psi_j\Braket{\psi_j|H|\psi_i}$. Here $f_i$ and $f_j$ are the band occupations at the same k point. See W. Jia, D. An, L.-W. Wang, and L. Lin, J. Chem. Theory Comput. 14, 5645 (2018), for more information.
 
 For a nonorthogonal LCAO basis:
-* `0`: Crank-Nicolson, $U=\left[S+\mathrm{i}H\Delta t/2\right]^{-1}\left[S-\mathrm{i}H\Delta t/2\right]$. The evolution matrix is constructed explicitly and applied to the wavefunctions.
+* `0`: Crank-Nicolson (CN), $U=\left[S+\mathrm{i}H\Delta t/2\right]^{-1}\left[S-\mathrm{i}H\Delta t/2\right]$. The evolution matrix is constructed explicitly and applied to the wavefunctions.
 * `1`: Fourth-order Taylor approximation to the exponential. With $\mathcal{A}=-\mathrm{i}S^{-1}H\Delta t$, $U=I+\mathcal{A}+\mathcal{A}^2/2+\mathcal{A}^3/6+\mathcal{A}^4/24$.
 * `2`: Enforced time-reversal symmetry (ETRS), $U(t+\Delta t,t)=\exp\left[-\mathrm{i}S^{-1}H(t+\Delta t)\Delta t/2\right]\exp\left[-\mathrm{i}S^{-1}H(t)\Delta t/2\right]$. Each exponential uses the fourth-order Taylor approximation from method `1` with a half time step.
 * `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly. See `td_moving_gauge` for optional moving-basis corrections in molecular dynamics.
 
-[NOTE] PW supports methods `0` and `2` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
+[NOTE] PW supports methods `0`, `2` and `4` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
         item.default_value = "3 for LCAO on CPU, 0 otherwise";
         item.unit = "";
         item.set_availability("esolver_type==tddft");

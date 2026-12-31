@@ -3,10 +3,10 @@ abacus_disable_feature_definitions(__EXX)
 list(
   APPEND
   depend_files
-  ../../../source_base/math_integral.cpp
-  ../../../source_base/math_sphbes.cpp
-  ../../../source_base/math_polyint.cpp
-  ../../../source_base/math_ylmreal.cpp
+  ../../../source_base/module_math/math_integral.cpp
+  ../../../source_base/module_math/math_sphbes.cpp
+  ../../../source_base/module_math/math_polyint.cpp
+  ../../../source_base/module_math/math_ylmreal.cpp
   ../../../source_base/ylm.cpp
   ../../../source_base/memory_recorder.cpp
   ../../../source_base/module_external/blas_connector_base.cpp
@@ -31,7 +31,7 @@ list(
   ../../../source_base/libm/sincos.cpp
   ../../../source_base/sph_bessel_tf.cpp
   ../../../source_base/cubic_spline.cpp
-    ../../../source_base/parallel_blkcyc.cpp
+  ../../../source_base/parallel_blkcyc.cpp
   ../orb_read.cpp
   ../orb_atomic.cpp
   ../orb_atomic_lm.cpp
@@ -47,16 +47,6 @@ abacus_copy_test_files(GaAs)
 addtest(
   TARGET MODULE_AO_ORB_nonlocal_test
   SOURCES orb_nonlocal_test.cpp ../orb_nonlocal.cpp ../orb_nonlocal_lm.cpp
-  LIBS parameter device base)
-
-addtest(
-  TARGET MODULE_AO_ORB_nonlocal_lm_test
-  SOURCES orb_nonlocal_lm_test.cpp ../orb_nonlocal_lm.cpp
-  LIBS parameter device base)
-
-addtest(
-  TARGET MODULE_AO_ORB_atomic_lm_test
-  SOURCES orb_atomic_lm_test.cpp test_orb_atomic_lm.cpp ../orb_atomic_lm.cpp
   LIBS parameter device base)
 
 addtest(

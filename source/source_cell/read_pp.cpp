@@ -4,15 +4,15 @@
  */
 #include "read_pp.h"
 
+#include <algorithm>
 #include <cmath>
-
 #include <cstring> // Peize Lin fix bug about strcpy 2016-08-02
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
 
-#include "source_base/math_integral.h" // for numerical integration
+#include "source_base/module_math/math_integral.h" // for numerical integration
 
 Pseudopot_upf::Pseudopot_upf()
 {
@@ -406,80 +406,84 @@ void Pseudopot_upf::set_empty_element(Atom_pseudo& pp)
     pp.betar.zero_out();
 }
 
-/**
- * For USPP we set the augmentation charge as an l-dependent array in all
- * cases. This is already the case when upf%q_with_l is .true.
- * For vanderbilt US pseudos, where nqf and rinner are non zero, we do here
- * what otherwise would be done multiple times in many parts of the code
- * (such as in init_us_1, addusforce_r, bp_calc_btq, compute_qdipol)
- * whenever the q_l(r) were to be constructed.
- * For simple rrkj3 pseudos we duplicate the information contained in q(r)
- * for all q_l(r).
- *
- * This requires a little extra memory but unifies the treatment of q_l(r)
- * and allows further weaking with the augmentation charge.
- */
-void Pseudopot_upf::set_upf_q(Atom_pseudo& pp)
+// UPF PP_QIJ stores one radial table per unordered projector pair. Resolve
+// it into the allowed multipoles of the product of the two real harmonics.
+// PP_QIJL already supplies those channels and needs no conversion.
+void Pseudopot_upf::set_upf_q(Atom_pseudo &pp)
 {
-    if (pp.tvanp && !q_with_l)
+    if (!pp.tvanp || q_with_l || pp.nbeta == 0)
     {
-        pp.qfuncl.create(pp.nqlc, pp.nbeta * (pp.nbeta + 1) / 2, pp.mesh);
-        for (int nb = 0; nb < pp.nbeta; nb++)
+        return;
+    }
+
+    const int pairs = pp.nbeta * (pp.nbeta + 1) / 2;
+    pp.qfuncl.create(pp.nqlc, pairs, pp.mesh);
+    const double *const radii = pp.r.data();
+    for (int l = 0; l < pp.nqlc; ++l)
+    {
+        // The inner sphere is open at rinner, even when a node is on it.
+        int inner_size = 0;
+        if (nqf > 0 && rinner[l] > 0.0)
         {
-            int ln = pp.lll[nb];
-            for (int mb = nb; mb < pp.nbeta; mb++)
+            const int support = std::min(pp.kkbeta, pp.mesh);
+            // Only the initial run of inner points belongs to the polynomial,
+            // even if a malformed radial grid crosses the cutoff again.
+            while (inner_size < support && radii[inner_size] < rinner[l])
             {
-                int lm = pp.lll[mb];
-                int nmb = mb * (mb + 1) / 2 + nb;
+                ++inner_size;
+            }
+        }
 
-                for (int l = std::abs(ln - lm); l <= ln + lm; l += 2)
+        int pair = 0;
+        for (int j = 0; j < pp.nbeta; ++j)
+        {
+            for (int i = 0; i <= j; ++i, ++pair)
+            {
+                const int sum = pp.lll[i] + pp.lll[j];
+                const int difference = pp.lll[i] - pp.lll[j];
+                if (l < std::abs(difference) || l > sum || (sum + l) % 2 != 0)
                 {
-                    // copy q(r) to the l-dependent grid
-                    for (int ir = 0; ir < pp.mesh; ir++)
-                    {
-                        pp.qfuncl(l, nmb, ir) = qfunc(nmb, ir);
-                    }
-
-                    // adjust the inner values on the l-dependent grid if nqf and rinner are defined
-                    if (nqf > 0 && rinner[l] > 0.0)
-                    {
-                        int ilast = 0;
-                        for (int ir = 0; ir < pp.kkbeta; ++ir)
-                        {
-                            if (pp.r[ir] < rinner[l])
-                            {
-                                ilast = ir + 1;
-                            }
-                            else
-                            {
-                                break;
-                            }
-                        }
-                        pseudopot::setqfnew(nqf, ilast, l, 2, &(qfcoef(nb, mb, l, 0)), pp.r.data(), &(pp.qfuncl(l, nmb, 0)));
-                    }
+                    continue; // create() zeroes the forbidden channels.
                 }
+
+                double *const radial = &pp.qfuncl(l, pair, 0);
+                if (inner_size > 0)
+                {
+                    const double *const coefficients = &qfcoef(i, j, l, 0);
+                    pseudopot::setqfnew(nqf, inner_size, l, 2, coefficients, radii, radial);
+                }
+                const double *const table = &qfunc(pair, 0);
+                const double *const outer_begin = table + inner_size;
+                const double *const outer_end = table + pp.mesh;
+                double *const outer = radial + inner_size;
+                std::copy(outer_begin, outer_end, outer);
             }
         }
     }
 }
 
-void pseudopot::setqfnew(const int& nqf,
-                             const int& mesh,
-                             const int& l,
-                             const int& n,
-                             const double* qfcoef,
-                             const double* r,
-                             double* rho)
+// The UPF inner expansion is r^(l+n) P(r^2). Evaluate P by Horner's rule
+// from the highest coefficient, with no integer powers inside the recurrence.
+void pseudopot::setqfnew(
+    const int &nqf,
+    const int &mesh,
+    const int &l,
+    const int &n,
+    const double *qfcoef,
+    const double *r,
+    double *rho)
 {
+    const int exponent = l + n;
     for (int ir = 0; ir < mesh; ++ir)
     {
-        double rr = r[ir] * r[ir];
-        rho[ir] = qfcoef[0];
-        for (int iq = 1; iq < nqf; ++iq)
+        const double radius = r[ir];
+        const double squared = radius * radius;
+        double polynomial = 0.0;
+        for (int degree = nqf - 1; degree >= 0; --degree)
         {
-            rho[ir] += qfcoef[iq] * pow(rr, iq);
+            polynomial = polynomial * squared + qfcoef[degree];
         }
-        rho[ir] *= pow(r[ir], l + n);
+        rho[ir] = std::pow(radius, exponent) * polynomial;
     }
 }
 

@@ -53,9 +53,7 @@ class TDSpinPW
     void cal_soc_torque(
         const psi::Psi<Complex, Device> &psi,
         const ModuleBase::matrix &weights,
-        const ModuleBase::Vector3<double> &a,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-        const hamilt::NLOrbData<Real, Device> *nl_orbs,
+        const hamilt::NLOrbData &nl_orbs,
         TDSpinResultPW *result);
 
     void cal_onsite_mag(
@@ -86,15 +84,13 @@ class TDSpinPW
 
     /** @brief Compute magnetic moments and requested spin torques on all ranks, restoring the k-point cursor.
      * @param a Vector potential for onsite magnetic projectors, in Hartree atomic units.
-     * @param nonlocal_a Momentum shift for nonlocal SOC projectors, in Hartree atomic units.
+     * @param nl_orbs Nonlocal operator and any overlaps computed at this endpoint.
      */
     TDSpinResultPW cal_mag_torque(
         const psi::Psi<Complex, Device> &psi,
         const elecstate::ElecState &state,
         const ModuleBase::Vector3<double> &a,
-        const ModuleBase::Vector3<double> &nonlocal_a,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-        const hamilt::NLOrbData<Real, Device> *nl_orbs);
+        const hamilt::NLOrbData &nl_orbs);
 };
 } // namespace pw
 #endif

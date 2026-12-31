@@ -177,7 +177,6 @@ void Set_GlobalV_Default()
     TestParameters::input().esolver_type = "ksdft";
     TestParameters::input().lspinorb = false;
     TestParameters::input().basis_type = "pw";
-    GlobalV::KPAR = 1;
     GlobalV::NPROC_IN_POOL = 1;
     TestParameters::sys().use_uspp = false;
 }

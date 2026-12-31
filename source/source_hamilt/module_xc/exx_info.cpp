@@ -198,6 +198,10 @@ bool init_general_exx_info(General_Exx_Info &info, const Input_para &inp)
 bool init_exx_info(Exx_Info &exx_info, const Input_para &inp)
 {
     bool generate_opt_orb = init_general_exx_info(exx_info.info_global, inp);
+    const bool read_dmk = inp.esolver_type != "tddft" && inp.init_chg == "dmk";
+    exx_info.info_ri.has_initial_dm = exx_info.info_global.cal_exx && inp.basis_type == "lcao" &&
+                                      inp.calculation != "nscf" && inp.init_exx != "file" &&
+                                      (inp.init_wfc == "file" || read_dmk);
 
     if (exx_info.info_global.cal_exx
 #ifdef __EXX
@@ -239,6 +243,7 @@ bool init_exx_info(Exx_Info &exx_info, const Input_para &inp)
         exx_info.info_ri.C_grad_R_threshold = inp.exx_c_grad_r_threshold;
         exx_info.info_ri.V_grad_R_threshold = inp.exx_v_grad_r_threshold;
         exx_info.info_ri.ccp_rmesh_times = std::stod(inp.exx_ccp_rmesh_times);
+        exx_info.info_ri.ewald_lambda = inp.exx_ewald_lambda;
         exx_info.info_ri.exx_symmetry_realspace = inp.exx_symmetry_realspace;
         exx_info.info_ri.Cs_inv_thr = inp.exx_cs_inv_thr;
         exx_info.info_ri.shrink_abfs_pca_thr = inp.shrink_abfs_pca_thr;

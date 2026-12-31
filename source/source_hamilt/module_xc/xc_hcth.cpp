@@ -1,6 +1,42 @@
-// This file contains realizations of the HCTH GGA functional
+// HCTH/120 generalized-gradient exchange-correlation functional (spin-unpolarized):
+//   - F. A. Hamprecht, A. J. Cohen, D. J. Tozer, and N. C. Handy,
+//     J. Chem. Phys. 109, 6264 (1998)
+//   - A. D. Boese, N. L. Doltsinis, N. C. Handy, and M. Sprik,
+//     J. Chem. Phys. 112, 1670 (2000), Table II (HCTH/120 coefficients)
 
 #include "xc_functional.h"
+#include "xc_math.h"
+
+#include <cmath>
+
+namespace
+{
+
+struct HcthChannel
+{
+    double gamma;
+    double c0;
+    double c1;
+    double c2;
+    double c3;
+    double c4;
+};
+
+// Evaluate g(u) = sum_{m=0}^4 c_m u^m where u = gamma * x^2 / (1 + gamma * x^2),
+// along with t = (1 - u) * u * dg/du so that:
+//   dg/drho = -(8 / (3 * rho)) * t,  dg/d|grad rho| = (2 / |grad rho|) * t.
+void eval_hcth_channel(const double x_sq, const HcthChannel &ch, double &g_val, double &scaled_deriv)
+{
+    const double gamma_x2 = ch.gamma * x_sq;
+    const double inv_denom = 1.0 / (1.0 + gamma_x2);
+    const double u = gamma_x2 * inv_denom;
+
+    g_val = ch.c0 + u * (ch.c1 + u * (ch.c2 + u * (ch.c3 + u * ch.c4)));
+    const double dg_du = ch.c1 + u * (2.0 * ch.c2 + u * (3.0 * ch.c3 + u * 4.0 * ch.c4));
+    scaled_deriv = inv_denom * u * dg_du;
+}
+
+} // namespace
 
 void XC_Functional::hcth(
     const double rho,
@@ -9,160 +45,86 @@ void XC_Functional::hcth(
     double &v1x,
     double &v2x)
 {
-    //     ===============================================================
-    //     HCTH/120, JCP 109, p. 6264 (1998)
-    //     Parameters set-up after N.L. Doltsisnis & M. Sprik (1999)
-    //     Present release: Mauro Boero, Tsukuba, 11/05/2004
-    //--------------------------------------------------------------------------
-    //     rhoa = rhob = 0.5 * rho
-    //     grho is the SQUARE of the gradient of rho// --> gr=sqrt(grho)
-    //     sx  : total exchange correlation energy at point r
-    //     v1x : d(sx)/drho  (eq. dfdra = dfdrb in original)
-    //     v2x : 1/gr*d(sx)/d(gr) (eq. 0.5 * dfdza = 0.5 * dfdzb in original)
-    //--------------------------------------------------------------------------
-    // USE kinds
-    // implicit none
-    // real(kind=DP) :: rho, grho, sx, v1x, v2x
+    // HCTH/120 expansion coefficients (Boese et al., JCP 112, 1670 (2000), Table II).
+    const HcthChannel exch_channel = {0.004000, 1.09163, -0.747215, 5.07833, -4.10746, 1.17173};
+    const HcthChannel corr_same_spin = {0.200000, 0.489508, -0.260699, 0.432917, -1.99247, 2.48531};
+    const HcthChannel corr_opp_spin = {0.006000, 0.514730, 6.92982, -24.7073, 23.1098, -11.3234};
 
-    // parameter :
-    double o3 = 1.00 / 3.00;
-    double o34 = 4.00 / 3.00;
-    double fr83 = 8.0 / 3.0;
-    // double cg0[6], cg1[6], caa[6], cab[6], cx[6];
-    double cg0[7], cg1[7], caa[7], cab[7], cx[7]; // mohan modify 2007-10-13
-    double r3q2 = 0.0;
-    double r3pi = 0.0;
-    double gr = 0.0;
-    double rho_o3 = 0.0;
-    double rho_o34 = 0.0;
-    double xa = 0.0;
-    double xa2 = 0.0;
-    double ra = 0.0;
-    double rab = 0.0;
-    double dra_drho = 0.0;
-    double drab_drho = 0.0;
-    double g = 0.0;
-    double dg = 0.0;
-    double era1 = 0.0;
-    double dera1_dra = 0.0;
-    double erab0 = 0.0;
-    double derab0_drab = 0.0;
-    double ex = 0.0;
-    double dex_drho = 0.0;
-    double uaa = 0.0;
-    double uab = 0.0;
-    double ux = 0.0;
-    double ffaa = 0.0;
-    double ffab = 0.0;
-    double dffaa_drho = 0.0;
-    double dffab_drho = 0.0;
-    double denaa = 0.0;
-    double denab = 0.0;
-    double denx = 0.0;
-    double f83rho = 0.0;
-    double bygr = 0.0;
-    double gaa = 0.0;
-    double gab = 0.0;
-    double gx = 0.0;
-    double taa = 0.0;
-    double tab = 0.0;
-    double txx = 0.0;
-    double dgaa_drho = 0.0;
-    double dgab_drho = 0.0;
-    double dgx_drho = 0.0;
-    double dgaa_dgr = 0.0;
-    double dgab_dgr = 0.0;
-    double dgx_dgr = 0.0;
+    const double one_third = 1.0 / 3.0;
+    const double neg_one_third = -1.0 / 3.0;
+    const double four_thirds = 4.0 / 3.0;
+    const double eight_thirds = 8.0 / 3.0;
 
-    r3q2 = std::pow(2.0, (-o3));
-    r3pi = std::pow((3.0 / ModuleBase::PI), o3);
-    //.....coefficients for pwf correlation......................................
-    cg0[1] = 0.0310910;
-    cg0[2] = 0.2137000;
-    cg0[3] = 7.5957000;
-    cg0[4] = 3.5876000;
-    cg0[5] = 1.6382000;
-    cg0[6] = 0.4929400;
+    const double two_m13 = std::pow(2.0, neg_one_third);
+    const double cbrt_3_over_pi_arg = 3.0 / ModuleBase::PI;
+    const double cbrt_3_over_pi = std::pow(cbrt_3_over_pi_arg, one_third);
 
-    cg1[1] = 0.0155450;
-    cg1[2] = 0.2054800;
-    cg1[3] = 14.1189000;
-    cg1[4] = 6.1977000;
-    cg1[5] = 3.3662000;
-    cg1[6] = 0.6251700;
-    //......hcth-19-4.....................................
-    caa[1] = 0.489508e+00;
-    caa[2] = -0.260699e+00;
-    caa[3] = 0.432917e+00;
-    caa[4] = -0.199247e+01;
-    caa[5] = 0.248531e+01;
-    caa[6] = 0.200000e+00;
+    // Closed-shell spin density rho_sigma = rho / 2 and reduced gradient
+    // x_sigma = |grad rho_sigma| / rho_sigma^(4/3) = 2^(1/3) * |grad rho| / rho^(4/3).
+    const double grad_norm = std::sqrt(grho);
+    const double rho_13 = std::pow(rho, one_third);
+    const double rho_43 = std::pow(rho, four_thirds);
+    const double two_13 = 1.259921050;
+    const double x_sigma = two_13 * grad_norm / rho_43;
+    const double x_sigma_sq = x_sigma * x_sigma;
 
-    cab[1] = 0.514730e+00;
-    cab[2] = 0.692982e+01;
-    cab[3] = -0.247073e+02;
-    cab[4] = 0.231098e+02;
-    cab[5] = -0.113234e+02;
-    cab[6] = 0.006000e+00;
+    // Spin-channel Wigner-Seitz radius r_alpha = (3 / (2 * pi * rho))^(1/3),
+    // and total-density Wigner-Seitz radius r_s = 2^(-1/3) * r_alpha.
+    const double r_alpha = 0.7815926420 / rho_13;
+    const double r_total = two_m13 * r_alpha;
+    const double dr_alpha_drho = -0.2605308810 / rho_43;
+    const double dr_total_drho = two_m13 * dr_alpha_drho;
 
-    cx[1] = 0.109163e+01;
-    cx[2] = -0.747215e+00;
-    cx[3] = 0.507833e+01;
-    cx[4] = -0.410746e+01;
-    cx[5] = 0.117173e+01;
-    cx[6] = 0.004000e+00;
-    //...........................................................................
-    gr = sqrt(grho);
-    rho_o3 = pow(rho, (o3));
-    rho_o34 = pow(rho, (o34));
-    xa = 1.259921050 * gr / rho_o34;
-    xa2 = xa * xa;
-    ra = 0.7815926420 / rho_o3;
-    rab = r3q2 * ra;
-    dra_drho = -0.2605308810 / rho_o34;
-    drab_drho = r3q2 * dra_drho;
-    XC_Functional::pwcorr(ra, cg1, g, dg);
-    era1 = g;
-    dera1_dra = dg;
-    XC_Functional::pwcorr(rab, cg0, g, dg);
-    erab0 = g;
-    derab0_drab = dg;
-    ex = -0.750 * r3pi * rho_o34;
-    dex_drho = -r3pi * rho_o3;
-    uaa = caa[6] * xa2;
-    uaa = uaa / (1.00 + uaa);
-    uab = cab[6] * xa2;
-    uab = uab / (1.00 + uab);
-    ux = cx[6] * xa2;
-    ux = ux / (1.00 + ux);
-    ffaa = rho * era1;
-    ffab = rho * erab0 - ffaa;
-    dffaa_drho = era1 + rho * dera1_dra * dra_drho;
-    dffab_drho = erab0 + rho * derab0_drab * drab_drho - dffaa_drho;
-    // mb-> i-loop removed
-    denaa = 1.0 / (1.00 + caa[6] * xa2);
-    denab = 1.0 / (1.00 + cab[6] * xa2);
-    denx = 1.0 / (1.00 + cx[6] * xa2);
-    f83rho = fr83 / rho;
-    bygr = 2.00 / gr;
-    gaa = caa[1] + uaa * (caa[2] + uaa * (caa[3] + uaa * (caa[4] + uaa * caa[5])));
-    gab = cab[1] + uab * (cab[2] + uab * (cab[3] + uab * (cab[4] + uab * cab[5])));
-    gx = cx[1] + ux * (cx[2] + ux * (cx[3] + ux * (cx[4] + ux * cx[5])));
-    taa = denaa * uaa * (caa[2] + uaa * (2.0 * caa[3] + uaa * (3.0 * caa[4] + uaa * 4.0 * caa[5])));
-    tab = denab * uab * (cab[2] + uab * (2.0 * cab[3] + uab * (3.0 * cab[4] + uab * 4.0 * cab[5])));
-    txx = denx * ux * (cx[2] + ux * (2.0 * cx[3] + ux * (3.0 * cx[4] + ux * 4.0 * cx[5])));
-    dgaa_drho = -f83rho * taa;
-    dgab_drho = -f83rho * tab;
-    dgx_drho = -f83rho * txx;
-    dgaa_dgr = bygr * taa;
-    dgab_dgr = bygr * tab;
-    dgx_dgr = bygr * txx;
-    // mb
-    sx = ex * gx + ffaa * gaa + ffab * gab;
-    v1x = dex_drho * gx + ex * dgx_drho + dffaa_drho * gaa + ffaa * dgaa_drho + dffab_drho * gab + ffab * dgab_drho;
-    v2x = (ex * dgx_dgr + ffaa * dgaa_dgr + ffab * dgab_dgr) / gr;
-    return;
-} // end subroutine hcth
+    // Uniform-electron-gas PW92 correlation per particle for polarized and unpolarized channels.
+    double eps_c_pol = 0.0;
+    double deps_c_pol_dr = 0.0;
+    xc_math::pw92_interp_deriv(
+        r_alpha, 0.0155450, 0.2054800, 14.1189000, 6.1977000, 3.3662000, 0.6251700, eps_c_pol, deps_c_pol_dr);
+
+    double eps_c_unpol = 0.0;
+    double deps_c_unpol_dr = 0.0;
+    xc_math::pw92_interp_deriv(
+        r_total, 0.0310910, 0.2137000, 7.5957000, 3.5876000, 1.6382000, 0.4929400, eps_c_unpol, deps_c_unpol_dr);
+
+    // Uniform-gas energy densities and their density derivatives:
+    //   e_x = -(3/4) * (3/pi)^(1/3) * rho^(4/3),
+    //   e_{c,ss} = rho * eps_c(r_alpha, 1),
+    //   e_{c,ab} = rho * eps_c(r_total, 0) - e_{c,ss}.
+    const double e_x = -0.75 * cbrt_3_over_pi * rho_43;
+    const double de_x_drho = -cbrt_3_over_pi * rho_13;
+
+    const double e_css = rho * eps_c_pol;
+    const double e_cab = rho * eps_c_unpol - e_css;
+    const double de_css_drho = eps_c_pol + rho * deps_c_pol_dr * dr_alpha_drho;
+    const double de_cab_drho = eps_c_unpol + rho * deps_c_unpol_dr * dr_total_drho - de_css_drho;
+
+    double g_x = 0.0;
+    double t_x = 0.0;
+    eval_hcth_channel(x_sigma_sq, exch_channel, g_x, t_x);
+
+    double g_css = 0.0;
+    double t_css = 0.0;
+    eval_hcth_channel(x_sigma_sq, corr_same_spin, g_css, t_css);
+
+    double g_cab = 0.0;
+    double t_cab = 0.0;
+    eval_hcth_channel(x_sigma_sq, corr_opp_spin, g_cab, t_cab);
+
+    const double rho_scale = -eight_thirds / rho;
+    const double dg_x_drho = rho_scale * t_x;
+    const double dg_css_drho = rho_scale * t_css;
+    const double dg_cab_drho = rho_scale * t_cab;
+
+    const double grad_scale = 2.0 / grad_norm;
+    const double dg_x_dgrad = grad_scale * t_x;
+    const double dg_css_dgrad = grad_scale * t_css;
+    const double dg_cab_dgrad = grad_scale * t_cab;
+
+    sx = e_x * g_x + e_css * g_css + e_cab * g_cab;
+    v1x = de_x_drho * g_x + e_x * dg_x_drho + de_css_drho * g_css + e_css * dg_css_drho + de_cab_drho * g_cab
+          + e_cab * dg_cab_drho;
+    v2x = (e_x * dg_x_dgrad + e_css * dg_css_dgrad + e_cab * dg_cab_dgrad) / grad_norm;
+}
 
 void XC_Functional::pwcorr(
     const double r,
@@ -170,24 +132,5 @@ void XC_Functional::pwcorr(
     double &g,
     double &dg)
 {
-    // USE kinds
-    // implicit none
-    // real(kind=DP) :: r, g, dg, c(6)
-    double r12 = 0.0;
-    double r32 = 0.0;
-    double r2 = 0.0;
-    double rb = 0.0;
-    double drb = 0.0;
-    double sb = 0.0;
-
-    r12 = sqrt(r);
-    r32 = r * r12;
-    r2 = r * r;
-    rb = c[3] * r12 + c[4] * r + c[5] * r32 + c[6] * r2; // c[i] i=0--5;
-    sb = 1.00 + 1.00 / (2.00 * c[1] * rb);
-    g = -2.00 * c[1] * (1.00 + c[2] * r) * log(sb);
-    drb = c[3] / (2.00 * r12) + c[4] + 1.50 * c[5] * r12 + 2.00 * c[6] * r;
-    dg = (1.00 + c[2] * r) * drb / (rb * rb * sb) - 2.00 * c[1] * c[2] * log(sb);
-
-    return;
-} // end subroutine pwcorr
+    xc_math::pw92_interp_deriv(r, c[1], c[2], c[3], c[4], c[5], c[6], g, dg);
+}

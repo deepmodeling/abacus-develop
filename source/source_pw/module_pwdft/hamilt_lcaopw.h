@@ -20,8 +20,7 @@ class HamiltLIP : public HamiltPW<T, base_device::DEVICE_CPU>
         K_Vectors *p_kv,
         pseudopot_cell_vnl *nlpp,
         const UnitCell *ucell)
-        // nonlocal_field is only used by RT-TDDFT velocity gauge.
-        : HamiltPW<T, base_device::DEVICE_CPU>(pot_in, wfc_basis, p_kv, nlpp, nullptr, ucell, nullptr, true) {};
+        : HamiltPW<T, base_device::DEVICE_CPU>(pot_in, wfc_basis, p_kv, nlpp, nullptr, ucell, nullptr) {};
 #ifdef __EXX
     HamiltLIP(
         elecstate::Potential *pot_in,
@@ -30,8 +29,7 @@ class HamiltLIP : public HamiltPW<T, base_device::DEVICE_CPU>
         pseudopot_cell_vnl *nlpp,
         const UnitCell *ucell,
         Exx_Lip<T> &exx_lip_in)
-        // nonlocal_field is only used by RT-TDDFT velocity gauge.
-        : HamiltPW<T, base_device::DEVICE_CPU>(pot_in, wfc_basis, p_kv, nlpp, nullptr, ucell, nullptr, true),
+        : HamiltPW<T, base_device::DEVICE_CPU>(pot_in, wfc_basis, p_kv, nlpp, nullptr, ucell, nullptr),
           exx_lip(exx_lip_in) {};
     Exx_Lip<T> &exx_lip;
 #endif

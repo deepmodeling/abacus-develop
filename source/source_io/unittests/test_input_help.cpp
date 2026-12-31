@@ -58,6 +58,14 @@ TEST_F(ParameterHelpTest, MovingGaugeModes) {
     EXPECT_NE(meta.requirements.find("td_stype in [0, 2]"), std::string::npos);
 }
 
+TEST_F(ParameterHelpTest, NbandsDefaultAndSolverModes) {
+    const ModuleIO::ParameterMetadata meta = ModuleIO::ParameterHelp::get_metadata("nbands");
+    EXPECT_EQ(meta.default_value, "0");
+    EXPECT_NE(meta.description.find("KSDFT"), std::string::npos);
+    EXPECT_NE(meta.description.find("esolver_type=sdft"), std::string::npos);
+    EXPECT_NE(meta.description.find("nbands_sto"), std::string::npos);
+}
+
 // Test: Get metadata for unknown parameter
 TEST_F(ParameterHelpTest, GetMetadataUnknownParameter) {
     ModuleIO::ParameterMetadata meta = ModuleIO::ParameterHelp::get_metadata("nonexistent_parameter_xyz");

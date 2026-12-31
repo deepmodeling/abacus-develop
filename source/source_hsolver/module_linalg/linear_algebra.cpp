@@ -1,12 +1,13 @@
 #include "source_hsolver/module_linalg/linear_algebra.h"
-#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
 #include "source_base/kernels/math_kernel_op.h"
 #include "source_base/memory_recorder.h"
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
 #include "source_hsolver/module_linalg/kernels/linear_op.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <type_traits>
@@ -230,23 +231,8 @@ std::vector<std::complex<double>> LinearAlgebra<T, Device>::projection_cross(
         return cross(ld, dim, nx, ny, x, y);
     }
     const int64_t elements = static_cast<int64_t>(nx) * ny;
-    std::vector<T> native(elements, T(0));
-    if (dim > 0)
-    {
-        ct::reserve_buffer<T, Device>(&native_products_, elements);
-        const T one(1);
-        const T zero(0);
-        T *products = native_products_.template data<T>();
-        ModuleBase::gemm_op<T, Device>()('C', 'N', nx, ny, dim, &one, x, ld, y, ld, &zero, products, nx);
-        base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(
-            native.data(), products, native.size());
-    }
-#ifdef __MPI
-    if (comm_.nproc > 1)
-    {
-        Parallel_Common::reduce_data(native.data(), native.size(), comm_.comm);
-    }
-#endif
+    std::vector<T> native(elements);
+    project_into(ld, dim, nx, ny, x, y, native.data());
     return std::vector<Wide>(native.begin(), native.end());
 }
 
@@ -321,6 +307,46 @@ ct::Tensor LinearAlgebra<T, Device>::dots_tensor(
 }
 
 template <typename T, typename Device>
+void LinearAlgebra<T, Device>::project_into(
+    int ld,
+    int dim,
+    int nx,
+    int ny,
+    const T *x,
+    const T *y,
+    T *products)
+{
+    const int64_t elements = static_cast<int64_t>(nx) * ny;
+    if (dim == 0)
+    {
+        std::fill_n(products, elements, T(0));
+    }
+    else
+    {
+        const T one(1);
+        const T zero(0);
+        constexpr bool on_device = !std::is_same<Device, base_device::DEVICE_CPU>::value;
+        T *local = products;
+        if (on_device)
+        {
+            ct::reserve_buffer<T, Device>(&native_products_, elements);
+            local = native_products_.template data<T>();
+        }
+        ModuleBase::gemm_op<T, Device>()('C', 'N', nx, ny, dim, &one, x, ld, y, ld, &zero, local, nx);
+        if (on_device)
+        {
+            base_device::memory::synchronize_memory_op<T, base_device::DEVICE_CPU, Device>()(products, local, elements);
+        }
+    }
+#ifdef __MPI
+    if (comm_.nproc > 1)
+    {
+        Parallel_Common::reduce_data(products, elements, comm_.comm);
+    }
+#endif
+}
+
+template <typename T, typename Device>
 std::vector<std::complex<double>> LinearAlgebra<T, Device>::cross(
     int ld,
     int dim,
@@ -330,43 +356,8 @@ std::vector<std::complex<double>> LinearAlgebra<T, Device>::cross(
     const T *y)
 {
     const int64_t elements = static_cast<int64_t>(nx) * ny;
-    std::vector<Wide> result(elements, Wide(0));
-    if (dim > 0)
-    {
-        const Wide *a = reinterpret_cast<const Wide *>(x);
-        const Wide *b = reinterpret_cast<const Wide *>(y);
-        if (!std::is_same<T, Wide>::value)
-        {
-            const int64_t left_elements = static_cast<int64_t>(ld) * nx;
-            const int64_t right_elements = static_cast<int64_t>(ld) * ny;
-            ct::reserve_buffer<Wide, Device>(&left_, left_elements);
-            ct::reserve_buffer<Wide, Device>(&right_, right_elements);
-            // Copy valid rows only: padding may be uninitialized.
-            for (int j = 0; j < nx; ++j)
-            {
-                const int64_t offset = static_cast<int64_t>(j) * ld;
-                Wide *destination = left_.template data<Wide>() + offset;
-                const T *source = x + offset;
-                base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
-            }
-            for (int j = 0; j < ny; ++j)
-            {
-                const int64_t offset = static_cast<int64_t>(j) * ld;
-                Wide *destination = right_.template data<Wide>() + offset;
-                const T *source = y + offset;
-                base_device::memory::cast_memory_op<Wide, T, Device, Device>()(destination, source, dim);
-            }
-            a = left_.template data<Wide>();
-            b = right_.template data<Wide>();
-        }
-        ct::reserve_buffer<Wide, Device>(&products_, elements);
-        const Wide one(1);
-        const Wide zero(0);
-        ModuleBase::gemm_op<Wide, Device>()(
-            'C', 'N', nx, ny, dim, &one, a, ld, b, ld, &zero, products_.template data<Wide>(), nx);
-        base_device::memory::synchronize_memory_op<Wide, base_device::DEVICE_CPU, Device>()(
-            result.data(), products_.template data<Wide>(), result.size());
-    }
+    std::vector<Wide> result(elements);
+    cross_local_into(ld, dim, nx, ny, x, y, result.data());
     reduce(&result);
     return result;
 }

@@ -9,11 +9,12 @@
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/elecstate_tools.h"
-#include "source_estate/module_charge/chg_dmr.h"
 #include "source_estate/module_charge/chg_symm.h"
+#include "source_estate/mixing_driver.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_gint/gint_grid.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/force_stress_lcao.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -175,21 +176,20 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ESolver_KS::before_scf(ucell, output_step);
 
     //! 2) find search radius
+    const Input_para &inp = *this->inp_;
+    std::ofstream &log = GlobalV::ofs_running;
+    const bool gamma_only = PARAM.globalv.gamma_only_local;
     double search_radius = atom_arrange::set_sr_NL(
-        GlobalV::ofs_running, this->inp_->out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(),
-        PARAM.globalv.gamma_only_local);
+        log, inp.out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(), gamma_only);
 
     //! 3) use search_radius to search adj atoms
-    atom_arrange::search(
-        PARAM.globalv.search_pbc, GlobalV::ofs_running, this->gd, ucell, search_radius, this->inp_->test_atom_input);
+    atom_arrange::search(PARAM.globalv.search_pbc, log, this->gd, ucell, search_radius, inp.test_atom_input);
 
     //! 4) initialize grid-integration information
-    // The unique pointer owns the grid-integration information.
+    const ModuleGint::FFTGridView grid = ModuleGint::make_gint_grid(*this->pw_big);
     gint_info_.reset(new ModuleGint::GintInfo(
-        this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbz, this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz,
-        0, 0, this->pw_big->nbzp_start, this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbzp, orb_.Phi, ucell,
-        this->gd, this->inp_->nspin, PARAM.globalv.gamma_only_local, PARAM.globalv.domag, this->inp_->device == "gpu",
-        this->inp_->nstream));
+        grid, log, orb_.Phi, ucell, this->gd, inp.nspin, gamma_only, PARAM.globalv.domag,
+        inp.device == "gpu", inp.nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 
     // 5) For each atom, record the adjacent atoms in different cells
@@ -314,8 +314,8 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
     fsl.getForceStress(
         ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv, *(this->basis_index_),
         this->pelec, this->dmat, this->psi, two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv,
-        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg,
-        this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, nullptr,
+        fs_cfg, this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
 
     fsl.printForceStress(
         ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
@@ -387,10 +387,9 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
 
     // call iter_init() of ESolver_KS
     ESolver_KS::iter_init(ucell, istep, iter);
-
     const int iter_limit = this->scf_iter_limit(istep);
-    const int nnr = this->dmat.dm->get_dmr_ptr(1)->get_nnr();
-    module_charge::chgmixing_ks_lcao(iter, iter_limit, this->p_chgmix, *this->dftu_, nnr, *this->inp_);
+    const u_ramping::State ramp = this->dftu_->uramping_state();
+    mixing_driver::prepare_mixing_lcao(iter, iter_limit, *this->p_chgmix, *this->dmat.dm, ramp, *this->inp_, std::cout);
 
     if (iter == 1)
     {
@@ -473,12 +472,6 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     {
         // Mark the real-space Hamiltonian for recalculation.
         this->p_hamilt->refresh();
-    }
-
-    // save density matrix DMR for mixing
-    if (this->inp_->mixing_restart > 0 && this->inp_->mixing_dmr && this->p_chgmix->mixing_restart_count > 0)
-    {
-        this->dmat.dm->save_dmr();
     }
 }
 
@@ -606,7 +599,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     finish_dftu_lcao<TK>(
         conv_esolver, this->inp_->dft_plus_u, this->dftu_.get(), ucell, dm_vec, this->kv,
-        this->p_chgmix->get_mixing_beta(), hamilt_lcao, this->inp_->nspin, gamma_only_local);
+        this->p_chgmix->get_mixing_beta(), this->inp_->mixing_dftu, hamilt_lcao, this->inp_->nspin, gamma_only_local);
 
     // mohan add 2025-11: push DFT+U energy from Plus_U_Base to ElecState.
     // Covers both dft_plus_u==1 (new method, energy accumulated by DFTU_onsite::contributeHR
@@ -657,28 +650,8 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         std::cout << " >> NOTICE: Gint grid-integration precision switched from fp32 to fp64" << std::endl;
     }
 
-    // Mix the density matrix after a mixing restart when mixing_dmr is enabled,
-    // except at convergence or the maximum iteration count.
-    if (iter != iter_limit && !conv_esolver)
-    {
-        if (this->inp_->mixing_restart > 0 && this->p_chgmix->mixing_restart_count > 0 && this->inp_->mixing_dmr)
-        {
-            // Extract the contiguous per-spin DMR buffers expected by the
-            // stateless mixing kernel.
-            const std::vector<hamilt::HContainer<double> *> &dmr_containers = this->dmat.dm->get_dmr_vec();
-            const std::vector<std::vector<double>> &dmr_save = this->dmat.dm->get_dmr_save();
-            std::vector<double *> dmr_out;
-            std::vector<const double *> dmr_in;
-            for (std::size_t is = 0; is < dmr_containers.size(); ++is)
-            {
-                dmr_out.push_back(dmr_containers[is]->get_wrapper());
-                dmr_in.push_back(dmr_save[is].data());
-            }
-            module_charge::mix_dmr(
-                dmr_out, dmr_in, dmr_containers[0]->get_nnr(), this->p_chgmix->get_mixing(),
-                this->p_chgmix->get_dmr_mdata(), this->p_chgmix->get_mixing_config());
-        }
-    }
+    mixing_driver::finish_mixing_lcao(
+        iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
     // control the output related to the finished iteration
     ModuleIO::ctrl_iter_lcao<TK, TR>(

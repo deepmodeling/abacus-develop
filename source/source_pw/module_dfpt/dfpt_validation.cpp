@@ -12,8 +12,7 @@ namespace ModuleDFPT
 
 void validate_response_symmetry(const ModuleBase::Vector3<double> &q_fractional, bool ibz_requested)
 {
-    const double gamma_norm2 = 1.0e-20; ///< match the joint Gamma solver's fractional-q criterion
-    if (ibz_requested && q_fractional.norm2() >= gamma_norm2)
+    if (ibz_requested && !is_gamma_q(q_fractional))
     {
         ModuleBase::WARNING_QUIT(
             "DFPT", "non-Gamma response symmetry requires the original uniform Monkhorst-Pack mesh; "
@@ -53,6 +52,15 @@ void validate_insulating_occupations(const ModuleBase::matrix &weights, const Mo
         }
         if (reference == 0.0)
         {
+            // The projector still reads these weights, but this k point
+            // contributes no eigenvalues to the insulating gap.
+            for (int ib = 1; ib < weights.nc; ++ib)
+            {
+                if (!std::isfinite(weights(ik, ib)))
+                {
+                    ModuleBase::WARNING_QUIT("DFPT", "invalid band occupation at zero k weight");
+                }
+            }
             continue;
         }
         double occupied_edge = -std::numeric_limits<double>::infinity();

@@ -6,6 +6,8 @@
 #include "source_cell/klist.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/elecstate.h"
+#include "source_io/module_parameter/input_parameter.h"
+#include "source_pw/module_pwdft/op_pw_exx.h"
 #include "source_pw/module_pwdft/op_pw_vel.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
 
@@ -48,7 +50,8 @@ class EleCond
         const double &dt_in,
         const bool &nonlocal,
         const bool &mgga_vel,
-        ModuleBase::matrix &wg);
+        ModuleBase::matrix &wg,
+        const hamilt::OperatorEXXPW<std::complex<FPTYPE>, Device> *exx_op);
 
   protected:
     pseudopot_cell_vnl *p_ppcell = nullptr;                  ///< pointer to the pseudopotential
@@ -79,6 +82,18 @@ class EleCond
         const double decut,
         ModuleBase::matrix &wg,
         hamilt::Velocity<FPTYPE, Device> &velop,
+        const hamilt::OperatorEXXPW<std::complex<FPTYPE>, Device> *exx_op,
+        double *ct11,
+        double *ct12,
+        double *ct22);
+
+    void accumulate_jjresponse(
+        const int ik,
+        const int nt,
+        const double dt,
+        const double decut,
+        ModuleBase::matrix &wg,
+        const psi::Psi<std::complex<FPTYPE>, Device> &v_psi,
         double *ct11,
         double *ct12,
         double *ct22);
@@ -106,5 +121,17 @@ class EleCond
         double *ct12,
         double *ct22);
 };
+
+//! Run PW Kubo-Greenwood conductivity with an optional pre-initialized EXX operator.
+template <typename T, typename Device>
+void run_elecond_pw(
+    UnitCell &ucell,
+    K_Vectors &kv,
+    elecstate::ElecState *pelec,
+    ModulePW::PW_Basis_K *pw_wfc,
+    psi::Psi<T, Device> *psi_in,
+    pseudopot_cell_vnl *ppcell,
+    const hamilt::OperatorEXXPW<std::complex<typename GetTypeReal<T>::type>, Device> *exx_op,
+    const Input_para &inp);
 
 #endif // ELECOND_H

@@ -7,22 +7,19 @@
 #include <utility>
 #include <vector>
 
-void heapAjust(
-    double *r,
-    int *ind,
-    int s,
-    int m)
+namespace
 {
-    int j, ic;
-    double rc;
-    rc = r[s];
-    ic = ind[s];
 
-    for (j = 2 * s; j <= m; j *= 2)
+void heap_adjust(double *r, int *ind, int s, int m)
+{
+    double rc = r[s];
+    int ic = ind[s];
+
+    for (int j = 2 * s; j <= m; j *= 2)
     {
         if (j < m && (r[j] < r[j + 1]))
         {
-            j++;
+            ++j;
         }
 
         if (!(rc < r[j]))
@@ -31,49 +28,51 @@ void heapAjust(
         }
 
         r[s] = r[j];
-
         ind[s] = ind[j];
-
         s = j;
     }
 
     r[s] = rc;
-
     ind[s] = ic;
-    return;
 }
+
+} // namespace
 
 void heapsort(const int n, double *r, int *ind)
 {
-    timer::tick("mymath", "heapsort");
-    int i, ic;
-    double rc;
+    timer::tick("heapsort", "heapsort");
+    if (n <= 0)
+    {
+        timer::tick("heapsort", "heapsort");
+        return;
+    }
 
     if (ind[0] == 0)
     {
-        for (i = 0; i < n; i++)
+        for (int i = 0; i < n; ++i)
         {
             ind[i] = i;
         }
     }
 
-    for (i = n / 2; i >= 0; i--)
+    const int last = n - 1;
+    for (int i = n / 2; i >= 0; --i)
     {
-        heapAjust(r, ind, i, n - 1);
+        heap_adjust(r, ind, i, last);
     }
 
-    for (i = n - 1; i > 0; i--)
+    for (int i = n - 1; i > 0; --i)
     {
-        rc = r[0];
+        const double rc = r[0];
         r[0] = r[i];
         r[i] = rc;
-        ic = ind[0];
+        const int ic = ind[0];
         ind[0] = ind[i];
         ind[i] = ic;
-        heapAjust(r, ind, 0, i - 1);
+        const int prev = i - 1;
+        heap_adjust(r, ind, 0, prev);
     }
-    timer::tick("mymath", "heapsort");
-    return;
+    timer::tick("heapsort", "heapsort");
 }
 
 // Sort 1-based arrays ra[1..n] in ascending order while carrying ind[1..n] along.

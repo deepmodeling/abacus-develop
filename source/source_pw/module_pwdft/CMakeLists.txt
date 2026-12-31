@@ -21,6 +21,7 @@ list(
   op_pw_exx_ace.cpp
   op_pw_exx_fft.cpp
   op_pw_exx_pot.cpp
+  op_pw_exx_vel.cpp
   exx_slab.cpp
   kernels/exx_batch_op.cpp)
 
@@ -34,6 +35,7 @@ list(
   APPEND
   objects
   dftu_base.cpp
+  dftu_base_uramping.cpp
   dftu_base_io.cpp
   dftu_base_read.cpp
   dftu_base_write.cpp
