@@ -165,9 +165,13 @@ void Ewald_Vq<Tdata>::check_slab(const UnitCell& ucell) const
     {
         ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim=2 needs a single k point along z");
     }
+    // kvec_c_full holds Cartesian coordinates (in units of 2 pi / a0), so
+    // convert them back to direct coordinates before comparing with the mesh.
+    const ModuleBase::Matrix3 lattice_t = ucell.latvec.Transpose();
     for (const ModuleBase::Vector3<double>& kvec : this->p_kv->kvec_c_full)
     {
-        if (std::abs(kvec.z) > eps)
+        const ModuleBase::Vector3<double> kd = kvec * lattice_t;
+        if (std::abs(kd.z) > eps)
         {
             ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim=2 needs k points without an offset along z");
         }
@@ -175,8 +179,8 @@ void Ewald_Vq<Tdata>::check_slab(const UnitCell& ucell) const
         // Monkhorst-Pack mesh, whose k points are integer multiples of the
         // reciprocal vectors divided by the mesh. A shifted mesh has no
         // Gamma point, so its transfer grid needs a different treatment.
-        const double kx = kvec.x * this->nmp[0];
-        const double ky = kvec.y * this->nmp[1];
+        const double kx = kd.x * this->nmp[0];
+        const double ky = kd.y * this->nmp[1];
         if (std::abs(kx - std::round(kx)) > eps || std::abs(ky - std::round(ky)) > eps)
         {
             ModuleBase::WARNING_QUIT("Ewald_Vq::init",
