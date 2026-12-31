@@ -87,6 +87,7 @@ const double AU_to_MASS = NA*EMASS_SI*1e3;     // mass a.u. to g/mol
 
 const double HARTREE_SI = 4.35974394e-18; //J
 const double RYDBERG_SI =  HARTREE_SI/2.0; //J
+const double LIGHT_SPEED_SI = 299792458.0; // m/s
 //const double RY_TO_KELVIN = RYDBERG_SI / K_BOLTZMAN_SI;
 
 //const double AMCONV = 1.660538782e-27 / 9.10938215e-31 * 0.50; // mass conversion: a.m.u to a.u. (Ry)
