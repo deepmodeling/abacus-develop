@@ -131,6 +131,7 @@ if(ENABLE_MPI)
          surchem
          sccs
     SOURCES test_elecstate_energy.cpp
+            test_pot_local.cpp
             ../elecstate.cpp
             ../elecstate_tools.cpp
             ../estate_e_terms.cpp
