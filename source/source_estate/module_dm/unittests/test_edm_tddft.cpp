@@ -17,11 +17,12 @@ void check_edm(const MPI_Comm comm,
                const Matrix& h_full,
                const Matrix& s_full,
                const Matrix& dmk_full,
-               const Matrix& expected)
+               const Matrix& expected,
+               int block)
 {
     Parallel_Blkcyclic layout;
-    const int info = layout.init(4, 4, 1, comm, false);
-    ASSERT_EQ(info, 0);
+    const int empty = layout.init(4, 4, block, comm, false);
+    EXPECT_EQ(empty != 0, layout.size() == 0);
     const int nrow = layout.nrloc();
     const int ncol = layout.ncloc();
     std::vector<Complex> h(layout.size());
@@ -49,6 +50,8 @@ void check_edm(const MPI_Comm comm,
     const ModuleBase::MatrixBlock<Complex> s_mat{s.data(), rows, cols, layout.desc()};
     for (const bool tensor_lapack : {false, true})
     {
+        // The stress cases exercise the distributed inverse only.
+        if (tensor_lapack && block != 1) { continue; }
         ModuleBase::ComplexMatrix edmk(ncol, nrow, true);
         const char* kernel = tensor_lapack ? "Tensor/LAPACK" : "ScaLAPACK";
         SCOPED_TRACE(kernel);
@@ -102,10 +105,10 @@ void check_diagonal_overlap(const MPI_Comm comm)
             }
         }
     }
-    check_edm(comm, h, s, dmk, expected);
+    check_edm(comm, h, s, dmk, expected, 1);
 }
 
-void check_noncommuting_overlap(const MPI_Comm comm)
+void check_noncommuting_overlap(const MPI_Comm comm, int block)
 {
     const Matrix h = {{
         {1, 0}, {2, -1}, {3, -2}, {4, -3},
@@ -139,7 +142,7 @@ void check_noncommuting_overlap(const MPI_Comm comm)
     {
         value /= 6.0;
     }
-    check_edm(comm, h, s, dmk, expected);
+    check_edm(comm, h, s, dmk, expected, block);
 }
 } // namespace
 
@@ -150,7 +153,15 @@ TEST(EdmTddft, ComplexMatricesInSuppliedLayout)
 
 TEST(EdmTddft, NoncommutingOverlap)
 {
-    check_noncommuting_overlap(MPI_COMM_WORLD);
+    check_noncommuting_overlap(MPI_COMM_WORLD, 1);
+}
+
+TEST(EdmTddft, ThinAndEmptyLocalBlocks)
+{
+    // On the registered 2x2 grid, block 3 gives one-column owners.
+    // With block 4 a process row and a process column own no entries.
+    check_noncommuting_overlap(MPI_COMM_WORLD, 3);
+    check_noncommuting_overlap(MPI_COMM_WORLD, 4);
 }
 
 TEST(EdmTddft, SubcommunicatorRoots)
@@ -167,5 +178,5 @@ TEST(EdmTddft, SubcommunicatorRoots)
     }
     // Each helper destroys its BLACS layout before groups frees the communicator.
     check_diagonal_overlap(groups.group_comm);
-    check_noncommuting_overlap(groups.group_comm);
+    check_noncommuting_overlap(groups.group_comm, 1);
 }

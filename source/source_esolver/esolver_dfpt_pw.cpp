@@ -10,201 +10,71 @@
 
 #include "source_base/global_variable.h"
 #include "source_base/macros.h"
-#include "source_base/module_math/math_polyint.h"
 #include "source_base/parallel_cell.h"
+#include "source_base/parallel_comm.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/module_charge/charge.h"
-#include "source_estate/module_pot/pot_xc_fdm.h"
-#include "source_hamilt/module_xc/libxc_abacus.h"
-#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_pw/module_dfpt/dfpt_gs_extract.h"
-#include "source_pw/module_dfpt/dfpt_pert.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
-#include "source_pw/module_dfpt/dfpt_rho.h"
 #include "source_pw/module_dfpt/dfpt_symm.h"
 #include "source_pw/module_dfpt/dfpt_validation.h"
 #include "source_pw/module_dfpt/dfpt_write_dyn.h"
-#ifdef __LIBXC
-#include "source_pw/module_dfpt/dfpt_xc_analytic.h"
-#endif
 
-#include <cmath>
 #include <complex>
-#include <cstdlib>
 #include <iostream>
-#include <sstream>
 #include <vector>
-
-namespace
-{
-
-/**
- * @brief Re/Im-split finite-difference adapter over elecstate::PotXC_FDM.
- *
- * The q-shifted complex density amplitude is applied twice (real and
- * imaginary part around the ground-state density); the two real
- * finite-difference responses delta V_xc recombine linearly into the
- * complex first-order kernel (exact up to O(|drho|^2)).
- */
-class XC_First_Order_FDM : public ModuleDFPT::XC_First_Order
-{
-  public:
-    XC_First_Order_FDM(
-        const int nspin,
-        const bool domag,
-        const bool domag_z,
-        const int gga_grad,
-        const bool out_elf,
-        const int test_charge,
-        ModulePW::PW_Basis *rho_basis,
-        const Charge *chg0,
-        const UnitCell *ucell)
-        : ucell_(ucell)
-    {
-        fdm_ = new elecstate::PotXC_FDM(nspin, domag, domag_z, gga_grad, out_elf, test_charge, rho_basis, chg0, ucell);
-        chg1_ = new Charge();
-        chg1_->set_rhopw(rho_basis);
-        chg1_->allocate(chg0->nspin, false, false, test_charge);
-        veff_1_.create(chg0->nspin, chg0->nrxx);
-    }
-
-    ~XC_First_Order_FDM()
-    {
-        delete fdm_;
-        delete chg1_;
-    }
-
-    // The finite-difference adapter acts on real-space amplitudes only.
-    void compute_dvxc(
-        const ModulePW::PW_Basis &, const std::vector<std::complex<double>> &drho_r,
-        std::vector<std::complex<double>> &dvxc_r) const override
-    {
-        const int nrxx = veff_1_.nc;
-        if (static_cast<int>(drho_r.size()) != nrxx)
-        {
-            ModuleBase::WARNING_QUIT("XC_First_Order_FDM", "drho_r is not on the rho grid");
-        }
-        if (dvxc_r.size() != drho_r.size())
-        {
-            dvxc_r.resize(drho_r.size());
-        }
-        // central difference with a small probe amplitude: a forward
-        // difference Vxc[rho0 + drho] - Vxc[rho0] carries the curvature
-        // term ~ Vxc'' * drho^2 / 2, which is quadratic in the T2 response
-        // and leaks a spurious A1 component into the screened potential
-        const double eta = 1.0e-6;
-        std::vector<double> v_plus(nrxx);
-        // real part: (Vxc[rho0 + eta Re drho] - Vxc[rho0 - eta Re drho]) / 2
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            chg1_->rho[0][ir] = eta * drho_r[ir].real();
-        }
-        veff_1_.zero_out();
-        fdm_->cal_v_eff(chg1_, ucell_, veff_1_);
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            v_plus[ir] = veff_1_(0, ir);
-        }
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            chg1_->rho[0][ir] = -eta * drho_r[ir].real();
-        }
-        veff_1_.zero_out();
-        fdm_->cal_v_eff(chg1_, ucell_, veff_1_);
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            dvxc_r[ir] = (v_plus[ir] - veff_1_(0, ir)) / (2.0 * eta);
-        }
-        if (getenv("DFPT_XCDBG") != nullptr)
-        {
-            static int call = 0;
-            if (call < 4)
-            {
-                double dp_dv = 0.0;
-                double dp_dp = 0.0;
-                double dv_dv = 0.0;
-                for (int ir = 0; ir < nrxx; ++ir)
-                {
-                    dp_dv += drho_r[ir].real() * dvxc_r[ir].real();
-                    dp_dp += drho_r[ir].real() * drho_r[ir].real();
-                    dv_dv += dvxc_r[ir].real() * dvxc_r[ir].real();
-                }
-                int imax = 0;
-                double dmax = 0.0;
-                for (int ir = 0; ir < nrxx; ++ir)
-                {
-                    if (std::abs(drho_r[ir].real()) > dmax)
-                    {
-                        dmax = std::abs(drho_r[ir].real());
-                        imax = ir;
-                    }
-                }
-                std::cout << "XCDBG call=" << call << " <drho|dvxc>/|drho|^2=" << (dp_dv / dp_dp)
-                          << " |dvxc|/|drho|=" << (std::sqrt(dv_dv) / std::sqrt(dp_dp))
-                          << " ratio@max=" << (dvxc_r[imax].real() / drho_r[imax].real())
-                          << " drho@max=" << drho_r[imax].real() << std::endl;
-            }
-            ++call;
-        }
-        // imaginary part: same central difference on Im drho
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            chg1_->rho[0][ir] = eta * drho_r[ir].imag();
-        }
-        veff_1_.zero_out();
-        fdm_->cal_v_eff(chg1_, ucell_, veff_1_);
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            v_plus[ir] = veff_1_(0, ir);
-        }
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            chg1_->rho[0][ir] = -eta * drho_r[ir].imag();
-        }
-        veff_1_.zero_out();
-        fdm_->cal_v_eff(chg1_, ucell_, veff_1_);
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            dvxc_r[ir] += std::complex<double>(0.0, 1.0) * (v_plus[ir] - veff_1_(0, ir)) / (2.0 * eta);
-        }
-    }
-
-  private:
-    elecstate::PotXC_FDM *fdm_ = nullptr;
-    Charge *chg1_ = nullptr;
-    mutable ModuleBase::matrix veff_1_;
-    const UnitCell *ucell_ = nullptr;
-};
-
-} // namespace
 
 namespace ModuleESolver
 {
+
+namespace
+{
+// A larger value denotes an earlier prerequisite. Before any pool operation
+// only the world communicator is known to be shared by all participants.
+enum GroundFault
+{
+    ready,
+    invalid_pool,
+    invalid_veff,
+    invalid_charge,
+    missing_state,
+    invalid_spin,
+    no_scf
+};
+
+void check_ground(const ModuleBase::CommunicationDomain &world, GroundFault local, ModuleDFPT::DFPT_RunSession &session)
+{
+    const int ranks = world.size();
+    const int issue = ranks > 1 ? world.max(local) : local;
+    if (issue == ready)
+    {
+        return;
+    }
+    const char *reasons[] = {"", "DFPT requires one shared FFT pool covering all processes",
+        "veff_smooth is not on the rho grid", "charge is not on the rho grid (DFPT supports NCPP)",
+        "ground state is not ready", "DFPT currently supports nspin = 1 only",
+        "the ground-state SCF did not converge; DFPT requires a converged ground state"};
+    // Let the writer finish the failure marker before peers can terminate.
+    session.mark_failed();
+    std::string message = reasons[issue];
+    if (ranks > 1)
+    {
+        const int candidate = local == issue ? -world.rank() : -ranks;
+        const int first_rank = -world.max(candidate);
+        message += " world_rank=" + std::to_string(first_rank);
+    }
+    ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", message);
+}
+} // namespace
 
 ESolver_DFPT_PW::ESolver_DFPT_PW()
 {
     this->classname = "ESolver_DFPT_PW";
     this->basisname = "PW";
-    gs_done_ = false;
-    dfpt_wired_ = false;
-    dfpt_ = nullptr;
-    xc_adapter_ = nullptr;
 }
 
-ESolver_DFPT_PW::~ESolver_DFPT_PW()
-{
-    if (dfpt_ != nullptr)
-    {
-        delete dfpt_;
-        dfpt_ = nullptr;
-    }
-    if (xc_adapter_ != nullptr)
-    {
-        delete xc_adapter_;
-        xc_adapter_ = nullptr;
-    }
-}
+ESolver_DFPT_PW::~ESolver_DFPT_PW() = default;
 
 void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &inp)
 {
@@ -222,6 +92,12 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
         ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", error);
     }
 
+#ifndef __LIBXC
+    dfpt_session_.mark_failed();
+    ModuleBase::WARNING_QUIT(
+        "ESolver_DFPT_PW", "PW-DFPT requires Libxc for the analytic XC kernel. Rebuild ABACUS with -DENABLE_LIBXC=ON.");
+#endif
+
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::before_all_runners(ucell, inp);
 
     // capture the (possibly autoset) ground-state scalars once; inp aliases
@@ -231,19 +107,10 @@ void ESolver_DFPT_PW::before_all_runners(BaseCell &basecell, const Input_para &i
     nelec_ = inp.nelec;
     ecutwfc_ = inp.ecutwfc;
     dft_plus_u_ = inp.dft_plus_u;
-    // domag/domag_z derived here from (nspin, noncolin) with the exact
-    // switch of ReadInput::set_globalv (read_set_globalv.cpp), removing
-    // the file's global-record reads of them (rule 1; also offsets the
-    // one GlobalV::ofs_running read added for the dyn-file writer log)
-    if (inp.nspin == 4)
-    {
-        domag_ = inp.noncolin;
-        domag_z_ = !inp.noncolin;
-    }
 
     // static DFPT configuration from INPUT (explicit passing, rule 1); the
     // ground-state data wiring happens in init_dfpt after the SCF converges
-    dfpt_ = new ModuleDFPT::DFPT_PW();
+    dfpt_.reset(new ModuleDFPT::DFPT_PW());
     dfpt_->set_qmesh(inp.dfpt_qmesh[0], inp.dfpt_qmesh[1], inp.dfpt_qmesh[2]);
     dfpt_->set_qfile(inp.dfpt_qfile);
     dfpt_->set_conv_thr(inp.dfpt_conv_thr);
@@ -311,51 +178,81 @@ void ESolver_DFPT_PW::run_gs(UnitCell &ucell)
     ModuleBase::TITLE("ESolver_DFPT_PW", "run_gs");
 
     ESolver_KS_PW<std::complex<double>, base_device::DEVICE_CPU>::runner(ucell, 0);
-    if (!this->conv_esolver)
+    const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
+    if (world.size() > 1)
+    {
+        GroundFault local = dfpt_ ? ready : missing_state;
+        if (!this->conv_esolver)
+        {
+            local = no_scf;
+        }
+        check_ground(world, local, dfpt_session_);
+    }
+    else if (!this->conv_esolver)
     {
         dfpt_session_.mark_failed();
+        ModuleDFPT::validate_scf_convergence(this->conv_esolver);
     }
-    ModuleDFPT::validate_scf_convergence(this->conv_esolver);
 }
 
 void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
 {
     ModuleBase::TITLE("ESolver_DFPT_PW", "init_dfpt");
 
+    const ModuleBase::CommunicationDomain world = ModuleBase::world_comm_domain();
+    const int myrank = world.rank();
+    const Charge *charge = pelec ? pelec->charge : nullptr;
+    const ModuleBase::matrix *veff = pelec && pelec->pot ? &pelec->pot->get_veff_smooth() : nullptr;
+    GroundFault local = ready;
     if (nspin_ != 1)
     {
-        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW::init_dfpt", "DFPT currently supports nspin = 1 only");
+        local = invalid_spin;
     }
-    if (this->pelec == nullptr || this->pelec->charge == nullptr || this->pelec->pot == nullptr ||
-        this->stp.psi_cpu == nullptr || this->pw_rho == nullptr || this->pw_wfc == nullptr)
+    else if (!charge || !veff || !stp.psi_cpu || !pw_rho || !pw_wfc)
     {
-        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW::init_dfpt", "ground state is not ready");
+        local = missing_state;
     }
-    if (this->pelec->charge->nrxx != this->pw_rho->nrxx)
+    else if (charge->nrxx < 0 || charge->nrxx != pw_rho->nrxx ||
+             (charge->nrxx > 0 && (!charge->rho || !charge->rho[0])))
     {
-        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW::init_dfpt", "charge is not on the rho grid (DFPT supports NCPP)");
+        local = invalid_charge;
     }
+    else if (veff->nc != pw_rho->nrxx || (veff->nc > 0 && (veff->nr < 1 || !veff->c)))
+    {
+        local = invalid_veff;
+    }
+#ifdef __MPI
+    else if (POOL_WORLD == MPI_COMM_NULL || pw_rho->pool_world != POOL_WORLD || pw_wfc->pool_world != POOL_WORLD)
+    {
+        local = invalid_pool;
+    }
+    else
+    {
+        // Both PW bases are bound to the SCF pool. Query its local metadata
+        // without a collective, even when a peer has no basis at all.
+        ModuleBase::CommunicationDomain pool;
+        pool.initialize(POOL_WORLD);
+        const int ranks = world.size();
+        const bool rho_pool = pw_rho->poolrank == myrank && pw_rho->poolnproc == ranks;
+        const bool wfc_pool = pw_wfc->poolrank == myrank && pw_wfc->poolnproc == ranks;
+        if (!rho_pool || !wfc_pool || pool.rank() != myrank || pool.size() != ranks)
+        {
+            local = invalid_pool;
+        }
+    }
+#endif
+    check_ground(world, local, dfpt_session_);
 
-    // converged effective potential on the shared rho grid (row 0: nspin = 1)
-    const ModuleBase::matrix &veff_smooth = this->pelec->pot->get_veff_smooth();
-    const std::vector<double> veff_r = ModuleDFPT::extract_veff_smooth(veff_smooth, this->pw_rho->nrxx);
+    const std::vector<double> veff_r = ModuleDFPT::extract_veff_smooth(*veff, pw_rho->nrxx);
 
     // functional guard: the first-order XC kernel supports LDA/GGA only
     ModuleDFPT::validate_xc_functional(ucell);
 
-    // first-order XC kernel around the converged ground-state density:
-    // with libxc the shared builder returns the analytic kernel; without
-    // libxc it returns null and the finite-difference kernel (defined in
-    // this translation unit) is constructed here
-    const bool out_elf = this->inp_->out_elf[0] > 0;
-    xc_adapter_ = ModuleDFPT::build_xc_first_order(
-        ucell, *this->pelec->charge, *this->pw_rho, this->inp_->nspin, this->domag_, this->domag_z_,
-        this->inp_->gga_grad, out_elf, this->inp_->test_charge);
-    if (xc_adapter_ == nullptr)
+    xc_kernel_ = ModuleDFPT::build_xc_kernel(*this->pelec->charge, *this->pw_rho);
+    if (!xc_kernel_)
     {
-        xc_adapter_ = new XC_First_Order_FDM(
-            this->inp_->nspin, this->domag_, this->domag_z_, this->inp_->gga_grad, out_elf, this->inp_->test_charge,
-            this->pw_rho, this->pelec->charge, &ucell);
+        dfpt_session_.mark_failed();
+        ModuleBase::WARNING_QUIT("ESolver_DFPT_PW", "Failed to build the DFPT XC kernel");
     }
 
     // ground-state XC potential on the rho grid, consumed by the nlcc
@@ -376,11 +273,10 @@ void ESolver_DFPT_PW::init_dfpt(UnitCell &ucell)
         ModuleSymmetry::Symmetry::symm_flag, ucell.symm.nrotk, gs_full_mesh_count, gs_representative_count,
         this->kv.kstars);
 
-    const int myrank = ModuleBase::world_comm_domain().rank();
-    using InitContext = ModuleDFPT::DFPT_PW_InitContext;
-    const InitContext ctx{gs_tr_reduced, &ucell, this->stp.psi_cpu, this->pw_rho, this->pw_wfc, &this->sf, &veff_r,
-        &this->pelec->wg, &this->pelec->ekb, xc_adapter_, nelec_, ecutwfc_, dft_plus_u_ ? this->dftu_.get() : nullptr,
-        myrank, &vxc_r, full_kmesh};
+    const Plus_U_Base *dftu = dft_plus_u_ ? this->dftu_.get() : nullptr;
+    const ModuleDFPT::DFPT_PW_InitContext ctx{gs_tr_reduced, &ucell, this->stp.psi_cpu, this->pw_rho, this->pw_wfc,
+        &this->sf, &veff_r, &this->pelec->wg, &this->pelec->ekb, xc_kernel_.get(), nelec_, ecutwfc_, dftu, myrank,
+        &vxc_r, full_kmesh};
     dfpt_->init(ctx);
 }
 
@@ -451,11 +347,6 @@ void ESolver_DFPT_PW::run_post_process(UnitCell &ucell)
         }
     }
 
-    // QE-format dyn file output (dfpt_out_dyn); the output directory is
-    // constructed from the suffix (the same formula as
-    // ReadInput::set_global_dir). The rank and the running-log stream
-    // are passed as explicit dependencies (the one ofs_running read here
-    // is offset by the two global-record domag reads removed above).
     if (this->inp_->dfpt_out_dyn)
     {
         const std::string out_dir = dfpt_session_.staging_directory();

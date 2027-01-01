@@ -225,7 +225,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 * `snap`: Spectral Neighbor Analysis Potential (SNAP).
 * `ks-lr`: Kohn-Sham density functional theory followed by linear-response time-dependent density functional theory (LR-TDDFT; under development).
 * `lr`: Linear-response time-dependent density functional theory (LR-TDDFT) using precomputed Kohn-Sham orbitals (under development).
-* `dfpt`: Density functional perturbation theory (DFPT; under development).
+* `dfpt`: Plane-wave density functional perturbation theory (under development). Requires `-DENABLE_LIBXC=ON`.
 
 [NOTE] Excited-state forces (`cal_force = 1`) and atomic relaxation with `ks-lr` or `lr` currently require `gamma_only = 1` and pseudopotentials without nonlinear core correction (NLCC). NLCC core-density response-force and XC-kernel derivative terms are not implemented; these force requests are rejected after reading the pseudopotentials, before force evaluation. Multi-k spectra and spectra with NLCC pseudopotentials remain available with `cal_force = 0`. Ground-state forces are unaffected by this LR restriction.)";
         item.default_rule = InputDefault(InputStage::Calculation, InputValue(std::string("ksdft")));

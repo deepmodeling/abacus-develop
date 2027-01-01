@@ -300,6 +300,11 @@ void print_etot(const Magnetism& magnet,
             titles.push_back("E_pcc");
             energies_Ry.push_back(elec.f_en.correction_el);
         }
+        else if (inp.assume_isolated == "mt_0d" || inp.assume_isolated == "mt_2d")
+        {
+            titles.push_back("E_mt");
+            energies_Ry.push_back(elec.f_en.correction_el);
+        }
 
         //! electric field energy
         if (inp.efield_flag)

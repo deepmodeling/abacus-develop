@@ -339,10 +339,11 @@ int main(int argc, char** argv)
 {
 #ifdef __MPI
     setupmpi(argc, argv, GlobalV::NPROC, GlobalV::MY_RANK);
+    int kpar = 1;
     divide_pools(GlobalV::NPROC,
                  GlobalV::MY_RANK,
                  GlobalV::NPROC_IN_POOL,
-                 GlobalV::KPAR,
+                 kpar,
                  GlobalV::MY_POOL,
                  GlobalV::RANK_IN_POOL);
 #endif

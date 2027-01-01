@@ -1,6 +1,10 @@
 add_library(
   module_rt_pw OBJECT
+  cn_batch_pw.cpp
   cn_solver_pw.cpp
+  pt_cn_solver.cpp
+  pt_common.cpp
+  pt_precond.cpp
   td_orbital_ops.cpp
   td_prop_pw.cpp
   td_hamilt_pw.cpp
@@ -12,7 +16,6 @@ add_library(
   td_history_pw.cpp
   td_conserv_pw.cpp
   td_endpoint_pw.cpp
-  td_pi_sample.cpp
   td_pw.cpp
   td_currents_pw.cpp
   td_spin_pw.cpp

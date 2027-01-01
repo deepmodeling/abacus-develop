@@ -1,0 +1,25 @@
+INPUT_PARAMETERS
+suffix              autotest
+calculation         scf
+basis_type          lcao
+gamma_only          1
+symmetry            0
+nspin               1
+pseudo_dir          ../../PP_ORB
+orbital_dir         ../../PP_ORB
+
+ecutwfc             5
+scf_thr             1e-7
+scf_nmax            1
+smearing_method     gaussian
+smearing_sigma      0.02
+mixing_type         broyden
+mixing_beta         0.4
+
+dft_functional      hse
+exx_pca_threshold   1e-1
+exx_ccp_rmesh_times 1
+exx_separate_loop   1
+init_chg            dmk
+read_file_dir       ./
+out_mat_exx         1

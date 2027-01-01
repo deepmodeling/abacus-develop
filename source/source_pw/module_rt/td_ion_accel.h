@@ -3,7 +3,9 @@
 
 #include "source_base/matrix.h"
 #include "source_cell/unitcell.h"
+#include "source_estate/elecstate.h"
 #include "source_pw/module_pwdft/force_result.h"
+#include "source_pw/module_rt/td_ion_pi_pw.h"
 
 namespace pw
 {
@@ -22,16 +24,20 @@ struct IonForce
     double residual = 0.0;
 };
 
-/** @brief Overwrite endpoint forces from the position force and Hartree-unit nuclear derivatives.
- * @param velocity_dep Enable the effective-inertia equation; false leaves hess and rate unused.
- */
-void finish_ion_force(
-    const UnitCell &cell,
-    const ModuleBase::matrix &hess,
-    const ModuleBase::matrix &rate,
-    const bool &velocity_dep,
-    IonForce *force);
+//! Combine the Ry/Bohr position force and the nuclear velocity derivatives in Hartree units.
+void finish_ion_force(const UnitCell &cell, const PiDerivs &nuclear, IonForce *force);
 
+//! Correct the predicted force after Verlet updates velocities at fixed positions and orbitals.
+template <typename Device>
+void correct_ion_force(
+    UnitCell &cell,
+    const PiDerivs &nuclear,
+    const hamilt::NLOrbData &nl,
+    const elecstate::ElecState &estate,
+    const ModulePW::PW_Basis_K &basis,
+    const pseudopot_cell_vnl &pp,
+    const psi::Psi<std::complex<double>, Device> &wave,
+    IonForce *force);
 } // namespace pw
 
 #endif

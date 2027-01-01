@@ -116,42 +116,35 @@ TDIonPW::TDIonPW(
     module_charge::cal_core_rad(cell_, numeric, rho_basis_, &core_rad_);
 }
 
-void TDIonPW::bind(const unitcell::IonicState &sample)
+bool TDIonPW::bind(const unitcell::IonicState &sample)
 {
-    // Apply endpoint positions and velocities before refreshing its density-dependent quantities.
-    bool changed = state_.atoms.empty();
+    // MD can move the shared cell independently of the last bound density endpoint.
+    bool positions_changed = state_.atoms.empty();
+    bool phase_changed = positions_changed;
     for (const unitcell::IonicAtom &atom : sample.atoms)
     {
         Atom &target = cell_.atoms[atom.type];
-        changed = changed || !(target.taud[atom.index] == atom.frac);
-        if (!state_.atoms.empty())
-        {
-            changed = changed || !(state_.atoms[atom.id].frac == atom.frac);
-        }
+        positions_changed = positions_changed || state_.atoms[atom.id].frac != atom.frac;
+        phase_changed = phase_changed || positions_changed || target.taud[atom.index] != atom.frac;
         target.taud[atom.index] = atom.frac;
         target.tau[atom.index] = atom.frac * cell_.latvec;
         target.vel[atom.index] = atom.velocity;
     }
 
-    if (changed)
+    if (phase_changed)
     {
         // Refresh endpoint phases used by the ordinary PW force and potential interfaces.
         sf_.cal_phase(cell_, rho_basis_, has_float_);
     }
     state_ = sample;
+    return positions_changed;
 }
 
 void TDIonPW::update_pot(const unitcell::IonicState &sample, elecstate::Potential *pot)
 {
     // The shared geometry always belongs to a density endpoint.
-    bool changed = state_.atoms.empty();
-    for (const unitcell::IonicAtom &atom : sample.atoms)
-    {
-        changed = changed || !(state_.atoms[atom.id].frac == atom.frac);
-    }
-    bind(sample);
-
-    if (changed)
+    const bool positions_changed = bind(sample);
+    if (positions_changed)
     {
         sf_.cal_sf(cell_, grid_, rho_basis_);
         module_charge::set_rho_core(cell_, sf_.strucFac, core_rad_, charge_.rho_core, charge_.rhog_core, rho_basis_);
@@ -159,7 +152,7 @@ void TDIonPW::update_pot(const unitcell::IonicState &sample, elecstate::Potentia
 
     const elecstate::TDFieldManager *field = pot->td_field_manager();
     // Time-dependent scalar fields are part of the fixed potential components.
-    if (changed || !field->uses_vector_potential())
+    if (positions_changed || !field->uses_vector_potential())
     {
         pot->init_pot(&charge_);
     }

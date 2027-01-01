@@ -18,32 +18,19 @@
 #include "source_pw/module_dfpt/dfpt_pw_data.h"
 #include "source_pw/module_dfpt/dfpt_rho.h"
 
-namespace
-{
+#include <cmath>
+#include <complex>
+#include <iomanip>
+#include <vector>
 
-// deterministic test RNG (file-local; the sequence is seeded once and
-// stepped by every consumer in this translation unit)
-unsigned g_seed = 20260815u;
-
-double test_rand()
-{
-    g_seed = g_seed * 1664525u + 1013904223u;
-    return ((g_seed >> 8) & 0xffffff) / 16777216.0 * 2.0 - 1.0;
-}
-
-std::complex<double> crand() { return std::complex<double>(test_rand(), test_rand()); }
-
-} // namespace
-
-// per-file self-contained fixture (gtest style): owns its objects and
-// calls the dfpt_test free-function utilities
-class DFPTRhoSerialTest : public ::testing::Test
+class DFPTRhoMixTest : public ::testing::Test
 {
   protected:
     ModuleBase::Matrix3 latvec_;
     UnitCell ucell_;
     ModulePW::PW_Basis pw_rho_;
     ModulePW::PW_Basis_K pw_wfc_;
+    ModuleDFPT::DFPT_KQ_Basis kq_;
     ModuleCell::QList qlist_;
     ModuleDFPT::DFPT_PW_Data data_;
     ModuleBase::Vector3<double> q_cart_;
@@ -71,38 +58,69 @@ class DFPTRhoSerialTest : public ::testing::Test
     void SetupRho(const ModuleBase::Vector3<double> &k_d, const ModuleBase::Vector3<double> &q_d)
     {
         dfpt_test::setup_bases(pw_rho_, pw_wfc_, qlist_, data_, ucell_, k_d, q_d, nbands_, q_cart_);
+        const int ik = 0;
+        kq_.init(&pw_wfc_, &pw_rho_, q_cart_, ik);
         rho_.init({1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, std::string("rho_plain"), 0.4, 0.0});
     }
 
-    void FillRandomStates(
-        psi::Psi<std::complex<double>> &psi, std::vector<std::vector<std::vector<std::complex<double>>>> &dpsi)
+    void CheckKerkerHead(ModulePW::PW_Basis &grid, const double side)
     {
-        psi::Psi<std::complex<double>> p(1, nbands_, pw_wfc_.npwk_max, pw_wfc_.npwk[0], true);
-        ModuleDFPT::DFPT_KQ_Basis kq;
-        kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
-        dpsi.assign(1, std::vector<std::vector<std::complex<double>>>(nbands_));
-        for (int ib = 0; ib < nbands_; ++ib)
+        const int iq = 0;
+        const int spin = 0;
+        const int nspin = 1;
+        const int nk = 1;
+        data_.init(&qlist_, nk, nbands_, pw_wfc_.npwk_max, grid.nrxx, nspin, ucell_.nat, nullptr);
+        const int ig_zero = grid.ig_gge0;
+        ASSERT_GE(ig_zero, 0);
+        ASSERT_LT(ig_zero, grid.npw);
+        const double beta = 0.4;
+        const int no_history = 0;
+        const double long_wave = 5.0e-7;
+        const double threshold = 1.0e-10;
+        const double inside = std::nextafter(threshold, 0.0);
+        const double outside = std::nextafter(threshold, 1.0);
+        std::vector<std::complex<double>> drho_g(grid.npw);
+        drho_g[ig_zero] = std::complex<double>(1.0, -0.5);
+        for (const double qx : {0.0, inside, -inside, threshold, -threshold, outside, -outside, long_wave, -long_wave})
         {
-            for (int igl = 0; igl < pw_wfc_.npwk[0]; ++igl)
-            {
-                p(0, ib, igl) = crand();
-            }
-            dpsi[0][ib].assign(kq.get_npwk(), std::complex<double>(0.0, 0.0));
-            for (int igl = 0; igl < kq.get_npwk(); ++igl)
-            {
-                dpsi[0][ib][igl] = crand();
-            }
-            data_.set_dpsi(0, 0, ib, dpsi[0][ib]);
+            // Choose a^2 = |q|^2 for finite waves, giving a G=0 weight of one half.
+            const double q_cart = (qx == 0.0 ? long_wave : qx) / side;
+            const double screen2 = q_cart * q_cart;
+            const ModuleDFPT::DFPT_Rho::Config cfg = {
+                nspin, grid.nrxx, &grid, nullptr, grid.G, "rho_kerker", beta, screen2, no_history};
+            ModuleDFPT::DFPT_Rho mixer;
+            mixer.init(cfg);
+            qlist_.kvec_d[iq] = ModuleBase::Vector3<double>(qx, 0.0, 0.0);
+            data_.set_drho_g(iq, spin, drho_g);
+            mixer.mix_drho(iq, data_);
+            const std::vector<std::complex<double>> mixed = data_.get_drho_g(iq, spin);
+            ASSERT_EQ(mixed.size(), drho_g.size());
+            const double weight = std::abs(qx) < threshold ? 0.0 : 0.5;
+            const std::complex<double> head = beta * weight * drho_g[ig_zero];
+            const std::complex<double> error = mixed[ig_zero] - head;
+            const double discrepancy = std::abs(error);
+            EXPECT_LT(discrepancy, 1.0e-14) << "lat0=" << grid.lat0 << " qx=" << std::setprecision(17) << qx;
         }
-        psi = p;
+    }
+
+    static std::vector<std::complex<double>> model_density(
+        const std::vector<std::complex<double>> &drho_in, const std::vector<std::complex<double>> &target,
+        const std::vector<double> &slope)
+    {
+        std::vector<std::complex<double>> drho_out(target.size());
+        for (size_t ig = 0; ig < target.size(); ++ig)
+        {
+            drho_out[ig] = slope[ig] * drho_in[ig] + (1.0 - slope[ig]) * target[ig];
+        }
+        return drho_out;
     }
 };
 
-TEST_F(DFPTRhoSerialTest, MixDrhoFirstStepIsScaledOutput)
+TEST_F(DFPTRhoMixTest, MixDrhoFirstStepIsScaledOutput)
 {
-    psi::Psi<std::complex<double>> psi;
-    std::vector<std::vector<std::vector<std::complex<double>>>> dpsi;
-    FillRandomStates(psi, dpsi);
+    const int npw_kq = kq_.get_npwk();
+    const unsigned pw_seed = 1651368103u;
+    const psi::Psi<std::complex<double>> psi = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, pw_seed);
     ModuleBase::matrix wg(1, nbands_);
     wg(0, 0) = 1.0;
     wg(0, 1) = 0.0;
@@ -121,53 +139,87 @@ TEST_F(DFPTRhoSerialTest, MixDrhoFirstStepIsScaledOutput)
     EXPECT_NEAR(rho_.get_residual(0, data_), 1.0, 1.0e-12);
 }
 
-TEST_F(DFPTRhoSerialTest, MixDrhoSecondStepCombinesCorrectly)
+TEST_F(DFPTRhoMixTest, MixDrhoSecondStepCombinesCorrectly)
 {
-    psi::Psi<std::complex<double>> psi;
-    std::vector<std::vector<std::vector<std::complex<double>>>> dpsi;
-    FillRandomStates(psi, dpsi);
-    ModuleBase::matrix wg(1, nbands_);
-    wg(0, 0) = 1.0;
-    wg(0, 1) = 0.0;
-
-    rho_.compute_drho(psi, wg, 0, data_);
-    rho_.mix_drho(0, data_);
-    const std::vector<std::complex<double>> in1 = data_.get_drho_g(0, 0);
-
-    // new response from fresh dpsi
-    g_seed = 777u;
-    std::vector<std::vector<std::vector<std::complex<double>>>> dpsi2;
-    FillRandomStates(psi, dpsi2);
-    rho_.compute_drho(psi, wg, 0, data_);
-    const std::vector<std::complex<double>> out2 = data_.get_drho_g(0, 0);
-    rho_.mix_drho(0, data_);
-    const std::vector<std::complex<double>> mixed2 = data_.get_drho_g(0, 0);
-
-    double dn2 = 0.0;
-    double o2 = 0.0;
-    for (int ig = 0; ig < pw_rho_.npw; ++ig)
+    // Cover both the original linked sequence and the intended independent reseed.
+    const unsigned linked_seed = 1633760583u;
+    const unsigned fresh_seed = 777u;
+    for (unsigned next_seed : {linked_seed, fresh_seed})
     {
-        const std::complex<double> ref = in1[ig] + 0.4 * (out2[ig] - in1[ig]);
-        EXPECT_NEAR(mixed2[ig].real(), ref.real(), 1.0e-12);
-        EXPECT_NEAR(mixed2[ig].imag(), ref.imag(), 1.0e-12);
-        dn2 += std::norm(out2[ig] - in1[ig]);
-        o2 += std::norm(out2[ig]);
+        if (next_seed == fresh_seed)
+        {
+            SetupRho(k_d_, q_d_);
+        }
+        const int npw_kq = kq_.get_npwk();
+        const unsigned pw_seed = 2480896247u;
+        psi::Psi<std::complex<double>> psi = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, pw_seed);
+        ModuleBase::matrix wg(1, nbands_);
+        wg(0, 0) = 1.0;
+        wg(0, 1) = 0.0;
+
+        rho_.compute_drho(psi, wg, 0, data_);
+        rho_.mix_drho(0, data_);
+        const std::vector<std::complex<double>> in1 = data_.get_drho_g(0, 0);
+
+        // new response from fresh dpsi
+        psi = dfpt_test::sample_states(pw_wfc_, npw_kq, nbands_, data_, next_seed);
+        rho_.compute_drho(psi, wg, 0, data_);
+        const std::vector<std::complex<double>> out2 = data_.get_drho_g(0, 0);
+        rho_.mix_drho(0, data_);
+        const std::vector<std::complex<double>> mixed2 = data_.get_drho_g(0, 0);
+
+        double dn2 = 0.0;
+        double o2 = 0.0;
+        for (int ig = 0; ig < pw_rho_.npw; ++ig)
+        {
+            const std::complex<double> ref = in1[ig] + 0.4 * (out2[ig] - in1[ig]);
+            EXPECT_NEAR(mixed2[ig].real(), ref.real(), 1.0e-12);
+            EXPECT_NEAR(mixed2[ig].imag(), ref.imag(), 1.0e-12);
+            dn2 += std::norm(out2[ig] - in1[ig]);
+            o2 += std::norm(out2[ig]);
+        }
+        EXPECT_NEAR(rho_.get_residual(0, data_), std::sqrt(dn2 / o2), 1.0e-12);
     }
-    EXPECT_NEAR(rho_.get_residual(0, data_), std::sqrt(dn2 / o2), 1.0e-12);
 }
 
-TEST_F(DFPTRhoSerialTest, MixDrhoKerkerFirstStepIsPreconditionedScaledOutput)
+TEST_F(DFPTRhoMixTest, KerkerKeepsTheFiniteLongWaveHead)
+{
+    CheckKerkerHead(pw_rho_, dfpt_test::cubic_edge);
+    // In the same 14-bohr cube, 7 * (qx * (1/7)) can round the boundary down to the inner neighbor.
+    const double edge_bohr = 14.0;
+    const double cutoff_ry = dfpt_test::rho_mult * dfpt_test::ecutwfc;
+    const bool gamma_only = false;
+    const int fft_mode = 0;
+    for (const double lat0 : {14.0, 2.0})
+    {
+        const double side = edge_bohr / lat0;
+        const ModuleBase::Matrix3 lattice(side, 0, 0, 0, side, 0, 0, 0, side);
+        ModulePW::PW_Basis grid;
+        grid.initgrids(lat0, lattice, cutoff_ry);
+        grid.initparameters(gamma_only, cutoff_ry);
+        grid.fft_bundle.initfftmode(fft_mode);
+        grid.setuptransform();
+        grid.collect_local_pw();
+        CheckKerkerHead(grid, side);
+    }
+}
+
+TEST_F(DFPTRhoMixTest, MixDrhoKerkerFirstStepIsPreconditionedScaledOutput)
 {
     // first step from the zero input: mixed[ig] = beta * f[ig] * out[ig]
     // with the Kerker screen f[ig] = |G+q|^2 / (|G+q|^2 + a^2) built from
-    // gcar + q_frac * G (1/lat0^2 units), the v_hartree_q convention
+    // gcar + q_frac * G (1/lat0^2 units), the Hartree convention
     ModuleDFPT::DFPT_Rho rho_k;
     double w2_min = 0.0;
     for (int ig = 0; ig < pw_rho_.npw; ++ig)
     {
         const ModuleBase::Vector3<double> w = pw_rho_.gcar[ig] + q_cart_;
         const double w2 = w * w;
-        if (w2 > 1.0e-12 && (w2_min == 0.0 || w2 < w2_min))
+        if (w2 <= 0.0)
+        {
+            continue;
+        }
+        if (w2_min == 0.0 || w2 < w2_min)
         {
             w2_min = w2;
         }
@@ -205,7 +257,7 @@ TEST_F(DFPTRhoSerialTest, MixDrhoKerkerFirstStepIsPreconditionedScaledOutput)
     {
         const ModuleBase::Vector3<double> w = pw_rho_.gcar[ig] + q_cart_;
         const double w2 = w * w;
-        const double f = (w2 < 1.0e-12) ? 0.0 : w2 / (w2 + a2);
+        const double f = w2 / (w2 + a2);
         const std::complex<double> ref = 0.7 * f * out[ig];
         EXPECT_NEAR(mixed[ig].real(), ref.real(), 1.0e-12);
         EXPECT_NEAR(mixed[ig].imag(), ref.imag(), 1.0e-12);
@@ -213,7 +265,7 @@ TEST_F(DFPTRhoSerialTest, MixDrhoKerkerFirstStepIsPreconditionedScaledOutput)
     EXPECT_NEAR(rho_k.get_residual(0, data_), 1.0, 1.0e-12);
 }
 
-TEST_F(DFPTRhoSerialTest, MixDrhoKerkerStabilizesStiffModelProblem)
+TEST_F(DFPTRhoMixTest, MixDrhoKerkerStabilizesStiffModelProblem)
 {
     // model SCF problem: out(g) = D(g) in(g) + s(g) with the measured
     // diamond-smoke Coulomb-stiffness eigenvalue D = lambda ~ -2.2 on the
@@ -253,23 +305,15 @@ TEST_F(DFPTRhoSerialTest, MixDrhoKerkerStabilizesStiffModelProblem)
         target[ig] = 0.01 * std::complex<double>(std::cos(0.3 * ig), std::sin(0.9 * ig));
     }
 
-    auto model_out = [&](const std::vector<std::complex<double>> &in)
-    {
-        std::vector<std::complex<double>> o(npw);
-        for (int ig = 0; ig < npw; ++ig)
-        {
-            o[ig] = stiff[ig] * in[ig] + (1.0 - stiff[ig]) * target[ig];
-        }
-        return o;
-    };
-
     // plain beta = 0.7 on the stiff model diverges
     ModuleDFPT::DFPT_Rho rho_p;
     rho_p.init({1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, std::string("rho_plain"), 0.7, 0.0});
     data_.set_drho_g(0, 0, std::vector<std::complex<double>>(npw, std::complex<double>(0.0, 0.0)));
     for (int it = 0; it < 40; ++it)
     {
-        data_.set_drho_g(0, 0, model_out(data_.get_drho_g(0, 0)));
+        const std::vector<std::complex<double>> drho_in = data_.get_drho_g(0, 0);
+        const std::vector<std::complex<double>> drho_out = model_density(drho_in, target, stiff);
+        data_.set_drho_g(0, 0, drho_out);
         rho_p.mix_drho(0, data_);
     }
     const double residual_plain = rho_p.get_residual(0, data_);
@@ -282,7 +326,9 @@ TEST_F(DFPTRhoSerialTest, MixDrhoKerkerStabilizesStiffModelProblem)
     data_.set_drho_g(0, 0, std::vector<std::complex<double>>(npw, std::complex<double>(0.0, 0.0)));
     for (int it = 0; it < 300; ++it)
     {
-        data_.set_drho_g(0, 0, model_out(data_.get_drho_g(0, 0)));
+        const std::vector<std::complex<double>> drho_in = data_.get_drho_g(0, 0);
+        const std::vector<std::complex<double>> drho_out = model_density(drho_in, target, stiff);
+        data_.set_drho_g(0, 0, drho_out);
         rho_k.mix_drho(0, data_);
     }
     const double residual_kerker = rho_k.get_residual(0, data_);
@@ -295,7 +341,7 @@ TEST_F(DFPTRhoSerialTest, MixDrhoKerkerStabilizesStiffModelProblem)
     }
 }
 
-TEST_F(DFPTRhoSerialTest, BroydenConvergesDiagonalSystemFast)
+TEST_F(DFPTRhoMixTest, BroydenConvergesDiagonalSystemFast)
 {
     // synthetic fixed point: out = D in + (1 - D) t with a diagonal D
     // (0.5 and 0.3 on two G shells, 0 elsewhere) and a fixed target t,
@@ -326,21 +372,12 @@ TEST_F(DFPTRhoSerialTest, BroydenConvergesDiagonalSystemFast)
     std::vector<double> d(npw, 0.0);
     d[0] = 0.5;
     d[1] = 0.3;
-    auto model_out = [&](const std::vector<std::complex<double>> &in)
-    {
-        std::vector<std::complex<double>> o(npw);
-        for (int ig = 0; ig < npw; ++ig)
-        {
-            o[ig] = d[ig] * in[ig] + (1.0 - d[ig]) * target[ig];
-        }
-        return o;
-    };
 
     // run mixing iterations from the zero input; each step the model
     // rebuilds the output from the mixed input
     int n_iter = 0;
-    std::vector<std::complex<double>> rho_out =
-        model_out(std::vector<std::complex<double>>(npw, std::complex<double>(0.0, 0.0)));
+    const std::vector<std::complex<double>> zero_drho(npw);
+    std::vector<std::complex<double>> rho_out = model_density(zero_drho, target, d);
     for (int iter = 0; iter < 40; ++iter)
     {
         data_.set_drho_g(0, 0, rho_out);
@@ -351,7 +388,8 @@ TEST_F(DFPTRhoSerialTest, BroydenConvergesDiagonalSystemFast)
         {
             break;
         }
-        rho_out = model_out(data_.get_drho_g(0, 0));
+        const std::vector<std::complex<double>> mixed = data_.get_drho_g(0, 0);
+        rho_out = model_density(mixed, target, d);
     }
     // Broyden on a 3-eigenvalue diagonal system: converges dramatically
     // faster than plain mixing (which needs roughly 100 iterations at
@@ -368,7 +406,7 @@ TEST_F(DFPTRhoSerialTest, BroydenConvergesDiagonalSystemFast)
     }
 }
 
-TEST_F(DFPTRhoSerialTest, BroydenResetMixingAllowsFreshQAndSameQCycle)
+TEST_F(DFPTRhoMixTest, BroydenResetMixingAllowsFreshQAndSameQCycle)
 {
     // regression (PR review): entering a fresh q after q = 0 must reset
     // the shared Broyden mixer's address binding even though the new q

@@ -75,7 +75,8 @@ addtest(
 addtest(
   TARGET MODULE_CELL_read_pp_upf201_so_test
   LIBS base device
-  SOURCES test_read_pp_upf201_so.cpp
+  SOURCES test_read_pp.cpp
+          test_read_pp_upf201_so.cpp
           ../atom_pseudo.cpp
           ../pseudo.cpp
           ../read_pp.cpp
@@ -142,6 +143,19 @@ addtest(
           ../module_neighlist/bin_manager.cpp
           ../module_neighlist/page_allocator.cpp)
 
+addtest(
+  TARGET MODULE_CELL_cal_nwfc_test
+  LIBS parameter
+       base
+       device
+       cell
+       domain_decomposition
+       neighbor
+       symmetry
+  SOURCES test_cal_wfc.cpp ../module_neighlist/neighbor_search.cpp
+          ../module_neighlist/bin_manager.cpp
+          ../module_neighlist/page_allocator.cpp)
+
 if(ENABLE_MPI)
   addtest(
     TARGET MODULE_CELL_klist_para
@@ -154,7 +168,6 @@ if(ENABLE_MPI)
     COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
             $<TARGET_FILE:MODULE_CELL_klist_para> ${MPIEXEC_POSTFLAGS}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-  set_tests_properties(
-    MODULE_CELL_klist_para_np4
-    PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
+  set_tests_properties(MODULE_CELL_klist_para_np4
+                       PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
 endif()

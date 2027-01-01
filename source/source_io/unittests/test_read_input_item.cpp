@@ -439,10 +439,10 @@ TEST_F(InputTest, PccSelectionAndUnsupportedCombinations)
     ASSERT_NE(axis, readinput.input_lists.end());
     for (int value = 0; value < 3; ++value)
     {
-        input.pcc_2d_axis = value;
+        input.isolated_2d_axis = value;
         check_item(axis->second, param);
     }
-    input.pcc_2d_axis = 3;
+    input.isolated_2d_axis = 3;
     EXPECT_EXIT(check_item(axis->second, param), testing::ExitedWithCode(1), "");
     input.assume_isolated = "pcc_invalid";
     EXPECT_EXIT(check_item(it->second, param), testing::ExitedWithCode(1), "");
