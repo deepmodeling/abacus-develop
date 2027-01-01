@@ -195,6 +195,14 @@ double ElecState::cal_delta_eband(const UnitCell& ucell) const
             {
                 deband_aux -= this->charge->rho[is][ir] * v_eff[ir];
             }
+            if (v_ofk_flag)
+            {
+                v_ofk = this->pot->get_eff_vofk(is);
+                for (int ir = 0; ir < this->charge->rhopw->nrxx; ++ir)
+                {
+                    deband_aux -= this->charge->kin_r[is][ir] * v_ofk[ir];
+                }
+            }
         }
     }
 
@@ -269,6 +277,14 @@ double ElecState::cal_delta_escf() const
             for (int ir = 0; ir < this->charge->rhopw->nrxx; ir++)
             {
                 descf -= (this->charge->rho[is][ir] - this->charge->rho_save[is][ir]) * v_eff[ir];
+            }
+            if (XC_Functional::get_ked_flag())
+            {
+                v_ofk = this->pot->get_eff_vofk(is);
+                for (int ir = 0; ir < this->charge->rhopw->nrxx; ++ir)
+                {
+                    descf -= (this->charge->kin_r[is][ir] - this->charge->kin_r_save[is][ir]) * v_ofk[ir];
+                }
             }
         }
     }
