@@ -1,5 +1,6 @@
 #include "source_hsolver/module_linalg/linear_gmres.h"
 #include "source_base/module_container/ATen/core/tensor_reserve.h"
+#include "source_base/timer.h"
 
 #include <numeric>
 #include <stdexcept>
@@ -38,7 +39,7 @@ void LinearGMRES<T, Device>::retire(int band)
     }
     swaps_.push_back(band);
     swaps_.push_back(last);
-    std::swap(order_[band], order_[last]);
+    std::swap(initial_col_idx_[band], initial_col_idx_[last]);
     std::swap(h_[band], h_[last]);
     std::swap(g_[band], g_[last]);
     std::swap(sine_[band], sine_[last]);
@@ -201,7 +202,7 @@ bool LinearGMRES<T, Device>::start_cycle(const std::vector<double> &threshold, s
     std::vector<T> &coeff = *coefficients;
     active_ = bands_;
     swaps_.clear();
-    std::iota(order_.begin(), order_.end(), 0);
+    std::iota(initial_col_idx_.begin(), initial_col_idx_.end(), 0);
     for (int b = 0; b < bands_; ++b)
     {
         const double norm = linear_norm(norms[b]);
@@ -215,7 +216,7 @@ bool LinearGMRES<T, Device>::start_cycle(const std::vector<double> &threshold, s
     work_.batch(ld_, dim_, bands_, basis(0), residual(), residual(), T(1), T(0), coeff.data(), nullptr, nullptr);
     for (int b = bands_ - 1; b >= 0; --b)
     {
-        if (std::abs(g_[b][0]) <= 0.8 * threshold[order_[b]])
+        if (std::abs(g_[b][0]) <= 0.8 * threshold[initial_col_idx_[b]])
         {
             retire(b);
         }
@@ -244,8 +245,10 @@ bool LinearGMRES<T, Device>::cycle(
         T *raw = image(j);
         const int next_index = j + 1;
         T *next = basis(next_index);
-        preconditioner.apply(basis(j), z, ld_, active_);
-        work_.apply(op, z, raw, ld_, active_);
+        const int *initial_col_idx = initial_col_idx_.data();
+        const T *vector_j = basis(j);
+        preconditioner.apply(vector_j, z, ld_, active_, initial_col_idx);
+        work_.apply(op, z, raw, ld_, active_, initial_col_idx);
         work_.copy(ld_, dim_, active_, raw, next);
         orthogonalize(j, next, &coeff);
         const std::vector<Wide> norms = algebra_.dots(ld_, dim_, active_, 1, stride_, next, next);
@@ -263,7 +266,7 @@ bool LinearGMRES<T, Device>::cycle(
             {
                 return false;
             }
-            done[b] = std::abs(g_[b][j + 1]) <= 0.8 * threshold[order_[b]] ||
+            done[b] = std::abs(g_[b][j + 1]) <= 0.8 * threshold[initial_col_idx_[b]] ||
                       norm <= std::numeric_limits<Real>::min() || j + 1 == restart_ || result->iterations == max_iter;
             coeff[b] = done[b] ? T(0) : T(1.0 / norm);
             if (!done[b])
@@ -303,7 +306,7 @@ LinearSolveResult LinearGMRES<T, Device>::solve(
     int max_iter,
     bool reconstruct)
 {
-    const LinearSolveTimer timer("LinearGMRES");
+    ModuleBase::timer::Scope timer("LinearGMRES", "solve");
     work_.prepare(ld, dim, nvec, x, b, tolerance_, max_iter);
     work_.reset_statistics();
     ld_ = ld;
@@ -313,7 +316,7 @@ LinearSolveResult LinearGMRES<T, Device>::solve(
     stride_ = std::max(1, vector_elements);
     const int64_t krylov_elements = (3 * static_cast<int64_t>(restart_) + 1) * stride_;
     ct::reserve_buffer<T, Device>(&krylov_, krylov_elements);
-    order_.resize(nvec);
+    initial_col_idx_.resize(nvec);
     const std::vector<Wide> rhs_norms = algebra_.dots(ld, dim, nvec, 1, stride_, b, b);
     std::vector<double> threshold(nvec);
     for (int i = 0; i < nvec; ++i)
@@ -334,7 +337,7 @@ LinearSolveResult LinearGMRES<T, Device>::solve(
     }
     while (true)
     {
-        // Restarts retain the independent residual computed below in the original band order.
+        // Restarts retain the independent residual computed below in the initial column order.
         work_.copy(ld, dim, nvec, x, solution());
         const int start = result.iterations;
         bool regular = false;
@@ -349,7 +352,7 @@ LinearSolveResult LinearGMRES<T, Device>::solve(
             ++result.iterations;
             result.status = LinearSolveStatus::preconditioner_failure;
         }
-        work_.restore(ld, dim, nvec, order_, solution(), x);
+        work_.restore(ld, dim, nvec, initial_col_idx_, solution(), x);
         bool accepted = regular && reconstruct;
         bool invalid_reconstruction = false;
         if (accepted)
@@ -361,7 +364,7 @@ LinearSolveResult LinearGMRES<T, Device>::solve(
                 const double error = linear_norm(norms[i]);
                 result.max_residual = std::max(result.max_residual, error);
                 invalid_reconstruction = invalid_reconstruction || !std::isfinite(error);
-                if (!std::isfinite(error) || error > threshold[order_[i]])
+                if (!std::isfinite(error) || error > threshold[initial_col_idx_[i]])
                 {
                     accepted = false;
                 }

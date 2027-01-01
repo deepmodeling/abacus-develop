@@ -171,6 +171,7 @@ template <typename Tdata>
 typename Ewald_Vq<Tdata>::Gradients Ewald_Vq<Tdata>::derivatives(
     const UnitCell& ucell, double chi, Gradients& bare, const Gaussian_Abfs::Strain& dchi, StrainColumns* strain)
 {
+    this->require_three_dimensions("derivatives");
     Gradients residual = cal_dVs_minus_gauss(ucell, list_A0, list_A1, bare);
     if (strain)
     {

@@ -13,9 +13,11 @@
 #include "source_hsolver/diago_params.h"
 #include "source_hsolver/hsolver_pw.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_pw/module_proj/onsite_proj.h"
 #include "source_pw/module_pwdft/elecstate_pw.h"
 #include "source_pw/module_pwdft/force_pw.h"
 #include "source_pw/module_pwdft/hamilt_pw.h"
+#include "source_pw/module_pwdft/nl_orb_data.h"
 #include "source_pw/module_pwdft/stress_pw.h"
 
 #ifdef __DSP
@@ -65,11 +67,8 @@ ESolver_KS_PW<T, Device>::~ESolver_KS_PW()
 template <typename T, typename Device>
 void ESolver_KS_PW<T, Device>::allocate_hamilt(const UnitCell &ucell)
 {
-    // nonlocal_field controls the nonlocal electromagnetic coupling in RT-TDDFT velocity gauge.
-    const bool nonlocal_field = this->inp_->td_vg_nl != 0;
     this->p_hamilt = new hamilt::HamiltPW<T, Device>(
-        this->pelec->pot, this->pw_wfc, &this->kv, &this->ppcell, this->dftu_.get(), &ucell, &this->general_exx_info_,
-        nonlocal_field);
+        this->pelec->pot, this->pw_wfc, &this->kv, &this->ppcell, this->dftu_.get(), &ucell, &this->general_exx_info_);
 }
 
 template <typename T, typename Device>
@@ -142,8 +141,7 @@ void ESolver_KS_PW<T, Device>::before_scf(UnitCell &ucell, const int istep)
 
     //! Setup potentials (local, non-local, spin constraint, DFT-1/2)
     psi::Psi<std::complex<double>, Device> *onsite_psi = nullptr;
-    const bool spinor_rt = this->inp_->esolver_type == "tddft" && this->inp_->nspin == 4;
-    if (this->inp_->onsite_radius > 0 && !spinor_rt)
+    if (projectors::use_static_onsite(*this->inp_))
     {
         this->stp.update_psi_d();
         onsite_psi = this->stp.template get_psi_d<T, Device>();
@@ -398,8 +396,6 @@ void ESolver_KS_PW<T, Device>::cal_force(BaseCell &basecell, ModuleBase::matrix 
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &cell = static_cast<UnitCell &>(basecell);
 
-    const ModuleBase::Vector3<double> zero{0.0, 0.0, 0.0};
-    const std::vector<ModuleBase::Vector3<double>> ion_vel{};
     PWForceResult result;
     Forces<double, Device> ff(cell.nat);
 
@@ -410,7 +406,7 @@ void ESolver_KS_PW<T, Device>::cal_force(BaseCell &basecell, ModuleBase::matrix 
     const bool use_onsite = this->inp_->dft_plus_u || this->inp_->sc_mag_switch;
 
     ff.cal_force(
-        nullptr, this->inp_->esolver_type, zero, ion_vel, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z,
+        hamilt::NLOrbData{}, this->inp_->esolver_type, this->inp_->nspin, PARAM.globalv.domag, PARAM.globalv.domag_z,
         this->inp_->gga_grad, use_onsite, cell, &result, vdw_result, *this->pelec, this->pw_rhod, &cell.symm, &this->sf,
         this->solvent, dftu, &this->locpp, &this->ppcell, &this->kv, this->pw_wfc, wave);
     force = result.total;
@@ -446,14 +442,7 @@ void ESolver_KS_PW<T, Device>::cal_stress(BaseCell &basecell, ModuleBase::matrix
         this->pw_rhod, &ucell.symm, &this->sf, &this->kv, this->pw_wfc, sigma_exx,
         this->stp.template get_psi_d<T, Device>());
 
-    // external stress
-    double unit_transform = 0.0;
-    unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
-    double external_stress[3] = {this->inp_->press1, this->inp_->press2, this->inp_->press3};
-    for (int i = 0; i < 3; i++)
-    {
-        stress(i, i) -= external_stress[i] / unit_transform;
-    }
+    this->pelec->pot->subtract_external_pressure(*this->inp_, stress);
 }
 
 template <typename T, typename Device>

@@ -2,14 +2,35 @@
 #define HSOLVER_TD_ORBITAL_OPS_H
 #include "source_base/matrix.h"
 #include "source_hsolver/hs_operator.h"
+#include "source_hsolver/module_linalg/linear_algebra.h"
 #include "source_hsolver/module_linalg/linear_workspace.h"
+#include "source_hsolver/module_linalg/orb_buffer.h"
 #include "source_hsolver/module_linalg/orthonormal.h"
 #include "source_psi/psi.h"
 
+#include <array>
 #include <iosfwd>
 
 namespace hsolver
 {
+//! Compute the energy matrix of clean orbitals and retain H psi for projections and rotations.
+template <typename T, typename Device>
+ct::Tensor orbital_hmat(
+    const HSOperator<T, Device> &op,
+    const OrbLayout &layout,
+    LinearAlgebra<T, Device> &algebra,
+    const T *psi,
+    T *hpsi)
+{
+    op.hpsi(psi, hpsi, layout.ld, layout.bands);
+    if (layout.npol == 2)
+    {
+        zero_pad<T, Device>(hpsi, layout);
+    }
+    const int dim = orb_dim(layout);
+    return algebra.cross_tensor(layout.ld, dim, layout.bands, layout.bands, psi, hpsi);
+}
+
 /** @brief Independent orthogonality maxima over accepted trial iterations and local k points. */
 struct TDOrthStats
 {
@@ -28,6 +49,7 @@ class TDOrbOps
     const std::vector<int> global_k_;
     ct::Tensor clean_;
     ct::Tensor hpsi_;
+    ct::Tensor deriv_dots_;
     LinearAlgebra<T, Device> algebra_;
     Orthonormal<T, Device> orthonormal_;
     TDOrthStats orth_stats_;
@@ -39,21 +61,17 @@ class TDOrbOps
 
     void prepare_buffers(int nbands, int nbasis);
 
-    void correct_orbitals(
-        T *current,
-        int ld,
-        int dim,
-        int bands,
-        int ik,
-        int istep,
-        int iter,
-        bool detailed_output);
-
     void record_orth(
         const OrthResult &result,
         int ik,
         int istep,
         int iter);
+
+    [[noreturn]] void report_orth_failure(
+        const OrthResult &result,
+        int ik,
+        int istep,
+        int iter) const;
 
     void report_orth_warning(
         const OrthResult &result,
@@ -71,25 +89,24 @@ class TDOrbOps
         const diag_comm_info &comm,
         std::ostream &log);
 
-    /** @brief Apply common postprocessing to a completed predictor or corrector. */
-    void correct(
+    //! Whether orbitals may be modified by orthonormalization.
+    bool orth_enabled() const { return orth_method_ != OrthMethod::none; }
+
+    //! Clean padding and check all local k points. Return whether this pool changed any physical orbital.
+    bool correct(
         psi::Psi<T, Device> *current,
         int step,
         int iter,
         bool detailed_output);
 
-    /** @brief Reset diagnostics without invalidating preconditioner history. */
+    //! Start a new interval attempt. Only accepted intervals contribute to the step statistics.
     void reset_orth_stats();
 
-    /** @brief Publish diagnostics accumulated over accepted trial intervals only. */
-    void set_orth_stats(const TDOrthStats &stats) { orth_stats_ = stats; }
+    //! Report each warning type once per pool across all retries of one electronic step.
+    void reset_orth_warnings() { warned_events_ = 0; }
 
     /** @brief Clear spinor padding without changing physical coefficients or the k-point cursor; no communication. */
     void zero_padding(psi::Psi<T, Device> *current);
-
-    /** @brief Orthogonalize initial orbitals with clean padding; return whether this pool changed any physical orbital.
-     */
-    bool orth_initial(psi::Psi<T, Device> *current, int iter);
 
     /** @brief Check the converged initial state once; finite orthogonality errors are diagnostic only. */
     void check_initial(const psi::Psi<T, Device> &current, int iter);
@@ -102,14 +119,23 @@ class TDOrbOps
     /** @brief Evaluate band expectations after the caller restores the endpoint Hamiltonian. */
     void cal_band_energy(HSOperator<T, Device> &op, const psi::Psi<T, Device> &current, ModuleBase::matrix *energies);
 
-    /** @brief Contract one already evaluated Hpsi block with its endpoint orbitals. */
-    void cal_band_dot(
-        const T *wave,
-        const T *hpsi,
-        const int &ld,
-        const int &dim,
-        const int &bands,
-        double *energies);
+    /** @brief Apply H to one k point and optionally write its band energies.
+     * The caller may consume the returned Ry workspace before the next orbital operation.
+     */
+    T *cal_band_k(
+        HSOperator<T, Device> &op,
+        const psi::Psi<T, Device> &current,
+        int ik,
+        ModuleBase::matrix *energies);
+
+    /** @brief Accumulate local Schrödinger and parallel transport squared norms at the active k point.
+     * The image from cal_band_k is overwritten with the projected residual.
+     */
+    void accum_deriv_k(
+        const psi::Psi<T, Device> &current,
+        const ModuleBase::matrix &wg,
+        T *image,
+        std::array<double, 2> *deriv);
 
     /** @brief Return the pool-reduced, column-major Psi-adjoint H Psi for one local k point. */
     std::vector<std::complex<double>> cal_eij(

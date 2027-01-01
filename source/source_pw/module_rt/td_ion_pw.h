@@ -44,7 +44,8 @@ class TDIonPW
         Charge *charge,
         const bool *numeric,
         bool has_float);
-    void bind(const unitcell::IonicState &state);
+    //! Bind positions and velocities. Return true for the first sample or a change in sampled positions.
+    bool bind(const unitcell::IonicState &state);
     void update_pot(const unitcell::IonicState &state, elecstate::Potential *pot);
     const unitcell::IonicState &state() const;
     //! Compute the bound geometry\'s Ewald energy in Ry.

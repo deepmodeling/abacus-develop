@@ -1,9 +1,12 @@
 #include "../libxc_abacus.h"
+#include "../xc_functional.h"
+#include "source_estate/module_charge/charge.h"
 #include "source_base/module_device/device.h"
 #include "gtest/gtest.h"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <tuple>
 #include <vector>
 
@@ -134,4 +137,95 @@ INSTANTIATE_TEST_SUITE_P(LdaGgaHse,
                                          testing::Values(XC_UNPOLARIZED, XC_POLARIZED),
                                          testing::Values(1, 65536, 65537, 131075)));
 } // namespace
+#endif
+
+#ifdef __LIBXC
+TEST(LibxcMeta, FourComponentSpinProjectionAcrossBatches)
+{
+    constexpr int points = 1025;
+    ModulePW::PW_Basis basis;
+    basis.nrxx = points;
+    basis.npw = points;
+    basis.nmaxgr = points;
+    basis.nxyz = points;
+    std::vector<ModuleBase::Vector3<double>> gcar(points, ModuleBase::Vector3<double>(1, 0, 0));
+    basis.gcar = gcar.data();
+    std::vector<double> core(points, 0.02);
+    double density[4][points] = {};
+    double kinetic[4][points] = {};
+    double *rho[] = {density[0], density[1], density[2], density[3]};
+    double *tau[] = {kinetic[0], kinetic[1], kinetic[2], kinetic[3]};
+    Charge charge;
+    charge.rhopw = &basis;
+    charge.rho_core = core.data();
+    charge.rho = rho;
+    charge.kin_r = tau;
+    XC_Functional::set_xc_type("SCAN");
+    const std::vector<int> ids = XC_Functional::get_func_id();
+    typedef std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> Result;
+    for (int i = 0; i < points; ++i)
+    {
+        rho[0][i] = 0.4 + i * 0.0001;
+        rho[1][i] = 0.2;
+        tau[0][i] = 0.6;
+        tau[1][i] = 0.3;
+    }
+    const Result collinear = XC_Functional_Libxc::v_xc_meta(ids, points, 1.0, 1.0, &charge, 2, 0.0, 0.0);
+    for (int i = 0; i < points; ++i)
+    {
+        rho[3][i] = rho[0][i] - rho[1][i];
+        rho[0][i] += rho[1][i];
+        rho[1][i] = 0.0;
+        tau[3][i] = tau[0][i] - tau[1][i];
+        tau[0][i] += tau[1][i];
+        tau[1][i] = 0.0;
+    }
+    const Result spinor = XC_Functional_Libxc::v_xc_meta(ids, points, 1.0, 1.0, &charge, 4, 0.0, 0.0);
+    EXPECT_NEAR(std::get<0>(spinor), std::get<0>(collinear), 1e-12);
+    EXPECT_NEAR(std::get<1>(spinor), std::get<1>(collinear), 1e-12);
+    const ModuleBase::matrix *reference[] = {&std::get<2>(collinear), &std::get<3>(collinear)};
+    const ModuleBase::matrix *actual[] = {&std::get<2>(spinor), &std::get<3>(spinor)};
+    for (int field = 0; field < 2; ++field)
+    {
+        const ModuleBase::matrix &v = *actual[field];
+        const ModuleBase::matrix &ref = *reference[field];
+        ASSERT_EQ(v.nr, 4);
+        for (int i = 0; i < points; ++i)
+        {
+            EXPECT_NEAR(v(0, i) + v(3, i), ref(0, i), 1e-12);
+            EXPECT_NEAR(v(0, i) - v(3, i), ref(1, i), 1e-12);
+        }
+    }
+
+    // Vary the local axis while keeping a transverse kinetic component.
+    const int last = points - 1;
+    tau[1][last] = 0.15;
+    const std::function<Result()> evaluate = [&]()
+    {
+        return XC_Functional_Libxc::v_xc_meta(ids, points, 1.0, 1.0, &charge, 4, 0.0, 0.0);
+    };
+    const Result tilted = evaluate();
+    constexpr double step = 1e-5;
+    double *variables[] = {&rho[1][last], &tau[3][last]};
+    const double derivatives[] = {std::get<2>(tilted)(1, last), std::get<3>(tilted)(3, last)};
+    for (int field = 0; field < 2; ++field)
+    {
+        double &value = *variables[field];
+        const double original = value;
+        value = original + step;
+        const double plus = std::get<0>(evaluate());
+        value = original - step;
+        const double minus = std::get<0>(evaluate());
+        value = original;
+        EXPECT_NEAR(derivatives[field], points * (plus - minus) / (2 * step), 1e-7);
+    }
+
+    rho[3][last] = 0.0;
+    const Result unpolarized = evaluate();
+    for (int is = 1; is < 4; ++is)
+    {
+        EXPECT_DOUBLE_EQ(std::get<2>(unpolarized)(is, last), 0.0);
+        EXPECT_DOUBLE_EQ(std::get<3>(unpolarized)(is, last), 0.0);
+    }
+}
 #endif

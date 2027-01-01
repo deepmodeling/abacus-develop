@@ -52,6 +52,15 @@ void validate_insulating_occupations(const ModuleBase::matrix &weights, const Mo
         }
         if (reference == 0.0)
         {
+            // The projector still reads these weights, but this k point
+            // contributes no eigenvalues to the insulating gap.
+            for (int ib = 1; ib < weights.nc; ++ib)
+            {
+                if (!std::isfinite(weights(ik, ib)))
+                {
+                    ModuleBase::WARNING_QUIT("DFPT", "invalid band occupation at zero k weight");
+                }
+            }
             continue;
         }
         double occupied_edge = -std::numeric_limits<double>::infinity();

@@ -1,1 +1,1 @@
-scf HSE on H2O, multik, out_mat_xc=1, out_eband=1.
+Si HSE with one EXX update. Check nonconvergence, the final inner iteration and XC and band energy outputs.

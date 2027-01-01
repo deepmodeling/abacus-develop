@@ -106,7 +106,7 @@ class KlistParaTest : public testing::Test
   protected:
     std::unique_ptr<K_Vectors> kv{new K_Vectors};
     std::ifstream ifs;
-    std::ofstream ofs;
+    std::ofstream& ofs_warning = GlobalV::ofs_warning;
     std::ofstream ofs_running;
     std::string output;
     UnitCell ucell;
@@ -209,7 +209,7 @@ TEST_F(KlistParaTest, Set)
     const std::string kmesh_type = "gamma";
     const double koffset[3] = {0.0, 0.0, 0.0};
     kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, GlobalV::ofs_running,
-            GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, kpar);
+            ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, kpar);
     EXPECT_TRUE(kv->get_is_mp());
     EXPECT_EQ(kv->get_nkstot(), 35);
     EXPECT_EQ(kv->get_nkstot_nospin(), 512);
@@ -334,7 +334,7 @@ TEST_F(KlistParaTest, SetAfterVC)
     const std::string kmesh_type = "gamma";
     const double koffset[3] = {0.0, 0.0, 0.0};
     kv->set(ucell, symm, k_file, /*nspin_in*/ 1, ucell.G, ucell.latvec, GlobalV::ofs_running,
-            GlobalV::ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, kpar);
+            ofs_warning, use_ibz, global_out_dir, gamma_only_local, kspacing, kmesh_type, koffset, kpar);
     EXPECT_EQ(kv->get_nkstot(), 35);
     EXPECT_TRUE(kv->kc_done);
     EXPECT_TRUE(kv->kd_done);

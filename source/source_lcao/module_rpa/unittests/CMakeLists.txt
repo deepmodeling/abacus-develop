@@ -7,3 +7,7 @@ addtest(
   TARGET MODULE_RPA_rpa_lri_band_io_test
   LIBS parameter base device
   SOURCES test_rpa_lri_band_io.cpp ../rpa_lri_band_io.cpp)
+addtest(
+  TARGET MODULE_RPA_librpa_2d_coulomb_head_test
+  LIBS base device
+  SOURCES test_librpa_2d_coulomb_head.cpp ../librpa_2d_coulomb_head.cpp)

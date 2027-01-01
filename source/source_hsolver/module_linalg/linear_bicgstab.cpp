@@ -1,25 +1,25 @@
 #include "source_hsolver/module_linalg/linear_bicgstab.h"
-
-#include "source_hsolver/module_linalg/kernels/linear_op.h"
+#include "source_base/timer.h"
 
 #include <numeric>
 
 namespace hsolver
 {
 template <typename T, typename Device>
-LinearBiCGSTAB<T, Device>::LinearBiCGSTAB(const double tolerance, const diag_comm_info& comm) : tolerance_(tolerance), work_(comm, 9)
+LinearBiCGSTAB<T, Device>::LinearBiCGSTAB(const double tolerance, const diag_comm_info &comm)
+    : tolerance_(tolerance), work_(comm, 9)
 {
 }
 
 template <typename T, typename Device>
-bool LinearBiCGSTAB<T, Device>::breakdown(const T divisor, const int band, LinearSolveResult* result) const
+bool LinearBiCGSTAB<T, Device>::breakdown(const T divisor, const int band, LinearSolveResult *result) const
 {
     if (!linear_bad_divisor(divisor))
     {
         return false;
     }
     result->status = LinearSolveStatus::breakdown;
-    result->failed_band = original_[band];
+    result->failed_band = initial_col_idx_[band];
     return true;
 }
 
@@ -36,7 +36,7 @@ void LinearBiCGSTAB<T, Device>::retire(const int band)
         std::swap(alpha_[band], alpha_[last]);
         std::swap(omega_[band], omega_[last]);
         std::swap(threshold_[band], threshold_[last]);
-        std::swap(original_[band], original_[last]);
+        std::swap(initial_col_idx_[band], initial_col_idx_[last]);
     }
     --active_;
 }
@@ -44,14 +44,15 @@ void LinearBiCGSTAB<T, Device>::retire(const int band)
 template <typename T, typename Device>
 void LinearBiCGSTAB<T, Device>::retire_converged(const bool alpha_step, const bool identity)
 {
-    const T* residual = work_.data(alpha_step ? intermediate_slot : residual_slot);
+    const T *residual = work_.data(alpha_step ? intermediate_slot : residual_slot);
     if (alpha_step)
     {
         work_.dot(ld_, dim_, active_, residual, residual, norm_.data());
     }
     else
     {
-        work_.dot_pair(ld_, dim_, active_, residual, residual, work_.data(shadow_slot), residual, norm_.data(), rho_.data());
+        work_.dot_pair(
+            ld_, dim_, active_, residual, residual, work_.data(shadow_slot), residual, norm_.data(), rho_.data());
     }
     swaps_.clear();
     skip_.assign(active_, 1);
@@ -72,17 +73,9 @@ void LinearBiCGSTAB<T, Device>::retire_converged(const bool alpha_step, const bo
     if (alpha_step)
     {
         const int update_slot = identity ? direction_slot : precond_direction_slot;
-        work_.batch(ld_,
-                    dim_,
-                    active_,
-                    work_.data(solution_slot),
-                    work_.data(solution_slot),
-                    work_.data(update_slot),
-                    T(1),
-                    T(1),
-                    nullptr,
-                    alpha_.data(),
-                    skip_.data());
+        work_.batch(
+            ld_, dim_, active_, work_.data(solution_slot), work_.data(solution_slot), work_.data(update_slot), T(1),
+            T(1), nullptr, alpha_.data(), skip_.data());
     }
     for (int band = active_ - 1; band >= 0; --band)
     {
@@ -96,35 +89,36 @@ void LinearBiCGSTAB<T, Device>::retire_converged(const bool alpha_step, const bo
 }
 
 template <typename T, typename Device>
-bool LinearBiCGSTAB<T, Device>::iterate(const LinearOperator<T, Device>& op,
-                                        const LinearOperator<T, Device>& preconditioner,
-                                        LinearSolveResult* result)
+bool LinearBiCGSTAB<T, Device>::iterate(
+    const LinearOperator<T, Device> &op, const LinearOperator<T, Device> &preconditioner, LinearSolveResult *result)
 {
-    T* r = work_.data(residual_slot);
+    T *r = work_.data(residual_slot);
     const bool identity = preconditioner.is_identity();
-    T* shadow = work_.data(shadow_slot);
-    T* p = work_.data(direction_slot);
-    T* v = work_.data(image_slot);
-    T* s = work_.data(intermediate_slot);
-    T* y = work_.data(identity ? direction_slot : precond_direction_slot);
-    T* z = work_.data(identity ? intermediate_slot : precond_intermediate_slot);
-    T* t = work_.data(intermediate_image_slot);
-    T* solution = work_.data(solution_slot);
+    T *shadow = work_.data(shadow_slot);
+    T *p = work_.data(direction_slot);
+    T *v = work_.data(image_slot);
+    T *s = work_.data(intermediate_slot);
+    T *y = work_.data(identity ? direction_slot : precond_direction_slot);
+    T *z = work_.data(identity ? intermediate_slot : precond_intermediate_slot);
+    T *t = work_.data(intermediate_image_slot);
+    T *solution = work_.data(solution_slot);
 
     for (int band = 0; band < active_; ++band)
     {
-        if (breakdown(rho_[band], band, result) || breakdown(rho_prev_[band], band, result) || breakdown(omega_[band], band, result))
+        if (breakdown(rho_[band], band, result) || breakdown(rho_prev_[band], band, result) ||
+            breakdown(omega_[band], band, result))
         {
             return false;
         }
         beta_[band] = (rho_[band] / rho_prev_[band]) * (alpha_[band] / omega_[band]);
     }
     work_.bicg_update(ld_, dim_, active_, true, p, r, v, beta_.data(), omega_.data());
+    const int *initial_col_idx = initial_col_idx_.data();
     if (!identity)
     {
-        preconditioner.apply(p, y, ld_, active_);
+        preconditioner.apply(p, y, ld_, active_, initial_col_idx);
     }
-    work_.apply(op, y, v, ld_, active_);
+    work_.apply(op, y, v, ld_, active_, initial_col_idx);
     work_.dot(ld_, dim_, active_, shadow, v, denominator_.data());
     for (int band = 0; band < active_; ++band)
     {
@@ -143,9 +137,9 @@ bool LinearBiCGSTAB<T, Device>::iterate(const LinearOperator<T, Device>& op,
     }
     if (!identity)
     {
-        preconditioner.apply(s, z, ld_, active_);
+        preconditioner.apply(s, z, ld_, active_, initial_col_idx);
     }
-    work_.apply(op, z, t, ld_, active_);
+    work_.apply(op, z, t, ld_, active_, initial_col_idx);
     work_.dot_pair(ld_, dim_, active_, t, s, t, t, denominator_.data(), tt_.data());
     for (int band = 0; band < active_; ++band)
     {
@@ -168,17 +162,18 @@ bool LinearBiCGSTAB<T, Device>::iterate(const LinearOperator<T, Device>& op,
 }
 
 template <typename T, typename Device>
-LinearSolveResult LinearBiCGSTAB<T, Device>::solve(const LinearOperator<T, Device>& op,
-                                                   const LinearOperator<T, Device>& preconditioner,
-                                                   int ld,
-                                                   int nband,
-                                                   int dim,
-                                                   T* x,
-                                                   const T* b,
-                                                   const T* initial_residual,
-                                                   const int max_iterations)
+LinearSolveResult LinearBiCGSTAB<T, Device>::solve(
+    const LinearOperator<T, Device> &op,
+    const LinearOperator<T, Device> &preconditioner,
+    int ld,
+    int nband,
+    int dim,
+    T *x,
+    const T *b,
+    const T *initial_residual,
+    const int max_iterations)
 {
-    const LinearSolveTimer timer("LinearBiCGSTAB");
+    ModuleBase::timer::Scope timer("LinearBiCGSTAB", "solve");
     work_.prepare(ld, dim, nband, x, b, tolerance_, max_iterations);
     work_.reset_statistics();
     ld_ = ld;
@@ -193,8 +188,8 @@ LinearSolveResult LinearBiCGSTAB<T, Device>::solve(const LinearOperator<T, Devic
     tt_.resize(nband);
     norm_.resize(nband);
     threshold_.resize(nband);
-    original_.resize(nband);
-    std::iota(original_.begin(), original_.end(), 0);
+    initial_col_idx_.resize(nband);
+    std::iota(initial_col_idx_.begin(), initial_col_idx_.end(), 0);
     work_.dot(ld, dim, nband, b, b, norm_.data());
     for (int band = 0; band < nband; ++band)
     {
@@ -209,12 +204,13 @@ LinearSolveResult LinearBiCGSTAB<T, Device>::solve(const LinearOperator<T, Devic
         work_.clear();
         active_ = nband;
         threshold_ = original_threshold;
-        std::iota(original_.begin(), original_.end(), 0);
+        std::iota(initial_col_idx_.begin(), initial_col_idx_.end(), 0);
         rho_prev_.assign(nband, T(1));
         alpha_.assign(nband, T(1));
         omega_.assign(nband, T(1));
         work_.copy(ld, dim, nband, x, work_.data(solution_slot));
-        if (initial_residual && result.restarts == 0)
+        const bool use_initial = initial_residual && result.restarts == 0;
+        if (use_initial)
         {
             work_.copy(ld, dim, nband, initial_residual, work_.data(residual_slot));
         }
@@ -237,18 +233,18 @@ LinearSolveResult LinearBiCGSTAB<T, Device>::solve(const LinearOperator<T, Devic
                 }
             }
         }
-        catch (const LinearPreconditionerError&)
+        catch (const LinearPreconditionerError &)
         {
             result.status = LinearSolveStatus::preconditioner_failure;
         }
-        work_.restore(ld, dim, nband, original_, work_.data(solution_slot), x);
+        work_.restore(ld, dim, nband, initial_col_idx_, work_.data(solution_slot), x);
         if (active_ == 0)
         {
             result.status = LinearSolveStatus::residual_mismatch;
         }
         work_.verify(op, ld, dim, nband, x, b, original_threshold, work_.data(residual_slot), &result);
-        if (result.status != LinearSolveStatus::residual_mismatch || result.iterations >= max_iterations || result.iterations == cycle_start
-            || !std::isfinite(result.max_residual))
+        if (result.status != LinearSolveStatus::residual_mismatch || result.iterations >= max_iterations ||
+            (result.iterations == cycle_start && !use_initial) || !std::isfinite(result.max_residual))
         {
             return result;
         }

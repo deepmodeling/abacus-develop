@@ -152,49 +152,52 @@ void print_force_parts(const UnitCell& ucell,
         }
     }
 
-    GlobalV::ofs_running << "\n PARTS OF FORCE: \n\n";
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "OVERLAP    FORCE", parts.foverlap, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "TVNL_DPHI  force", parts.ftvnl_dphi, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "VNL_DBETA  force", parts.fvnl_dbeta, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "T_VNL      FORCE", ftvnl, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "VL_dPHI    FORCE", parts.fvl_dphi, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "VL_dVL     FORCE", parts.fvl_dvl, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "EWALD      FORCE", parts.fewalds, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "NLCC       FORCE", parts.fcc, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "SCC        FORCE", parts.fscc, false);
-    if (PARAM.inp.efield_flag)
+    std::ofstream& log = GlobalV::ofs_running;
+    const Input_para& input = PARAM.inp;
+    log << "\n PARTS OF FORCE: \n\n";
+    ModuleIO::print_force(log, ucell, "OVERLAP    FORCE", parts.foverlap, false);
+    ModuleIO::print_force(log, ucell, "TVNL_DPHI  force", parts.ftvnl_dphi, false);
+    ModuleIO::print_force(log, ucell, "VNL_DBETA  force", parts.fvnl_dbeta, false);
+    ModuleIO::print_force(log, ucell, "T_VNL      FORCE", ftvnl, false);
+    ModuleIO::print_force(log, ucell, "VL_dPHI    FORCE", parts.fvl_dphi, false);
+    ModuleIO::print_force(log, ucell, "VL_dVL     FORCE", parts.fvl_dvl, false);
+    ModuleIO::print_force(log, ucell, "EWALD      FORCE", parts.fewalds, false);
+    ModuleIO::print_force(log, ucell, "NLCC       FORCE", parts.fcc, false);
+    ModuleIO::print_force(log, ucell, "SCC        FORCE", parts.fscc, false);
+    ModuleIO::print_isolated_force(log, ucell, parts.fpcc, input.assume_isolated);
+    if (input.efield_flag)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "EFIELD     FORCE", parts.fefield, false);
+        ModuleIO::print_force(log, ucell, "EFIELD     FORCE", parts.fefield, false);
     }
-    if (PARAM.inp.esolver_type == "tddft")
+    if (input.esolver_type == "tddft")
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "EFIELD_TDDFT     FORCE", parts.fefield_tddft, false);
+        ModuleIO::print_force(log, ucell, "EFIELD_TDDFT     FORCE", parts.fefield_tddft, false);
     }
-    if (PARAM.inp.gate_flag)
+    if (input.gate_flag)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "GATEFIELD     FORCE", parts.fgate, false);
+        ModuleIO::print_force(log, ucell, "GATEFIELD     FORCE", parts.fgate, false);
     }
-    if (PARAM.inp.imp_sol)
+    if (input.imp_sol)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "IMP_SOL     FORCE", parts.fsol, false);
+        ModuleIO::print_force(log, ucell, "IMP_SOL     FORCE", parts.fsol, false);
     }
     if (vdw_result != nullptr)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "VDW        FORCE", parts.force_vdw, false);
+        ModuleIO::print_force(log, ucell, "VDW        FORCE", parts.force_vdw, false);
     }
-    if (PARAM.inp.dft_plus_u)
+    if (input.dft_plus_u)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "DFT+U      FORCE", parts.force_u, false);
+        ModuleIO::print_force(log, ucell, "DFT+U      FORCE", parts.force_u, false);
     }
-    if (PARAM.inp.sc_mag_switch)
+    if (input.sc_mag_switch)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "DeltaSpin  FORCE", parts.force_dspin, false);
+        ModuleIO::print_force(log, ucell, "DeltaSpin  FORCE", parts.force_dspin, false);
     }
 #ifdef __MLALGO
     // caoyu add 2021-06-03
-    if (PARAM.inp.deepks_scf)
+    if (input.deepks_scf)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "DeePKS     FORCE", parts.fvnl_dalpha, true);
+        ModuleIO::print_force(log, ucell, "DeePKS     FORCE", parts.fvnl_dalpha, true);
     }
 #endif
 }
@@ -323,6 +326,7 @@ void assemble_stress(
     const Exx_Info &exx_info,
     ModuleSymmetry::Symmetry *symm,
     const LCAOStressParts &sparts,
+    const elecstate::Potential &potential,
     ModuleBase::matrix &scs,
     ModuleBase::matrix &raw_stress)
 {
@@ -338,15 +342,9 @@ void assemble_stress(
         symm->symmetrize_mat3(scs, ucell.lat);
     } // end symmetry
 
+    potential.correct_isolated_stress(scs);
     raw_stress = scs;
-    double unit_transform = 0.0;
-    unit_transform = ModuleBase::RYDBERG_SI / pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
-    double external_stress[3] = {PARAM.inp.press1, PARAM.inp.press2, PARAM.inp.press3};
-
-    for (int i = 0; i < 3; i++)
-    {
-        scs(i, i) -= external_stress[i] / unit_transform;
-    }
+    potential.subtract_external_pressure(PARAM.inp, scs);
 }
 
 void print_stress(

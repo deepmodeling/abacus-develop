@@ -6,7 +6,6 @@
 #include "source_estate/elecstate.h"
 #include "source_estate/fp_energy.h"
 #include "source_estate/module_charge/charge.h"
-#include "source_estate/module_pot/potential_new.h"
 #include "source_psi/psi.h"
 
 #include <memory>
@@ -19,9 +18,6 @@ template <typename T, typename Device>
 class TDHistoryPW
 {
   public:
-    /** @brief Prepare storage after the potential grids have been updated. */
-    void prepare(const elecstate::Potential &potential);
-
     /** @brief Borrow the immutable accepted left-endpoint potential. */
     const typename GetTypeReal<T>::type *left_potential() const;
 
