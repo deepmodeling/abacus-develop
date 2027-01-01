@@ -63,7 +63,8 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_RI_ewald_vq
     LIBS base parameter device module_ri_libri_usage
-    SOURCES test_ewald_vq.cpp test_gaussian_abfs_2d.cpp
+    SOURCES test_ewald_vq.cpp
+            test_gaussian_abfs_2d.cpp
             ../ewald_tail_utils.cpp
             ../ewald_mpi_utils.cpp
             ../ewald_vq_tail_multipole.cpp
@@ -118,6 +119,7 @@ if(ENABLE_LCAO)
     LIBS base parameter device symmetry module_ri_libri_usage
     SOURCES test_ri_util.cpp
             ../ri_util.cpp
+            ../smooth_cut_coulomb.cpp
             ../../../source_cell/test/support/mock_unitcell.cpp
             ../../../source_cell/magnetism.cpp
             ../../../source_cell/atom_spec.cpp
@@ -141,7 +143,8 @@ addtest(
   LIBS parameter
   SOURCES test_abfs_vector3_order.cpp)
 addtest(TARGET MODULE_RI_ewald_gamma_g0 SOURCES test_ewald_gamma_g0.cpp)
-addtest(TARGET MODULE_RI_gaussian_abfs_2d_integrals SOURCES test_gaussian_abfs_2d_integrals.cpp)
+addtest(TARGET MODULE_RI_gaussian_abfs_2d_integrals
+        SOURCES test_gaussian_abfs_2d_integrals.cpp)
 addtest(
   TARGET MODULE_RI_ewald_tail_utils
   LIBS base device
