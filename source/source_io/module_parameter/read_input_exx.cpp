@@ -37,20 +37,28 @@ static double exx_number(const std::string& token)
 static void check_rirs(const Input_para& inp, int kpar_lcao)
 {
     if (inp.exx_method != "rirs") return;
+
+    // Calculation model
     const bool lcao_ks = inp.basis_type == "lcao" && inp.esolver_type == "ksdft";
     if (!lcao_ks) reject_rirs("requires LCAO Kohn-Sham DFT");
     const bool relax = inp.calculation == "relax" || inp.calculation == "cell-relax";
     if (!relax && inp.calculation != "scf") reject_rirs("requires scf, relax or cell-relax");
     if (inp.nspin != 1 && inp.nspin != 2) reject_rirs("requires nspin=1 or 2");
+
+    // Parallel execution
     const bool one_pool = inp.kpar == 1 && kpar_lcao == 1;
     if (!one_pool) reject_rirs("requires kpar=1");
     if (inp.bndpar != 1) reject_rirs("requires bndpar=1");
+
+    // Unsupported output and restart modes
     if (inp.out_hsr[0]) reject_rirs("does not support out_hsr");
     if (inp.out_mat_xc[0] || inp.out_mat_xc2[0]) reject_rirs("does not support out_mat_xc or out_mat_xc2");
     if (inp.out_eband) reject_rirs("does not support out_eband");
     if (inp.init_exx == "file") reject_rirs("does not support init_exx file");
     if (inp.out_mat_exx[0] || inp.out_mat_exxk[0]) reject_rirs("does not support out_mat_exx or out_mat_exxk");
     if (inp.out_ri_cv || inp.out_unshrinked_v) reject_rirs("does not support out_ri_cv or out_unshrinked_v");
+
+    // Screened hybrid parameters
     if (inp.dft_functional != "default")
     {
         if (!rirs_screened(inp.dft_functional)) reject_rirs("requires a screened hybrid dft_functional such as hse");

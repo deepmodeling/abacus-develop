@@ -15,6 +15,8 @@ namespace atomic
 {
 namespace
 {
+constexpr double zero = 0.;
+
 // Four-point cubic interpolation on the .orb mesh, with the same polynomial
 // for the value and derivative.
 double interp_radial(const NaoShell& s, double radius, double& slope)
@@ -43,12 +45,12 @@ void add_dimer(NaoShells& basis, double cutoff)
 {
     constexpr double bond_fraction = .60; // Reference bond length in units of the NAO cutoff.
     const double distance = bond_fraction*cutoff;
+    const double middle = .5*distance;
     const NaoShell* ref = nullptr;
     double peak = -1.;
     for (const NaoShell& s : basis)
     {
         if (s.l != 0) continue;
-        const double middle = .5*distance;
         double slope;
         const double midpoint = interp_radial(s, middle, slope);
         const double amplitude = std::abs(midpoint);
@@ -152,7 +154,6 @@ struct SeedOrbitals
         RealArray phi(first, last);
         constexpr double exponent = -.35; // Reduce bias toward high-density shells.
         constexpr double density_floor = 1.e-16;
-        constexpr double zero = 0.;
         const double density = std::inner_product(first, last, first, zero) + density_floor;
         const double scale = std::pow(density, exponent);
         for (double& value : phi) value *= scale;
@@ -238,7 +239,6 @@ double fit_loss(const NaoShells& basis, const PairMoments& targets, const Vec3Li
     RealArray gram(gram_elems);
     RealArray z(fit_elems);
     const double one = 1.;
-    const double zero = 0.;
     constexpr double ridge = 1.e-7; // Regularize redundant on-site product samples.
     dgemm_("T", "N", &nfit, &nfit, &nao_pairs, &one, products.data(), &nao_pairs, products.data(), &nao_pairs, &zero, gram.data(), &nfit);
     dgemm_("T", "N", &nfit, &naux, &nao_pairs, &one, products.data(), &nao_pairs, targets.moments.data(), &nao_pairs, &zero, z.data(), &nfit);

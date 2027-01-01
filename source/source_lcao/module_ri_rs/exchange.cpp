@@ -183,14 +183,16 @@ struct Exchange<T>::ExxState
 template<class T>
 Exchange<T>::Exchange(const UnitCell& cell, const K_Vectors& kv, const LCAO_Orbitals& orbitals,
                       const Parallel_Blkcyclic& distribution, const Input_para& input)
-try
 {
-    state.reset(new ExxState(cell,kv,orbitals,distribution,input));
-}
-catch (const std::exception& error)
-{
-    const std::string reason = error.what();
-    ModuleBase::WARNING_QUIT("RI-RS", reason);
+    try
+    {
+        state.reset(new ExxState(cell,kv,orbitals,distribution,input));
+    }
+    catch (const std::exception& error)
+    {
+        const std::string reason = error.what();
+        ModuleBase::WARNING_QUIT("RI-RS", reason);
+    }
 }
 
 template<class T>
@@ -198,40 +200,42 @@ Exchange<T>::~Exchange() = default;
 
 template<class T>
 void Exchange<T>::compute_exx(const KSpinDM& dmk)
-try
 {
-    ExxState& exx = *state;
-    const int nk = exx.kv.get_nks();
-    if (!exx.fit_op)
+    try
     {
-        constexpr int all_spins = 1;
-        constexpr int first_spin = 0;
-        const SpinChannel average(exx.kv.isk,nk,all_spins,first_spin);
-        const KToRealDM<T> avg_dm{*exx.ao_tiling,*exx.bvk,exx.cell,exx.kv,exx.pv,dmk,average};
-        exx.fit_dm_metric(avg_dm);
+        ExxState& exx = *state;
+        const int nk = exx.kv.get_nks();
+        if (!exx.fit_op)
+        {
+            constexpr int all_spins = 1;
+            constexpr int first_spin = 0;
+            const SpinChannel average(exx.kv.isk,nk,all_spins,first_spin);
+            const KToRealDM<T> avg_dm{*exx.ao_tiling,*exx.bvk,exx.cell,exx.kv,exx.pv,dmk,average};
+            exx.fit_dm_metric(avg_dm);
+        }
+        const int nspin = exx.input.nspin;
+        double trace = 0.;
+        for (int spin = 0; spin < nspin; ++spin)
+        {
+            const SpinChannel channel(exx.kv.isk,nk,nspin,spin);
+            const KToRealDM<T> read_dm{*exx.ao_tiling,*exx.bvk,exx.cell,exx.kv,exx.pv,dmk,channel};
+            exx.dk_route->gather(read_dm);
+            double* dm_k_buf = exx.dk_route->dm_k_buf();
+            const size_t count = exx.dk_route->count();
+            exx.fit_op->build_fock(dm_k_buf,count,spin);
+            trace += exx.dk_route->scatter([&exx,spin](const std::vector<AOPair>&, const std::vector<int>&,
+                                                       const RealArray& fock_r) {
+                exx.k_spin_r[spin] = fock_r;
+            });
+        }
+        // The screened Coulomb trace is in Ha. ABACUS accumulates energy in Ry.
+        exx_energy_ry = exchange_scale(exx.exx_frac,nspin)*trace;
     }
-    const int nspin = exx.input.nspin;
-    double trace = 0.;
-    for (int spin = 0; spin < nspin; ++spin)
+    catch (const std::exception& error)
     {
-        const SpinChannel channel(exx.kv.isk,nk,nspin,spin);
-        const KToRealDM<T> read_dm{*exx.ao_tiling,*exx.bvk,exx.cell,exx.kv,exx.pv,dmk,channel};
-        exx.dk_route->gather(read_dm);
-        double* dm_k_buf = exx.dk_route->dm_k_buf();
-        const size_t count = exx.dk_route->count();
-        exx.fit_op->build_fock(dm_k_buf,count,spin);
-        trace += exx.dk_route->scatter([&exx,spin](const std::vector<AOPair>&, const std::vector<int>&,
-                                                   const RealArray& fock_r) {
-            exx.k_spin_r[spin] = fock_r;
-        });
+        const std::string reason = error.what();
+        ModuleBase::WARNING_QUIT("RI-RS", reason);
     }
-    // The screened Coulomb trace is in Ha. ABACUS accumulates energy in Ry.
-    exx_energy_ry = exchange_scale(exx.exx_frac,nspin)*trace;
-}
-catch (const std::exception& error)
-{
-    const std::string reason = error.what();
-    ModuleBase::WARNING_QUIT("RI-RS", reason);
 }
 
 template<class T>
@@ -305,42 +309,44 @@ ExxStep Exchange<T>::next_exx_cycle(const KSpinDM& dmk, int iter, double energy,
 
 template<class T>
 void Exchange<T>::exx_derivatives(ModuleBase::matrix& force, ModuleBase::matrix& stress)
-try
 {
-    const std::chrono::steady_clock::time_point t_begin = std::chrono::steady_clock::now();
-    ExxState& exx = *state;
-    if (!exx.fit_op || !exx.frozen_dm)
+    try
     {
-        ModuleBase::WARNING_QUIT("RI-RS", "No fitted exchange for forces or stress. "
-                                         "Converge the initial semilocal SCF first or increase scf_nmax.");
+        const std::chrono::steady_clock::time_point t_begin = std::chrono::steady_clock::now();
+        ExxState& exx = *state;
+        if (!exx.fit_op || !exx.frozen_dm)
+        {
+            ModuleBase::WARNING_QUIT("RI-RS", "No fitted exchange for forces or stress. "
+                                             "Converge the initial semilocal SCF first or increase scf_nmax.");
+        }
+        const DmReader frozen_src = std::ref(*exx.frozen_dm);
+        const FitParams params{*exx.bvk,exx.input.exx_rirs_alpha,exx.rank,exx.ranks,exx.comm,*exx.ao_tiling,
+                                   frozen_src,*exx.domains,*exx.fit_opts,exx.omega};
+        const int nat = exx.cell.nat;
+        const int dofs = 3*nat;
+        const size_t count = dofs + (exx.input.cal_stress ? 9 : 0);
+        RealArray gradient(count);
+        exx.fit_op->fock_adjoint(*exx.geom,exx.fit_points,params,gradient);
+        const double scale = exchange_scale(exx.exx_frac,exx.input.nspin);
+        // Positions in Bohr give forces in Ry/Bohr after the Ha-to-Ry scaling.
+        force.create(nat,3);
+        for (int i = 0; i < dofs; ++i) force.c[i] = scale*gradient[i];
+        if (exx.input.cal_stress)
+        {
+            // Upper-triangular strain derivatives divided by volume give Ry/Bohr^3.
+            stress.create(3,3);
+            for (int i = 0; i < 3; ++i)
+                for (int j = i; j < 3; ++j)
+                    stress(i,j) = stress(j,i) = scale*gradient[dofs+3*i+j]/exx.cell.omega;
+        }
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - t_begin;
+        if (!exx.rank) std::printf("RI-RS adjoint %.9f s\n", elapsed.count());
     }
-    const DmReader frozen_src = std::ref(*exx.frozen_dm);
-    const FitParams params{*exx.bvk,exx.input.exx_rirs_alpha,exx.rank,exx.ranks,exx.comm,*exx.ao_tiling,
-                               frozen_src,*exx.domains,*exx.fit_opts,exx.omega};
-    const int nat = exx.cell.nat;
-    const int dofs = 3*nat;
-    const size_t count = dofs + (exx.input.cal_stress ? 9 : 0);
-    RealArray gradient(count);
-    exx.fit_op->fock_adjoint(*exx.geom,exx.fit_points,params,gradient);
-    const double scale = exchange_scale(exx.exx_frac,exx.input.nspin);
-    // Positions in Bohr give forces in Ry/Bohr after the Ha-to-Ry scaling.
-    force.create(nat,3);
-    for (int i = 0; i < dofs; ++i) force.c[i] = scale*gradient[i];
-    if (exx.input.cal_stress)
+    catch (const std::exception& error)
     {
-        // Upper-triangular strain derivatives divided by volume give Ry/Bohr^3.
-        stress.create(3,3);
-        for (int i = 0; i < 3; ++i)
-            for (int j = i; j < 3; ++j)
-                stress(i,j) = stress(j,i) = scale*gradient[dofs+3*i+j]/exx.cell.omega;
+        const std::string reason = error.what();
+        ModuleBase::WARNING_QUIT("RI-RS", reason);
     }
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - t_begin;
-    if (!exx.rank) std::printf("RI-RS adjoint %.9f s\n", elapsed.count());
-}
-catch (const std::exception& error)
-{
-    const std::string reason = error.what();
-    ModuleBase::WARNING_QUIT("RI-RS", reason);
 }
 
 template class Exchange<double>;
