@@ -64,6 +64,15 @@ jobs:
       - name: Install requirements
         run: |
           set -euo pipefail
+          for f in /etc/apt/sources.list.d/*; do
+            if [ -f "$f" ] && grep -q 'apt\.repos\.intel\.com' "$f"; then
+              sudo rm -f "$f"
+            fi
+          done
+          if [ -f /etc/apt/sources.list ]; then
+            sudo sed -i '/apt\.repos\.intel\.com/d' /etc/apt/sources.list
+          fi
+          sudo rm -f /var/lib/apt/lists/apt.repos.intel.com*
           cd toolchain/root_requirements
           sudo ./install_requirements_ubuntu.sh
       - name: Build toolchain
