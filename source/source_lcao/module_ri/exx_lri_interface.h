@@ -2,6 +2,7 @@
 #define EXX_LRI_INTERFACE_H
 
 #include "exx_lri.h"
+#include "exx_lri_scf.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/hamilt.h"
@@ -76,25 +77,6 @@ public:
     int get_two_level_step() const
     {
         return this->two_level_step;
-    }
-
-    enum class OuterLoopStatus { iterate, converged, exhausted };
-
-    /// @brief Resolve the separate EXX loop after an inner SCF has converged.
-    /// A converged final step takes precedence over the iteration limit.
-    static OuterLoopStatus check_outer_loop(size_t hybrid_steps, size_t limit, int iter, bool energy_converged)
-    {
-        if (energy_converged || (hybrid_steps > 0 && iter == 1))
-        {
-            return OuterLoopStatus::converged;
-        }
-        return hybrid_steps == limit ? OuterLoopStatus::exhausted : OuterLoopStatus::iterate;
-    }
-
-    /// @brief Whether the last outer loop stopped without satisfying either convergence criterion.
-    bool outer_loop_exhausted() const
-    {
-        return outer_loop_status_ == OuterLoopStatus::exhausted;
     }
 
     /// @brief Mark that Hexx(R) and E_exx were loaded from file, and store E_exx.
@@ -202,15 +184,16 @@ public:
                          const double& scf_ene_thr,
                          int& iter,
                          const int istep,
-                         bool& conv_esolver);
-    /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
-    bool exx_after_converge(const UnitCell& ucell,
+                         bool& conv_esolver,
+                         bool& exx_limit_reached);
+    /// Decide whether another SCF cycle is needed and prepare its exchange operator.
+    ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
                             hamilt::Hamilt<T>& hamilt,
                             const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
                             const K_Vectors& kv,
                             const Parallel_Orbitals& pv,
                             const int& nspin,
-                            int& iter,
+                            int iter,
                             const int& istep,
                             const double& etot,
                             const double& scf_ene_thr,
@@ -250,7 +233,6 @@ private:
 
     Exx_Info_Global info_global;
     size_t hybrid_step_ = 1;
-    OuterLoopStatus outer_loop_status_ = OuterLoopStatus::iterate;
     // non-owning ptr to Charge_Mixing captured in exx_beforescf, used to refresh the
     // borrowed mixing pointer in exx_eachiterinit (mixing_restart reallocates it via init_mixing)
     const Charge_Mixing* p_chgmix_ = nullptr;

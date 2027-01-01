@@ -2,6 +2,7 @@
 #define FORCE_STRESS_ASSEMBLE_H
 
 #include "force_stress_lcao.h"
+#include "source_estate/module_pot/potential_new.h"
 
 // Free functions that assemble the per-term LCAO force/stress parts into the
 // total force/stress matrices and print the breakdown. These functions are
@@ -37,6 +38,7 @@ void assemble_stress(
     const Exx_Info &exx_info,
     ModuleSymmetry::Symmetry *symm,
     const LCAOStressParts &sparts,
+    const elecstate::Potential &potential,
     ModuleBase::matrix &scs,
     ModuleBase::matrix &raw_stress);
 

@@ -1,5 +1,6 @@
+#include "source_cell/ionic_state.h"
+#include "source_pw/module_pwdft/nl_orb_data.h"
 #include "source_pw/module_pwdft/nl_proj_pw.h"
-#include "source_pw/module_pwdft/proj_derivs_pw.h"
 #include "source_pw/module_rt/td_ion_pi_pw.h"
 #include "source_pw/module_rt/unittests/td_test_utils.h"
 
@@ -36,15 +37,11 @@ class IonDerivatives : public Observables
     {
         const int ld = basis_.npwk_max;
         const int cols = psi_->get_nbands() * 2;
-        const int block = pp_.nkb * ld;
-        const Vector beta = projectors(a, vel);
-        Vector deriv(9 * block);
-        hamilt::ProjectorDerivs<double, Device> gradients;
-        gradients.cal_proj_derivs(&pp_, cell_, basis_, 0, a, vel, 2, deriv.data());
-        hamilt::VelocityWorkspace<double, Device> products;
-        Complex *coeff = products.project(
-            beta.data(), deriv.data(), psi_->get_pointer(), basis_.npwk[0], ld, pp_.nkb, cols, 3, 4, nullptr);
-        products.contract(cell_, pp_, 0, cols, 2, 3, 4, 0.5, basis_, coeff, false);
+        hamilt::NLProjPW<double, Device> cache(cell_, basis_, pp_);
+        cache.select(unitcell::cell_positions(cell_), vel, a);
+        hamilt::NLOrbProjector<double, Device> projector(basis_, pp_);
+        hamilt::NLOrbData orbs = hamilt::NLOrbData::sample(hamilt::NLCoupling(2), a, vel);
+        Complex *deriv = projector.project_k(cell_, cache, 0, *psi_, nullptr, inertia ? 2 : 1, &orbs);
 
         Vector hp(cols * ld);
         const int size = psi_->get_nbasis();
@@ -53,25 +50,14 @@ class IonDerivatives : public Observables
             const Complex *data = psi_->get_pointer() + band * size;
             const Vector wave(data, data + size);
             const Vector hwave = hamiltonian(a, vel, wave);
-            std::copy(hwave.begin(), hwave.end(), hp.begin() + band * size);
+            // The reference Hamiltonian is in Hartree. The endpoint operator returns Ry.
+            std::transform(
+                hwave.begin(), hwave.end(), hp.begin() + band * size, [](Complex value) { return 2.0 * value; });
         }
-        bool phase_rate = false;
-        for (const ModuleBase::Vector3<double> &velocity : vel)
-        {
-            phase_rate = phase_rate || velocity.norm2() != 0.0;
-        }
-        pw::TDIonPiPW<double, Device> accumulator;
-        accumulator.begin(cell_, vel, state_.wg, phase_rate, inertia, true, ld, pp_.nkb, cols);
-        Complex *hess = deriv.data() + 3 * block;
-        accumulator.accum_k(
-            cell_, basis_, pp_, 0, 0, cols, 2, phase_rate, inertia, psi_->get_pointer(), hp.data(), beta.data(),
-            deriv.data(), hess, coeff);
-        pw::PiDerivs result;
-        result.pi.create(cell_.nat, 3);
-        result.hess.create(cell_.nat, 6);
-        result.rate.create(cell_.nat, 3);
-        accumulator.reduce_pi(cell_, adot, inertia, true, &result);
-        return result;
+        pw::TDIonPiPW<double, Device> accumulator(basis_, pp_);
+        accumulator.begin(cell_, vel, state_.wg, inertia);
+        accumulator.accum_k(cell_, 0, *psi_, hp.data(), orbs, deriv);
+        return accumulator.reduce_pi(cell_, adot);
     }
 };
 
@@ -185,16 +171,17 @@ TEST_F(IonDerivatives, ProjectorSamplesMatchFreshConstruction)
     const ModuleBase::Vector3<double> zero(0.0, 0.0, 0.0);
     std::vector<ModuleBase::Vector3<double>> vel(2, zero);
     cache.select(origin, vel, zero);
-    const Complex *held = cache.beta(0);
+    ct::Tensor endpoint;
+    endpoint.CopyFrom(cache.beta(0));
+    const Complex *held = endpoint.data<Complex>();
     const int count = pp_.nkb * basis_.npwk_max;
     const Vector saved(held, held + count);
-    cache.hold_endpoint();
     double signal = 0.0;
     std::vector<ModuleBase::Vector3<double>> tau = origin;
     ModuleBase::Vector3<double> a(0.0, 0.0, 0.0);
     for (int step = 1; step <= 6; ++step)
     {
-        // Change one part of the cache key at a time, keeping the endpoint borrowed throughout.
+        // Change one part of the cache key at a time, retaining the endpoint throughout.
         if (step % 3 == 1)
         {
             vel[1].y -= 0.02;
@@ -208,10 +195,10 @@ TEST_F(IonDerivatives, ProjectorSamplesMatchFreshConstruction)
             tau[0].x += 0.01;
         }
         cache.select(tau, vel, a);
-        const Complex *actual = cache.beta(0);
+        const Complex *actual = cache.beta(0).data<Complex>();
         hamilt::NLProjPW<double, Device> fresh(cell_, basis_, pp_);
         fresh.select(tau, vel, a);
-        const Complex *expected = fresh.beta(0);
+        const Complex *expected = fresh.beta(0).data<Complex>();
         for (int i = 0; i < count; ++i)
         {
             EXPECT_NEAR(std::abs(actual[i] - expected[i]), 0.0, 1e-13);
@@ -222,11 +209,10 @@ TEST_F(IonDerivatives, ProjectorSamplesMatchFreshConstruction)
     EXPECT_GT(signal, 1e-6);
     std::fill(vel.begin(), vel.end(), zero);
     cache.select(origin, vel, zero);
-    const Complex *restored = cache.beta(0);
+    const Complex *restored = cache.beta(0).data<Complex>();
     for (int i = 0; i < count; ++i)
     {
         EXPECT_EQ(restored[i], saved[i]);
     }
-    cache.drop_endpoint();
 }
 } // namespace td_test

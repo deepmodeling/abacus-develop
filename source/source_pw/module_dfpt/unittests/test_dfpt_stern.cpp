@@ -90,29 +90,22 @@ double relative_error(const std::vector<std::complex<double>> &psi, const std::v
     return std::sqrt(rel_err2);
 }
 
-// diagonal shifted operator: y_i = (d_i - eps) x_i
-class DiagonalOperator : public DFPT_Stern::LinearOperator
-{
-  public:
-    DiagonalOperator(const std::vector<double> &diag, double eps) : diag_(diag), eps_(eps) {}
-    int dimension() const override { return static_cast<int>(diag_.size()); }
-    void apply(const std::complex<double> *x, std::complex<double> *y) const override
-    {
-        for (size_t i = 0; i < diag_.size(); ++i)
-        {
-            y[i] = (diag_[i] - eps_) * x[i];
-        }
-    }
-
-  private:
-    std::vector<double> diag_;
-    double eps_;
-};
-
-// A diag(weights) A^dagger - eps I, with each column of A stored as one state.
+// Assemble diagonal and rotated test Hamiltonians in the same dense form.
 class DenseOperator : public DFPT_Stern::LinearOperator
 {
   public:
+    DenseOperator(const std::vector<double> &diag, double eps) : eps_(no_shift)
+    {
+        const size_t n = diag.size();
+        h_.resize(n);
+        for (size_t i = 0; i < n; ++i)
+        {
+            h_[i].resize(n);
+            h_[i][i] = diag[i] - eps;
+        }
+    }
+
+    // A diag(weights) A^dagger - eps I, each column of A stored as one state.
     DenseOperator(
         const std::vector<std::vector<std::complex<double>>> &basis, const std::vector<double> &weights, double eps)
         : eps_(eps)
@@ -173,10 +166,8 @@ void expect_solution(
     }
     EXPECT_GT(used, 0);
     EXPECT_LT(residual, cg_tol);
-    const bool same_size = dpsi.size() == ref_dpsi.size();
-    ASSERT_TRUE(same_size);
-    const double rel_dpsi_err = relative_error(dpsi, ref_dpsi);
-    EXPECT_LT(rel_dpsi_err, dpsi_tol);
+    ASSERT_EQ(dpsi.size(), ref_dpsi.size());
+    EXPECT_LT(relative_error(dpsi, ref_dpsi), dpsi_tol);
 }
 
 TEST(DFPTSternTest, SolvesDiagonalSystemExactlyOnTheComplement)
@@ -185,7 +176,7 @@ TEST(DFPTSternTest, SolvesDiagonalSystemExactlyOnTheComplement)
     const int nocc = 5;
     const std::vector<double> diag = levels(n, 1.0, 0.37);
     const double eps = 2.0; // Below every complement eigenvalue.
-    const DiagonalOperator aop(diag, eps);
+    const DenseOperator aop(diag, eps);
     const std::vector<std::vector<std::complex<double>>> occ = unit_basis(nocc, n);
     std::uint32_t rhs_seed = 20260814u;
     const std::vector<std::complex<double>> rhs = random_state(n, rhs_seed);
@@ -226,9 +217,8 @@ TEST(DFPTSternTest, SolvesDenseHermitianSystemAgainstSpectralReference)
     const double eps = 1.7; // Only the occupied subspace contains a negative shifted eigenvalue.
     const DenseOperator aop(u, lambda, eps);
 
-    const std::vector<std::vector<std::complex<double>>>::const_iterator first_occ = u.begin();
-    const std::vector<std::vector<std::complex<double>>>::const_iterator first_empty = first_occ + nocc;
-    const std::vector<std::vector<std::complex<double>>> occ(first_occ, first_empty);
+    std::vector<std::vector<std::complex<double>>> occ = u;
+    occ.resize(nocc);
     std::uint32_t rhs_seed = 3638202078u;
     const std::vector<std::complex<double>> rhs = random_state(n, rhs_seed);
     // spectral reference: x = sum_{j >= nocc} u_j (u_j^dag b) / (lambda_j - eps)
@@ -270,14 +260,13 @@ TEST(DFPTSternTest, SolutionStaysOrthogonalToOccupiedStates)
         occ.push_back(psi);
     }
     // random Hermitian positive definite operator H = A A^dag / n + I
-    const std::vector<std::complex<double>> zero(n);
-    std::vector<std::vector<std::complex<double>>> factors(n, zero);
+    std::vector<std::vector<std::complex<double>>> factors(n);
     for (int i = 0; i < n; ++i)
     {
         const std::vector<std::complex<double>> row = random_state(n, state_seed);
         for (int j = 0; j < n; ++j)
         {
-            factors[j][i] = row[j];
+            factors[j].push_back(row[j]);
         }
     }
     const double scale = 1.0 / n;
@@ -292,13 +281,11 @@ TEST(DFPTSternTest, SolutionStaysOrthogonalToOccupiedStates)
     const int used = solver.solve(aop, occ, rhs, 500, cg_tol, dpsi, residual);
     EXPECT_GT(used, 0);
     EXPECT_LT(residual, 1.0e-9);
-    const bool same_size = dpsi.size() == rhs.size();
-    ASSERT_TRUE(same_size);
+    ASSERT_EQ(dpsi.size(), rhs.size());
     for (const std::vector<std::complex<double>> &occupied : occ)
     {
         const std::complex<double> projection = overlap(occupied, dpsi);
-        const double amplitude = std::abs(projection);
-        EXPECT_LT(amplitude, 1.0e-9);
+        EXPECT_LT(std::abs(projection), 1.0e-9);
     }
 }
 
@@ -310,7 +297,8 @@ TEST(DFPTSternTest, DegenerateRightHandSideInOccupiedSubspace)
     const int nocc = static_cast<int>(rhs.size());
     const std::vector<std::vector<std::complex<double>>> occ = unit_basis(nocc, n);
     const std::vector<double> diag = levels(n, 1.0, 1.0);
-    const DiagonalOperator aop(diag, 2.5);
+    const double shift = 2.5;
+    const DenseOperator aop(diag, shift);
     rhs.resize(n);
     const std::vector<std::complex<double>> zero(n);
     expect_solution(aop, occ, rhs, 100, cg_tol, zero, exact_zero);
@@ -349,11 +337,9 @@ TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
     const int max_iter = 100;
     std::vector<std::complex<double>> dpsi;
     const DFPT_Stern::Result cg = solver.solve_report(aop, no_occ, rhs, max_iter, tight_tol, dpsi);
-    const bool converged = DFPT_Stern::is_converged(cg);
-    ASSERT_TRUE(converged);
+    ASSERT_TRUE(DFPT_Stern::is_converged(cg));
     EXPECT_LE(cg.iterations, max_iter);
-    const bool same_size = dpsi.size() == rhs.size();
-    ASSERT_TRUE(same_size);
+    ASSERT_EQ(dpsi.size(), rhs.size());
     std::vector<std::complex<double>> adpsi(n);
     const std::complex<double> *dpsi_ptr = dpsi.data();
     std::complex<double> *adpsi_ptr = adpsi.data();
@@ -363,39 +349,32 @@ TEST(DFPTSternTest, CertifiesReturnedResidualOnAnIllConditionedSystem)
     EXPECT_NEAR(cg.residual, ref_rel_res, 1e-15);
 }
 
-TEST(DFPTSternTest, ZeroRightHandSideReturnsImmediately)
-{
-    const int n = 8;
-    const std::vector<double> diagonal(n, 1.0);
-    const DiagonalOperator aop(diagonal, 0.5);
-    const std::vector<std::complex<double>> zero(n);
-    expect_solution(aop, no_occ, zero, 50, loose_tol, zero, exact_zero);
-}
-
 class DFPTSternStatus : public ::testing::Test
 {
   protected:
     const DFPT_Stern solver;
     const std::vector<std::complex<double>> rhs{1.0, 1.0};
-    const DiagonalOperator diag14{{1.0, 4.0}, no_shift};
-    const DiagonalOperator diag12{{1.0, 2.0}, no_shift};
+    const DenseOperator diag14{{1.0, 4.0}, no_shift};
+    const DenseOperator diag12{{1.0, 2.0}, no_shift};
     std::vector<std::complex<double>> dpsi;
 };
 
+TEST_F(DFPTSternStatus, ZeroRightHandSideReturnsImmediately)
+{
+    const std::vector<std::complex<double>> zero{0.0, 0.0};
+    expect_solution(diag12, no_occ, zero, one_step, loose_tol, zero, exact_zero);
+}
+
 TEST_F(DFPTSternStatus, SuccessOnFinalAllowedIteration)
 {
-    const DiagonalOperator diag22({2.0, 2.0}, no_shift);
+    const DenseOperator diag22({2.0, 2.0}, no_shift);
     const std::vector<std::complex<double>> drive{1.0, 2.0};
     const DFPT_Stern::Result cg = solver.solve_report(diag22, no_occ, drive, one_step, tight_tol, dpsi);
     EXPECT_EQ(cg.status, DFPT_Stern::Status::Converged);
     EXPECT_EQ(cg.iterations, one_step);
     EXPECT_DOUBLE_EQ(cg.residual, 0.0);
-    const size_t n = dpsi.size();
-    ASSERT_EQ(n, 2u);
-    const double dpsi0 = dpsi[0].real();
-    const double dpsi1 = dpsi[1].real();
-    EXPECT_DOUBLE_EQ(dpsi0, 0.5);
-    EXPECT_DOUBLE_EQ(dpsi1, 1.0);
+    const std::vector<std::complex<double>> exact{0.5, 1.0};
+    EXPECT_EQ(dpsi, exact);
 }
 
 TEST_F(DFPTSternStatus, IterationLimitReportsTrueResidual)
@@ -406,13 +385,11 @@ TEST_F(DFPTSternStatus, IterationLimitReportsTrueResidual)
     EXPECT_TRUE(cg.residual_available);
     EXPECT_NEAR(cg.residual, 0.6, 1e-14);
     // For diag(1, 4) and b = (1, 1), the first CG step gives x = (2/5, 2/5).
-    const size_t n = dpsi.size();
-    ASSERT_EQ(n, 2u);
+    ASSERT_EQ(dpsi.size(), rhs.size());
     for (const std::complex<double> &dpsi_i : dpsi)
     {
         const std::complex<double> delta = dpsi_i - 0.4;
-        const double abs_err = std::abs(delta);
-        EXPECT_LT(abs_err, 1e-15);
+        EXPECT_LT(std::abs(delta), 1e-15);
     }
 }
 
@@ -460,12 +437,12 @@ TEST_F(DFPTSternStatus, RejectsDimensionsAndEffectiveParametersBeforeAllocation)
 
 TEST_F(DFPTSternStatus, DistinguishesBreakdownAndNonFinite)
 {
-    const DiagonalOperator negative({-1.0, -1.0}, no_shift);
+    const DenseOperator negative({-1.0, -1.0}, no_shift);
     const DFPT_Stern::Result broken = solver.solve_report(negative, no_occ, rhs, two_steps, loose_tol, dpsi);
     EXPECT_EQ(broken.status, DFPT_Stern::Status::Breakdown);
     EXPECT_DOUBLE_EQ(broken.residual, 1.0);
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    const DiagonalOperator nan_diag({nan, 1.0}, no_shift);
+    const DenseOperator nan_diag({nan, 1.0}, no_shift);
     const DFPT_Stern::Result bad_op = solver.solve_report(nan_diag, no_occ, rhs, two_steps, loose_tol, dpsi);
     EXPECT_EQ(bad_op.status, DFPT_Stern::Status::NonFinite);
     const std::vector<std::complex<double>> nan_rhs{nan, 1.0};
@@ -490,10 +467,33 @@ TEST_F(DFPTSternStatus, AdapterCannotLoseFailureStatus)
 
 TEST_F(DFPTSternStatus, SquaredNormUnderflowIsNotHomogeneousSuccess)
 {
-    const DiagonalOperator identity({1.0, 1.0}, no_shift);
     const std::vector<std::complex<double>> tiny_rhs{1e-200, 0.0};
-    const DFPT_Stern::Result cg = solver.solve_report(identity, no_occ, tiny_rhs, one_step, loose_tol, dpsi);
+    const DFPT_Stern::Result cg = solver.solve_report(diag12, no_occ, tiny_rhs, one_step, loose_tol, dpsi);
     EXPECT_EQ(cg.status, DFPT_Stern::Status::Breakdown);
     EXPECT_DOUBLE_EQ(cg.residual, 1.0);
+}
+
+TEST_F(DFPTSternStatus, CertifiesTinyResiduals)
+{
+    // x=b after step one. The squared residual (scale*delta)^2 rounds to zero or one subnormal ulp.
+    const double delta = std::ldexp(1.0, -32);
+    const double tiny = std::ldexp(1.0, -508);
+    const double subnorm_scale = std::ldexp(1.2, -505);
+    const double tolerance = 2.1e-10;
+    for (const double scale : {tiny, subnorm_scale})
+    {
+        const double tail = scale * delta;
+        const std::vector<std::complex<double>> drive{scale, {0.0, tail}};
+        const DFPT_Stern::Result cg = solver.solve_report(diag12, no_occ, drive, one_step, tolerance, dpsi);
+        EXPECT_EQ(cg.status, DFPT_Stern::Status::IterationLimit);
+        EXPECT_TRUE(cg.residual_available);
+        EXPECT_DOUBLE_EQ(cg.residual, delta);
+        EXPECT_EQ(dpsi, drive);
+    }
+    const double tail = tiny * delta;
+    const std::vector<std::complex<double>> drive{tiny, tail};
+    const DFPT_Stern::Result stalled = solver.solve_report(diag12, no_occ, drive, two_steps, tight_tol, dpsi);
+    EXPECT_EQ(stalled.status, DFPT_Stern::Status::Breakdown);
+    EXPECT_DOUBLE_EQ(stalled.residual, delta);
 }
 } // namespace

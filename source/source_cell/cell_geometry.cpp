@@ -1,4 +1,5 @@
 #include "cell_geometry.h"
+#include "module_symmetry/symmetry.h"
 
 #include "source_base/matrix3.h"
 #include "source_base/tool_quit.h"
@@ -100,10 +101,58 @@ double relative_coordinate(const ModuleBase::Vector3<double>& position, const Sl
 
 namespace
 {
-double center_on_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
-                      const ModuleBase::Vector3<double>& axis,
-                      const double length)
+bool slab_operation_valid(const ModuleBase::Matrix3& rotation,
+                           const ModuleBase::Vector3<double>& translation,
+                           const int axis)
 {
+    const double tolerance = 1.0e-6;
+    const double entries[3][3] = {{rotation.e11, rotation.e12, rotation.e13},
+                                  {rotation.e21, rotation.e22, rotation.e23},
+                                  {rotation.e31, rotation.e32, rotation.e33}};
+    const double translations[3] = {translation.x, translation.y, translation.z};
+    for (int other = 0; other < 3; ++other)
+    {
+        if (other != axis && (std::abs(entries[axis][other]) > tolerance
+                              || std::abs(entries[other][axis]) > tolerance))
+        {
+            return false;
+        }
+    }
+    const double fraction = translations[axis] - std::round(translations[axis]);
+    return entries[axis][axis] < 0.0 || std::abs(fraction) <= tolerance;
+}
+
+} // namespace
+
+bool slab_symmetry_valid(const ModuleSymmetry::Symmetry& symmetry, const int axis)
+{
+    for (int operation = 0; operation < symmetry.nrotk; ++operation)
+    {
+        const bool valid = slab_operation_valid(symmetry.gmatrix[operation], symmetry.gtrans[operation], axis);
+        if (!valid) { return false; }
+    }
+    for (int operation = 0; operation < symmetry.nrotk_anti; ++operation)
+    {
+        const bool valid = slab_operation_valid(symmetry.gmatrix_anti[operation], symmetry.gtrans_anti[operation], axis);
+        if (!valid) { return false; }
+    }
+    const ModuleBase::Matrix3 identity;
+    for (const ModuleBase::Vector3<double>& translation : symmetry.ptrans)
+    {
+        const bool valid = slab_operation_valid(identity, translation, axis);
+        if (!valid) { return false; }
+    }
+    return true;
+}
+
+IonicArc ionic_arc(const std::vector<ModuleBase::Vector3<double>>& positions,
+                   const ModuleBase::Vector3<double>& axis,
+                   const double length)
+{
+    if (positions.empty())
+    {
+        return {0.0, 0.0, false};
+    }
     std::vector<double> coordinates;
     coordinates.reserve(positions.size());
     for (const ModuleBase::Vector3<double>& position : positions)
@@ -137,7 +186,20 @@ double center_on_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
 
     // Allow for roundoff in the projections and interval endpoints.
     const double tolerance = 16.0 * std::numeric_limits<double>::epsilon() * length;
-    if (largest_gap - second_gap <= tolerance)
+    const double span = length - largest_gap;
+    const double center = coordinates[first] + 0.5 * span;
+    const double image = center / length;
+    return {span, center - length * std::floor(image), largest_gap - second_gap <= tolerance};
+}
+
+namespace
+{
+double center_on_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
+                      const ModuleBase::Vector3<double>& axis,
+                      const double length)
+{
+    const IonicArc arc = ionic_arc(positions, axis, length);
+    if (arc.tied)
     {
         static std::once_flag gap_warning;
         std::call_once(gap_warning, []() {
@@ -146,10 +208,7 @@ double center_on_axis(const std::vector<ModuleBase::Vector3<double>>& positions,
         });
     }
 
-    // The midpoint of the occupied span is half a period from the gap midpoint.
-    const double center = coordinates[first] + 0.5 * (length - largest_gap);
-    const double image = center / length;
-    return center - length * std::floor(image);
+    return arc.midpoint;
 }
 } // namespace
 

@@ -69,15 +69,6 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
             ModuleBase::WARNING_QUIT(
                 "ESolver_LR", "LR forces and derivative couplings require a converged ground-state SCF; ionic step rejected");
         }
-#ifdef __EXX
-        const Exx_NAO<T> &exx = this->ks_->exx_nao;
-        if (nac_requested && ((exx.exd && exx.exd->outer_loop_exhausted()) ||
-                              (exx.exc && exx.exc->outer_loop_exhausted())))
-        {
-            ModuleBase::WARNING_QUIT(
-                "ESolver_LR", "lr_nac_pairs requires a converged EXX outer loop. Increase exx_hybrid_step.");
-        }
-#endif
         this->lr_.relax.etot_gs = this->ks_->cal_energy();
         if (!this->ks_initialized_)
         {

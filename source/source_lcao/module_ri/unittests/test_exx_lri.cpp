@@ -1,4 +1,4 @@
-#include "../exx_lri_interface.h"
+#include "../exx_lri.h"
 #include "source_base/parallel_global.h"
 #include <gtest/gtest.h>
 
@@ -27,17 +27,6 @@ template <>
 void Exx_LRI<double>::rebuild_coulomb(const UnitCell&, const LCAO_Orbitals&,
                                        const CoulombSettings&, bool)
 {
-}
-
-TEST(ExxOuterLoop, DistinguishesConvergenceAtTheStepLimit)
-{
-    using Interface = Exx_LRI_Interface<double, double>;
-    using Status = Interface::OuterLoopStatus;
-    const size_t limit = 1;
-    EXPECT_EQ(Interface::check_outer_loop(0, limit, 1, false), Status::iterate);
-    EXPECT_EQ(Interface::check_outer_loop(1, limit, 2, false), Status::exhausted);
-    EXPECT_EQ(Interface::check_outer_loop(1, limit, 1, false), Status::converged);
-    EXPECT_EQ(Interface::check_outer_loop(1, limit, 2, true), Status::converged);
 }
 
 class IonCacheTest : public testing::Test
