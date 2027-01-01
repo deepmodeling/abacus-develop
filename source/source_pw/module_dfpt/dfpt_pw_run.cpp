@@ -293,7 +293,7 @@ bool DFPT_PW::Impl::init_orbit_projection()
     return true;
 }
 
-void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
 {
     phon_.assemble(q_idx, data_);
     const bool symmetrize_q = kq_orbits != nullptr && !kq_orbits->ops.empty();
@@ -339,31 +339,36 @@ void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
     // diagnostics; the loto-corrected matrix is audited separately below).
     // The raw audit does not consume frequencies, so the ordinary
     // eigensolve runs once after any applicable ASR correction
-    if (asr_type_ != "no")
+    const bool apply_asr = asr_type_ != "no";
+    if (apply_asr)
     {
         phon_.audit_asr("raw", q_idx, data_);
-        // enforce the sum rule on the raw matrix (with the Z* sum rule),
-        // diagonalize once and audit; the LO-TO term below then consumes
-        // the corrected Born charges (QE dynmat set_asr order)
+        // Correct the Born charges before applying the non-analytic term.
         phon_.apply_asr(asr_type_, q_idx, data_);
-        phon_.diagonalize(q_idx, data_);
-        phon_.audit_asr("asr", q_idx, data_);
     }
-    else
+    const std::string phon_error = phon_.diagonalize(q_idx, data_);
+    if (!phon_error.empty())
     {
-        phon_.diagonalize(q_idx, data_);
-        phon_.audit_asr("raw", q_idx, data_);
+        const std::string message =
+            "DFPT response failure: stage=phonon_spectrum q_index=" + std::to_string(q_idx) + " " + phon_error;
+        return ResponseResult::failure(message);
     }
+    const char *asr_stage = apply_asr ? "asr" : "raw";
+    phon_.audit_asr(asr_stage, q_idx, data_);
     if (q_idx != 0 || !data_.get_loto())
     {
-        return;
+        return ResponseResult::success();
     }
-    // non-analytic LO-TO correction along the data-layer direction
-    // (default isotropic (1,1,1)/sqrt(3) for cubic crystals;
-    // set_loto_dir overrides, e.g. per irrep direction in stage A)
+    // Non-analytic LO-TO correction along the requested Gamma direction.
     phon_.add_loto(data_.get_loto_dir(), data_);
-    phon_.diagonalize_loto(data_);
+    const std::string loto_error = phon_.diagonalize_loto(data_);
+    if (!loto_error.empty())
+    {
+        const std::string message = "DFPT response failure: stage=loto_spectrum q_index=0 " + loto_error;
+        return ResponseResult::failure(message);
+    }
     phon_.audit_asr("loto", q_idx, data_);
+    return ResponseResult::success();
 }
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponsePlan *kq_orbits)
@@ -391,8 +396,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponse
     {
         return polar_status;
     }
-    run_assemble(q_idx, kq_orbits);
-    return ResponseResult::success();
+    return run_assemble(q_idx, kq_orbits);
 }
 
 DFPT_PW::ResponseResult DFPT_PW::run_report()
