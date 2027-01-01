@@ -12,6 +12,7 @@
 namespace
 {
 using Complex = std::complex<double>;
+const std::array<Complex, 3> u = {{Complex(1, 1), Complex(2, -1), Complex(0, 1)}};
 
 // H = I + u u*, S = I: the two lowest eigenvalues coincide, so no particular
 // phase or orientation of their eigenvectors is the reference.
@@ -22,7 +23,6 @@ class DegenerateHamiltonian final : public hsolver::HSOperator<Complex>
 
     void hpsi(const Complex* x, Complex* hx, const int ld, const int nvec) const override
     {
-        const std::array<Complex, 3> u = {{Complex(1, 1), Complex(2, -1), Complex(0, 1)}};
         for (int col = 0; col < nvec; ++col)
         {
             Complex overlap = 0;
@@ -39,7 +39,8 @@ class DegenerateHamiltonian final : public hsolver::HSOperator<Complex>
 
     void spsi(const Complex* x, Complex* sx, const int ld, const int nvec) const override
     {
-        std::copy_n(x, ld * nvec, sx);
+        const int element_count = ld * nvec;
+        std::copy_n(x, element_count, sx);
     }
 };
 
@@ -72,15 +73,32 @@ TEST(DiagoIterAssist, PoolUsesOneBasisForDegenerateBands)
 #endif
     for (int band = 0; band < 2; ++band)
     {
+        const Complex* const orbital = evc.get_pointer(band);
+        Complex u_overlap = 0.0;
         double norm = 0.0;
         for (int row = 0; row < 3; ++row)
         {
             const int i = band * 3 + row;
-            EXPECT_NEAR(std::abs(evc.get_pointer()[i] - reference[i]), 0.0, 1e-12);
-            norm += std::norm(evc.get_pointer()[i]);
+            EXPECT_NEAR(std::abs(orbital[row] - reference[i]), 0.0, 1e-12);
+            norm += std::norm(orbital[row]);
+            u_overlap += std::conj(u[row]) * orbital[row];
         }
+        // H acts on each local block: the projection onto u must vanish on every rank.
+        EXPECT_NEAR(std::abs(u_overlap), 0.0, 1e-12);
         EXPECT_NEAR(pool.size() * norm, 1.0, 1e-12);
         EXPECT_NEAR(energies[band], 1.0, 1e-12);
     }
+
+    const Complex* const first_band = evc.get_pointer(0);
+    const Complex* const second_band = evc.get_pointer(1);
+    Complex band_overlap = 0.0;
+    for (int row = 0; row < 3; ++row)
+    {
+        band_overlap += std::conj(first_band[row]) * second_band[row];
+    }
+#ifdef __MPI
+    Parallel_Common::reduce_data(&band_overlap, 1, pool.communicator());
+#endif
+    EXPECT_NEAR(std::abs(band_overlap), 0.0, 1e-12);
 }
 } // namespace
