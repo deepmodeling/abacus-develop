@@ -26,7 +26,6 @@ int main(int argc, char** argv)
     Parameter input;
     input.set_pal_param(rank, process_count, thread_count);
     reader.read_parameters(input, filename);
-    std::printf("Rank %d finished reading INPUT\n", rank);
     if (input.inp.suffix == "force_bcast")
     {
         std::printf("Required defaults received: %d %d %s %d\n", input.inp.cal_force, input.inp.cal_stress,

@@ -83,16 +83,6 @@ void divide_mpi_groups(const int& procs,
                        const bool even = false);
 
 #ifdef __MPI
-//! Return whether the MPI world has been initialized and is still available.
-inline bool mpi_active()
-{
-    int initialized = 0;
-    int finalized = 0;
-    MPI_Initialized(&initialized);
-    MPI_Finalized(&finalized);
-    return initialized && !finalized;
-}
-
 //! Release MPI communicators and resources.
 void finalize_mpi();
 

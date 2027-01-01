@@ -4,6 +4,7 @@
 
 #ifdef __MPI
 #include "source_base/parallel_global.h"
+#include <mpi.h>
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -36,7 +37,11 @@ bool can_use_mpi()
         return false;
     }
 #endif
-    return Parallel_Global::mpi_active();
+    int initialized = 0;
+    int finalized = 0;
+    MPI_Initialized(&initialized);
+    MPI_Finalized(&finalized);
+    return initialized && !finalized;
 }
 #endif
 
