@@ -18,6 +18,8 @@ void ReadInput::item_vdw()
         item.domain.add_requirement(
             "vdw_method==rvv10",
             "esolver_type!=dfpt and (cal_force==false or (esolver_type!=lr and esolver_type!=ks-lr))");
+        // Without the local potential there is no XC term that carries the rVV10 energy, but the XC stress remains.
+        item.domain.add_requirement("vdw_method==rvv10", "vl_in_h==true");
         item.annotation = "the method of calculating vdw (none ; d2 ; d3_0 ; d3_bj ; d4 ; rvv10)";
         item.category = "vdW correction";
         item.type = "String";
@@ -31,7 +33,7 @@ void ReadInput::item_vdw()
 
 [NOTE] ABACUS automatically loads DFT-D3 parameters for supported functionals according to dft_functional setting. Individual user values overwrite the corresponding tabulated values. Setting all four of vdw_s6, vdw_s8, vdw_a1 and vdw_a2 defines a fully custom set and bypasses functional lookup.
 
-[NOTE] vdw_method rvv10 does not support DFPT or LR-TDDFT forces. LR-TDDFT spectra use the kernel selected by xc_kernel, without the rVV10 response.)";
+[NOTE] vdw_method rvv10 requires vl_in_h 1 and does not support DFPT or LR-TDDFT forces. LR-TDDFT spectra use the kernel selected by xc_kernel, without the rVV10 response.)";
         item.default_value = "none";
         item.unit = "";
         read_sync_string(input.vdw_method);

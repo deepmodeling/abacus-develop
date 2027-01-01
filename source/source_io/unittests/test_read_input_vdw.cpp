@@ -103,6 +103,12 @@ TEST(ReadInputVdwRvv10, DeclaresTheUnsupportedCalculationsAndTheDomains)
         input.cal_force = false;
         EXPECT_TRUE(domain_errors(method, param).empty()) << esolver;
     }
+    // vl_in_h 0 drops the XC energy and potential but not the XC stress
+    input.esolver_type = "ksdft";
+    input.cal_stress = true;
+    EXPECT_TRUE(domain_errors(method, param).empty());
+    input.vl_in_h = false;
+    EXPECT_NE(domain_errors(method, param).find("Requires vl_in_h==true"), std::string::npos);
 
     const ModuleIO::Input_Item &b = items.at("rvv10_b");
     const ModuleIO::Input_Item &c = items.at("rvv10_c");

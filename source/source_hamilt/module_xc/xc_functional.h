@@ -172,8 +172,7 @@ class XC_Functional
 
     static XCFunctionalParameters runtime_parameters;
 
-    // added by jghan, 2024-07-07
-    // as a scaling factor for different xc-functionals
+    // added by jghan, 2024-07-07, as a scaling factor for different xc-functionals
     static std::map<int, double> scaling_factor_xc;
 
   public:

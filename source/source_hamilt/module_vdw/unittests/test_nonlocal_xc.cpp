@@ -192,7 +192,8 @@ TEST_F(NonlocalXCTest, VxcAddsRvv10ToEveryFunctionalPath)
 {
     // v_xc and v_xc_meta with rVV10 equal the semilocal result plus add_rvv10, for native PBE (final
     // return), noncollinear PBE with gga_grad 0 (collinear-mapped branch) and 2 (NCGGA return), and with
-    // Libxc a libxc GGA (v_xc_libxc) in the same layouts and unpolarized, and SCAN (v_xc_meta).
+    // Libxc a libxc GGA (v_xc_libxc) in the same layouts and unpolarized, and SCAN (v_xc_meta),
+    // unpolarized and noncollinear.
     const std::vector<double> valence = local_grid(pw, valence_density);
     const std::vector<double> core = local_grid(pw, core_density);
     const std::vector<std::vector<double>> collinear = spin_components(valence, 2);
@@ -211,25 +212,38 @@ TEST_F(NonlocalXCTest, VxcAddsRvv10ToEveryFunctionalPath)
     expect_vxc_adds_rvv10("GGA_X_RPW86+GGA_C_PBE", single, 0);
 
     XC_Functional::ScopedType scan("SCAN");
-    std::vector<double> kinetic = local_grid(pw, kinetic_density);
-    std::vector<double *> kinetic_rows(1, kinetic.data());
-    ChargeOnGrid charge(pw, unpolarized, core);
-    charge.kin_r = kinetic_rows.data();
+    const std::vector<double> kinetic = local_grid(pw, kinetic_density);
     const std::vector<int> func_id = XC_Functional::get_func_id();
-    const int nspin = 1;
     const double hybrid_alpha = 0.0;
     const double hse_omega = 0.0;
     typedef std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> MetaResult;
-    VxcResult results[2];
-    for (int with_rvv10 = 0; with_rvv10 < 2; ++with_rvv10)
+    for (const int nspin : {1, 4})
     {
-        const bool rvv10 = with_rvv10 == 1;
-        RuntimeParameters parameters(rvv10);
-        const MetaResult meta = XC_Functional_Libxc::v_xc_meta(
-            func_id, pw.nrxx, pw.omega, pw.tpiba, &charge, nspin, hybrid_alpha, hse_omega);
-        results[with_rvv10] = VxcResult(std::get<0>(meta), std::get<1>(meta), std::get<2>(meta));
+        std::vector<std::vector<double>> density = unpolarized;
+        std::vector<std::vector<double>> kinetic_components(1, kinetic);
+        if (nspin == 4)
+        {
+            density = noncollinear;
+            kinetic_components = spin_components(kinetic, nspin);
+        }
+        std::vector<double *> kinetic_rows;
+        for (std::vector<double> &component : kinetic_components)
+        {
+            kinetic_rows.push_back(component.data());
+        }
+        ChargeOnGrid charge(pw, density, core);
+        charge.kin_r = kinetic_rows.data();
+        VxcResult results[2];
+        for (int with_rvv10 = 0; with_rvv10 < 2; ++with_rvv10)
+        {
+            const bool rvv10 = with_rvv10 == 1;
+            RuntimeParameters parameters(rvv10);
+            const MetaResult meta = XC_Functional_Libxc::v_xc_meta(
+                func_id, pw.nrxx, pw.omega, pw.tpiba, &charge, nspin, hybrid_alpha, hse_omega);
+            results[with_rvv10] = VxcResult(std::get<0>(meta), std::get<1>(meta), std::get<2>(meta));
+        }
+        expect_rvv10_added(results[1], results[0], charge);
     }
-    expect_rvv10_added(results[1], results[0], charge);
 #endif
 }
 

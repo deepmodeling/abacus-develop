@@ -3,11 +3,13 @@
 #include "rvv10_kernel.h"
 #include "source_base/matrix3.h"
 #include "source_base/parallel_device.h"
-#include "source_base/vector3.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_big.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <vector>
 
 namespace vdw
 {
@@ -57,30 +59,6 @@ double pool_sum(double value, const ModulePW::PW_Basis &pw)
     return value;
 }
 
-// Number and index moments, summed over the pool, of the G vectors of basis on the half x >= 0 (y >= 0
-// without xprime) of the sphere; with half_only false, of all G vectors of basis.
-std::array<double, 4> half_sphere_moments(const ModulePW::PW_Basis &basis, const bool half_only, const bool xprime)
-{
-    std::array<double, 4> moments = {{0.0, 0.0, 0.0, 0.0}};
-    for (int ig = 0; ig < basis.npw; ++ig)
-    {
-        const ModuleBase::Vector3<double> &g = basis.gdirect[ig];
-        const double kept = xprime ? g.x : g.y;
-        if (half_only && kept < -0.5)
-        {
-            continue;
-        }
-        moments[0] += 1.0;
-        moments[1] += g.x * g.x + g.y * g.y + g.z * g.z;
-        moments[2] += g.x * g.y * g.z;
-        moments[3] += (g.x + 2.0 * g.y + 3.0 * g.z) * (g.x + 2.0 * g.y + 3.0 * g.z);
-    }
-#ifdef __MPI
-    Parallel_Common::reduce_data(moments.data(), 4, basis.pool_world);
-#endif
-    return moments;
-}
-
 // Whether the half sphere leaves every process of the pool with plane waves: pw must
 // distribute sticks (not whole planes), and the pool must hold at least two kept sticks
 // per process.
@@ -102,7 +80,29 @@ bool half_sphere_fits(const ModulePW::PW_Basis &pw)
     return pool_sum(kept, pw) >= 2.0 * pw.poolnproc;
 }
 
-// Sets up half for pw; true if its real-space planes are those of pw on every process.
+// Whether half holds exactly the G vectors of pw with x >= 0 (y >= 0 without xprime). half was set up for the
+// lattice of pw and holds every vector of that side within its cutoff, so those of pw are the same ones if all of
+// them are within the cutoff and there are as many. They differ when pw was set up for an earlier cell.
+bool holds_g_vectors(const ModulePW::PW_Basis &half, const ModulePW::PW_Basis &pw)
+{
+    double kept = 0.0;
+    double outside = 0.0;
+    for (int ig = 0; ig < pw.npw; ++ig)
+    {
+        const double side = pw.xprime ? pw.gdirect[ig].x : pw.gdirect[ig].y;
+        if (side < -0.5)
+        {
+            continue;
+        }
+        kept += 1.0;
+        outside += (pw.gg[ig] > half.ggecut) ? 1.0 : 0.0;
+    }
+    const double kept_in_pool = pool_sum(kept, pw);
+    const double outside_in_pool = pool_sum(outside, pw);
+    return outside_in_pool == 0.0 && kept_in_pool == static_cast<double>(half.npwtot);
+}
+
+// Sets up half for pw; true if it has the real-space planes of pw on every process and the G vectors of pw.
 bool build_half_sphere(const ModulePW::PW_Basis &pw, const std::array<int, 3> &block, ModulePW::PW_Basis_Big &half)
 {
     half.setbxyz(block[0], block[1], block[2]);
@@ -118,7 +118,9 @@ bool build_half_sphere(const ModulePW::PW_Basis &pw, const std::array<int, 3> &b
     const bool same_planes =
         half.nrxx == pw.nrxx && half.nplane == pw.nplane && half.startz_current == pw.startz_current;
     const double differs = same_planes ? 0.0 : 1.0;
-    return pool_sum(differs, pw) == 0.0;
+    const double differs_in_pool = pool_sum(differs, pw);
+    const bool same_g_vectors = holds_g_vectors(half, pw);
+    return differs_in_pool == 0.0 && same_g_vectors;
 }
 
 // The half sphere of the last density basis and the state it was set up for. It is created with new and freed
@@ -128,6 +130,8 @@ struct HalfSphereCache
 {
     ModulePW::PW_Basis_Big half{"cpu", "double"};
     HalfSphereKey key;
+    std::vector<int> ig2isz;    // G vectors of the density basis on this process, as PW_Basis::ig2isz
+    std::vector<int> is2fftixy; // and their sticks, as PW_Basis::is2fftixy
     double lat0 = 0.0;
     ModuleBase::Matrix3 latvec;
 #ifdef __MPI
@@ -141,6 +145,15 @@ HalfSphereCache *&half_sphere_cache()
     static HalfSphereCache *cache = nullptr;
     return cache;
 }
+
+// Whether pw has, on this process, the G vectors that the cache was set up for, in the same order.
+bool same_source(const HalfSphereCache &cache, const ModulePW::PW_Basis &pw)
+{
+    return cache.ig2isz.size() == static_cast<std::size_t>(pw.npw) &&
+           cache.is2fftixy.size() == static_cast<std::size_t>(pw.nst) &&
+           std::equal(cache.ig2isz.begin(), cache.ig2isz.end(), pw.ig2isz) &&
+           std::equal(cache.is2fftixy.begin(), cache.is2fftixy.end(), pw.is2fftixy);
+}
 } // namespace
 
 const ModulePW::PW_Basis *half_sphere(const ModulePW::PW_Basis &pw)
@@ -148,7 +161,7 @@ const ModulePW::PW_Basis *half_sphere(const ModulePW::PW_Basis &pw)
     const std::array<int, 3> block = plane_blocks(pw);
     const HalfSphereKey key = half_sphere_key(pw, block);
     HalfSphereCache *&cache = half_sphere_cache();
-    bool same_grid = cache != nullptr && cache->key == key;
+    bool same_grid = cache != nullptr && cache->key == key && same_source(*cache, pw);
 #ifdef __MPI
     same_grid = same_grid && cache->comm == pw.pool_world;
 #endif
@@ -162,6 +175,8 @@ const ModulePW::PW_Basis *half_sphere(const ModulePW::PW_Basis &pw)
         delete cache;
         cache = new HalfSphereCache;
         cache->key = key;
+        cache->ig2isz.assign(pw.ig2isz, pw.ig2isz + pw.npw);
+        cache->is2fftixy.assign(pw.is2fftixy, pw.is2fftixy + pw.nst);
 #ifdef __MPI
         cache->comm = pw.pool_world;
 #endif
@@ -176,14 +191,7 @@ const ModulePW::PW_Basis *half_sphere(const ModulePW::PW_Basis &pw)
     }
     cache->lat0 = pw.lat0;
     cache->latvec = pw.latvec;
-    if (!cache->usable)
-    {
-        return nullptr;
-    }
-    // The half sphere must hold the G vectors of pw on its side, also when pw was set up for an earlier cell.
-    const std::array<double, 4> expected = half_sphere_moments(pw, true, pw.xprime);
-    const std::array<double, 4> held = half_sphere_moments(cache->half, false, pw.xprime);
-    return (held == expected) ? &cache->half : nullptr;
+    return cache->usable ? &cache->half : nullptr;
 }
 } // namespace rvv10
 
