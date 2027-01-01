@@ -25,7 +25,6 @@ void unkOverlap_lcao::init_orbitals(const LCAO_Orbitals& orb, const bool cal_for
     const int pair_lmax = 2 * lmax + 1;
     const Center2_Orb::RadialBesselTable bessel_table
         = Center2_Orb::init_Table_Spherical_Bessel(pair_lmax, dr, dk, kmesh, rmax);
-    ModuleBase::Ylm::set_coefficients();
     MGT.init_Gaunt_CH(gaunt_lmax);
     MGT.init_Gaunt(gaunt_lmax);
 

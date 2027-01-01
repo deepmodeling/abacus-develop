@@ -1,7 +1,7 @@
 #include "source_basis/module_nao/two_center_integrator.h"
 
 #include "source_base/vector3.h"
-#include "source_base/ylm.h"
+#include "source_base/module_math/module_ylm/ylm.h"
 
 TwoCenterIntegrator::TwoCenterIntegrator():
     is_tabulated_(false),
@@ -55,26 +55,28 @@ void TwoCenterIntegrator::calculate(const int itype1,
         return;
     }
 
-    // Check angular momentum limitation for Hessian computation
-    if (hess_out && (l1 + l2 > 6))
-    {
-        ModuleBase::WARNING_QUIT("TwoCenterIntegrator::calculate",
-            "Hessian computation not supported for l1+l2 > 6");
-    }
-
     // unit vector along R
     ModuleBase::Vector3<double> uR = (R == 0.0 ? ModuleBase::Vector3<double>(0., 0., 1.) : vR / R);
 
     // generate all necessary real (solid) spherical harmonics
     const int lmax = l1 + l2;
-    std::vector<double> Rl_Y((lmax+1) * (lmax+1));
-    std::vector<double> grad_Rl_Y((lmax+1) * (lmax+1) * 3);
-    std::vector<std::vector<double>> hess_Rl_Y;
-
-    // R^l * Y is necessary anyway
-    ModuleBase::Ylm::rl_sph_harm(l1 + l2, vR[0], vR[1], vR[2], Rl_Y);
-    if (grad_out || hess_out) ModuleBase::Ylm::grad_rl_sph_harm(l1 + l2, vR[0], vR[1], vR[2], Rl_Y.data(), grad_Rl_Y.data());
-    if (hess_out) ModuleBase::Ylm::hes_rl_sph_harm(l1 + l2, vR[0], vR[1], vR[2], hess_Rl_Y);
+    const int count = (lmax + 1) * (lmax + 1);
+    std::vector<double> Rl_Y(count);
+    std::vector<double> grad_Rl_Y((grad_out || hess_out) ? 3 * count : 0);
+    std::vector<double> hess_Rl_Y(hess_out ? 6 * count : 0);
+    if (hess_out)
+    {
+        ModuleBase::Ylm::solid_harmonics(
+            lmax, vR[0], vR[1], vR[2], Rl_Y.data(), grad_Rl_Y.data(), hess_Rl_Y.data());
+    }
+    else if (grad_out)
+    {
+        ModuleBase::Ylm::grad_rl_sph_harm(lmax, vR[0], vR[1], vR[2], Rl_Y.data(), grad_Rl_Y.data());
+    }
+    else
+    {
+        ModuleBase::Ylm::rl_sph_harm(lmax, vR[0], vR[1], vR[2], Rl_Y);
+    }
 
     double tmp[3] = {0.0, 0.0, 0.0};
     double* S_by_Rl = tmp;
@@ -110,12 +112,8 @@ void TwoCenterIntegrator::calculate(const int itype1,
             if (hess_out)
             {
                 // Convert 6-element symmetric format to 9-element full matrix
-                // hess_Rl_Y[lm_idx] = [H_xx, H_xy, H_xz, H_yy, H_yz, H_zz]
-                double H_full[9] = {
-                    hess_Rl_Y[lm_idx][0], hess_Rl_Y[lm_idx][1], hess_Rl_Y[lm_idx][2],
-                    hess_Rl_Y[lm_idx][1], hess_Rl_Y[lm_idx][3], hess_Rl_Y[lm_idx][4],
-                    hess_Rl_Y[lm_idx][2], hess_Rl_Y[lm_idx][4], hess_Rl_Y[lm_idx][5]
-                };
+                const double *h = hess_Rl_Y.data() + 6 * lm_idx;
+                const double H_full[9] = {h[0], h[1], h[2], h[1], h[3], h[4], h[2], h[4], h[5]};
 
                 for (int alpha = 0; alpha < 3; ++alpha)
                 {

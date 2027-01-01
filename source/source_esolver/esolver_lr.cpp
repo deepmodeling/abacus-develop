@@ -601,7 +601,6 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
     }
     // else
 #endif
-    // ModuleBase::Ylm::set_coefficients() is deprecated
 }
 
 template class ModuleESolver::ESolver_LR<double, double>;

@@ -6,7 +6,6 @@
 #include "source_base/module_math/math_integral.h"
 #include "source_base/module_math/math_polyint.h"
 #include "source_base/module_math/math_sphbes.h"
-#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_hamilt/module_hcontainer/atom_pair.h"
@@ -36,7 +35,6 @@ void toW90_LCAO::initialize_orb_table(const UnitCell& ucell)
     const int Lmax_used = 2 * lmax_orb + 1;
     center2_orb11_A.clear();
     bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
-    ModuleBase::Ylm::set_coefficients();
     mgt_.init_Gaunt_CH(Lmax);
     mgt_.init_Gaunt(Lmax);
 #endif

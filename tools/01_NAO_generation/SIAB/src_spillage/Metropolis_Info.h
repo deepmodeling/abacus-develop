@@ -1,6 +1,10 @@
 #ifndef METROPOLIS_INFO_H
 #define METROPOLIS_INFO_H
 
+#include "SpillageStep.h"
+#include <exception>
+#include <string>
+
 struct Metropolis_Info
 {
     int ie;
@@ -9,7 +13,7 @@ struct Metropolis_Info
     int L;
     int N;
     int update_number;
-    string states; // mohan add 2009-10-15
+    std::string states; // mohan add 2009-10-15
 
     Metropolis_Info &set_ie(int ie_in)
     {
@@ -35,11 +39,11 @@ struct Metropolis_Info
     }
 };
 
-class File_Finish_Metropolis : public exception
+class File_Finish_Metropolis : public std::exception
 {
 };
 
-class Small_Jlq : public exception
+class Small_Jlq : public std::exception
 {
 };
 

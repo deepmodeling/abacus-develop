@@ -1,6 +1,6 @@
 #include "gint_atom.h"
 #include "gint_helper.h"
-#include "source_base/ylm.h"
+#include "source_base/module_math/module_ylm/ylm.h"
 #include "source_cell/unitcell.h"
 
 namespace ModuleGint

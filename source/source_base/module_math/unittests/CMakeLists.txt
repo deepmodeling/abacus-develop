@@ -13,7 +13,7 @@ addtest(
           ../../timer.cpp)
 
 addtest(TARGET MODULE_BASE_lebedev_laikov
-        SOURCES test_math_lebedev_laikov.cpp ../../ylm.cpp
+        SOURCES test_math_lebedev_laikov.cpp ../module_ylm/ylm.cpp
                 ../math_lebedev_laikov.cpp)
 
 addtest(
@@ -26,22 +26,11 @@ addtest(
   LIBS parameter
   SOURCES test_math_sort.cpp ../math_sort.cpp ../../timer.cpp)
 
-addtest(
-  TARGET MODULE_BASE_math_ylmreal
-  LIBS parameter base device
-  SOURCES test_math_ylmreal.cpp)
-
 if(ENABLE_MPI)
   addtest(
     TARGET MODULE_BASE_integral
     LIBS parameter base device
     SOURCES test_math_integral.cpp test_math_integral_quadrature.cpp)
-
-  addtest(
-    TARGET MODULE_BASE_ylmreal
-    LIBS parameter base device
-    SOURCES test_math_ylmreal_grad.cpp ../../libm/branred.cpp
-            ../../libm/sincos.cpp)
 
   addtest(
     TARGET MODULE_BASE_math_chebyshev

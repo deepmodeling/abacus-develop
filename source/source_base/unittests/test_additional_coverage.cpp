@@ -11,7 +11,7 @@
 #include "source_base/output.h"
 #include "source_base/tool_quit.h"
 #include "source_base/vector3.h"
-#include "source_base/ylm.h"
+#include "source_base/module_math/module_ylm/ylm.h"
 
 #include "gtest/gtest.h"
 #include <cmath>
@@ -88,19 +88,15 @@ TEST(SourceBaseAdditionalCoverage, NumericalWrappers)
     EXPECT_TRUE(std::isfinite(derivative[1]));
 }
 
-TEST(SourceBaseAdditionalCoverage, LegacySphericalHarmonics)
+TEST(SourceBaseAdditionalCoverage, SphericalHarmonics)
 {
-    const int lmax = 2;
-    const ModuleBase::Vector3<double> direction(1.0, 0.0, 0.0);
     double values[4] = {};
-    double gradients[4][3] = {};
-    ModuleBase::Ylm::get_ylm_real(lmax, direction, values, gradients);
-    EXPECT_TRUE(std::isfinite(values[0]));
-    EXPECT_TRUE(std::isfinite(gradients[1][0]));
-
-    double solid_values[4] = {};
-    ModuleBase::Ylm::rlylm(lmax, 1.0, 0.0, 0.0, solid_values);
-    EXPECT_TRUE(std::isfinite(solid_values[0]));
+    double gradients[12] = {};
+    ModuleBase::Ylm::grad_sph_harm(1, 1.0, 0.0, 0.0, values, gradients);
+    EXPECT_DOUBLE_EQ(gradients[6], 0.0);
+    std::vector<double> solid;
+    ModuleBase::Ylm::rl_sph_harm(1, 1.0, 0.0, 0.0, solid);
+    EXPECT_DOUBLE_EQ(solid[2], values[2]);
 }
 
 TEST(SourceBaseAdditionalCoverage, OutputAndConfigurationHelpers)

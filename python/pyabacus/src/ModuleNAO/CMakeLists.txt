@@ -16,7 +16,8 @@ list(
   ${NAO_PATH}/two_center_integrator.cpp
   ${NAO_PATH}/two_center_table.cpp
   # dependency
-  ${ABACUS_SOURCE_DIR}/source_base/kernels/math_ylm_op.cpp
+  ${ABACUS_SOURCE_DIR}/source_base/module_math/module_ylm/kernels/ylm_op.cpp
+  ${ABACUS_SOURCE_DIR}/source_base/module_math/module_ylm/kernels/ylm_grad_op.cpp
   ${ABACUS_SOURCE_DIR}/source_base/kernels/math_kernel_op.cpp
   ${ABACUS_SOURCE_DIR}/source_base/kernels/math_kernel_op_vec.cpp
   # ${ABACUS_SOURCE_DIR}/source_psi/kernels/psi_memory_op.cpp

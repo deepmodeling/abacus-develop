@@ -4,7 +4,6 @@
 #include "source_base/module_math/math_sphbes.h"
 #include "source_base/sph_bessel_tf.h"
 #include "source_base/vector3.h"
-#include "source_base/ylm.h"
 
 #include "gtest/gtest.h"
 #include <chrono>
@@ -59,8 +58,6 @@ void TwoCenterIntegratorTest::SetUp()
     file[5] = dir + "Pb_gga_7au_100Ry_2s2p2d1f.orb";
     file[6] = dir + "F_gga_7au_100Ry_2s2p1d.orb";
     file[7] = dir + "I_gga_7au_100Ry_2s2p2d1f.orb";
-
-    ModuleBase::Ylm::set_coefficients();
 }
 
 void TwoCenterIntegratorTest::TearDown()
@@ -362,6 +359,46 @@ TEST_F(TwoCenterIntegratorTest, HessianDoesNotBreakGradient)
     for (int i = 0; i < 3; ++i)
     {
         EXPECT_NEAR(grad_only[i], grad_with_hess[i], 1e-12);
+    }
+}
+
+TEST_F(TwoCenterIntegratorTest, NonzeroMagneticChannelsThroughFG)
+{
+    const double dr = 0.01;
+    orb.build(4, 1, 6.0, 0.5, dr);
+    ModuleBase::SphericalBesselTransformer sbt;
+    orb.set_transformer(sbt);
+    const double cutoff = 2.0 * orb.rcut_max();
+    const int nr = static_cast<int>(cutoff / dr) + 1;
+    orb.set_uniform_grid(true, nr, cutoff, 'i', true);
+    S_intor.tabulate(orb, orb, 'S', nr, cutoff);
+    T_intor.tabulate(orb, orb, 'T', nr, cutoff);
+
+    const int pairs[][4] = {{1, 1, 1, 0}, {2, -1, 2, 1}, {3, 2, 3, -1}, {3, -2, 4, 1}};
+    for (TwoCenterIntegrator *integral : {&S_intor, &T_intor})
+    {
+        for (const int *pair : pairs)
+        {
+            const ModuleBase::Vector3<double> r(1.31, -0.92, 0.78);
+            double h[9] = {};
+            integral->calculate(0, pair[0], 0, pair[1], 0, pair[2], 0, pair[3], r, nullptr, nullptr, h);
+            for (int i = 0; i < 3; ++i)
+            {
+                const double step = 1e-5;
+                ModuleBase::Vector3<double> plus = r;
+                ModuleBase::Vector3<double> minus = r;
+                plus[i] += step;
+                minus[i] -= step;
+                double gp[3] = {};
+                double gm[3] = {};
+                integral->calculate(0, pair[0], 0, pair[1], 0, pair[2], 0, pair[3], plus, nullptr, gp);
+                integral->calculate(0, pair[0], 0, pair[1], 0, pair[2], 0, pair[3], minus, nullptr, gm);
+                for (int j = 0; j < 3; ++j)
+                {
+                    EXPECT_NEAR(h[3 * i + j], (gp[j] - gm[j]) / (2 * step), 1e-7);
+                }
+            }
+        }
     }
 }
 

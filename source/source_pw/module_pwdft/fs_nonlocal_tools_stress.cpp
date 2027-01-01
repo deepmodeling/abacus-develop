@@ -2,7 +2,6 @@
 
 #include "nonlocal_maths.h"
 #include "source_base/module_math/math_polyint.h"
-#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -73,8 +72,7 @@ void FS_Nonlocal_tools<FPTYPE, Device>::cal_vkb_deri_s(
         this->g_plus_k = maths.cal_gk(ik, this->wfc_basis_);
         this->sf_->get_sk(this->ctx, ik, this->wfc_basis_, this->hd_sk);
         const int lmax_ = this->nlpp_->lmaxkb;
-        maths.cal_ylm(lmax_, npw, g_plus_k.data(), hd_ylm);
-        maths.cal_ylm_deri(lmax_, npw, g_plus_k.data(), hd_ylm_deri);
+        maths.cal_ylm_grad(lmax_, npw, g_plus_k.data(), hd_ylm, hd_ylm_deri);
         if (this->device == base_device::GpuDevice)
         {
             syncmem_var_h2d_op()(d_g_plus_k, g_plus_k.data(), g_plus_k.size());

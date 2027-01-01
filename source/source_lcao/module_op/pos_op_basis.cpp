@@ -5,6 +5,8 @@
 #include "source_base/tool_quit.h"
 #include "source_cell/nonlocal_info_base.h"
 
+#include <cstddef>
+#include <map>
 #include <utility>
 
 PosOpBasis::PosOpBasis()
@@ -32,7 +34,6 @@ void PosOpBasis::setup_tables(const LCAO_Orbitals& orb)
     const int Lmax = lmax_orb + 1;
     const int Lmax_used = 2 * lmax_orb + 1;
     bessel_table_ = Center2_Orb::init_Table_Spherical_Bessel(Lmax_used, dr, dk, kmesh, rmax);
-    ModuleBase::Ylm::set_coefficients();
     MGT.init_Gaunt_CH(Lmax);
     MGT.init_Gaunt(Lmax);
 }
@@ -321,7 +322,11 @@ void PosOpBasis::build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb,
         }
     }
 
-    for (auto& co1: center2_orb11_nonlocal)
+    for (std::pair<
+             const std::size_t,
+             std::map<
+                 std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>>>>
+             &co1 : center2_orb11_nonlocal)
     {
         for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>>>& co2: co1.second)
         {
@@ -338,7 +343,11 @@ void PosOpBasis::build_nonlocal(const UnitCell& ucell, const LCAO_Orbitals& orb,
         }
     }
 
-    for (auto& co1: center2_orb21_r_nonlocal)
+    for (std::pair<
+             const std::size_t,
+             std::map<
+                 std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>>>>
+             &co1 : center2_orb21_r_nonlocal)
     {
         for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb21>>>>& co2: co1.second)
         {

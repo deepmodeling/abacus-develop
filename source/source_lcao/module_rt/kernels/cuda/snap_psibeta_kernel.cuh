@@ -18,7 +18,7 @@
 #define SNAP_PSIBETA_KERNEL_CUH
 
 #include "source_lcao/module_rt/radial_interpolation.h"
-#include "source_base/kernels/cuda/sph_harm_gpu.cuh"
+#include "source_base/module_math/module_ylm/kernels/cuda/sph_harm_gpu.cuh"
 #include "source_base/module_device/device_check.h"
 #include "source_base/tool_quit.h"
 

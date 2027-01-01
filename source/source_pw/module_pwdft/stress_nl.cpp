@@ -1,7 +1,7 @@
 #include <type_traits>
 
 #include "source_base/module_math/math_polyint.h"
-#include "source_base/module_math/math_ylmreal.h"
+#include "source_base/module_math/module_ylm/ylm_batch.h"
 #include "source_base/module_device/device.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
@@ -158,7 +158,7 @@ void Stress_Func<FPTYPE, Device>::get_dvnl1(
         gk[ig] = wfc_basis->getgpluskcar(ik, ig);
     }
 
-    hamilt::Nonlocal_maths<FPTYPE, Device>::dylmr2(x1, npw, reinterpret_cast<double *>(gk), dylm.c, ipol);
+    ModuleBase::YlmReal::grad_sph_harm(x1, npw, reinterpret_cast<double *>(gk), dylm.c, ipol);
 
     const int imag_pow_period = 4;
     // result table of pow(0-1i, int)

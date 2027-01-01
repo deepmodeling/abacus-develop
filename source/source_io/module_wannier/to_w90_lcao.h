@@ -9,7 +9,6 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/vector3.h"
-#include "source_base/ylm.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include "source_basis/module_ao/orb_gaunt_table.h"
 #include "source_basis/module_ao/orb_read.h"

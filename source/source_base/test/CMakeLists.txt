@@ -124,18 +124,6 @@ addtest(
   SOURCES opt_tn_test.cpp opt_test_tools.cpp mpi_test_main.cpp)
 
 addtest(
-  TARGET MODULE_BASE_ylm
-  LIBS parameter
-  SOURCES ylm_test.cpp
-          ../ylm.cpp
-          ../timer.cpp
-          ../tool_quit.cpp
-          ../global_variable.cpp
-          ../global_file.cpp
-          ../global_function.cpp
-          ../memory_recorder.cpp)
-
-addtest(
   TARGET MODULE_BASE_global_file
   LIBS parameter
   SOURCES global_file_test.cpp

@@ -1,0 +1,225 @@
+#include "source_base/module_math/module_ylm/ylm.h"
+#include "source_base/module_math/module_ylm/ylm_channel.h"
+
+#include <cmath>
+#include <cuda_runtime.h>
+#include <gtest/gtest.h>
+#include <limits>
+#include <vector>
+
+namespace
+{
+namespace sh = ModuleBase::harmonics;
+
+// One thread per channel, with the same output layout as the PW kernels.
+template <typename Real, int Order, bool Angular>
+__global__ void channels(
+    int count,
+    Real x,
+    Real y,
+    Real z,
+    bool normalized,
+    Real *out)
+{
+    const int lm = blockIdx.x * blockDim.x + threadIdx.x;
+    if (lm < count)
+    {
+        const int l = static_cast<int>(sqrt(static_cast<double>(lm)));
+        const Real q[3] = {x, y, z};
+        if (normalized)
+        {
+            // PW projectors share the radius and direction with radial interpolation.
+            const Real r = sqrt(x * x + y * y + z * z);
+            const Real inv = Real(1) / r;
+            const Real u[3] = {x * inv, y * inv, z * inv};
+            sh::at_point<Real, Order, true>(l, lm, u, r, out + lm * sh::width<Order>());
+            return;
+        }
+        sh::channel<Real, Order, Angular>(l, lm, q, out + lm * sh::width<Order>());
+    }
+}
+
+template <typename Real, int Order, bool Angular>
+void evaluate(
+    int count,
+    Real x,
+    Real y,
+    Real z,
+    bool normalized,
+    Real *out)
+{
+    const std::size_t bytes = count * sh::width<Order>() * sizeof(Real);
+    Real *device = nullptr;
+    ASSERT_EQ(cudaMalloc(&device, bytes), cudaSuccess);
+    channels<Real, Order, Angular><<<(count + 127) / 128, 128>>>(count, x, y, z, normalized, device);
+    EXPECT_EQ(cudaGetLastError(), cudaSuccess);
+    EXPECT_EQ(cudaMemcpy(out, device, bytes, cudaMemcpyDeviceToHost), cudaSuccess);
+    EXPECT_EQ(cudaFree(device), cudaSuccess);
+}
+
+template <typename Real, int Order, bool Angular>
+void check_channels(
+    Real x,
+    Real y,
+    Real z,
+    bool normalized)
+{
+    constexpr int limit = 65;
+    constexpr int count = (limit + 1) * (limit + 1);
+    constexpr int width = sh::width<Order>();
+    constexpr double tol = sizeof(Real) == sizeof(float) ? 1e-3 : 1e-11;
+    std::vector<Real> out(count * width);
+    evaluate<Real, Order, Angular>(count, x, y, z, normalized, out.data());
+
+    // Use the CPU all-channel recurrence and its sparse Cartesian lowering operators.
+    std::vector<double> v(count), g(3 * count), h(6 * count);
+    const double q[3] = {x, y, z};
+    if (Angular)
+    {
+        ModuleBase::Ylm::hes_sph_harm(limit, x, y, z, v.data(), g.data(), h.data());
+    }
+    else
+    {
+        ModuleBase::Ylm::solid_harmonics(limit, q[0], q[1], q[2], v.data(), g.data(), h.data());
+    }
+    // Compare angular derivatives at unit radial scale, including for tiny momenta.
+    const double r = Angular ? std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) : 1.0;
+    for (int l = 0; l <= limit; ++l)
+    {
+        for (int j = 0; j <= 2 * l; ++j)
+        {
+            const int lm = l * l + j;
+            const int m = j % 2 ? (j + 1) / 2 : -j / 2;
+            for (int d = 0; d < width; ++d)
+            {
+                const double ref = d == 0 ? v[lm] : d < 4 ? g[3 * lm + d - 1] : h[6 * lm + d - 4];
+                const double scale = d == 0 ? 1.0 : d < 4 ? r : r * r;
+                const double error = std::abs(out[width * lm + d] - ref) * scale;
+                EXPECT_LE(error, tol * (1 + std::abs(ref) * scale))
+                    << "angular=" << Angular << " order=" << Order << " l=" << l << " m=" << m << " q=(" << x << ","
+                    << y << "," << z << ") component=" << d;
+            }
+        }
+    }
+}
+
+template <typename Real, bool Angular>
+void check_orders()
+{
+    const Real points[][3] = {{0.5, -0.75, 0.25}, {1, 0, 0}, {0, 0, -1}, {Real(1e-8), Real(-2e-8), 1},
+        {Real(1e-12), Real(-2e-12), Real(3e-12)}, {0, 0, 0}};
+    for (const Real(&q)[3] : points)
+    {
+        if (Angular && q[0] == 0 && q[1] == 0 && q[2] == 0)
+        {
+            continue;
+        }
+        check_channels<Real, 0, Angular>(q[0], q[1], q[2], false);
+        check_channels<Real, 1, Angular>(q[0], q[1], q[2], false);
+        check_channels<Real, 2, Angular>(q[0], q[1], q[2], false);
+    }
+}
+
+TEST(SphericalHarmonicsCuda, DoubleChannels)
+{
+    check_orders<double, true>();
+    check_orders<double, false>();
+}
+
+TEST(SphericalHarmonicsCuda, FloatChannels)
+{
+    check_orders<float, true>();
+    check_orders<float, false>();
+}
+
+TEST(SphericalHarmonicsCuda, ProjectorDirections)
+{
+    check_channels<float, 2, true>(0.5f, -0.75f, 0.25f, true);
+    check_channels<float, 2, true>(0, 0, -1, true);
+    check_channels<float, 2, true>(1, 0, 0, true);
+}
+
+template <typename Real>
+void extreme_gradients(Real tiny, Real large)
+{
+    const long double c = std::sqrt(3.0L / (4 * std::acos(-1.0L)));
+    Real grad[16] = {};
+    evaluate<Real, 1, true>(4, tiny, 0, 0, false, grad);
+    EXPECT_EQ(grad[3], 0);
+    EXPECT_NEAR(grad[7] * tiny, Real(c), 4 * std::numeric_limits<Real>::epsilon());
+    evaluate<Real, 1, true>(4, large, large, 0, false, grad);
+    EXPECT_EQ(grad[3], 0);
+    EXPECT_NEAR(grad[7] * large, Real(c / std::sqrt(2.0L)), 4 * std::numeric_limits<Real>::epsilon());
+
+    // For Y_10 = c*z/r, d_x d_z Y_10 = -c/x^2 on the positive x axis.
+    const Real x = std::ldexp(Real(1), std::numeric_limits<Real>::max_exponent / 2 + 2);
+    Real hess[40] = {};
+    evaluate<Real, 2, true>(4, x, 0, 0, false, hess);
+    EXPECT_NEAR(hess[16] * x * x, Real(-c), 32 * std::numeric_limits<Real>::epsilon());
+}
+
+TEST(SphericalHarmonicsCuda, ExtremeCoordinates)
+{
+    extreme_gradients<double>(4e-309, 1.5e308);
+    extreme_gradients<float>(2e-39f, 3e38f);
+}
+
+// Evaluate only the requested high-degree channel, including the PW direction entry point.
+template <typename Real>
+__global__ void selected_channel(
+    int l,
+    int m,
+    Real x,
+    Real *out)
+{
+    const int lm = l * l + 2 * m - 1;
+    const Real p[3] = {x, 0, 1};
+    const Real r = sqrt(1 + x * x);
+    const Real u[3] = {x / r, 0, 1 / r};
+    sh::channel<Real, 0, true>(l, lm, p, out);
+    sh::channel<Real, 1, true>(l, lm, p, out + 1);
+    sh::channel<Real, 2, true>(l, lm, p, out + 5);
+    sh::at_point<Real, 2, true>(l, lm, u, r, out + 15);
+}
+
+template <typename Real>
+void check_selected(
+    int l,
+    int m,
+    Real x,
+    double value,
+    double dxx)
+{
+    Real host[25] = {};
+    Real *device = nullptr;
+    ASSERT_EQ(cudaMalloc(&device, sizeof(host)), cudaSuccess);
+    selected_channel<Real><<<1, 1>>>(l, m, x, device);
+    EXPECT_EQ(cudaGetLastError(), cudaSuccess);
+    EXPECT_EQ(cudaMemcpy(host, device, sizeof(host), cudaMemcpyDeviceToHost), cudaSuccess);
+    EXPECT_EQ(cudaFree(device), cudaSuccess);
+    const double tol = sizeof(Real) == sizeof(float) ? 5e-5 : 2e-10;
+    for (int j : {0, 1, 5, 15})
+    {
+        EXPECT_NEAR(host[j], value, tol * std::abs(value));
+    }
+    for (int j : {9, 19})
+    {
+        EXPECT_NEAR(host[j], dxx, tol * std::abs(dxx));
+    }
+    if (x == 0)
+    {
+        for (Real component : host)
+        {
+            EXPECT_EQ(component, 0);
+        }
+    }
+}
+
+TEST(SphericalHarmonicsCuda, CudaHighDegreeScaling)
+{
+    check_selected(192, 96, 0.0f, 0, 0);
+    check_selected(256, 128, 0.5f, 0.003890857942940957, 39.18433922026623);
+    check_selected(1536, 768, 0.0, 0, 0);
+    check_selected(1536, 768, 0.5, 7.900067406537057e-14, 2.962715595839158e-8);
+}
+} // namespace

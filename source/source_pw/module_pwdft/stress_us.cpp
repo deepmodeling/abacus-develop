@@ -1,7 +1,7 @@
 #include "stress_pw.h"
 
 #include "elecstate_pw.h"
-#include "nonlocal_maths.h"
+#include "source_base/module_math/module_ylm/ylm_batch.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
@@ -40,7 +40,7 @@ void Stress_PW<FPTYPE, Device>::stress_us(
     const double *const coordinates = reinterpret_cast<const double *>(grid.gcar);
     for (int column = 0; column < 3 && grid.npw > 0; ++column)
     {
-        hamilt::Nonlocal_maths<FPTYPE, Device>::dylmr2(harmonics, grid.npw, coordinates, dylm.c, column);
+        ModuleBase::YlmReal::grad_sph_harm(harmonics, grid.npw, coordinates, dylm.c, column);
         for (int itype = 0; itype < ucell.ntype; ++itype)
         {
             const Atom &species = ucell.atoms[itype];

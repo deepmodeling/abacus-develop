@@ -35,6 +35,7 @@ tools/
 │   ├── provision.sh
 │   └── README.md
 └── 05_param_generation/              # Generate parameters (developers only)
+    ├── generate_ylm.py               # Spherical harmonic formulas and coefficients
     ├── generate_d3_data.py           # Generate DFT-D3 parameters from pinned s-dftd3 and mctc-lib package
     └── README.md
 ```

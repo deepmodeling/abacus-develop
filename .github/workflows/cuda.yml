@@ -111,6 +111,14 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: abacus-cuda-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.fingerprint }}-${{ github.sha }}
 
+      - name: Module_Base CUDA Unittests
+        env:
+          GTEST_COLOR: 'yes'
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          ctest --test-dir build -V --timeout 1700 --no-tests=error -R '^(MODULE_BASE_KERNELS_Unittests|MODULE_BASE_ylm_kernels)$'
+
       - name: Module_LCAO CUDA Unittests
         env:
           GTEST_COLOR: 'yes'

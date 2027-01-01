@@ -14,7 +14,8 @@ list(
   # dependency
   ${BASE_PATH}/kernels/math_kernel_op.cpp
   ${BASE_PATH}/kernels/math_kernel_op_vec.cpp
-  ${BASE_PATH}/kernels/math_ylm_op.cpp
+  ${BASE_PATH}/module_math/module_ylm/kernels/ylm_op.cpp
+  ${BASE_PATH}/module_math/module_ylm/kernels/ylm_grad_op.cpp
   ${BASE_PATH}/module_device/device.cpp
   ${BASE_PATH}/module_device/device_helpers.cpp
   ${BASE_PATH}/module_device/memory_op.cpp

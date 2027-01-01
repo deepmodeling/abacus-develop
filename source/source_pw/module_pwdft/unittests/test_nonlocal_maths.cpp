@@ -1,5 +1,6 @@
 #include "source_base/constants.h"
-#include "source_base/module_math/math_ylmreal.h"
+#include "source_base/module_math/module_ylm/ylm_batch.h"
+#include "source_pw/module_pwdft/kernels/projector_gradient_op.h"
 #include "source_pw/module_pwdft/nonlocal_maths.h"
 
 #include <algorithm>
@@ -19,7 +20,30 @@ void eval_ylm_cpu(const int nylm, const int ngy, const std::vector<double> &gk, 
 
 } // namespace
 
-TEST(NonlocalMathsDylmr2Test, MatchesClosedFormLowOrderHarmonics)
+TEST(NonlocalAngularGradientTest, StressValuesAndGradients)
+{
+    constexpr int n = 3;
+    constexpr int l = 4;
+    constexpr int count = (l + 1) * (l + 1);
+    const ModuleBase::matrix nhtol(1, 1);
+    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU> maths(nhtol, l, nullptr);
+    const double q[3 * n] = {0, 0, 0, 1, -2, 0.5, 0, 1e-12, 0};
+    double v[count * n] = {}, g[3 * count * n] = {};
+    double values[count * n] = {}, grad[3 * count * n] = {};
+    maths.cal_ylm(l, n, q, v);
+    maths.cal_ylm_deri(l, n, q, g);
+    maths.cal_ylm_grad(l, n, q, values, grad);
+    for (int i = 0; i < count * n; ++i)
+    {
+        EXPECT_NEAR(values[i], v[i], 1e-14);
+    }
+    for (int i = 0; i < 3 * count * n; ++i)
+    {
+        EXPECT_NEAR(grad[i], g[i], 1e-14 * (1 + std::abs(g[i])));
+    }
+}
+
+TEST(NonlocalAngularGradientTest, MatchesClosedFormLowOrderHarmonics)
 {
     const int lmax = 2;
     const int nylm = (lmax + 1) * (lmax + 1);
@@ -36,9 +60,9 @@ TEST(NonlocalMathsDylmr2Test, MatchesClosedFormLowOrderHarmonics)
     std::vector<double> dy(out_size, 0.0);
     std::vector<double> dz(out_size, 0.0);
 
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dx.data(), 0);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dy.data(), 1);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dz.data(), 2);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dx.data(), 0);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dy.data(), 1);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dz.data(), 2);
 
     const double c1_rad = 3.0 / ModuleBase::FOUR_PI;
     const double c20_rad = 5.0 / (16.0 * ModuleBase::PI);
@@ -143,7 +167,7 @@ TEST(NonlocalMathsDylmr2Test, MatchesClosedFormLowOrderHarmonics)
     }
 }
 
-TEST(NonlocalMathsDylmr2Test, MatchesHighOrderFiniteDifferenceAndEulerIdentityUpToL8)
+TEST(NonlocalAngularGradientTest, MatchesHighOrderFiniteDifferenceAndEulerIdentityUpToL8)
 {
     const int lmax = 8;
     const int nylm = (lmax + 1) * (lmax + 1);
@@ -163,9 +187,9 @@ TEST(NonlocalMathsDylmr2Test, MatchesHighOrderFiniteDifferenceAndEulerIdentityUp
     std::vector<double> dylm_x(out_size, 0.0);
     std::vector<double> dylm_y(out_size, 0.0);
     std::vector<double> dylm_z(out_size, 0.0);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm_x.data(), 0);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm_y.data(), 1);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm_z.data(), 2);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dylm_x.data(), 0);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dylm_y.data(), 1);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dylm_z.data(), 2);
 
     // 1. Euler's theorem for degree-0 homogeneous functions: g . grad Y_lm(g) = 0
     for (int lm = 0; lm < nylm; ++lm)
@@ -247,7 +271,7 @@ TEST(NonlocalMathsDylmr2Test, MatchesHighOrderFiniteDifferenceAndEulerIdentityUp
     }
 }
 
-TEST(NonlocalMathsDylmr2Test, ZeroVectorAndEmptyInputReturnZeroSafely)
+TEST(NonlocalAngularGradientTest, ZeroVectorAndEmptyInputReturnZeroSafely)
 {
     const int nylm = 16;
     const std::vector<double> gk = {
@@ -260,17 +284,21 @@ TEST(NonlocalMathsDylmr2Test, ZeroVectorAndEmptyInputReturnZeroSafely)
 
     for (int ipol = 0; ipol < 3; ++ipol)
     {
-        hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dylm.data(), ipol);
-        for (std::size_t i = 0; i < out_size; ++i)
+        ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dylm.data(), ipol);
+        const double q[3] = {1.0, -2.0, 3.0};
+        double ref[3 * nylm] = {};
+        ModuleBase::YlmReal::grad_sph_harm(nylm, 1, q, ref, 3);
+        for (int lm = 0; lm < nylm; ++lm)
         {
-            EXPECT_DOUBLE_EQ(dylm[i], 0.0);
+            EXPECT_DOUBLE_EQ(dylm[2 * lm], 0.0);
+            EXPECT_NEAR(1e-12 * dylm[2 * lm + 1], ref[ipol * nylm + lm], 1e-14);
         }
     }
 
     double sentinel = 123.0;
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, 0, gk.data(), &sentinel, 0);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, 0, gk.data(), &sentinel, 0);
     EXPECT_DOUBLE_EQ(sentinel, 123.0);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(0, ngy, gk.data(), &sentinel, 0);
+    ModuleBase::YlmReal::grad_sph_harm(0, ngy, gk.data(), &sentinel, 0);
     EXPECT_DOUBLE_EQ(sentinel, 123.0);
 
     const std::vector<double> unit_g = {1.0, -2.0, 3.0};
@@ -278,12 +306,12 @@ TEST(NonlocalMathsDylmr2Test, ZeroVectorAndEmptyInputReturnZeroSafely)
     for (int ipol = 0; ipol < 3; ++ipol)
     {
         dylm_l0 = 42.0;
-        hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(1, 1, unit_g.data(), &dylm_l0, ipol);
+        ModuleBase::YlmReal::grad_sph_harm(1, 1, unit_g.data(), &dylm_l0, ipol);
         EXPECT_DOUBLE_EQ(dylm_l0, 0.0);
     }
 }
 
-TEST(NonlocalMathsDylmr2Test, MatchesClosedFormZAxisPolesUpToL6)
+TEST(NonlocalAngularGradientTest, MatchesClosedFormZAxisPolesUpToL6)
 {
     const int lmax = 6;
     const int nylm = (lmax + 1) * (lmax + 1);
@@ -300,9 +328,9 @@ TEST(NonlocalMathsDylmr2Test, MatchesClosedFormZAxisPolesUpToL6)
     std::vector<double> dy(out_size, 0.0);
     std::vector<double> dz(out_size, 0.0);
 
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dx.data(), 0);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dy.data(), 1);
-    hamilt::Nonlocal_maths<double, base_device::DEVICE_CPU>::dylmr2(nylm, ngy, gk.data(), dz.data(), 2);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dx.data(), 0);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dy.data(), 1);
+    ModuleBase::YlmReal::grad_sph_harm(nylm, ngy, gk.data(), dz.data(), 2);
 
     // At (0, 0, s * r) with s = +/- 1, only m = 1 derivatives are nonzero:
     //   d_x Y_{l,+1} = d_y Y_{l,-1} = -(s^(l-1) / r) * sqrt((2l + 1) * l * (l + 1) / (8 * pi))
@@ -352,6 +380,33 @@ TEST(NonlocalMathsDylmr2Test, MatchesClosedFormZAxisPolesUpToL6)
                 EXPECT_NEAR(dy[idx_sin], 0.0, tol);
                 EXPECT_NEAR(dz[idx_sin], 0.0, tol);
             }
+        }
+    }
+}
+
+TEST(NonlocalAngularGradientTest, ProjectorAcrossOriginExpansion)
+{
+    // For l=2, f(r)=r^2 makes the complete projector a quadratic polynomial.
+    double radial[16] = {};
+    double first[16] = {};
+    double second[16] = {};
+    const double moments[6] = {1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+    for (int i = 0; i < 16; ++i)
+    {
+        radial[i] = 0.01 * i * i;
+        first[i] = 0.2 * i;
+        second[i] = 2.0;
+    }
+    const double c = -std::sqrt(15.0 / ModuleBase::FOUR_PI);
+    for (double r : {0.0, 1e-12, 0.049, 0.05, 0.051, 0.8})
+    {
+        const double q[3] = {0.6 * r, 0.0, 0.8 * r};
+        double out[10] = {};
+        hamilt::proj_radial<double, 2>(2, 5, q, 0.1, radial, first, second, moments, out);
+        const double expected[10] = {c * q[0] * q[2], c * q[2], 0.0, c * q[0], 0.0, 0.0, c, 0.0, 0.0, 0.0};
+        for (int d = 0; d < 10; ++d)
+        {
+            EXPECT_NEAR(out[d], expected[d], 2e-13);
         }
     }
 }
