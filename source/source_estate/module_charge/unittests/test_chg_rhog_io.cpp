@@ -252,6 +252,32 @@ TEST_F(ReadRhogTest, NotFoundFile)
     std::remove("test_read_rhog.txt");
 }
 
+// The file of a collinear run stores spin up and spin down; a noncollinear run
+// must get the charge and a magnetization along z from it.
+TEST_F(ReadRhogTest, CollinearFileIntoNoncollinearRun)
+{
+    setup_pw_basis();
+    fill_rhog(2);
+    const std::vector<std::vector<std::complex<double>>> stored = rhog_data;
+
+    const std::string tmpfile = "test_rhog_collinear.dat";
+    ASSERT_TRUE(module_charge::write_rhog(tmpfile, rhopw.gamma_only, &rhopw, 2, latvec(), rhog.data(), pw_world, nullptr));
+
+    fill_rhog(4);
+    ASSERT_TRUE(module_charge::read_rhog(tmpfile, &rhopw, 4, rhog.data(), pw_world, nullptr));
+    for (int ig = 0; ig < rhopw.npw; ++ig)
+    {
+        EXPECT_EQ(rhog[0][ig], stored[0][ig] + stored[1][ig]);
+        EXPECT_EQ(rhog[1][ig], std::complex<double>(0.0, 0.0));
+        EXPECT_EQ(rhog[2][ig], std::complex<double>(0.0, 0.0));
+        EXPECT_EQ(rhog[3][ig], stored[0][ig] - stored[1][ig]);
+    }
+    if (pw_world.rank() == 0)
+    {
+        std::remove(tmpfile.c_str());
+    }
+}
+
 // Test the read_rhog function when gamma_only is inconsistent: the read now
 // succeeds and reconstructs the missing half sphere by conjugation
 TEST_F(ReadRhogTest, InconsistentGammaOnly)

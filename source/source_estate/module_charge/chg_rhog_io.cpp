@@ -370,9 +370,13 @@ bool read_rhog_impl(
 
         if (nspin_in == 2 && nspin == 4 && is == 1)
         {
+            // The file of a collinear run holds the densities of spin up and spin down (see write_rhog), a noncollinear
+            // run works with the charge and the magnetization, which points along z here.
             for (int ig = 0; ig < pw_rhod->npw; ++ig)
             {
-                rhog[3][ig] = rhog[1][ig];
+                const std::complex<double> up = rhog[0][ig];
+                rhog[0][ig] = up + rhog[1][ig];
+                rhog[3][ig] = up - rhog[1][ig];
             }
             std::fill(rhog[1], rhog[1] + pw_rhod->npw, std::complex<double>(0.0, 0.0));
             std::fill(rhog[2], rhog[2] + pw_rhod->npw, std::complex<double>(0.0, 0.0));
