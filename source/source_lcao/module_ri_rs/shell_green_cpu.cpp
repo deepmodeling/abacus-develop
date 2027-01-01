@@ -14,8 +14,6 @@ constexpr double unit_scale = 1.;
 constexpr double overwrite = 0.;
 constexpr double add_to_tile = 1.;
 constexpr double both_ends = 2.;
-constexpr bool near_field = false;
-constexpr bool far_field = true;
 }
 
 template<>
@@ -111,34 +109,80 @@ namespace
 using PairDeriv = std::array<double,12>;
 constexpr int band = 96;
 
-// The radius and spline are common to a whole shell. Evaluate its Legendre
-// recurrence across angles, preserving the scalar summation order in l.
-void project_shell(const RadialGreen& radial_green, const double* radial, const ShellNode* s, int count,
-                   double x, double y, double z, double* values)
+// View of one angular column in the thread's projection workspace.
+template<bool deriv>
+struct AngularField
 {
-    const RadialSpline spline = radial_spline(radial_green,radial,*s,x,y,z);
+    static constexpr int width = deriv ? 4*band : band;
+    double* value;
+    double* dx() const { return value+band; }
+    double* dy() const { return value+2*band; }
+    double* dz() const { return value+3*band; }
+    AngularField column(int j) const { return {value+j*width}; }
+};
+
+// All directions of a shell share one Hermite spline. Differentiate the
+// Legendre recurrence in the same order as the scalar radial field.
+template<bool deriv>
+void project_shell(const RadialGreen& green, const double* radial, const ShellNode* s, int count,
+                   double x, double y, double z, AngularField<deriv> field)
+{
+    const RadialSpline spline = radial_spline(green,radial,*s,x,y,z);
     double mu[band];
     double prev[band];
     double p[band];
+    double dprev[band];
+    double dp[band];
+    double dr[band];
+    double angle[band];
+#pragma omp simd
     for (int i = 0; i < count; ++i)
     {
         mu[i] = (x*s[i].x+y*s[i].y+z*s[i].z)*spline.inv/spline.rho;
         prev[i] = 0.;
         p[i] = 1.;
-        values[i] = 0.;
+        field.value[i] = 0.;
+        if (deriv)
+        {
+            dprev[i] = 0.;
+            dp[i] = 0.;
+            dr[i] = 0.;
+            angle[i] = 0.;
+        }
     }
     for (int l = 0; l <= s->order; ++l)
     {
         const double coefficient = spline.value(l);
+        const double slope = deriv ? spline.slope(l) : 0.;
         const double reciprocal = 1./(l+1.);
 #pragma omp simd
         for (int i = 0; i < count; ++i)
         {
-            values[i] += p[i]*coefficient;
+            field.value[i] += p[i]*coefficient;
+            if (deriv)
+            {
+                dr[i] += p[i]*slope;
+                angle[i] += dp[i]*coefficient;
+                const double dnext = ((2*l+1)*(p[i]+mu[i]*dp[i])-l*dprev[i])*reciprocal;
+                dprev[i] = dp[i];
+                dp[i] = dnext;
+            }
             const double next = ((2*l+1)*mu[i]*p[i]-l*prev[i])*reciprocal;
             prev[i] = p[i];
             p[i] = next;
         }
+    }
+    if (!deriv) return;
+    const double inv = spline.inv;
+    const double rho = spline.rho;
+#pragma omp simd
+    for (int i = 0; i < count; ++i)
+    {
+        const double along = (dr[i]/green.spacing-angle[i]*mu[i]*inv)*inv;
+        const double angular = spline.r > 0. ? angle[i]*inv/rho : spline.dipole_slope()/(rho*green.spacing);
+        field.dx()[i] = along*x+angular*s[i].x;
+        field.dy()[i] = along*y+angular*s[i].y;
+        field.dz()[i] = along*z+angular*s[i].z;
     }
 }
 
@@ -155,101 +199,157 @@ int shell_span(const ShellNode* nodes, int remaining)
     return n;
 }
 
-void near_kernel(const RadialGreen& radial_green, const double* radial, const ShellNode* source,
-                 const ShellNode* target, const std::vector<Separation>& shifts, int p, int q, double* kernel)
+struct ShellTiles
 {
-    double forward[band][band];
-    double backward[band];
-    const size_t kernel_elems = size_t(p)*q;
-    std::fill_n(kernel,kernel_elems,0.);
-    for (const Separation& h : shifts)
-        for (int j = 0; j < q;)
-        {
-            const ShellNode* t = target+j;
-            const int cols_left = q-j;
-            const int cols = shell_span(t,cols_left);
-            for (int i = 0; i < p;)
-            {
-                const ShellNode* s = source+i;
-                const int rows_left = p-i;
-                const int rows = shell_span(s,rows_left);
-                for (int itarget = 0; itarget < cols; ++itarget)
-                {
-                    const double x = h.x+t[itarget].x;
-                    const double y = h.y+t[itarget].y;
-                    const double z = h.z+t[itarget].z;
-                    project_shell(radial_green,radial,s,rows,x,y,z,forward[itarget]);
-                }
-                for (int isrc = 0; isrc < rows; ++isrc)
-                {
-                    const double x = s[isrc].x-h.x;
-                    const double y = s[isrc].y-h.y;
-                    const double z = s[isrc].z-h.z;
-                    project_shell(radial_green,radial,t,cols,x,y,z,backward);
-                    for (int itarget = 0; itarget < cols; ++itarget)
-                    {
-                        const double smooth = smooth_field<false>(radial_green,s[isrc],t[itarget],h,near_field).value;
-                        kernel[size_t(j+itarget)*p+i+isrc] += h.scale*(smooth+.5*(forward[itarget][isrc]+backward[itarget]));
-                    }
-                }
-                i += rows;
-            }
-            j += cols;
-        }
+    int groups;
+    int step;
+    int chunk;
+    int rows;
+    bool reverse;
+
+    // Reverse workers own disjoint rows. Forward sums must retain the
+    // original order of whole bands, including the shorter last band.
+    int boundary(int group) const
+    {
+        if (group == groups) return rows;
+        if (reverse) return size_t(rows)*group/groups;
+        const int bands = 1+(rows-1)/step;
+        const int extra = bands%groups;
+        const int first = group*(bands/groups)+std::min(group,extra);
+        return first*step;
+    }
+};
+
+ShellTiles shell_tiles(int rows, int tile, int threads, bool distant, bool reverse)
+{
+    if (reverse)
+    {
+        const int groups = std::min(threads,rows);
+        const int rows_per_group = 1+(rows-1)/groups;
+        const int step = std::min(band,rows_per_group);
+        return {groups,step,tile,rows,reverse};
+    }
+    constexpr int min_rows = 16;
+    constexpr int min_groups = 1;
+    constexpr int near_cols = 64;
+    constexpr int far_cols = 8;
+    const int row_groups = rows/min_rows;
+    const int sums = std::max(min_groups,row_groups);
+    const int partitions = std::min(threads,sums);
+    const int rows_per_group = 1+(rows-1)/partitions;
+    const int step = std::min(band,rows_per_group);
+    const int bands = 1+(rows-1)/step;
+    const int groups = std::min(partitions,bands);
+    const int width = distant ? far_cols : near_cols;
+    const int chunk = std::min(width,tile);
+    return {groups,step,chunk,rows,reverse};
 }
 
-// Project one band of source rows against all targets. Each band owns
-// disjoint charge derivatives. The pair force and virial are thread-local.
-void contract_band(const RadialGreen& radial_green, const double* radial, const ShellNode* source,
-                   const ShellNode* target, const std::vector<Separation>& shifts, bool distant,
-                   int m, int p, int q, const double* z, double* potential, double* dz,
-                   double* kernel, PairDeriv& gradient, bool stress)
+struct ShellPair
 {
-    if (!distant)
+    const RadialGreen& green;
+    const double* radial;
+    const std::vector<Separation>& shifts;
+    bool distant;
+    bool stress;
+    double* angles;
+
+    // The potential and its rigid-translation derivative use the same
+    // screened field. Evaluate both before advancing to the next image.
+    template<bool deriv>
+    void evaluate(const ShellNode* source, const ShellNode* target, int p, int q,
+                  double* kernel, const double* seed, PairDeriv& gradient) const
     {
-        near_kernel(radial_green,radial,source,target,shifts,p,q,kernel);
-    }
-    else
-    {
-        for (int j = 0; j < q; ++j)
-            for (int i = 0; i < p; ++i)
-            {
-                double sum = 0.;
-                for (const Separation& h : shifts)
-                {
-                    const PairField f = smooth_field<false>(radial_green,source[i],target[j],h,far_field);
-                    sum += h.scale*f.value;
-                }
-                kernel[size_t(j)*p+i] = sum;
-            }
-    }
-    if (!dz)
-    {
-        BlasConnector::gemm('N','N',q,m,p,unit_scale,kernel,p,z,m,add_to_tile,potential,m);
-        return;
-    }
-    BlasConnector::gemm('T','N',p,m,q,both_ends,kernel,p,potential,m,add_to_tile,dz,m);
-    BlasConnector::gemm('N','T',q,p,m,unit_scale,potential,m,z,m,overwrite,kernel,p);
-    for (const Separation& h : shifts)
-    {
-        const double delta[] = {h.x,h.y,h.z};
-        double force[3] = {};
-        for (int j = 0; j < q; ++j)
-            for (int i = 0; i < p; ++i)
-            {
-                const PairField f = screened_field<true>(radial_green,radial,source[i],target[j],h,distant);
-                const double seed = -kernel[size_t(j)*p+i];
-                const double v[] = {f.x,f.y,f.z};
-                for (int k = 0; k < 3; ++k) force[k] += seed*(h.scale*v[k]+f.value*h.slope*delta[k]);
-            }
-        for (int k = 0; k < 3; ++k)
+        const AngularField<deriv> fields{angles};
+        const AngularField<deriv> backward = distant ? fields : fields.column(band);
+        for (const Separation& h : shifts)
         {
-            gradient[k] += force[k];
-            if (stress)
-                for (int l = 0; l < 3; ++l) gradient[3+3*k+l] += force[k]*delta[l];
+            const double delta[] = {h.x,h.y,h.z};
+            double force[3] = {};
+            for (int j = 0; j < q;)
+            {
+                const ShellNode* t = target+j;
+                const int rest = q-j;
+                const int cols = distant ? rest : shell_span(t,rest);
+                for (int i = 0; i < p;)
+                {
+                    const ShellNode* s = source+i;
+                    const int left = p-i;
+                    const int rows = distant ? left : shell_span(s,left);
+                    if (!distant)
+                        for (int b = 0; b < cols; ++b)
+                        {
+                            const double x = h.x+t[b].x;
+                            const double y = h.y+t[b].y;
+                            const double z = h.z+t[b].z;
+                            const AngularField<deriv> forward = fields.column(b);
+                            project_shell(green,radial,s,rows,x,y,z,forward);
+                        }
+                    for (int a = 0; a < rows; ++a)
+                    {
+                        if (!distant)
+                        {
+                            const double x = s[a].x-h.x;
+                            const double y = s[a].y-h.y;
+                            const double z = s[a].z-h.z;
+                            project_shell(green,radial,t,cols,x,y,z,backward);
+                        }
+                        for (int b = 0; b < cols; ++b)
+                        {
+                            PairField f = smooth_field<deriv>(green,s[a],t[b],h,distant);
+                            if (!distant)
+                            {
+                                const AngularField<deriv> forward = fields.column(b);
+                                f.value += .5*(forward.value[a]+backward.value[b]);
+                                if (deriv)
+                                {
+                                    f.x += .5*(forward.dx()[a]-backward.dx()[b]);
+                                    f.y += .5*(forward.dy()[a]-backward.dy()[b]);
+                                    f.z += .5*(forward.dz()[a]-backward.dz()[b]);
+                                }
+                            }
+                            const int pos = (j+b)*p+i+a;
+                            const double term = h.scale*f.value;
+                            if (&h == &shifts.front()) kernel[pos] = term;
+                            else kernel[pos] += term;
+                            if (!deriv) continue;
+                            const double field[] = {f.x,f.y,f.z};
+                            for (int k = 0; k < 3; ++k)
+                                force[k] -= seed[pos]*(h.scale*field[k]+f.value*h.slope*delta[k]);
+                        }
+                    }
+                    i += rows;
+                }
+                j += cols;
+            }
+            if (!deriv) continue;
+            for (int k = 0; k < 3; ++k)
+            {
+                gradient[k] += force[k];
+                if (stress)
+                    for (int l = 0; l < 3; ++l) gradient[3+3*k+l] += force[k]*delta[l];
+            }
         }
     }
-}
+
+    void contract_band(const ShellNode* source, const ShellNode* target, int m, int p, int q,
+                       const double* z, double* potential, double* dz, double* kernel,
+                       PairDeriv& gradient, double beta) const
+    {
+        constexpr bool values = false;
+        constexpr bool deriv = true;
+        if (!dz)
+        {
+            evaluate<values>(source,target,p,q,kernel,nullptr,gradient);
+            BlasConnector::gemm('N','N',q,m,p,unit_scale,kernel,p,z,m,beta,potential,m);
+            return;
+        }
+        double* seed = kernel+p*q;
+        BlasConnector::gemm('N','T',q,p,m,unit_scale,potential,m,z,m,overwrite,seed,p);
+        evaluate<deriv>(source,target,p,q,kernel,seed,gradient);
+        BlasConnector::gemm('T','N',p,m,q,both_ends,kernel,p,potential,m,add_to_tile,dz,m);
+    }
+};
 }
 
 template<>
@@ -264,52 +364,81 @@ void ShellGreen<CPU>::interact(const ChargePanel<CPU>& left, int d, bool distant
     const ShellNode* dest = distant ? far.offsets.ptr : fine[d].offsets.ptr;
     const double* z = distant ? left.equivalent.ptr : left.z.ptr;
     double* dz = distant ? left.distant.ptr : left.bar.ptr;
-    constexpr int rows_per_task = 16;
-    constexpr int max_tile_cols = 256;
-    constexpr int one_worker = 1;
-    const int row_tasks = p/rows_per_task;
-    const int tasks = std::max(one_worker,row_tasks);
+    if (shifts.empty()) return;
+    constexpr int tile_cols = 256;
     const int nthreads = cpu::threads();
+    const int tile = std::min(q,tile_cols);
+    const ShellTiles plan = shell_tiles(p,tile,nthreads,distant,reverse);
+    const int col_blocks = 1+(tile-1)/plan.chunk;
+    const int tasks = plan.groups*col_blocks;
     const int workers = std::min(nthreads,tasks);
-    const int tile = std::min(q,max_tile_cols);
     const size_t stride = size_t(m)*tile;
-    std::vector<PairDeriv> gradients(workers);
-    const size_t kernel_elems = size_t(band)*tile*workers;
-    const size_t local_elems = stride*workers;
-    kernel.storage.resize(kernel_elems);
-    partial.storage.resize(local_elems);
-    const int rows_per_thread = (p+workers-1)/workers;
-    const int step = std::min(band,rows_per_thread);
-    for (int j = 0; j < q; j += tile)
+    const size_t fields = reverse ? 2 : 1;
+    const size_t scratch = size_t(plan.step)*plan.chunk*fields;
+    const size_t kernel_elems = scratch*workers;
+    const size_t local_elems = reverse ? stride : stride*plan.groups;
+    const size_t field_width = reverse ? AngularField<true>::width : AngularField<false>::width;
+    const size_t angle_stride = distant ? 0 : (band+1)*field_width;
+    const size_t angle_elems = workers*angle_stride;
+    if (kernel.storage.size() < kernel_elems) kernel.storage.resize(kernel_elems);
+    if (partial.storage.size() < local_elems) partial.storage.resize(local_elems);
+    if (proj_work.storage.size() < angle_elems) proj_work.storage.resize(angle_elems);
+    std::vector<PairDeriv> gradients;
+    if (reverse) gradients.resize(workers);
+#pragma omp parallel num_threads(workers) if (workers > 1)
     {
-        const int cols_left = q-j;
-        const int w = std::min(tile,cols_left);
-        double* v = potential.ptr+size_t(j)*n;
-        if (reverse)
-            for (int col = 0; col < w; ++col)
-                for (int i = 0; i < m; ++i)
-                    partial.storage[size_t(col)*m+i] = v[size_t(col)*n+left.rows.ptr[i]];
-        if (!reverse) std::fill(partial.storage.begin(),partial.storage.end(),0.);
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
-        for (int begin = 0; begin < p; begin += step)
+        const int thread = cpu::thread();
+        PairDeriv gradient{};
+        double* kern_buf = kernel.storage.data()+scratch*thread;
+        double* angles = distant ? nullptr : proj_work.storage.data()+angle_stride*thread;
+        const ShellPair pair{radial_green,radial.ptr,shifts,distant,stress,angles};
+        for (int j = 0; j < q; j += tile)
         {
-            const int thread = cpu::thread();
-            const int rows_left = p-begin;
-            const int rows = std::min(step,rows_left);
-            const ShellNode* s = source+begin;
-            const ShellNode* t = dest+j;
-            const double* coefficients = z+size_t(m)*begin;
-            double* bar = reverse ? dz+size_t(m)*begin : nullptr;
-            double* buffer = partial.storage.data()+(reverse ? 0 : stride*thread);
-            double* k = kernel.storage.data()+size_t(band)*tile*thread;
-            contract_band(radial_green,radial.ptr,s,t,shifts,distant,m,rows,w,coefficients,buffer,bar,
-                          k,gradients[thread],stress);
-        }
-        if (!reverse)
-            for (int worker = 0; worker < workers; ++worker)
+            const int cols_left = q-j;
+            const int w = std::min(tile,cols_left);
+            double* pot_col = potential.ptr+size_t(j)*n;
+            if (reverse)
+            {
+#pragma omp for schedule(static)
                 for (int col = 0; col < w; ++col)
                     for (int i = 0; i < m; ++i)
-                        v[size_t(col)*n+left.rows.ptr[i]] += partial.storage[stride*worker+size_t(col)*m+i];
+                        partial.storage[size_t(col)*m+i] = pot_col[size_t(col)*n+left.rows.ptr[i]];
+            }
+#pragma omp for collapse(2) schedule(dynamic)
+            for (int group = 0; group < plan.groups; ++group)
+                for (int col = 0; col < w; col += plan.chunk)
+                {
+                    const int rest = w-col;
+                    const int cols = std::min(plan.chunk,rest);
+                    const ShellNode* t = dest+j+col;
+                    const int next = group+1;
+                    const int start = plan.boundary(group);
+                    const int end = plan.boundary(next);
+                    const size_t offset = reverse ? 0 : stride*group+size_t(col)*m;
+                    double* buffer = partial.storage.data()+offset;
+                    for (int begin = start; begin < end; begin += plan.step)
+                    {
+                        const int rows_left = end-begin;
+                        const int rows = std::min(plan.step,rows_left);
+                        const ShellNode* s = source+begin;
+                        const double* coefficients = z+size_t(m)*begin;
+                        double* bar = reverse ? dz+size_t(m)*begin : nullptr;
+                        const double beta = begin == start ? overwrite : add_to_tile;
+                        pair.contract_band(s,t,m,rows,cols,coefficients,buffer,bar,kern_buf,gradient,beta);
+                    }
+                }
+            if (!reverse)
+            {
+#pragma omp for schedule(static)
+                for (int col = 0; col < w; ++col)
+                    for (int group = 0; group < plan.groups; ++group)
+                    {
+                        const double* sum = partial.storage.data()+stride*group+size_t(col)*m;
+                        for (int i = 0; i < m; ++i) pot_col[size_t(col)*n+left.rows.ptr[i]] += sum[i];
+                    }
+            }
+        }
+        if (reverse) gradients[thread] = gradient;
     }
     if (reverse)
         for (const PairDeriv& pair_deriv : gradients)

@@ -92,7 +92,7 @@ struct NaoGrad
 
 template<bool reverse>
 void sample_nao(const NaoTable<CPU>& basis, const std::vector<NaoImage>& sites,
-              const NaoImage& origin, const QuadPoint* points, int width, double* phi,
+              const NaoImage& origin, const QuadPoint* points, int width, int stride, double* phi,
               NaoGrad* bar, bool rotate_grid)
 {
     RealArray ylm;
@@ -106,7 +106,7 @@ void sample_nao(const NaoTable<CPU>& basis, const std::vector<NaoImage>& sites,
             if (r >= image.radius) continue;
             double grad[3] = {};
             double* nao_values = phi+j;
-            eval_nao_shell<reverse>(basis,image,point,r,width,nao_values,grad,ylm);
+            eval_nao_shell<reverse>(basis,image,point,r,stride,nao_values,grad,ylm);
             if (!reverse) continue;
             const double offset[] = {point.x-origin.x,point.y-origin.y,point.z-origin.z};
             for (int i = 0; i < 3; ++i)
@@ -124,6 +124,31 @@ void sample_nao(const NaoTable<CPU>& basis, const std::vector<NaoImage>& sites,
                 }
             }
         }
+    }
+}
+
+int grid_workers(int npts)
+{
+    const int threads = cpu::threads();
+    return std::min(npts,threads);
+}
+
+// Periodic images may share AO columns. Give each worker its own points
+// and visit images in their original order within every column.
+template<bool reverse>
+void sample_grid(const NaoTable<CPU>& basis, const std::vector<NaoImage>& sites, const NaoImage& origin,
+                 const QuadPoints& points, int npts, RealArray& phi, int workers, NaoGrad* grad_blocks, bool rotate_grid)
+{
+    if (!workers || phi.empty()) return;
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
+    for (int i = 0; i < workers; ++i)
+    {
+        const size_t first = size_t(npts)*i/workers;
+        const int count = size_t(npts)*(i+1)/workers-first;
+        const QuadPoint* start = points.data()+first;
+        double* values = phi.data()+first;
+        NaoGrad* bar = reverse ? grad_blocks+i : nullptr;
+        sample_nao<reverse>(basis,sites,origin,start,count,npts,values,bar,rotate_grid);
     }
 }
 
@@ -150,6 +175,14 @@ struct ShellBand
     int width;
     int first_node;
     int count;
+    size_t map_start;
+};
+
+struct PointBlock
+{
+    int shell;
+    int offset;
+    int width;
 };
 }
 
@@ -175,7 +208,8 @@ RealArray NaoGrid<CPU>::nao_values() const
 {
     const size_t nphi = npts*columns.size();
     RealArray phi(nphi);
-    sample_nao<false>(basis,centers.storage,origin,points.data(),npts,phi.data(),nullptr,fixed_grid);
+    const int workers = grid_workers(npts);
+    sample_grid<false>(basis,centers.storage,origin,points,npts,phi,workers,nullptr,fixed_grid);
     return phi;
 }
 
@@ -183,9 +217,13 @@ template<>
 void NaoGrid<CPU>::nao_forces(const RealArray& bar, RealArray& gradient, RealArray& rotation, int nat, bool rotate_grid) const
 {
     RealArray phi = bar;
-    NaoGrad local(gradient.size(),nat);
-    sample_nao<true>(basis,centers.storage,origin,points.data(),npts,phi.data(),&local,rotate_grid);
-    local.sum_nao_forces(gradient,rotation);
+    const int workers = grid_workers(npts);
+    const size_t dofs = gradient.size();
+    const NaoGrad zero(dofs,nat);
+    std::vector<NaoGrad> local(workers,zero);
+    NaoGrad* grad_blocks = local.data();
+    sample_grid<true>(basis,centers.storage,origin,points,npts,phi,workers,grad_blocks,rotate_grid);
+    for (const NaoGrad& grad : local) grad.sum_nao_forces(gradient,rotation);
 }
 
 template<>
@@ -194,6 +232,9 @@ RealArray NaoGrid<CPU>::project_nao(const RealArray& xb, int n, const std::vecto
 {
     const int m = dimension(columns.size());
     std::vector<ShellBand> slices;
+    std::vector<PointBlock> blocks;
+    constexpr int block_size = 128;
+    size_t map_size = 0;
     int first_node = 0;
     for (int first = 0; first < npts;)
     {
@@ -202,58 +243,93 @@ RealArray NaoGrid<CPU>::project_nao(const RealArray& xb, int n, const std::vecto
         while (end < npts && points[end].shell == shell) ++end;
         int last = first_node;
         while (last < int(offsets.size()) && offsets[last].shell == shell) ++last;
-        const ShellBand band{first, end-first, first_node, last-first_node};
+        const ShellBand band{first, end-first, first_node, last-first_node,map_size};
+        const size_t slice_count = slices.size();
+        const int index = dimension(slice_count);
+        for (int i = 0; i < band.width; i += block_size)
+        {
+            const int rest = band.width-i;
+            const int width = std::min(block_size,rest);
+            blocks.push_back({index,i,width});
+        }
+        map_size += size_t(band.width)*band.count;
         slices.push_back(band);
         first = end;
         first_node = last;
     }
-    const int shells = dimension(slices.size());
-    const int workers = cpu::threads();
-    const NaoGrad zero_grad(gradient.size(),nat);
-    std::vector<NaoGrad> local(workers,zero_grad);
-    std::vector<RealArray> bars(workers);
-    if (seed)
-        for (RealArray& bar : bars) bar.resize(xb.size());
+    const size_t slice_count = slices.size();
+    const size_t block_count = blocks.size();
+    const int shells = dimension(slice_count);
+    const int tasks = dimension(block_count);
+    const int threads = cpu::threads();
+    const int workers = std::min(threads,tasks);
     const size_t nproj = seed ? xb.size() : n*offsets.size();
     RealArray out(nproj);
-#pragma omp parallel
+    if (!workers) return out;
+    std::vector<NaoGrad> local;
+    std::vector<RealArray> bars;
+    if (seed)
+    {
+        const size_t dofs = gradient.size();
+        const NaoGrad zero_grad(dofs,nat);
+        local.assign(workers,zero_grad);
+        bars.resize(workers);
+        for (RealArray& bar : bars) bar.resize(nproj);
+    }
+    // Assemble complete shells before the forward quadrature so point
+    // scheduling never changes the summation order of the fitted charges.
+    const size_t map_elems = seed ? 0 : map_size;
+    const size_t rho_elems = seed ? 0 : size_t(n)*npts;
+    RealArray harmonics(map_elems);
+    RealArray density(rho_elems);
+#pragma omp parallel num_threads(workers) if (workers > 1)
     {
         const int worker = cpu::thread();
         RealArray phi;
         RealArray ylm_map;
         RealArray overlap;
         RealArray response;
-        constexpr int shell_chunk = 1;
         constexpr double unit_scale = 1.;
         constexpr double overwrite = 0.;
         constexpr double accumulate = 1.;
         constexpr char trans = 'T';
         constexpr char direct = 'N';
-#pragma omp for schedule(static,shell_chunk)
-        for (int l = 0; l < shells; ++l)
+#pragma omp for schedule(dynamic)
+        for (int l = 0; l < tasks; ++l)
         {
-            const ShellBand& shell = slices[l];
-            const int w = shell.width;
+            const PointBlock& part = blocks[l];
+            const ShellBand& shell = slices[part.shell];
+            const int first = shell.first+part.offset;
+            const int w = part.width;
             const int count = shell.count;
-            const QuadPoint* quad_pt = points.data()+shell.first;
+            const QuadPoint* quad_pt = points.data()+first;
             const size_t nphi = size_t(m)*w;
             const size_t nmap = size_t(w)*count;
             const size_t noverlap = size_t(n)*w;
             phi.assign(nphi,overwrite);
-            ylm_map.resize(nmap);
-            overlap.resize(noverlap);
-            sample_nao<false>(basis,centers.storage,origin,quad_pt,w,phi.data(),nullptr,fixed_grid);
-            BlasConnector::gemm(trans,direct,w,n,m,unit_scale,phi.data(),w,xb.data(),n,overwrite,overlap.data(),n);
+            if (seed)
+            {
+                ylm_map.resize(nmap);
+                overlap.resize(noverlap);
+            }
+            const int stride = seed ? w : shell.width;
+            double* map = seed ? ylm_map.data() : harmonics.data()+shell.map_start+part.offset;
+            double* rho = seed ? overlap.data() : density.data()+size_t(n)*first;
+            double* orbitals = phi.data();
+            const double* coeffs = xb.data();
+            sample_nao<false>(basis,centers.storage,origin,quad_pt,w,w,orbitals,nullptr,fixed_grid);
+            BlasConnector::gemm(trans,direct,w,n,m,unit_scale,orbitals,w,coeffs,n,overwrite,rho,n);
             for (int j = 0; j < count; ++j)
             {
                 const int k = shell.first_node+j;
-                for (int i = 0; i < w; ++i) ylm_map[i+w*j] = angles[k]*ylm_sum(quad_pt[i],origin,offsets[k]);
+                for (int i = 0; i < w; ++i) map[i+stride*j] = angles[k]*ylm_sum(quad_pt[i],origin,offsets[k]);
             }
             if (seed)
             {
-                response.resize(overlap.size());
+                response.resize(noverlap);
                 const double* dh = seed->data()+size_t(n)*shell.first_node;
-                BlasConnector::gemm(trans,direct,w,n,count,unit_scale,ylm_map.data(),w,dh,n,overwrite,response.data(),n);
+                double* drho = response.data();
+                BlasConnector::gemm(trans,direct,w,n,count,unit_scale,map,w,dh,n,overwrite,drho,n);
             }
             for (int j = 0; j < w; ++j)
             {
@@ -261,7 +337,7 @@ RealArray NaoGrid<CPU>::project_nao(const RealArray& xb, int n, const std::vecto
                 for (int i = 0; i < n; ++i)
                 {
                     const int pos = i+n*j;
-                    double& v = overlap[pos];
+                    double& v = rho[pos];
                     if (seed)
                     {
                         dw += response[pos]*v*v;
@@ -269,26 +345,37 @@ RealArray NaoGrid<CPU>::project_nao(const RealArray& xb, int n, const std::vecto
                     }
                     else v = v*v*quad_pt[j].quad_weight;
                 }
-                if (seed) weights[shell.first+j] = dw*quad_pt[j].quad_weight;
+                if (seed) weights[first+j] = dw*quad_pt[j].quad_weight;
             }
-            if (!seed)
-            {
-                double* h = out.data()+size_t(n)*shell.first_node;
-                BlasConnector::gemm(direct,direct,count,n,w,unit_scale,ylm_map.data(),w,overlap.data(),n,overwrite,h,n);
-                continue;
-            }
+            if (!seed) continue;
             double* bar = bars[worker].data();
-            BlasConnector::gemm(direct,direct,m,n,w,unit_scale,phi.data(),w,overlap.data(),n,accumulate,bar,n);
-            BlasConnector::gemm(direct,trans,m,w,n,unit_scale,xb.data(),n,overlap.data(),n,overwrite,phi.data(),w);
-            sample_nao<true>(basis,centers.storage,origin,quad_pt,w,phi.data(),&local[worker],rotating_grid);
+            BlasConnector::gemm(direct,direct,m,n,w,unit_scale,orbitals,w,rho,n,accumulate,bar,n);
+            BlasConnector::gemm(direct,trans,m,w,n,unit_scale,coeffs,n,rho,n,overwrite,orbitals,w);
+            sample_nao<true>(basis,centers.storage,origin,quad_pt,w,w,orbitals,&local[worker],rotating_grid);
+        }
+        if (!seed)
+        {
+#pragma omp for schedule(dynamic)
+            for (int i = 0; i < shells; ++i)
+            {
+                const ShellBand& shell = slices[i];
+                const int w = shell.width;
+                const double* map = harmonics.data()+shell.map_start;
+                const double* rho = density.data()+size_t(n)*shell.first;
+                double* h = out.data()+size_t(n)*shell.first_node;
+                BlasConnector::gemm(direct,direct,shell.count,n,w,unit_scale,map,w,rho,n,overwrite,h,n);
+            }
+        }
+        else
+        {
+#pragma omp for schedule(static)
+            for (size_t j = 0; j < nproj; ++j)
+                for (const RealArray& bar : bars)
+                    out[j] += bar[j];
         }
     }
     if (seed)
-        for (int i = 0; i < workers; ++i)
-        {
-            local[i].sum_nao_forces(gradient,rotation);
-            for (size_t j = 0; j < out.size(); ++j) out[j] += bars[i][j];
-        }
+        for (const NaoGrad& grad : local) grad.sum_nao_forces(gradient,rotation);
     return out;
 }
 }

@@ -89,39 +89,175 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
     constexpr double nao_tol = 1.e-13;
     constexpr int nao_per_atom = 25;
     constexpr int stride = 1;
+    constexpr int owner = 0;
     const int nao = cell.nat*nao_per_atom;
-    for (const Vec3d& x : Vec3List{{.2,.3,-.75},{.8,0.,-.15},{1.7,.25,.55},{2.2,.1,.4}})
+    const int stress = 3*cell.nat;
+    const int dofs = stress+rot_components;
+    const Vec3d site = geom.centers[geom.origins[1]];
+    const Vec3List samples{{.2,.3,-.75},{.8,0.,-.15},{1.7,.25,.55},{2.2,.1,.4}};
+    const int npts = dimension(samples.size());
+    const size_t entries = size_t(nao)*npts;
+    QuadPoints batch;
+    RealArray weights(entries);
+    RealArray values(entries);
+    RealArray torque(rot_components);
+    Vec3d total;
+    for (int point = 0; point < npts; ++point)
     {
-        const QuadPoints points{{x.x,x.y,x.z,1.,0}};
-        const NaoGrid<TestDevice> nao_grid(nao_table,points,geom,mesh,bins,0);
+        const Vec3d& x = samples[point];
+        const QuadPoint sample{x.x,x.y,x.z,1.,0};
+        const QuadPoints points{sample};
+        batch.push_back(sample);
+        const NaoGrid<TestDevice> nao_grid(nao_table,points,geom,mesh,bins,owner);
         const RealArray phi = nao_grid.nao_values();
         ASSERT_EQ(size_t(nao),phi.size());
         RealArray bar(nao);
+        RealArray expected(nao);
+        const Vec3d delta = x-site;
+        double* ref_column = expected.data()+nao_per_atom;
+        ref_nao(basis[0],delta,ref_column,stride,nullptr);
         for (int i = 0; i < nao_per_atom; ++i)
         {
-            RealArray expected(nao);
-            const Vec3d delta = x-geom.centers[geom.origins[1]];
-            double* ref_column = expected.data()+nao_per_atom;
-            ref_nao(basis[0],delta,ref_column,stride,nullptr);
             EXPECT_LT(std::abs(expected[nao_per_atom+i]-phi[nao_per_atom+i]),nao_tol);
             bar[nao_per_atom+i] = 1.;
             Vec3d grad;
             double* seed_column = bar.data()+nao_per_atom;
             ref_nao(basis[0],delta,seed_column,stride,&grad);
-            RealArray force(15);
-            RealArray moment(9);
+            const int index = (nao_per_atom+i)*npts+point;
+            const double seed = (point+1.)/(i+1.);
+            values[index] = expected[nao_per_atom+i];
+            weights[index] = seed;
+            total += seed*grad;
+            RealArray force(dofs);
+            RealArray moment(rot_components);
             nao_grid.nao_forces(bar,force,moment,cell.nat,fixed_grid);
             for (int axis = 0; axis < 3; ++axis)
             {
                 EXPECT_LT(std::abs(force[3+axis]-grad[axis]),nao_tol);
                 EXPECT_LT(std::abs(force[axis]+grad[axis]),nao_tol);
-                EXPECT_LT(std::abs(force[6+3*axis]-1.5*grad[axis]),nao_tol);
+                EXPECT_LT(std::abs(force[stress+3*axis]-site.x*grad[axis]),nao_tol);
                 for (int j = 0; j < 3; ++j)
+                {
                     EXPECT_LT(std::abs(moment[3*axis+j]+x[j]*grad[axis]),nao_tol);
+                    torque[3*axis+j] -= seed*x[j]*grad[axis];
+                }
             }
             bar[nao_per_atom+i] = 0.;
         }
     }
+    const NaoGrid<TestDevice> grid(nao_table,batch,geom,mesh,bins,owner);
+    const RealArray phi = grid.nao_values();
+    ASSERT_EQ(entries,phi.size());
+    const size_t second = size_t(nao_per_atom)*npts;
+    for (size_t i = second; i < entries; ++i) EXPECT_NEAR(values[i],phi[i],nao_tol);
+    RealArray force(dofs);
+    RealArray moment(rot_components);
+    grid.nao_forces(weights,force,moment,cell.nat,fixed_grid);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        EXPECT_NEAR(total[axis],force[3+axis],nao_tol);
+        EXPECT_NEAR(-total[axis],force[axis],nao_tol);
+        for (int j = 0; j < 3; ++j)
+        {
+            const int index = 3*axis+j;
+            const double virial = site[j]*total[axis];
+            EXPECT_NEAR(virial,force[stress+index],nao_tol);
+            EXPECT_NEAR(torque[index],moment[index],nao_tol);
+        }
+    }
+}
+
+TEST(OrbitalGrid, PeriodicRotatingProjection)
+{
+    constexpr int owner = 0;
+    constexpr int nao = 4;
+    constexpr int columns = 2*nao;
+    constexpr int nfit = 2;
+    constexpr int count = 257;
+    constexpr int stress = 6;
+    constexpr int dofs = stress+rot_components;
+    constexpr int stride = 1;
+    constexpr double radius = .4;
+    constexpr double tol = 1.e-12;
+    const TestRadialNao f;
+    const std::vector<std::vector<std::vector<const TestRadialNao*>>> basis(1,{{&f},{&f}});
+    const NaoTable<TestDevice> table(basis);
+    TestCell cell;
+    cell.lat0 = 3.3;
+    cell.atoms[0].nw = nao;
+    cell.atoms[0].tau[1] = Vec3d(.4,.04,.02);
+    const AtomGeometry geom(cell,basis);
+    const ImageBins bins(geom.centers,geom.grid_radius);
+    const BvkMesh mesh({1,1,1});
+    // The two images of atom 1 contribute to the same four AO columns.
+    const Vec3d site = cell.lat0*cell.atoms[0].tau[1];
+    const Vec3d image = site-Vec3d(cell.lat0,0.,0.);
+    const Vec3List sites{Vec3d(),site,image};
+    const RealArray xb{.2,-.1,.3,.5,-.4,.1,.2,-.2,.7,.1,-.5,.2,.4,-.3,.6,.3};
+    const RealArray seed{.5,-.3,.1,.7};
+    const RealArray angles{.25,.75};
+    const std::vector<ShellNode> nodes{{radius,0.,0.,0,1},{0.,radius,0.,0,1}};
+    QuadPoints points;
+    RealArray weights(count);
+    RealArray expected(dofs);
+    for (int i = 0; i < count; ++i)
+    {
+        const double angle = ModuleBase::TWO_PI*i/count;
+        const double x = radius*std::cos(angle);
+        const double y = radius*std::sin(angle);
+        const double w = (1.+i%5)/count;
+        const Vec3d point(x,y,0.);
+        points.push_back({x,y,0.,w,0});
+        RealArray phi(columns);
+        for (size_t j = 0; j < sites.size(); ++j)
+        {
+            const Vec3d delta = point-sites[j];
+            const int offset = j == 0 ? 0 : nao;
+            double* values = phi.data()+offset;
+            ref_nao(basis[0],delta,values,stride,nullptr);
+        }
+        RealArray bar(columns);
+        for (int k = 0; k < nfit; ++k)
+        {
+            double v = 0.;
+            for (int j = 0; j < columns; ++j) v += xb[nfit*j+k]*phi[j];
+            const double response = angles[0]*(1.+3.*x/radius)*seed[k]
+                                  + angles[1]*(1.+3.*y/radius)*seed[nfit+k];
+            weights[i] += w*v*v*response;
+            for (int j = 0; j < columns; ++j) bar[j] += 2.*w*v*response*xb[nfit*j+k];
+        }
+        // The owner moves with its grid. Only the other atom has a nonzero arm.
+        for (const Vec3d& arm : {site,image})
+        {
+            const Vec3d delta = point-arm;
+            Vec3d grad;
+            double* values = bar.data()+nao;
+            ref_nao(basis[0],delta,values,stride,&grad);
+            for (int a = 0; a < 3; ++a)
+            {
+                expected[a] -= grad[a];
+                expected[3+a] += grad[a];
+                for (int b = 0; b < 3; ++b) expected[stress+3*a+b] += arm[b]*grad[a];
+            }
+        }
+    }
+    const NaoGrid<TestDevice> grid(table,points,geom,mesh,bins,owner);
+    ASSERT_EQ(columns,grid.columns.size());
+    TestDevice::Buffer dw;
+    dw.zero(count);
+    RealArray force(dofs);
+    RealArray moment(rot_components);
+    grid.project_nao(xb,nfit,nodes,angles,&seed,force,moment,dw.ptr,cell.nat);
+#ifdef __CUDA
+    RealArray actual(count);
+    double* host = actual.data();
+    distributed::download(host,dw.ptr,count);
+#else
+    const RealArray& actual = dw.storage;
+#endif
+    for (int i = 0; i < count; ++i) EXPECT_NEAR(weights[i],actual[i],tol);
+    for (int i = 0; i < dofs; ++i) EXPECT_NEAR(expected[i],force[i],tol);
+    for (int i = 0; i < rot_components; ++i) EXPECT_NEAR(-expected[stress+i],moment[i],tol);
 }
 
 TEST(OrbitalGrid, AngularProjectionAdjoint)
@@ -133,7 +269,19 @@ TEST(OrbitalGrid, AngularProjectionAdjoint)
     const AtomGeometry geom(cell,basis);
     const ImageBins bins(geom.centers,geom.grid_radius);
     const BvkMesh mesh({1,1,1});
-    const QuadPoints points{{.5,0.,0.,.3,0},{0.,.5,0.,.7,0},{0.,0.,1.,.6,1}};
+    // An uneven shell crossing multiple point blocks plus a one-point shell.
+    constexpr int directions = 257;
+    constexpr double radius = .5;
+    constexpr double weight = 1./directions;
+    QuadPoints points;
+    for (int i = 0; i < directions; ++i)
+    {
+        const double angle = ModuleBase::TWO_PI*i/directions;
+        const double x = radius*std::cos(angle);
+        const double y = radius*std::sin(angle);
+        points.push_back({x,y,0.,weight,0});
+    }
+    points.push_back({0.,0.,1.,.6,1});
     const std::vector<ShellNode> offsets{{0.,.5,0.,0,1},{-.5,0.,0.,0,1},{0.,0.,1.,1,2}};
     const RealArray angles{.25,.75,1.};
     const RealArray seed{.1,.2,-.5,.3,.4,-.2};

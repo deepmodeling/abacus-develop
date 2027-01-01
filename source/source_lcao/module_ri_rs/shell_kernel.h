@@ -41,6 +41,24 @@ struct RadialSpline
         const double* f = row+2*l;
         return a*f[0]+b*f[width]+c*f[1]+d*f[width+1];
     }
+
+#ifdef __CUDACC__
+    __host__ __device__
+#endif
+    double slope(int l) const
+    {
+        const double* f = row+2*l;
+        return 6.*u*v*(f[width]-f[0])+v*(1.-3.*u)*f[1]+u*(3.*u-2.)*f[width+1];
+    }
+
+#ifdef __CUDACC__
+    __host__ __device__
+#endif
+    double dipole_slope() const
+    {
+        constexpr int dipole = 1;
+        return row[2*dipole+1];
+    }
 };
 
 #ifdef __CUDACC__
@@ -93,15 +111,7 @@ inline PairField radial_field(const RadialGreen& green, const double* table, con
         const double reciprocal = 1./(l+1.);
         if (gradient)
         {
-            const double u = spline.u;
-            const double v = spline.v;
-            const double* f = spline.row+2*l;
-            const double f0 = f[0];
-            const double f1 = f[spline.width];
-            const double m0 = f[1];
-            const double m1 = f[spline.width+1];
-            const double slope = 6.*u*v*(f1-f0)+v*(1.-3.*u)*m0+u*(3.*u-2.)*m1;
-            dr += p*slope;
+            dr += p*spline.slope(l);
             angle += dp*radial;
             const double next = ((2*l+1)*(p+mu*dp)-l*dp_prev)*reciprocal;
             dp_prev = dp;
@@ -112,7 +122,7 @@ inline PairField radial_field(const RadialGreen& green, const double* table, con
         p = next;
     }
     const double radial = (dr/green.spacing-angle*mu*inv)*inv;
-    const double angular = spline.r > 0. ? angle*inv/rho : spline.row[3]/(rho*green.spacing);
+    const double angular = spline.r > 0. ? angle*inv/rho : spline.dipole_slope()/(rho*green.spacing);
     return {value, radial*x+angular*source.x, radial*y+angular*source.y, radial*z+angular*source.z};
 }
 
