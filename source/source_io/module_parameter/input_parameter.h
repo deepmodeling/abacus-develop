@@ -36,7 +36,7 @@ struct Input_para
     int bndpar = 1;                               ///< parallel for stochastic/deterministic bands
     std::string latname = "user_defined_lattice"; ///< lattice name
     std::string assume_isolated = "none";         ///< isolated-system correction
-    int pcc_2d_axis = 2;                          ///< open lattice vector for PCC 2D
+    int isolated_2d_axis = 2;                     ///< open lattice vector for PCC and MT slabs
     double ecutwfc = 0;                           ///< energy cutoff for wavefunctions
     double ecutrho = 0;                           ///< energy cutoff for charge/potential
 

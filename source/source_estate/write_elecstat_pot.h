@@ -4,6 +4,7 @@
 #include "source_cell/unitcell.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_hamilt/module_surchem/surchem.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <fstream>
 #include <string>
@@ -21,7 +22,7 @@ namespace ModuleIO
 /// @param ucell_
 /// @param v_eff_fixed
 /// @param solvent: for solvation model
-/// @param precision: output precision
+/// @param input output precision and electrostatic settings
 /// @param append: append a frame to an existing cube file (out_app_flag == 1)
 void write_elecstat_pot(
 #ifdef __MPI
@@ -37,7 +38,7 @@ void write_elecstat_pot(
     const surchem& solvent,
     const std::vector<double>* pcc_potential,
     const std::vector<double>* solvent_potential,
-    const int precision,
+    const Input_para& input,
     const bool append,
     std::ofstream& ofs_running);
 
