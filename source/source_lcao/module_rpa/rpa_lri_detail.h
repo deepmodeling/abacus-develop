@@ -40,6 +40,11 @@ bool debug_dump_exx_ao_enabled();
 
 std::size_t coulomb_atom_pair_index(const std::size_t I, const std::size_t J, const std::size_t natoms);
 
+/// Write the strict-2D Coulomb head sidecar of a slab reader-v1 export.
+void write_head_2d(const UnitCell& ucell,
+                   const std::vector<std::vector<std::vector<double>>>& multipoles,
+                   const std::string& rpa_outdir);
+
 void checked_write(std::ofstream& ofs, const void* data, const std::size_t bytes, const std::string& filename);
 
 unsigned long long checked_mul_u64(const unsigned long long lhs,

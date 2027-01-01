@@ -14,6 +14,7 @@ add_library(
   rpa_lri_mpi_layout.cpp
   rpa_lri_wfc_mpi.cpp
   rpa_lri_coulomb.cpp
+  rpa_lri_direct_2d.cpp
   rpa_lri_coulomb_io.cpp
   rpa_lri_overlap.cpp
   rpa_lri_overlap_io.cpp

@@ -35,6 +35,8 @@ if(ENABLE_LIBRI)
       exx_opt_orb.cpp
       gaussian_abfs.cpp
       gaussian_abfs_2d.cpp
+      direct_2d_coulomb_grid.cpp
+      direct_2d_coulomb_matrix.cpp
       gaussian_abfs_strain.cpp
       singular_value.cpp
       exx_lri_interface.cpp

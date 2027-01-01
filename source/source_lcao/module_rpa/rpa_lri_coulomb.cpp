@@ -60,47 +60,6 @@ bool uses_2d_ewald_kernel(const Exx_Info_RI& info)
 /// head of the Coulomb matrix of a slab. multipoles[T][L][N] holds the
 /// moments of the auxiliary functions of atom type T; only the s channel
 /// enters.
-void write_head_2d(const UnitCell& ucell,
-                   const std::vector<std::vector<std::vector<double>>>& multipoles,
-                   const std::string& rpa_outdir)
-{
-    std::vector<std::vector<double>> s_multipoles_by_type(static_cast<std::size_t>(ucell.ntype));
-    std::vector<int> atoms_per_type(static_cast<std::size_t>(ucell.ntype), 0);
-    for (int it = 0; it != ucell.ntype; ++it)
-    {
-        const std::size_t type = static_cast<std::size_t>(it);
-        if (type < multipoles.size() && !multipoles[type].empty())
-        {
-            s_multipoles_by_type[type] = multipoles[type][0];
-        }
-        atoms_per_type[type] = ucell.atoms[it].na;
-    }
-    const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * ucell.lat0;
-    const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * ucell.lat0;
-    const RpaLriDetail::Head2dNorm normalization
-        = RpaLriDetail::head_2d_norm((a1_bohr ^ a2_bohr).norm(), s_multipoles_by_type, atoms_per_type);
-
-    const std::string filename = rpa_outdir + "librpa_2d_coulomb_head.txt";
-    std::ofstream ofs(filename.c_str(), std::ios::out | std::ios::trunc);
-    if (!ofs.good())
-    {
-        throw std::runtime_error("Failed to open " + filename);
-    }
-    ofs << RpaLriDetail::format_head_2d(normalization);
-    ofs.close();
-    if (!ofs.good())
-    {
-        throw std::runtime_error("Failed to write " + filename);
-    }
-    const std::ios::fmtflags saved_flags = std::cout.flags();
-    const std::streamsize saved_precision = std::cout.precision();
-    std::cout << "Wrote strict 2D Coulomb head normalization to " << filename << ": head coefficient="
-              << std::setprecision(17) << normalization.raw_head_coefficient
-              << ", sheet_to_raw_scale=" << normalization.sheet_to_raw_scale << std::endl;
-    std::cout.flags(saved_flags);
-    std::cout.precision(saved_precision);
-}
-
 /// A reused output directory may hold the head of a previous slab export.
 /// It must not describe the matrices of a three-dimensional calculation.
 void remove_stale_head_2d(const std::string& rpa_outdir)
@@ -229,6 +188,18 @@ void RPA_LRI<T, Tdata>::output_ewald_coulomb(const UnitCell& ucell, const K_Vect
                                  "exx_ewald_dim=2 needs exx_singularity_correction massidda");
     }
     const bool slab_kernel = uses_2d_ewald_kernel(this->info);
+    if (this->runtime.input.out_librpa_2d_coulomb_method == "direct_mixed_fourier")
+    {
+        if (this->runtime.input.out_librpa_ver != 1 || this->info.ewald_dimension != 2)
+        {
+            ModuleBase::WARNING_QUIT("RPA_LRI::output_ewald_coulomb",
+                                     "out_librpa_2d_coulomb_method=direct_mixed_fourier needs "
+                                     "out_librpa_ver=1 and exx_ewald_dim=2");
+        }
+        this->output_direct_2d_coulomb_v1(ucell, kv, orb);
+        ModuleBase::timer::end("RPA_LRI", "output_ewald_coulomb");
+        return;
+    }
 
     Exx_Info_RI local_info = this->info;
     local_info.ccp_rmesh_times = this->ccp_rmesh_times_ewald;
@@ -287,9 +258,9 @@ void RPA_LRI<T, Tdata>::output_ewald_coulomb(const UnitCell& ucell, const K_Vect
             {
                 const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_used
                     = this->info.shrink_abfs_pca_thr >= 0.0 ? this->abfs_shrink : this->abfs;
-                write_head_2d(ucell,
-                              Exx_Abfs::Construct_Orbs::get_multipole(abfs_used),
-                              this->runtime.input.rpa_outdir);
+                RpaLriDetail::write_head_2d(ucell,
+                                         Exx_Abfs::Construct_Orbs::get_multipole(abfs_used),
+                                         this->runtime.input.rpa_outdir);
             }
             else
             {

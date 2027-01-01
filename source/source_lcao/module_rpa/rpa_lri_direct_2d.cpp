@@ -1,0 +1,217 @@
+#include "rpa_lri.h"
+#include "rpa_lri_detail.h"
+#include "exx_abfs_ctor_orbs.h"
+
+#include "source_lcao/module_ri/direct_2d_coulomb.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace
+{
+struct DirectBlock
+{
+    int pair_index = 0;
+    int I = 0;
+    int J = 0;
+    std::int64_t offset = 0;
+};
+
+std::vector<DirectBlock> make_blocks(const std::vector<int>& atom_naux)
+{
+    std::vector<DirectBlock> blocks;
+    const std::size_t natoms = atom_naux.size();
+    for (std::size_t I = 0; I < natoms; ++I)
+    {
+        for (std::size_t J = I; J < natoms; ++J)
+        {
+            DirectBlock block;
+            block.pair_index = static_cast<int>(RpaLriDetail::coulomb_atom_pair_index(I, J, natoms));
+            block.I = static_cast<int>(I);
+            block.J = static_cast<int>(J);
+            blocks.push_back(block);
+        }
+    }
+    std::sort(blocks.begin(), blocks.end(), [](const DirectBlock& lhs, const DirectBlock& rhs) {
+        return lhs.pair_index < rhs.pair_index;
+    });
+    return blocks;
+}
+
+/// Write the dense direct matrix in exactly the reader-v1 Coulomb layout used
+/// by RPA_LRI::out_coulomb_k_v1, so both methods produce interchangeable files.
+void write_direct_v1(const Direct2dCoulomb::QResult& q_result,
+                     const std::string& outdir,
+                     const int rank)
+{
+    const Direct2dCoulomb::DenseMatrix& matrix = q_result.result.matrix;
+    const std::vector<int>& atom_naux = q_result.atom_naux;
+    const std::size_t naux = std::size_t(RpaLriDetail::sum_int_vector(atom_naux));
+    if (naux != matrix.dimension || matrix.values.size() != naux * naux)
+    {
+        throw std::runtime_error("Direct mixed-Fourier Coulomb matrix size is inconsistent with the auxiliary basis.");
+    }
+    std::vector<DirectBlock> blocks = make_blocks(atom_naux);
+    const std::int64_t nblocks = static_cast<std::int64_t>(blocks.size());
+    const std::int64_t header_size
+        = static_cast<std::int64_t>(6 * sizeof(std::int32_t))
+          + static_cast<std::int64_t>(atom_naux.size() * sizeof(std::int32_t))
+          + nblocks * static_cast<std::int64_t>(sizeof(std::int32_t) + sizeof(std::int64_t));
+    std::int64_t offset = header_size;
+    std::vector<std::size_t> begins(atom_naux.size(), 0);
+    for (std::size_t atom = 1; atom < atom_naux.size(); ++atom)
+    {
+        begins[atom] = begins[atom - 1] + static_cast<std::size_t>(atom_naux[atom - 1]);
+    }
+    for (DirectBlock& block : blocks)
+    {
+        block.offset = offset;
+        const unsigned long long values = RpaLriDetail::checked_mul_u64(
+            static_cast<unsigned long long>(atom_naux[static_cast<std::size_t>(block.I)]),
+            static_cast<unsigned long long>(atom_naux[static_cast<std::size_t>(block.J)]),
+            "Direct mixed-Fourier Coulomb block size");
+        offset += RpaLriDetail::checked_i64_from_u64(
+            RpaLriDetail::checked_mul_u64(values,
+                                          static_cast<unsigned long long>(sizeof(std::complex<double>)),
+                                          "Direct mixed-Fourier Coulomb block size"),
+            "Direct mixed-Fourier Coulomb block size");
+    }
+
+    std::stringstream name;
+    name << "V_full_" << q_result.iq << "_r" << rank << ".dat";
+    const std::string out_name = outdir + name.str();
+    std::ofstream ofs(out_name.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to open " + out_name);
+    }
+    const std::int32_t marker = RpaLriDetail::LIBRPA_COULOMB_V1_MARKER;
+    const std::int32_t iq = q_result.iq;
+    const std::int32_t naux_i32 = RpaLriDetail::checked_i32_from_size(naux, "Direct mixed-Fourier Coulomb naux");
+    const std::int32_t value_flag = RpaLriDetail::LIBRPA_COULOMB_V1_COMPLEX_FLAG;
+    const std::int32_t natom = RpaLriDetail::checked_i32_from_size(atom_naux.size(), "Direct mixed-Fourier Coulomb natom");
+    const std::int32_t nblock_i32 = RpaLriDetail::checked_i32_from_size(blocks.size(), "Direct mixed-Fourier Coulomb nblocks");
+    RpaLriDetail::write_scalar(ofs, marker, out_name);
+    RpaLriDetail::write_scalar(ofs, iq, out_name);
+    RpaLriDetail::write_scalar(ofs, naux_i32, out_name);
+    RpaLriDetail::write_scalar(ofs, value_flag, out_name);
+    RpaLriDetail::write_scalar(ofs, natom, out_name);
+    RpaLriDetail::write_scalar(ofs, nblock_i32, out_name);
+    for (const int count : atom_naux)
+    {
+        const std::int32_t count_i32 = count;
+        RpaLriDetail::write_scalar(ofs, count_i32, out_name);
+    }
+    for (const DirectBlock& block : blocks)
+    {
+        RpaLriDetail::write_scalar(ofs, block.pair_index, out_name);
+        RpaLriDetail::write_scalar(ofs, block.offset, out_name);
+    }
+    for (const DirectBlock& block : blocks)
+    {
+        const std::size_t row_begin = begins[static_cast<std::size_t>(block.I)];
+        const std::size_t column_begin = begins[static_cast<std::size_t>(block.J)];
+        const std::size_t nrows = static_cast<std::size_t>(atom_naux[static_cast<std::size_t>(block.I)]);
+        const std::size_t ncolumns = static_cast<std::size_t>(atom_naux[static_cast<std::size_t>(block.J)]);
+        std::vector<std::complex<double>> payload(nrows * ncolumns);
+        for (std::size_t row = 0; row < nrows; ++row)
+        {
+            for (std::size_t column = 0; column < ncolumns; ++column)
+            {
+                payload[row * ncolumns + column] = matrix(row_begin + row, column_begin + column);
+            }
+        }
+        RpaLriDetail::checked_write(ofs, payload.data(), payload.size() * sizeof(std::complex<double>), out_name);
+    }
+    ofs.close();
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to write " + out_name);
+    }
+}
+
+void write_direct_method(const Direct2dCoulomb::MethodMetadata& metadata, const std::string& outdir)
+{
+    const std::string filename = outdir + "librpa_2d_coulomb_method.txt";
+    std::ofstream ofs(filename.c_str(), std::ios::out | std::ios::trunc);
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to open " + filename);
+    }
+    ofs << Direct2dCoulomb::format_method_metadata(metadata);
+    ofs.close();
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to write " + filename);
+    }
+}
+} // namespace
+
+template <typename T, typename Tdata>
+void RPA_LRI<T, Tdata>::output_direct_2d_coulomb_v1(const UnitCell& ucell,
+                                                    const K_Vectors& kv,
+                                                    const LCAO_Orbitals& orb)
+{
+    ModuleBase::TITLE("RPA_LRI", "output_direct_2d_coulomb_v1");
+    ModuleBase::timer::start("RPA_LRI", "output_direct_2d_coulomb_v1");
+
+    Exx_Info_RI local_info = this->info;
+    local_info.ccp_rmesh_times = this->ccp_rmesh_times_ewald;
+    if (!exx_full_coulomb)
+    {
+        Exx_LRI<double>* new_exx = new Exx_LRI<double>(local_info);
+        exx_full_coulomb.reset(new_exx);
+    }
+    if (this->info.shrink_abfs_pca_thr >= 0.0)
+        exx_full_coulomb->init(mpi_comm, ucell, kv, orb, this->abfs_shrink);
+    else
+        exx_full_coulomb->init(mpi_comm, ucell, kv, orb, this->abfs);
+
+    const bool use_shrink = this->info.shrink_abfs_pca_thr >= 0.0;
+    const std::string aux_filename = use_shrink ? "aux_basis_s.txt" : "aux_basis.txt";
+    const std::string legacy_filename = use_shrink ? "" : "basis_map.txt";
+    this->out_librpa_basis_v1(ucell, exx_full_coulomb.get(), aux_filename, legacy_filename, !use_shrink);
+
+    const std::map<Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<double>>::iterator ewald_object
+        = exx_full_coulomb->exx_objs.find(Conv_Coulomb_Pot_K::Coulomb_Method::Ewald);
+    if (ewald_object == exx_full_coulomb->exx_objs.end())
+    {
+        throw std::runtime_error("Direct mixed-Fourier Coulomb could not find the Ewald auxiliary object.");
+    }
+    const int nq = this->runtime.input.nspin == 2 ? static_cast<int>(p_kv->get_nks()) / 2
+                                                  : p_kv->get_nks();
+    const std::string outdir = this->runtime.input.rpa_outdir;
+    const int rank = this->runtime.rank;
+    const Direct2dCoulomb::MethodMetadata metadata = ewald_object->second.evq.output_direct_2d_coulomb(
+        ucell,
+        this->runtime.input.out_librpa_2d_direct_ecut,
+        this->runtime.input.out_librpa_2d_direct_kz_order,
+        8,
+        nq,
+        [&outdir, rank](const Direct2dCoulomb::QResult& q_result) {
+            write_direct_v1(q_result, outdir, rank);
+        });
+    if (rank == 0)
+    {
+        write_direct_method(metadata, outdir);
+        const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_used
+            = use_shrink ? this->abfs_shrink : this->abfs;
+        RpaLriDetail::write_head_2d(ucell, Exx_Abfs::Construct_Orbs::get_multipole(abfs_used), outdir);
+    }
+
+    exx_full_coulomb.reset();
+    RpaLriDetail::trim_malloc_cache();
+    ModuleBase::timer::end("RPA_LRI", "output_direct_2d_coulomb_v1");
+}
+
+template void RPA_LRI<double, double>::output_direct_2d_coulomb_v1(const UnitCell& ucell,
+                                                                  const K_Vectors& kv,
+                                                                  const LCAO_Orbitals& orb);
+template void RPA_LRI<std::complex<double>, double>::output_direct_2d_coulomb_v1(const UnitCell& ucell,
+                                                                               const K_Vectors& kv,
+                                                                               const LCAO_Orbitals& orb);
