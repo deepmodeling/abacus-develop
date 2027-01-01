@@ -1,0 +1,12 @@
+# ABACUS version: v3.11.0-beta16
+# Written at 2026-12-30 11:32:40
+# Ionic_Step 1, Energy: -32.91003197 eV
+# e_{ikn} = <psi_{ikn} | V_xc | psi_{ikn}> in the KS orbital basis
+# units: columns are e/2 in Hartree and e in eV; data rows follow nk, nspin0, nbands
+2
+1
+2
+-3.3296710613672353e-01	-9.0604997800604146e+00
+-3.4068869795039736e-01	-9.2706150726526513e+00
+-3.9404132119607133e-01	-1.0722414431429490e+01
+-3.9403109068814129e-01	-1.0722136045026925e+01

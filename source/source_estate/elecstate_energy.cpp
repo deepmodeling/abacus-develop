@@ -195,6 +195,14 @@ double ElecState::cal_delta_eband(const UnitCell& ucell) const
             {
                 deband_aux -= this->charge->rho[is][ir] * v_eff[ir];
             }
+            if (v_ofk_flag)
+            {
+                v_ofk = this->pot->get_eff_vofk(is);
+                for (int ir = 0; ir < this->charge->rhopw->nrxx; ++ir)
+                {
+                    deband_aux -= this->charge->kin_r[is][ir] * v_ofk[ir];
+                }
+            }
         }
     }
 
@@ -269,6 +277,14 @@ double ElecState::cal_delta_escf() const
             for (int ir = 0; ir < this->charge->rhopw->nrxx; ir++)
             {
                 descf -= (this->charge->rho[is][ir] - this->charge->rho_save[is][ir]) * v_eff[ir];
+            }
+            if (XC_Functional::get_ked_flag())
+            {
+                v_ofk = this->pot->get_eff_vofk(is);
+                for (int ir = 0; ir < this->charge->rhopw->nrxx; ++ir)
+                {
+                    descf -= (this->charge->kin_r[is][ir] - this->charge->kin_r_save[is][ir]) * v_ofk[ir];
+                }
             }
         }
     }
@@ -391,13 +407,9 @@ void ElecState::cal_energies(const int type,
         }
         this->f_en.correction_el = makov_payne_correction(*ucell, *this->charge, v_elecstat_ptr).total;
     }
-    else if (assume_isolated == "pcc_0d" || assume_isolated == "pcc_2d")
-    {
-        this->f_en.correction_el = this->pot->pcc_energy_rydberg();
-    }
     else
     {
-        this->f_en.correction_el = 0.0;
+        this->f_en.correction_el = this->pot ? this->pot->isolated_energy_rydberg() : 0.0;
     }
 
 #ifdef __MLALGO

@@ -1,94 +1,114 @@
 #include "clebsch_gordan_coeff.h"
 
 #include "source_base/constants.h"
-#include "source_base/inverse_matrix.h"
+#include "source_base/matrix.h"
+#include "source_base/module_math/math_integral.h"
 #include "source_base/module_math/math_ylmreal.h"
+#include "source_base/tool_quit.h"
+#include "source_base/vector3.h"
+
+#include <cmath>
+#include <vector>
 
 namespace ModuleBase
 {
-
-Clebsch_Gordan::Clebsch_Gordan()
+namespace
 {
-}
-Clebsch_Gordan::~Clebsch_Gordan()
+// Gaunt integral on the unit sphere, with dOmega = dphi d(cos theta).
+// For input degrees <= lmax, the triple product has degree <= 4*lmax.
+// More than 4*lmax equally spaced azimuths remove every nonconstant Fourier
+// mode. The remaining polynomial in cos(theta) is integrated exactly by
+// 2*lmax+1 Gauss-Legendre nodes (up to floating-point roundoff).
+void sphere_quadrature(const int rings,
+                       const int azimuths,
+                       std::vector<Vector3<double>>& directions,
+                       std::vector<double>& weights)
 {
+    std::vector<double> heights(rings);
+    std::vector<double> ring_weights(rings);
+    double* const nodes = heights.data();
+    double* const polar_weights = ring_weights.data();
+    Integral::Gauss_Legendre_grid_and_weight(rings, nodes, polar_weights);
+    const double step = TWO_PI / azimuths;
+    for (int ring = 0; ring < rings; ++ring)
+    {
+        const double z = heights[ring];
+        const double radius_squared = 1.0 - z * z;
+        const double radius = std::sqrt(radius_squared);
+        for (int sector = 0; sector < azimuths; ++sector)
+        {
+            const int point = ring * azimuths + sector;
+            const double phi = step * sector;
+            directions[point].x = radius * std::cos(phi);
+            directions[point].y = radius * std::sin(phi);
+            directions[point].z = z;
+            weights[point] = step * ring_weights[ring];
+        }
+    }
 }
+} // namespace
 
-void Clebsch_Gordan::clebsch_gordan(const int& lli,
-                                    ModuleBase::realArray& ap,
-                                    ModuleBase::IntArray& lpx,
-                                    ModuleBase::IntArray& lpl)
+Clebsch_Gordan::Clebsch_Gordan() = default;
+Clebsch_Gordan::~Clebsch_Gordan() = default;
+
+void Clebsch_Gordan::clebsch_gordan(const int& lli, realArray& ap, IntArray& lpx, IntArray& lpl)
 {
     if (lli < 0)
     {
-        std::cout << "Clebsch_Gordan: lmaxkb + 1 < 0" << std::endl;
-        exit(1);
+        WARNING_QUIT("Clebsch_Gordan", "Clebsch_Gordan: lmaxkb + 1 < 0");
+    }
+    if (lli == 0)
+    {
+        return; // No projector channels.
     }
 
-    const int llx = (2 * lli - 1) * (2 * lli - 1);
-    ModuleBase::Vector3<double>* r = new ModuleBase::Vector3<double>[llx];
-    ModuleBase::matrix ylm(llx, llx);
-    ModuleBase::matrix mly(llx, llx);
+    const int lmax = lli - 1;
+    const int rings = 2 * lmax + 1;
+    const int azimuths = 4 * lmax + 1;
+    const int points = rings * azimuths;
+    const int inputs = lli * lli;
+    const int outputs = rings * rings;
+    std::vector<Vector3<double>> directions(points);
+    std::vector<double> weights(points);
+    sphere_quadrature(rings, azimuths, directions, weights);
+    matrix harmonics(outputs, points);
+    const Vector3<double>* const grid = directions.data();
+    YlmReal::Ylm_Real(outputs, points, grid, harmonics);
 
-    // generate an array of random vectors (uniform deviate on unitary sphere)
-    gen_rndm_r(llx, r);
-
-    // generate the real spherical harmonics for the array: ylm(ir,lm)
-    ModuleBase::YlmReal::Ylm_Real(llx, llx, r, ylm);
-
-    // store the inverse of ylm(ir,lm) in mly(lm,ir)
-    ModuleBase::Inverse_Matrix_Real(llx, ylm.c, mly.c);
-
-    // for each li,lj compute ap(l,li,lj) and the indices, lpx and lpl
-    lpx.create(lli * lli, lli * lli);
-    lpl.create(lli * lli, lli * lli, llx);
-    ap.create(llx, lli * lli, lli * lli);
-    for (int li = 0; li < lli * lli; li++)
+    ap.create(outputs, inputs, inputs);
+    lpx.create(inputs, inputs);
+    lpl.create(inputs, inputs, outputs);
+    std::vector<double> weighted_product(points);
+    const double sparse_cutoff = 1.0e-3;
+    for (int j = 0; j < inputs; ++j)
     {
-        for (int lj = 0; lj < lli * lli; lj++)
+        for (int i = 0; i <= j; ++i)
         {
-            lpx(li, lj) = 0;
-            for (int L = 0; L < llx; L++)
+            for (int p = 0; p < points; ++p)
             {
-                ap(L, li, lj) = compute_ap(L, li, lj, llx, ylm, mly);
-                if (std::abs(ap(L, li, lj)) > 1.0e-3)
+                weighted_product[p] = weights[p] * harmonics(i, p) * harmonics(j, p);
+            }
+            int count = 0;
+            for (int k = 0; k < outputs; ++k)
+            {
+                double integral = 0.0;
+                for (int p = 0; p < points; ++p)
                 {
-                    lpl(li, lj, lpx(li, lj)) = L;
-                    lpx(li, lj)++;
+                    integral += weighted_product[p] * harmonics(k, p);
+                }
+                ap(k, i, j) = integral;
+                ap(k, j, i) = integral;
+                if (std::abs(integral) > sparse_cutoff)
+                {
+                    lpl(i, j, count) = k;
+                    lpl(j, i, count) = k;
+                    ++count;
                 }
             }
+            lpx(i, j) = count;
+            lpx(j, i) = count;
         }
     }
-
-    delete[] r;
-}
-
-void Clebsch_Gordan::gen_rndm_r(const int& llx, ModuleBase::Vector3<double>* r)
-{
-    for (int i = 0; i < llx; i++)
-    {
-        double costheta = 2.0 * static_cast<double>(std::rand()) / RAND_MAX - 1.0;
-        double sintheta = std::sqrt(1.0 - costheta * costheta);
-        double phi = ModuleBase::TWO_PI * static_cast<double>(std::rand()) / RAND_MAX;
-        r[i].x = sintheta * std::cos(phi);
-        r[i].y = sintheta * std::sin(phi);
-        r[i].z = costheta;
-    }
-}
-
-double Clebsch_Gordan::compute_ap(const int& L,
-                                  const int& li,
-                                  const int& lj,
-                                  const int& llx,
-                                  const ModuleBase::matrix& ylm,
-                                  const ModuleBase::matrix& mly)
-{
-    double compute_ap = 0.0;
-    for (int ir = 0; ir < llx; ir++)
-    {
-        compute_ap += mly(ir, L) * ylm(li, ir) * ylm(lj, ir);
-    }
-    return compute_ap;
 }
 
 } // namespace ModuleBase

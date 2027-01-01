@@ -11,6 +11,11 @@ projectors::OnsiteProjector<T, Device> *projectors::OnsiteProjector<T, Device>::
 namespace projectors
 {
 
+bool use_static_onsite(const Input_para &inp)
+{
+    return inp.onsite_radius > 0 && !(inp.esolver_type == "tddft" && inp.nspin == 4);
+}
+
 template <typename T, typename Device>
 OnsiteProjector<T, Device>::~OnsiteProjector()
 {

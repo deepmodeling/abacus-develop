@@ -1,4 +1,5 @@
 #include "dfpt_pw_data.h"
+#include "dfpt_validation.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
@@ -58,12 +59,9 @@ void validate_q_ordering(const ModuleCell::QList &qlist, bool compute_q0)
         ModuleBase::timer::end("ModuleDFPT", "validate_q_ordering");
         return;
     }
-    const double gamma_tol = 1.0e-8; ///< empirical parameter: fractional-q Gamma tolerance (dfpt_phon.cpp value)
     const int nq = qlist.get_nq();
     const ModuleBase::Vector3<double> q_first = qlist.get_q(0);
-    const bool first_is_gamma =
-        std::abs(q_first.x) <= gamma_tol && std::abs(q_first.y) <= gamma_tol && std::abs(q_first.z) <= gamma_tol;
-    if (!first_is_gamma)
+    if (!is_gamma_q(q_first))
     {
         ModuleBase::timer::end("ModuleDFPT", "validate_q_ordering");
         ModuleBase::WARNING_QUIT(
@@ -74,8 +72,7 @@ void validate_q_ordering(const ModuleCell::QList &qlist, bool compute_q0)
     for (int iq = 1; iq < nq; ++iq)
     {
         const ModuleBase::Vector3<double> qi = qlist.get_q(iq);
-        const bool is_gamma = std::abs(qi.x) <= gamma_tol && std::abs(qi.y) <= gamma_tol && std::abs(qi.z) <= gamma_tol;
-        if (is_gamma)
+        if (is_gamma_q(qi))
         {
             std::stringstream msg;
             msg << "duplicate Gamma q point at index " << iq
@@ -89,7 +86,13 @@ void validate_q_ordering(const ModuleCell::QList &qlist, bool compute_q0)
     ModuleBase::timer::end("ModuleDFPT", "validate_q_ordering");
 }
 
-ModuleBase::Vector3<double> DFPT_PW_Data::get_qvec(int q_idx) const { return qlist_->get_q(q_idx); }
+ModuleBase::Vector3<double> DFPT_PW_Data::get_qvec(int q_idx) const
+{
+    // Canonicalize before any Cartesian conversion so every operator sees
+    // exactly zero at Gamma, independent of the lattice metric.
+    const ModuleBase::Vector3<double> q = qlist_->get_q(q_idx);
+    return is_gamma_q(q) ? ModuleBase::Vector3<double>() : q;
+}
 
 int DFPT_PW_Data::get_nirr(int q_idx) const { return qlist_->get_nirr(q_idx); }
 

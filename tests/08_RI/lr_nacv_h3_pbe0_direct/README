@@ -1,0 +1,4 @@
+Linear H3 doublet PBE0 NACVs for pairs 0-2 and 2-3 (2 alpha, 1 beta). ScaLAPACK solves both polarized RHSs for the force half-difference.
+One ionic step limits forces to the first excited state. Slater FD uses h = 0.00005 bohr at the input geometry.
+Columns: pair, atom, axis, raw, ETF (raw minus the moving-AO term).
+Allow one common sign per pair across all atoms and both columns. Absolute tolerance: 1e-5 bohr^-1.

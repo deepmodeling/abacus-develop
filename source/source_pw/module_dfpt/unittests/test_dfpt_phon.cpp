@@ -92,11 +92,61 @@ class DFPTPhonSerialTest : public ::testing::Test
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <string>
 #include <vector>
 
+TEST_F(DFPTPhonSerialTest, SpectrumRetry)
+{
+    const ModuleBase::Vector3<double> gamma_q;
+    SetupPhon(k_d_, gamma_q);
+    const int gamma = 0;
+    const int nmodes = 3 * ucell_.nat;
+    ModuleBase::ComplexMatrix dyn(nmodes, nmodes);
+    dyn(0, 0) = -1.0;
+    data_.set_dynmat(gamma, dyn);
+    const std::string plain_error = phon_.diagonalize(gamma, data_);
+    ASSERT_TRUE(plain_error.empty()) << plain_error;
+    const std::vector<double> ref_freq = data_.get_phon_freq(gamma);
+    ASSERT_EQ(ref_freq.size(), static_cast<std::size_t>(nmodes));
+    EXPECT_LT(ref_freq.front(), 0.0);
+    const std::string loto_error = phon_.diagonalize_loto(data_);
+    ASSERT_TRUE(loto_error.empty()) << loto_error;
+    ASSERT_EQ(data_.get_phon_freq_loto(), ref_freq);
+
+    // A failed LO-TO solve only invalidates the corrected spectrum.
+    ModuleBase::ComplexMatrix dyn_nan = dyn;
+    dyn_nan(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    data_.set_dynmat(gamma, dyn_nan);
+    const std::string bad_loto = phon_.diagonalize_loto(data_);
+    EXPECT_EQ(bad_loto, "Non-finite dynamical matrix");
+    EXPECT_TRUE(data_.get_phon_freq_loto().empty());
+    EXPECT_EQ(data_.get_phon_freq(gamma), ref_freq);
+
+    // Start with both spectra populated. Losing the plain Gamma modes invalidates both.
+    data_.set_phon_freq_loto(ref_freq);
+    ASSERT_EQ(data_.get_phon_freq_loto(), ref_freq);
+    const int short_ncol = nmodes - 1;
+    const ModuleBase::ComplexMatrix short_dyn(nmodes, short_ncol);
+    data_.set_dynmat(gamma, short_dyn);
+    const std::string bad_plain = phon_.diagonalize(gamma, data_);
+    EXPECT_EQ(bad_plain, "Invalid dynamical matrix dimensions");
+    EXPECT_TRUE(data_.get_phon_freq(gamma).empty());
+    EXPECT_TRUE(data_.get_phon_freq_loto().empty());
+
+    data_.set_dynmat(gamma, dyn);
+    const std::string retry_plain = phon_.diagonalize(gamma, data_);
+    ASSERT_TRUE(retry_plain.empty()) << retry_plain;
+    const std::string retry_loto = phon_.diagonalize_loto(data_);
+    ASSERT_TRUE(retry_loto.empty()) << retry_loto;
+    EXPECT_EQ(data_.get_phon_freq(gamma), ref_freq);
+    EXPECT_EQ(data_.get_phon_freq_loto(), ref_freq);
+}
+
 TEST_F(DFPTPhonSerialTest, DiagonalizeKnownMatrix)
 {
+    EXPECT_EQ(ModuleBase::LIGHT_SPEED_SI, 299792458.0); // exact value in m/s
+
     // 2-atom layout so nat3 = 6. Hermitian blocks with known closed-form
     // spectra: [[a, c], [conj(c), b]] has eigenvalues (a+b)/2
     // +- sqrt(((a-b)/2)^2 + |c|^2)
@@ -161,6 +211,65 @@ TEST_F(DFPTPhonSerialTest, AddLotoIsotropicClosedForm)
     EXPECT_DOUBLE_EQ(std::abs(dyn(1, 4)), 0.0);
 }
 
+TEST_F(DFPTPhonSerialTest, AddLotoProjectsThePolarizationIndex)
+{
+    dfpt_test::make_two_atom_cell(ucell_);
+    const int gamma = 0;
+    const int axes = 3;
+    const int modes = 6;
+    const int first_atom = 0;
+    const int second_atom = 1;
+    const bool zero_init = true;
+    qlist_.kvec_d[gamma] = ModuleBase::Vector3<double>();
+    const ModuleBase::ComplexMatrix zero_dyn(modes, modes, zero_init);
+    ModuleBase::matrix eps(axes, axes, zero_init);
+    eps(0, 0) = 3.0;
+    eps(1, 1) = 4.0;
+    eps(2, 2) = 5.0;
+    data_.set_dielectric(eps);
+    const double charge[axes][axes] = {{3, 2, -1}, {1, 4, 0.5}, {1, 2, 5}};
+    ModuleBase::matrix born(axes, axes);
+    for (int pol = 0; pol < axes; ++pol)
+    {
+        for (int dir = 0; dir < axes; ++dir)
+        {
+            born(pol, dir) = charge[pol][dir];
+        }
+    }
+    data_.set_born(first_atom, born);
+    born *= -1.0;
+    data_.set_born(second_atom, born);
+
+    // The normalization of [111] and [12-1] cancels between (q^T Z*)^2 and q^T eps q.
+    const ModuleBase::Vector3<double> default_dir = data_.get_loto_dir();
+    const ModuleBase::Vector3<double> oblique(1, 2, -1);
+    data_.set_loto_dir(oblique);
+    const int directions = 2;
+    const ModuleBase::Vector3<double> qhat[directions] = {default_dir, data_.get_loto_dir()};
+    const double qz[directions][axes] = {{5, 8, 4.5}, {4, 8, -5}};
+    const double qeq[directions] = {12, 24};
+    const double sign_inv_sqrt_m[] = {1.0 / std::sqrt(12.0), -1.0 / std::sqrt(4.0)};
+    const double tolerance = 1.0e-12;
+    for (int iq = 0; iq < directions; ++iq)
+    {
+        data_.set_dynmat(gamma, zero_dyn);
+        phon_.add_loto(qhat[iq], data_);
+        const ModuleBase::ComplexMatrix dyn = data_.get_dynmat(gamma);
+        const double pref = ModuleBase::FOUR_PI * ModuleBase::e2 / ucell_.omega / qeq[iq];
+        for (int row = 0; row < modes; ++row)
+        {
+            const double za = sign_inv_sqrt_m[row / axes] * qz[iq][row % axes];
+            for (int col = 0; col < modes; ++col)
+            {
+                const double zb = sign_inv_sqrt_m[col / axes] * qz[iq][col % axes];
+                const std::complex<double> delta = dyn(row, col) - pref * za * zb;
+                const double error = std::abs(delta);
+                EXPECT_LE(error, tolerance) << "direction=" << iq << " row=" << row << " col=" << col;
+            }
+        }
+    }
+}
+
 TEST_F(DFPTPhonSerialTest, CheckSumRuleAtGamma)
 {
     // the sum rule is a Gamma-only statement: use a Gamma q point
@@ -213,8 +322,18 @@ TEST_F(DFPTPhonSerialTest, DiagonalizeLotoClosedForm)
     // stay zero, so the spectrum is {13/12*pref, 0 x 5} in Ry/bohr^2/amu
     SetupIsotropicLoto();
 
-    phon_.add_loto(ModuleBase::Vector3<double>(1.0, 0.0, 0.0), data_);
-    phon_.diagonalize_loto(data_);
+    const int q_index = 0;
+    const std::string plain_error = phon_.diagonalize(q_index, data_);
+    ASSERT_TRUE(plain_error.empty()) << plain_error;
+    const int num_modes = 3 * ucell_.nat;
+    const std::vector<double> zero_modes(num_modes);
+    ASSERT_EQ(data_.get_phon_freq(q_index), zero_modes);
+
+    const ModuleBase::Vector3<double> qhat(1.0, 0.0, 0.0);
+    phon_.add_loto(qhat, data_);
+    const std::string loto_error = phon_.diagonalize_loto(data_);
+    ASSERT_TRUE(loto_error.empty()) << loto_error;
+    EXPECT_EQ(data_.get_phon_freq(q_index), zero_modes);
 
     const double pref = ModuleBase::FOUR_PI * ModuleBase::e2 / ucell_.omega / 3.0;
     const double expect = std::sqrt(13.0 / 12.0 * pref) * RyBohr2AmuToCm1();

@@ -124,18 +124,14 @@ class DFPT_Pert
     /// tests can validate the rho-grid G layout directly.
     void rho_gvec(int ig, ModuleBase::Vector3<double> &gcar) const;
 
-    /// First-order asymmetric-part local potential on the rho grid:
-    ///   dVloc_dtau(Delta) = -i (Delta+q).direction * Vloc(|Delta+q|)
-    ///                       * exp(-i (Delta+q).tau_atom) * ...
-    /// (GS structure-factor convention exp(-2pi g.tau); the sign/coefficient
-    /// is the exact derivative of the local potential with respect to the
-    /// atomic displacement). Stateless building block validated by the serial
-    /// analytic tests against a finite difference of the displaced potential.
-    void dVloc_dtau(
+    /// First derivative of the local potential on the density grid (Ry/bohr).
+    /// q_frac is in fractional reciprocal coordinates. Only the constant
+    /// harmonic G+q is omitted from the displacement derivative.
+    void dvloc_frac(
         int atom_idx,
         int dir,
-        const ModuleBase::Vector3<double> &q,
-        std::vector<std::complex<double>> &dv);
+        const ModuleBase::Vector3<double> &q_frac,
+        std::vector<std::complex<double>> &dv_loc_g) const;
 
     /// C1: first-order NONLOCAL potential acting on psi (normal-conserving
     /// separable case), for one displaced atom in direction dir.
@@ -162,7 +158,6 @@ class DFPT_Pert
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;
     Structure_Factor *sf_ = nullptr;
 
-    /// C1: first-order LOCAL potential dVloc_dtau (per displaced atom).
     /// The local pseudopotential Vloc(g^2) at an arbitrary magnitude:
     ///  Coulomb atoms use the analytic form, numeric pseudopotentials reuse the
     ///  radial-mesh Fourier transform of vl_pw.cpp::vloc_of_g at |g| themselves.

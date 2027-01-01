@@ -76,6 +76,19 @@ jobs:
 
       - name: Install external tools from toolchain
         run: |
+          if [ "${{ matrix.tag }}" = "intel" ]; then
+            # oneAPI is already installed in abacus-intel; drop the upstream
+            # Intel APT source so malformed repo metadata cannot break apt.
+            for f in /etc/apt/sources.list.d/*; do
+              if [ -f "$f" ] && grep -q 'apt\.repos\.intel\.com' "$f"; then
+                sudo rm -f "$f"
+              fi
+            done
+            if [ -f /etc/apt/sources.list ]; then
+              sudo sed -i '/apt\.repos\.intel\.com/d' /etc/apt/sources.list
+            fi
+            sudo rm -f /var/lib/apt/lists/apt.repos.intel.com*
+          fi
           sudo apt-get -o Acquire::Retries=5 \
             -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
             -o APT::Update::Error-Mode=any update
