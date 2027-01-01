@@ -84,7 +84,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::assemble_v_sc(
         return xc_status;
     }
     std::vector<std::complex<double>> dv_ha_g;
-    rho_.v_hartree_q(q_cart, drho_in_g, dv_ha_g);
+    const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
+    rho_.v_hartree_frac(q_frac, drho_in_g, dv_ha_g);
     const int nrxx = pw_rho_->nrxx;
     v_sc_r.resize(nrxx);
     const std::complex<double> *vh_recip = dv_ha_g.data();

@@ -45,8 +45,8 @@ class DFPT_KQ_Basis;
  * With mix_type = "rho_plain" beta_g = beta on every shell; with mix_type =
  * "rho_kerker" beta_g = beta * f_g, the Kerker screen
  *   f_g = |G+q|^2 / (|G+q|^2 + a^2),
- * evaluated with the same q_shifted |G+q| = |gcar + q_cart * recip| (in
- * 1/lat0^2 units) convention as v_hartree_q, so the Coulomb-stiffness
+ * evaluated in 1/lat0^2 units after testing G+q in fractional coordinates,
+ * as in v_hartree_frac. This way the Coulomb-stiffness
  * eigenvalues concentrated on the smallest shells (lambda ~ -2.2 on
  * {111}/{200} for the diamond smoke case, where plain mixing needs
  * beta < 2 / (1 + |lambda|)) become stabilizable at beta up to 1. The
@@ -131,14 +131,18 @@ class DFPT_Rho
     /// self-consistent cycle).
     void reset_mixing(int q_idx);
 
+    /// Screen one local G coefficient using the fractional q and its Cartesian image.
+    double kerker_weight(
+        int ig, const ModuleBase::Vector3<double> &q_frac, const ModuleBase::Vector3<double> &q_cart) const;
+
     /// C6: q-shifted first-order Hartree potential in reciprocal space,
     ///   dV_H(G) = 4 pi e^2 / |G+q|^2 * drho_g,
     /// with the convention aligned with elecstate::H_Hartree_pw::v_hartree
     /// (fac = e2 * FOUR_PI / (tpiba2 * |G+q|^2)); the |G+q| = 0 component
     /// (ig = -q) is skipped. Serves both the C6 q->0 response and the C7
     /// screened potential at every q point.
-    void v_hartree_q(
-        const ModuleBase::Vector3<double> &q_cart, const std::vector<std::complex<double>> &drho_g,
+    void v_hartree_frac(
+        const ModuleBase::Vector3<double> &q_frac, const std::vector<std::complex<double>> &drho_g,
         std::vector<std::complex<double>> &dv_ha_g) const;
 
     double get_residual(int q_idx, DFPT_PW_Data &data) const;
@@ -160,10 +164,7 @@ class DFPT_Rho
         std::vector<double> &drho_r) const;
 
     /// charge conservation: zero the Delta = -q harmonic when -q is a G vector
-    void zero_neg_q_(const ModuleBase::Vector3<double> &q_cart, std::vector<std::complex<double>> &drho_g) const;
-
-    /// true if q is Gamma within 1e-10
-    static bool is_gamma_q_(const ModuleBase::Vector3<double> &q);
+    void zero_neg_q_(const ModuleBase::Vector3<double> &q_frac, std::vector<std::complex<double>> &drho_g) const;
 
     int nspin_ = 1;
     int nrxx_ = 0;
