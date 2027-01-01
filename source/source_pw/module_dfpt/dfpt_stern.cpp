@@ -1,5 +1,6 @@
 #include "dfpt_stern.h"
 
+#include "source_base/module_external/blas_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
@@ -41,15 +42,9 @@ double vector_norm(const std::vector<std::complex<double>> &field_g, double norm
     {
         return std::sqrt(norm2);
     }
-    double norm = 0.0;
-    for (const std::complex<double> &coeff : field_g)
-    {
-        const double real_part = coeff.real();
-        const double imag_part = coeff.imag();
-        norm = std::hypot(norm, real_part);
-        norm = std::hypot(norm, imag_part);
-    }
-    return norm;
+    const int npw = static_cast<int>(field_g.size());
+    const int unit_stride = 1;
+    return BlasConnector::nrm2(npw, field_g.data(), unit_stride);
 }
 
 bool finite_vector(const std::vector<std::complex<double>> &values)
