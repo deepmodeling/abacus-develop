@@ -8,6 +8,10 @@
 
 #include "parallel_comm.h"
 
+#ifdef __MPI
+#include <mpi.h>
+#endif
+
 namespace Parallel_Global
 {
 extern int mpi_number;
@@ -78,11 +82,18 @@ void divide_mpi_groups(const int& procs,
                        int& rank_in_group,
                        const bool even = false);
 
-/**
- * @brief Release MPI communicator and resources
- *
- */
 #ifdef __MPI
+//! Return whether the MPI world has been initialized and is still available.
+inline bool mpi_active()
+{
+    int initialized = 0;
+    int finalized = 0;
+    MPI_Initialized(&initialized);
+    MPI_Finalized(&finalized);
+    return initialized && !finalized;
+}
+
+//! Release MPI communicators and resources.
 void finalize_mpi();
 
 /**
@@ -95,7 +106,10 @@ void finalize_mpi();
  *
  * @param error_code exit status reported to the MPI runtime environment
  */
-void abort_mpi(const int error_code);
+inline void abort_mpi(const int error_code)
+{
+    MPI_Abort(MPI_COMM_WORLD, error_code);
+}
 #endif
 
 } // namespace Parallel_Global

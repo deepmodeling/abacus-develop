@@ -1,15 +1,18 @@
-#include "tool_quit.h"
+#include "source_base/tool_quit.h"
+
+#include <cstdlib>
+
 #ifdef __MPI
-#include "mpi.h"
+#include "source_base/parallel_global.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #endif
 
-#ifdef __NORMAL
-
-#else
-#include "global_file.h"
-#include "global_variable.h"
-#include "memory.h"
-#include "timer.h"
+#ifndef __NORMAL
+#include "source_base/global_file.h"
+#include "source_base/global_variable.h"
+#include "source_base/timer.h"
 #endif
 
 namespace ModuleBase
@@ -18,6 +21,36 @@ namespace
 {
 std::string g_quit_out_dir;
 std::string g_quit_calculation;
+
+#ifdef __MPI
+#ifndef _WIN32
+// After fork(), only the original process may use the inherited MPI state.
+const pid_t original_pid = getpid();
+#endif
+
+bool can_use_mpi()
+{
+#ifndef _WIN32
+    if (getpid() != original_pid)
+    {
+        return false;
+    }
+#endif
+    return Parallel_Global::mpi_active();
+}
+#endif
+
+[[noreturn]] void exit_process(int ret)
+{
+#ifdef __MPI
+    if (ret != 0 && can_use_mpi())
+    {
+        // Other ranks may already be waiting in a collective.
+        Parallel_Global::abort_mpi(ret);
+    }
+#endif
+    std::exit(ret);
+}
 } // namespace
 
 void set_quit_out_dir(const std::string& dir)
@@ -64,36 +97,24 @@ void QUIT()
 
 void QUIT(int ret)
 {
-
-#ifdef __NORMAL
-#else
-    ModuleBase::timer::finish(GlobalV::ofs_running, !GlobalV::MY_RANK, false);
+#ifndef __NORMAL
+#ifdef __MPI
+    // Finishing a running timer calls MPI_Wtime.
+    if (can_use_mpi())
+#endif
+    {
+        ModuleBase::timer::finish(GlobalV::ofs_running, !GlobalV::MY_RANK, false);
+    }
     ModuleBase::Global_File::close_all_log(GlobalV::MY_RANK);
     std::cout << " See output information in : " << g_quit_out_dir << std::endl;
 #endif
 
-    exit(ret);
+    exit_process(ret);
 }
 
 void WARNING_QUIT(const std::string& file, const std::string& description)
 {
     WARNING_QUIT(file, description, 1);
-
-#ifdef __MPI /* if it is MPI run, finalize first, then exit */
-    std::cout << "Detecting if MPI has been initialized..." << std::endl;
-    int is_initialized = 0;
-    MPI_Initialized(&is_initialized);
-    if (is_initialized)
-    {
-        std::cout << "Terminating ABACUS with multiprocessing environment." << std::endl;
-        MPI_Finalize();
-    }
-    else
-    {
-        std::cout << "MPI has not been initialized. Quit normally." << std::endl;
-    }
-    /* but seems this is the only correct way to terminate the MPI */
-#endif
 }
 
 void WARNING_QUIT(const std::string& file, const std::string& description, int ret)
@@ -181,7 +202,7 @@ void CHECK_WARNING_QUIT(const bool error_in, const std::string& file, const std:
         GlobalV::ofs_warning << " ERROR! " << file << ", core " << GlobalV::MY_RANK + 1 << ": " << description
                              << std::endl;
         GlobalV::ofs_warning << std::endl;
-        exit(1);
+        exit_process(1);
     }
 #endif
     return;
