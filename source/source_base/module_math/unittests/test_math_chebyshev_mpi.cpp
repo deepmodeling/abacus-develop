@@ -1,9 +1,12 @@
 #include "source_base/module_math/math_chebyshev.h"
 #include "mpi.h"
 #include "source_base/parallel_comm.h"
+#include "source_base/parallel_reduce.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <vector>
+#include <limits>
+#include <cmath>
 /************************************************
  *  unit test of class Chebyshev MPI part
  ***********************************************/
@@ -361,6 +364,54 @@ TEST_F(MathChebyshevTest, ActualRecurrenceFindsMissedOutlier)
     }
 }
 
+
+// Float arrays use the same physical pool, not the world communicator.
+TEST_F(MathChebyshevTest, PoolFloatArrayReduction)
+{
+    int world_rank, pool_rank, pool_size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+    MPI_Comm_rank(POOL_WORLD, &pool_rank);
+    MPI_Comm_size(POOL_WORLD, &pool_size);
+    float values[] = {1.f, float(pool_rank + 1), float(world_rank + 1)};
+    Parallel_Reduce::reduce_pool(values, 3);
+    const float rank_sum = float(pool_size * (pool_size + 1) / 2);
+    EXPECT_FLOAT_EQ(values[0], float(pool_size));
+    EXPECT_FLOAT_EQ(values[1], rank_sum);
+    EXPECT_FLOAT_EQ(values[2], rank_sum + (world_rank - pool_rank) * float(pool_size));
+}
+#ifdef __FLOAT_FFTW
+TEST_F(MathChebyshevTest, ActualSinglePrecisionRecurrenceUsesPoolNorms)
+{
+    using Complex = std::complex<float>;
+    int rank, ranks;
+    MPI_Comm_rank(POOL_WORLD, &rank);
+    MPI_Comm_size(POOL_WORLD, &ranks);
+    constexpr int N = 2, LDA = 3, m = 2, order = 3;
+    constexpr float step = 0.2f, tol = 32 * std::numeric_limits<float>::epsilon();
+    float radius = 1.f;
+    // For multiple ranks, half the second probe's norm is on the outlier.
+    Complex chi[LDA * m] = {1.f, 0.f, 0.f, 0.f, rank == 0 && ranks > 1 ? std::sqrt(float(ranks - 1)) : 1.f, 0.f};
+    const std::function<void(Complex*, Complex*, int)> op = [&](Complex* in, Complex* out, int count) {
+        for (int i = 0; i < count; ++i)
+        {
+            out[i * LDA] = in[i * LDA] * (0.5f / radius);
+            out[i * LDA + 1] = in[i * LDA + 1] * ((rank == 0 ? 2.f : 0.5f) / radius);
+        }
+    };
+    ModuleBase::Chebyshev<float> che(order);
+    std::vector<Complex> pol(order * LDA * m);
+    // T2(2)=7, T2(0.5)=-0.5; its exact norm growth gives the maximum padding.
+    const double g = std::sqrt(ranks == 1 ? 49.0 : (49.0 + 0.25) / 2);
+    const double expected = std::sqrt((g + 1) / 2) - 1 + step;
+    che.calpolyvec_complex(op, chi, pol.data(), N, LDA, m);
+    EXPECT_NEAR(che.polyvec_padding(pol.data(), N, LDA, m, radius, step), expected, tol);
+    EXPECT_NEAR(che.tracepolyA_checked(op, chi, N, LDA, m, radius, step), expected, tol);
+    radius = 3.f;
+    che.calpolyvec_complex(op, chi, pol.data(), N, LDA, m);
+    EXPECT_FLOAT_EQ(che.polyvec_padding(pol.data(), N, LDA, m, radius, step), 0.f);
+    EXPECT_FLOAT_EQ(che.tracepolyA_checked(op, chi, N, LDA, m, radius, step), 0.f);
+}
+#endif
 
 // Order one is a legal constant Chebyshev approximation. There is no T1
 // storage or Hamiltonian action, and the ordinary vector/stride contract
