@@ -245,11 +245,12 @@ bool ModuleIO::cal_dos(const int& is,  // index for spin
                 (*spectrum)[n] = {ene[n], dos[n], sum_elec[n], dos_smear[n], sum2};
                 continue;
             }
+            // plain newline: std::endl would flush once per energy point
             ofs_dos << std::setw(13) << ene[n]
                  << " " << std::setw(12) << dos[n]
                  << " " << std::setw(12) << sum_elec[n]
                  << " " << std::setw(14) << dos_smear[n]
-                 << " " << std::setw(14) << sum2 << std::endl;
+                 << " " << std::setw(14) << sum2 << "\n";
         }
         if (!spectrum) { ofs_dos.close(); }
     }

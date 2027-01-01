@@ -125,7 +125,8 @@ void ModuleIO::write_pdos_text(
                 {
                     ofs << "  " << std::setw(8) << std::fixed << std::setprecision(precision) << channel.second[n];
                 }
-                ofs << std::endl;
+                // plain newline: std::endl would flush once per energy point
+                ofs << "\n";
             }
         }
 

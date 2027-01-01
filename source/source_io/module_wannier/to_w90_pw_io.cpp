@@ -48,7 +48,7 @@ void toW90_PW::cal_Mmn(
                                  << Mmn(m, n).imag()
                                  // jingan test
                                  // << "    " << std::setw(12) << std::setprecision(9) << std::abs(Mmn(m, n))
-                                 << std::endl;
+                                 << "\n";
                     } 
                 }
             }
@@ -100,7 +100,7 @@ void toW90_PW::cal_Amn(
                             << Amn(ib_w, iw).imag()
                             // jingan test
                             //<< "   " << std::setw(18) << std::setprecision(13) << std::abs(Amn(ib_w, iw))
-                            << std::endl;
+                            << "\n";
                 }
             }
         }
@@ -136,6 +136,9 @@ void toW90_PW::out_unk(
     std::vector<std::complex<double>> porter(wfcpw->nrxx);
     int nxy = wfcpw->nx * wfcpw->ny;
     std::vector<std::complex<double>> zpiece(nxy);
+    // UNK stores x fastest while zpiece is laid out as [ix*ny+iy], so a
+    // transposed slice is needed to write the binary file in one call.
+    std::vector<std::complex<double>> line(nxy);
 
     if (GlobalV::MY_POOL == 0)
     {
@@ -238,20 +241,26 @@ void toW90_PW::out_unk(
                                             << std::setw(20) << std::setprecision(9)
                                             << std::setiosflags(std::ios::scientific)
                                             << zpiece[ix * wfcpw->ny + iy].imag()
-                                            << std::endl;
+                                            // plain newline: std::endl would flush
+                                            // the stream once per grid point
+                                            << "\n";
                                 }
                             }
                         }
                         else
                         {
+                            // Transpose zpiece into the file order, then write
+                            // the whole z-slice in one call: Binstream flushes on
+                            // every write, so the per-point writes used to be one
+                            // 8-byte write() each.
                             for (int iy = 0; iy < wfcpw->ny; iy++)
                             {
                                 for (int ix = 0; ix < wfcpw->nx; ix++)
                                 {
-                                    unkfile_b << zpiece[ix * wfcpw->ny + iy].real()
-                                              << zpiece[ix * wfcpw->ny + iy].imag();
+                                    line[iy * wfcpw->nx + ix] = zpiece[ix * wfcpw->ny + iy];
                                 }
                             }
+                            unkfile_b.write(line.data(), nxy);
                         }
                     }
                 } // end iz

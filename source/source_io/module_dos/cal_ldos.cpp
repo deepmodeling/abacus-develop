@@ -366,7 +366,8 @@ void ldos_mode_pw(const Ldos_Pw_State& state,
             {
                 ofs_ldos << ldos[ip][ie] << "  ";
             }
-            ofs_ldos << std::endl;
+            // plain newline: std::endl would flush once per grid point
+            ofs_ldos << "\n";
         }
         ofs_ldos.close();
     }
