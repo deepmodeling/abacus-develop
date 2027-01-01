@@ -363,7 +363,6 @@ void ModuleIO::cal_velocity_basis_k(
         }
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
-            // 3. set partial_H(k), partial_S(k) and r(k)
             // 3.1 set partial_H(k)
             std::fill(partial_hk_storage.begin(), partial_hk_storage.end(), zero_complex);
             if (hybrid_gauge)
@@ -380,13 +379,14 @@ void ModuleIO::cal_velocity_basis_k(
             std::fill(partial_sk_storage.begin(), partial_sk_storage.end(), zero_complex);
             if (hybrid_gauge)
             {
-                module_rt::folding_partial_HR_td(
-                    ucell, sR, partial_sk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), i_alpha, nrow,
-                    1);
+                hamilt::folding_partial_overlap_hybrid(
+                    sR, ucell.latvec, ucell.lat0, npol, partial_sk, kv.kvec_d[ik], td_p->get_phase_hybrid(), i_alpha,
+                    nrow, 1);
             }
             else
             {
-                module_rt::folding_partial_HR(ucell, sR, partial_sk, kv.kvec_d[ik], i_alpha, nrow, 1);
+                hamilt::folding_partial_overlap(
+                    sR, ucell.latvec, ucell.lat0, npol, partial_sk, kv.kvec_d[ik], i_alpha, nrow, 1);
             }
             // 3.3 set r(k)
             std::fill(rk_storage.begin(), rk_storage.end(), zero_complex);

@@ -114,10 +114,11 @@ if(ENABLE_LCAO)
     NAME MODULE_LCAO_operators_para_test
     COMMAND
       ${BASH} parallel_operator_tests.sh
-      "$<TARGET_FILE:MODULE_LCAO_operator_overlap_cd_test>"
+      "$<TARGET_FILE:MODULE_LCAO_operator_overlap_unittest>"
       "$<TARGET_FILE:MODULE_LCAO_operator_overlap_test>"
       "$<TARGET_FILE:MODULE_LCAO_operator_ekinetic_test>"
       "$<TARGET_FILE:MODULE_LCAO_operator_nonlocal_test>"
       "$<TARGET_FILE:MODULE_LCAO_operator_T_NL_cd_test>"
+      "$<TARGET_FILE:MODULE_LCAO_operator_overlap_fold_test>"
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endif()

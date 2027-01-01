@@ -353,10 +353,9 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         const int precision = inp.out_hsr[1];
         std::vector<hamilt::HContainer<TR>*> hr_vec = p_hamilt->getHR_vector();
         const std::unique_ptr<hamilt::HContainer<TR>> sr = hamilt::make_output_overlap<TR>(*p_hamilt->getSR(), &pv);
-
-        ModuleIO::write_hsr_compact(hr_vec, sr.get(), &ucell, precision,
-                                    my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat, istep,
-                                    global_mat_dir, pelec->eferm, ofs_running);
+        ModuleIO::write_hsr_compact(
+            hr_vec, sr.get(), &ucell, precision, my_rank, out_app_flag, gamma_only, ucell.get_iat2iwt(), ucell.nat,
+            istep, global_mat_dir, pelec->eferm, ofs_running);
     }
 
     //------------------------------------------------------------------
@@ -368,7 +367,8 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
         // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
         std::string zipname = global_mat_dir + "sr_nao.npz";
-        ModuleIO::output_mat_npz(ucell, zipname, *hamilt::make_output_overlap<TR>(*p_hamilt->getSR(), &pv));
+        const std::unique_ptr<hamilt::HContainer<TR>> sr = hamilt::make_output_overlap<TR>(*p_hamilt->getSR(), &pv);
+        ModuleIO::output_mat_npz(ucell, zipname, *sr);
     }
 
     if (output_hsr_npz)

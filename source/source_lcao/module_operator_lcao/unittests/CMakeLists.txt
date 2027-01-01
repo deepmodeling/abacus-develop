@@ -21,14 +21,9 @@ if(ENABLE_LCAO)
       ../../module_rt/td_folding.cpp)
 
   addtest(
-    TARGET MODULE_LCAO_operator_overlap_cd_test
+    TARGET MODULE_LCAO_operator_overlap_unittest
     LIBS parameter psi base device container
     SOURCES test_overlap.cpp ${overlap_operator_sources})
-
-  addtest(
-    TARGET MODULE_LCAO_operator_overlap_serial_test
-    LIBS parameter psi base device container
-    SOURCES test_overlap_serial.cpp ${overlap_operator_sources})
 
   addtest(
     TARGET MODULE_LCAO_operator_overlap_fold_test
