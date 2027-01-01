@@ -216,6 +216,8 @@ TEST(SlabGeometry, HandlesRoundoffNearTiedGaps)
     const std::vector<ModuleBase::Vector3<double>> unique = {{0.0, 0.0, 0.0}, {0.0, 0.0, 4.0 - 1e-10}};
     const std::vector<ModuleBase::Vector3<double>> translated = {{0.0, 0.0, 1.0 - 1e-10}, {0.0, 0.0, 5.0}};
 
+    EXPECT_TRUE(unitcell::ionic_arc(near_tie, cell.normal, cell.length).tied);
+    EXPECT_FALSE(unitcell::ionic_arc(unique, cell.normal, cell.length).tied);
     unitcell::set_slab_center(near_tie, cell);
     EXPECT_NEAR(cell.origin, 2.0, 1e-13);
     unitcell::set_slab_center(unique, cell);
@@ -236,6 +238,31 @@ TEST(SlabGeometry, CoincidentProjectionsLeaveAUniqueFullPeriodGap)
     const std::vector<ModuleBase::Vector3<double>> coincident = {single[0], {2.0, 1.0, 11.0}};
     unitcell::set_slab_center(coincident, cell);
     EXPECT_DOUBLE_EQ(cell.origin, 3.0);
+    const unitcell::IonicArc arc = unitcell::ionic_arc(coincident, cell.normal, cell.length);
+    EXPECT_DOUBLE_EQ(arc.span, 0.0);
+    EXPECT_FALSE(arc.tied);
+}
+
+TEST(SlabGeometry, OccupiedArcAcrossBoundaries)
+{
+    const ModuleBase::Vector3<double> axis(1.0, 0.0, 0.0);
+    std::vector<ModuleBase::Vector3<double>> positions;
+    EXPECT_DOUBLE_EQ(unitcell::ionic_arc(positions, axis, 10.0).span, 0.0);
+    positions = {{0.3, 0, 0}, {9.8, 2, 1}};
+    const unitcell::IonicArc arc = unitcell::ionic_arc(positions, axis, 10.0);
+    EXPECT_NEAR(arc.span, 0.5, 1.e-14);
+    EXPECT_NEAR(arc.midpoint, 0.05, 1.e-14);
+    positions.push_back({4.0, 0, 0});
+    positions.push_back({7.0, 0, 0});
+    const unitcell::IonicArc wide = unitcell::ionic_arc(positions, axis, 10.0);
+    EXPECT_GT(wide.span, 5.0);
+    for (ModuleBase::Vector3<double>& ion : positions)
+    {
+        ion.x -= 11.0;
+    }
+    const unitcell::IonicArc moved = unitcell::ionic_arc(positions, axis, 10.0);
+    EXPECT_NEAR(moved.span, wide.span, 1.e-14);
+    EXPECT_NEAR(moved.midpoint, wide.midpoint - 1.0, 1.e-14);
 }
 
 TEST(SlabGeometry, FoldBisectsTheVacuumForAnAsymmetricSlab)

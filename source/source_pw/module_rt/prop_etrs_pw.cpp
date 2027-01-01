@@ -3,7 +3,6 @@
 
 #include "source_base/parallel_device.h"
 #include "source_base/tool_quit.h"
-#include "source_pw/module_rt/td_ion_pw.h"
 
 #include <iostream>
 #include <sstream>
@@ -33,13 +32,6 @@ ETRSPropPW<T, Device>::ETRSPropPW(
 }
 
 template <typename T, typename Device>
-void ETRSPropPW<T, Device>::begin_trial()
-{
-    // Recompute the left half-step when a retry changes the interval duration or accepted starting state.
-    half_ready_ = false;
-}
-
-template <typename T, typename Device>
 void ETRSPropPW<T, Device>::report(
     const hsolver::ExpResult &result,
     int ik,
@@ -47,11 +39,16 @@ void ETRSPropPW<T, Device>::report(
     int scf_iter,
     bool log_detail) const
 {
+    if (!log_detail && result.state == hsolver::ExpState::success)
+    {
+        return;
+    }
+
     std::ostringstream text;
-    text << " PW ETRS exponential: step=" << totstep << " scf_iter=" << scf_iter << " global_k=" << global_k_.at(ik) + 1
-         << " order_or_dimension=" << result.order_or_dim << " operator_calls=" << result.hpsi_calls
-         << " operator_columns=" << result.hpsi_cols << " subdivisions=" << result.bisect_count
-         << " reorthogonalizations=" << result.reorth_count;
+    text << " PW ETRS exponential: step=" << totstep + 1 << " scf_iter=" << scf_iter
+         << " global_k=" << global_k_.at(ik) + 1 << " order_or_dimension=" << result.order_or_dim
+         << " operator_calls=" << result.hpsi_calls << " operator_columns=" << result.hpsi_cols
+         << " subdivisions=" << result.bisect_count << " reorthogonalizations=" << result.reorth_count;
     if (result.has_err_est)
     {
         text << " estimated_error=" << result.rel_err_est;
@@ -114,10 +111,6 @@ void ETRSPropPW<T, Device>::evolve(
     }
     else
     {
-        if (!half_ready_)
-        {
-            ModuleBase::WARNING_QUIT("ETRSPropPW", "Missing left half-step for the current trial.");
-        }
         const ModuleBase::Vector3<double> &right_field = field.A_right_ha();
         // Complete the cached left half-step using the current right-endpoint potential, field and ions.
         hamilt->bind_sample(veff, right_field, right);
@@ -146,7 +139,10 @@ void ETRSPropPW<T, Device>::evolve(
         }
         report(result, ik, totstep, scf_iter, log_detail);
     }
-    half_ready_ = true;
+    if (predictor)
+    {
+        hamilt->bind_sample(veff, field.A_right_ha(), right);
+    }
 }
 
 template class ETRSPropPW<std::complex<float>, base_device::DEVICE_CPU>;

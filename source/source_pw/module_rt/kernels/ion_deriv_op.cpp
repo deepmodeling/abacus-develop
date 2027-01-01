@@ -48,7 +48,9 @@ void ion_deriv_op<Real, Device>::operator()(
     int npol,
     const int *offsets,
     const double *weight,
-    const std::complex<Real> *coeff,
+    const std::complex<Real> *grad_b,
+    const std::complex<Real> *dproj,
+    const std::complex<Real> *dgrad,
     const std::complex<Real> *hpsi,
     const std::complex<Real> *phase,
     const std::complex<Real> *hess,
@@ -68,7 +70,9 @@ void ion_deriv_op<Real, Device>::operator()(
         double value = 0.0;
         for (int col = tile * pi_tile; col < end; ++col)
         {
-            value += ion_deriv_col(component / 9, component % 9, col, nkb, cols, npol, offsets, weight, coeff, hpsi, phase, hess);
+            value += ion_deriv_col(
+                component / 9, component % 9, col, nkb, cols, npol, offsets, weight, grad_b, dproj, dgrad, hpsi, phase,
+                hess);
         }
         if (tiles == 1)
         {

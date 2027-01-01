@@ -184,11 +184,6 @@ addtest(
   LIBS parameter base device)
 
 addtest(
-  TARGET MODULE_BASE_clebsch_gordan_coeff_test
-  SOURCES cg_coeff_test.cpp
-  LIBS parameter base device)
-
-addtest(
   TARGET MODULE_BASE_assoc_laguerre_test
   SOURCES assoc_laguerre_test.cpp
   LIBS parameter base device)

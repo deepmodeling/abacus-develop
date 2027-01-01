@@ -2,6 +2,7 @@
 #define EXX_LRI_INTERFACE_H
 
 #include "exx_lri.h"
+#include "exx_lri_scf.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/hamilt.h"
@@ -160,7 +161,7 @@ public:
         const bool update_symmetry,
         const bool use_gpu);
 
-    /// @brief in eachiterinit:  do DM mixing and calculate Hexx when entering 2nd SCF
+    /// @brief in eachiterinit:  do DM mixing and calculate Hexx for hybrid SCF
     void exx_eachiterinit(const int istep,
                           const UnitCell& ucell,
                           const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
@@ -183,24 +184,24 @@ public:
                          const double& scf_ene_thr,
                          int& iter,
                          const int istep,
-                         bool& conv_esolver);
-    /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
-    bool exx_after_converge(const UnitCell& ucell,
+                         bool& conv_esolver,
+                         bool& exx_limit_reached);
+    /// Decide whether another SCF cycle is needed and prepare its exchange operator.
+    ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
                             hamilt::Hamilt<T>& hamilt,
                             const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
                             const K_Vectors& kv,
                             const Parallel_Orbitals& pv,
                             const int& nspin,
-                            int& iter,
+                            int iter,
                             const int& istep,
                             const double& etot,
                             const double& scf_ene_thr,
                             const elecstate::TDFieldManager* field);
 
     /// @brief  the step of the outer loop.
-    /// nullptr: no dependence on the number of two_level_step, contributeHk will do enerything normally.
-    /// 0: the first outer loop. If restart, contributeHk will directly add Hexx to Hloc. else, do nothing.
-    /// >0: not the first outer loop. contributeHk will do enerything normally.
+    /// 0: the first outer loop. On restart from Hexx, DM(k) or wavefunctions, contributeHR adds Hexx directly.
+    /// >0: not the first outer loop. contributeHR adds Hexx normally.
     int two_level_step = 0;
     double etot_last_outer_loop = 0.0;
     module_dm::DensityMatrix<T, double>* dm_last_step;

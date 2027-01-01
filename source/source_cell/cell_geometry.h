@@ -11,6 +11,11 @@ namespace ModuleBase
 class Matrix3;
 }
 
+namespace ModuleSymmetry
+{
+class Symmetry;
+}
+
 namespace unitcell
 {
 
@@ -57,6 +62,25 @@ bool make_slab_cell(const ModuleBase::Matrix3& lattice,
                     int open_axis,
                     double relative_tolerance,
                     SlabCell& cell);
+
+/// Check unitary, antiunitary and primitive translations in lattice coordinates.
+/// Reversing the open axis is allowed. Preserving its sign requires an
+/// integral translation along it.
+bool slab_symmetry_valid(const ModuleSymmetry::Symmetry& symmetry, int open_axis);
+
+/// Shortest occupied arc in Bohr and its midpoint wrapped into [0, length).
+struct IonicArc
+{
+    double span;
+    double midpoint;
+    bool tied;
+};
+
+/// Remove the largest gap between projections on a unit axis. Empty input
+/// returns a zero arc. Ties select the first gap by wrapped end coordinate.
+IonicArc ionic_arc(const std::vector<ModuleBase::Vector3<double>>& positions,
+                   const ModuleBase::Vector3<double>& axis,
+                   double length);
 
 /// Normal displacement in [-L/2, L/2); requires a validated cell and position.
 double relative_coordinate(const ModuleBase::Vector3<double>& position, const SlabCell& cell);

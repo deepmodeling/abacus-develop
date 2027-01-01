@@ -1,5 +1,6 @@
 #include "esolver_double_xc.h"
 
+#include "source_base/formatter.h"
 #include "source_base/global_variable.h"
 #include "source_base/tool_quit.h"
 #include "source_estate/mixing_driver.h"
@@ -336,11 +337,10 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
     }
 #endif
 
-    // 10) control the output related to the finished iteration
     ModuleIO::ctrl_iter_lcao<TK, TR>(
         ucell, *this->inp_, this->kv, this->pelec, *this->dmat.dm, this->pv, this->gd, this->psi, this->chr,
         this->p_chgmix, hamilt_lcao, this->orb_, this->deepks, this->exx_nao, this->exx_info_, iter, istep,
-        conv_esolver, this->scf_ene_thr);
+        conv_esolver, this->scf_nmax_flag, this->scf_ene_thr);
 #ifdef __MLALGO
     // A precision switch requires rebuilding the sampled density in double precision.
     if (!conv_esolver || precision_switched)
@@ -358,15 +358,8 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
     ModuleBase::TITLE("ESolver_DoubleXC", "after_scf");
     ModuleBase::timer::start("ESolver_DoubleXC", "after_scf");
 
-    // 1) retain occupations and eigenvalues for force/stress
 #ifdef __MLALGO
-    if (this->inp_->cal_force || this->inp_->cal_stress)
-    {
-        this->pelec_pair_->ekb = this->pelec->ekb;
-        this->pelec_pair_->wg = this->pelec->wg;
-    }
-
-    // 2) reuse the paired Hamiltonians and energies if the final step was sampled
+    // 1) reuse the paired Hamiltonians and energies if the final step was sampled
     if (!this->deepks.ld.pair_hr[0] || !this->deepks.ld.pair_hr[1])
     {
         this->deepks.ld.pair_dm.dm->get_dmk_vec() = this->dmat.dm->get_dmk_vec();
@@ -416,19 +409,19 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
         ModuleBase::WARNING_QUIT("ESolver_DoubleXC::after_scf", "p_hamilt does not exist");
     }
 
-    // 3) calculate the kinetic energy density for ELF output if requested
+    // 2) calculate the kinetic energy density for ELF output if requested
     if (!this->inp_->deepks_pair_fixed_dm && this->inp_->out_elf[0] > 0)
     {
         LCAO_domain::dm2tau(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, this->pelec->charge);
     }
 
-    //! 4) call after_scf() of ESolver_KS
+    //! 3) call after_scf() of ESolver_KS
     if (!this->inp_->deepks_pair_fixed_dm)
     {
         ESolver_KS::after_scf(ucell, istep, conv_esolver);
     }
 
-    // 5) write LCAO output using the ionic step and release paired Hamiltonians.
+    // 4) write LCAO output using the ionic step and release paired Hamiltonians.
     const bool is_final_step =
         this->inp_->deepks_pair_fixed_dm || (ucell.last_ion_step && this->final_electronic_step_);
     ModuleIO::ctrl_scf_lcao<TK, TR>(
@@ -441,7 +434,7 @@ void ESolver_DoubleXC<TK, TR>::after_scf(UnitCell &ucell, const int istep, const
     this->deepks.ld.pair_hr[1].reset();
 #endif
 
-    //! 6) Clean up the adjacency records in RA when forces and stress are not needed
+    //! 5) Clean up the adjacency records in RA when forces and stress are not needed
     if (!this->inp_->cal_force && !this->inp_->cal_stress)
     {
         this->RA.delete_grid();
@@ -457,54 +450,60 @@ void ESolver_DoubleXC<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix 
     ModuleBase::timer::start("ESolver_DoubleXC", "cal_force");
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell &ucell = static_cast<UnitCell &>(basecell);
-
-    // 1) evaluate force/stress for the two functionals at the converged electronic state
+    const Input_para &inp = *this->inp_;
+    const FSCalcConfig cfg{inp.nspin, inp.nbands, inp.t_in_h, inp.sc_mag_switch, inp.device, PARAM.globalv.domag,
+        PARAM.globalv.domag_z, inp.gga_grad, PARAM.globalv.gamma_only_pw, inp.imp_sol};
+    const vdw::VdwResult *vdw_result = this->get_vdw_result();
+    DeePKSForceStressLabels &labels = this->deepks.force_stress_labels();
+    const Force_Stress_LCAO<TK> *exx_source = nullptr;
 #ifdef __MLALGO
+    // 1) Evaluate both functionals on the final sampled density.
+    Force_Stress_LCAO<TK> pair_fs[2]{{this->RA, ucell.nat}, {this->RA, ucell.nat}};
     if (this->conv_esolver)
     {
-        std::vector<ModuleBase::matrix> forces(2);
-        std::vector<ModuleBase::matrix> stresses(2);
-        const FSCalcConfig cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h, this->inp_->sc_mag_switch,
-            this->inp_->device, PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
-            PARAM.globalv.gamma_only_pw, this->inp_->imp_sol};
+        this->pelec_pair_->ekb = this->pelec->ekb;
+        this->pelec_pair_->wg = this->pelec->wg;
+        labels.force.resize(2);
+        labels.stress.resize(2);
         for (int side = 0; side < 2; ++side)
         {
             const XC_Functional::ScopedType selection(this->functionals_[side]);
 #ifdef __EXX
             this->pair_exx_[side].set_xc_parameters();
             Exx_NAO<TK> &side_exx = this->pair_exx_[side].prepare_force_stress(
-                *this->deepks.ld.pair_dm.dm, ucell, this->kv, this->pv, this->inp_->nspin);
+                *this->deepks.ld.pair_dm.dm, ucell, this->kv, this->pv, inp.nspin);
             const Exx_Info &side_info = this->pair_exx_[side].info;
 #else
             Exx_NAO<TK> &side_exx = this->exx_nao;
             const Exx_Info &side_info = this->exx_info_;
 #endif
             this->pelec_pair_->pot->update_from_charge(&this->chr_pair_, &ucell);
-            Force_Stress_LCAO<TK> calculator(this->RA, ucell.nat);
-            const vdw::VdwResult *vdw_result = this->get_vdw_result();
-            calculator.getForceStress(
-                ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv,
-                *this->basis_index_, this->pelec_pair_.get(), this->deepks.ld.pair_dm, this->psi,
-                this->two_center_bundle_, this->orb_, forces[side], stresses[side], this->locpp, this->sf, this->kv,
-                this->pw_rho, this->solvent, *this->dftu_, this->deepks, side_exx, &ucell.symm, side_info, cfg, nullptr,
-                nullptr);
+            pair_fs[side].getForceStress(
+                ucell, vdw_result, inp.cal_force, inp.cal_stress, this->gd, this->pv, *this->basis_index_,
+                this->pelec_pair_.get(), this->deepks.ld.pair_dm, this->psi, this->two_center_bundle_, this->orb_,
+                labels.force[side], labels.stress[side], this->locpp, this->sf, this->kv, this->pw_rho, this->solvent,
+                *this->dftu_, this->deepks, side_exx, &ucell.symm, side_info, nullptr, cfg, nullptr, nullptr);
         }
-        if (this->inp_->cal_force)
-        {
-            this->deepks.ld.fs_labels.force.swap(forces);
-        }
-        if (this->inp_->cal_stress)
-        {
-            this->deepks.ld.fs_labels.stress.swap(stresses);
-        }
+        const int active = this->functionals_[0] == FmtCore::lower(inp.dft_functional) ? 0 : 1;
+        exx_source = this->exx_info_.info_global.cal_exx ? &pair_fs[active] : nullptr;
     }
 #endif
-    // 2) calculate the main force/stress and write the labels
-    ESolver_KS_LCAO<TK, TR>::cal_force(ucell, force);
-#ifdef __MLALGO
-    // 3) clear the force/stress label buffers
-    this->deepks.ld.fs_labels = DeePKSForceStressLabels();
-#endif
+
+    // 2) Reuse the active functional's EXX terms when assembling the main force and stress.
+    Force_Stress_LCAO<TK> fsl(this->RA, ucell.nat);
+    TD_info *td_info = this->get_td_info();
+    hamilt::Hamilt<TK> *p_hamilt = static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt);
+    fsl.getForceStress(
+        ucell, vdw_result, inp.cal_force, inp.cal_stress, this->gd, this->pv, *this->basis_index_, this->pelec,
+        this->dmat, this->psi, this->two_center_bundle_, this->orb_, force, this->scs, this->locpp, this->sf, this->kv,
+        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_,
+        exx_source, cfg, td_info, p_hamilt);
+    fsl.printForceStress(
+        ucell, vdw_result, inp.cal_force, inp.cal_stress, inp.test_force, inp.test_stress, this->exx_info_, labels,
+        force);
+    labels = DeePKSForceStressLabels();
+    this->RA.delete_grid();
+    this->have_force = true;
     ModuleBase::timer::end("ESolver_DoubleXC", "cal_force");
 }
 

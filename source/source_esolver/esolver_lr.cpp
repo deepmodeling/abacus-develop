@@ -1,24 +1,25 @@
 #include "esolver_lr.h"
-#include "source_hamilt/module_xc/xc_functional.h"
-#include "source_lcao/module_lr/utils/lr_util.h"
-#include <algorithm>
-#include <iomanip>
-#include "source_io/module_parameter/parameter.h"
-#include "source_lcao/module_lr/lr_dim.h"
-#include <type_traits>
-#include <vector>
+#include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
-#include <complex>
-#include <memory>
-#include "source_io/module_output/output_log.h"
-#include "source_base/timer.h"
-#include "source_lcao/module_lr/init_helpers.h"
 #include "source_basis/module_pw/pw_basis_big.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_gint/gint_grid.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_io/module_output/output_log.h"
 #include "source_io/module_output/print_info.h"
+#include "source_io/module_parameter/parameter.h"
 #include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/module_lr/init_helpers.h"
+#include "source_lcao/module_lr/lr_dim.h"
+#include "source_lcao/module_lr/utils/lr_util.h"
+#include <algorithm>
+#include <complex>
+#include <iomanip>
+#include <memory>
+#include <type_traits>
+#include <vector>
 #ifdef __JSON
 #include "source_io/module_json/output_info.h"
 #endif
@@ -56,18 +57,17 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
     ModuleBase::timer::start("ESolver_LR", "runner");
     this->last_ionic_step_ = istep + 1;
 
+    const bool nac_requested = !this->inp_->lr_nac_pairs.empty();
     if (this->ks_)
     {
-        // `init_pot_groundstate` leaves the global XC type on the LR kernel, so put it back before
-        // the ground-state SCF. `ESolver_KS::runner` is re-entrant: its `before_scf` rebuilds the
-        // neighbour lists, the grid tables and the Hamiltonian for the geometry of this step.
+        // Restore the KS functional after the previous LR step selected its kernel.
         XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
         this->ks_->runner(ucell, istep);
         this->conv_esolver = this->ks_->conv_esolver;
-        if (this->inp_->calculation == "relax" && !this->conv_esolver)
+        if ((this->inp_->calculation == "relax" || nac_requested) && !this->conv_esolver)
         {
             ModuleBase::WARNING_QUIT(
-                "ESolver_LR", "Excited-state relaxation requires a converged ground-state SCF; ionic step rejected");
+                "ESolver_LR", "LR forces and derivative couplings require a converged ground-state SCF; ionic step rejected");
         }
         this->lr_.relax.etot_gs = this->ks_->cal_energy();
         if (!this->ks_initialized_)
@@ -81,12 +81,11 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         }
     }
 
-    // allocate 2-particle state and setup 2d division
     this->lr_.setup_x();
     this->pelec->ekb.create(this->lr_.dim.nspin, this->lr_.dim.nstates);
 
     // solve the TDA eigenproblem (or read its states back under `lr_solver = spectrum`)
-    this->lr_.solve(this->pelec->ekb.c, istep);
+    const std::vector<std::vector<double>> nac_residuals = this->lr_.solve(this->pelec->ekb.c, istep);
 
     if (this->ks_ && this->inp_->cal_force && !this->lr_.relax.target.active())
     {
@@ -96,12 +95,10 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
 
     if (this->lr_.relax.target.active())
     {
-        // Re-select which root to follow BEFORE taking the gradient, so the force belongs to
-        // the same diabatic state as the previous step's.
+        // Follow the same diabatic state before evaluating its gradient.
         this->lr_.follow_target(this->pelec->ekb, this->ofs_running_);
 
-        // The LR terms only carry the Omega part of the force; the ground-state part is separate
-        // and comes straight from the KS solver.
+        // LR supplies only the excitation contribution to the force.
         this->ks_->cal_force(ucell, this->lr_.relax.force_gs);
         this->lr_.relax.lr_force = this->lr_.cal_lr_force(this->pelec->ekb, this->ofs_running_);
 #ifdef __EXX
@@ -114,32 +111,26 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         }
 #endif
 
-        // One line per ionic step with the two halves of the energy and of the gradient. Without
-        // it the relaxation only reports a force, and whether E_gs + Omega actually goes down --
-        // the thing being minimised -- cannot be read off the log at all.
+        // Report both contributions to the minimized energy E_gs + Omega at each ionic step.
         const double omega = this->lr_.relax.target.omega(this->pelec->ekb.c, this->lr_.dim.nstates);
-        auto max_abs = [](const ModuleBase::matrix &m) -> double
-        {
-            double v = 0.0;
-            for (int i = 0; i < m.nr * m.nc; ++i)
-            {
-                v = std::max(v, std::abs(m.c[i]));
-            }
-            return v;
-        };
         this->ofs_running_ << std::setprecision(8) << std::fixed << " EXCITED-STATE RELAX step " << istep
                            << ": E_gs = " << this->lr_.relax.etot_gs * ModuleBase::Ry_to_eV
                            << " eV, Omega = " << omega * ModuleBase::Ry_to_eV
                            << " eV, E_exc = " << (this->lr_.relax.etot_gs + omega) * ModuleBase::Ry_to_eV << " eV"
                            << std::setprecision(6) << " | |F_gs|max = "
-                           << max_abs(this->lr_.relax.force_gs) * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A
+                           << this->lr_.relax.force_gs.absmax() * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A
                            << ", |F_Omega|max = "
-                           << max_abs(this->lr_.relax.lr_force) * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A << " eV/Angstrom"
+                           << this->lr_.relax.lr_force.absmax() * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A << " eV/Angstrom"
                            << std::defaultfloat << std::endl;
     }
 
+    if (nac_requested)
+    {
+        const int geometry_index = istep + 1;
+        this->lr_.run_nac(this->pelec->ekb, nac_residuals, geometry_index);
+    }
+
     ModuleBase::timer::end("ESolver_LR", "runner");
-    return;
 }
 
 template <typename T, typename TR>
@@ -594,11 +585,10 @@ void ModuleESolver::ESolver_LR<T, TR>::initialize_from_unitcell_(UnitCell &ucell
     atom_arrange::search(
         PARAM.globalv.search_pbc, this->ofs_running_, this->gd(), *this->ucell_, search_radius,
         this->inp_->test_atom_input);
+    const ModuleGint::FFTGridView grid = ModuleGint::make_gint_grid(*this->pw_big);
     gint_info_.reset(new ModuleGint::GintInfo(
-        this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbz, this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz,
-        0, 0, this->pw_big->nbzp_start, this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbzp, orb.Phi, ucell,
-        this->gd(), this->inp_->nspin, PARAM.globalv.gamma_only_local, PARAM.globalv.domag, this->inp_->device == "gpu",
-        this->inp_->nstream));
+        grid, this->ofs_running_, orb.Phi, ucell, this->gd(), this->inp_->nspin,
+        PARAM.globalv.gamma_only_local, PARAM.globalv.domag, this->inp_->device == "gpu", this->inp_->nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 #ifdef __EXX
     const bool kernel_needs_exx = exx_kernel_list().count(xc_kernel) && inp.lr_solver != "spectrum";

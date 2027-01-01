@@ -644,6 +644,7 @@ list(
   device_srcs
   source_pw/module_pwdft/kernels/projector_gradient_op.cpp
   source_pw/module_pwdft/kernels/nonlocal_op.cpp
+  source_pw/module_rt/kernels/pt_op.cpp
   source_pw/module_rt/kernels/ion_pi_op.cpp
   source_pw/module_rt/kernels/nl_current_op.cpp
   source_pw/module_rt/kernels/ion_deriv_op.cpp
@@ -681,6 +682,7 @@ if(USE_CUDA)
     device_srcs
     source_pw/module_pwdft/kernels/cuda/projector_gradient_op.cu
     source_pw/module_pwdft/kernels/cuda/nonlocal_op.cu
+    source_pw/module_rt/kernels/cuda/pt_op.cu
     source_pw/module_rt/kernels/cuda/ion_pi_op.cu
     source_pw/module_rt/kernels/cuda/nl_current_op.cu
     source_pw/module_rt/kernels/cuda/ion_deriv_op.cu
@@ -728,6 +730,7 @@ if(USE_ROCM)
     source_pw/module_pwdft/kernels/cuda/exx_cal_energy_op.cu
     source_pw/module_pwdft/kernels/rocm/projector_gradient_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/nonlocal_op.hip.cu
+    source_pw/module_rt/kernels/rocm/pt_op.hip.cu
     source_pw/module_rt/kernels/rocm/ion_pi_op.hip.cu
     source_pw/module_rt/kernels/rocm/nl_current_op.hip.cu
     source_pw/module_rt/kernels/rocm/ion_deriv_op.hip.cu
@@ -883,6 +886,38 @@ abacus_apply_build_options(${ABACUS_BIN_NAME})
 # Register integration tests only after the final executable and its path are
 # available. Unit tests are added by source subdirectories through AddTest().
 if(BUILD_TESTING)
+  # Check cross-rank G ownership and an empty real-space FFT slab on four ranks.
+  if(TARGET MODULE_DFPT_hamilt_shift_test)
+    foreach(dfpt_ranks IN ITEMS 2 4)
+      if(NOT MPIEXEC_EXECUTABLE OR NOT MPIEXEC_NUMPROC_FLAG)
+        message(WARNING "DFPT FFT needs an MPI launcher and rank flag")
+        break()
+      endif()
+      if(dfpt_ranks GREATER MPIEXEC_MAX_NUMPROCS)
+        message(
+          STATUS
+            "DFPT FFT: skipping ${dfpt_ranks} ranks (limit ${MPIEXEC_MAX_NUMPROCS})"
+        )
+        continue()
+      endif()
+      add_test(
+        NAME MODULE_DFPT_hamilt_shift_test_mpi${dfpt_ranks}
+        COMMAND
+          ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${dfpt_ranks}
+          ${MPIEXEC_PREFLAGS} $<TARGET_FILE:MODULE_DFPT_hamilt_shift_test>
+          ${MPIEXEC_POSTFLAGS}
+        WORKING_DIRECTORY $<TARGET_FILE_DIR:MODULE_DFPT_hamilt_shift_test>)
+      set_tests_properties(
+        MODULE_DFPT_hamilt_shift_test_mpi${dfpt_ranks}
+        PROPERTIES
+          PROCESSORS
+          ${dfpt_ranks}
+          ENVIRONMENT
+          "DFPT_TEST_RANKS=${dfpt_ranks};OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;MKL_NUM_THREADS=1"
+      )
+    endforeach()
+  endif()
+
   # Distributed DFT+U regressions use block-cyclic matrices owned by four ranks.
   if(TARGET MODULE_DFTU_op)
     add_test(

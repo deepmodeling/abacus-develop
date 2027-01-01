@@ -42,7 +42,18 @@ jobs:
             --entrypoint /bin/bash \
             "$BUILD_IMAGE" -e -c '
               git config --global --add safe.directory /workspace
-              apt update && apt install -y nlohmann-json3-dev
+              if ! dpkg -s nlohmann-json3-dev >/dev/null 2>&1; then
+                for f in /etc/apt/sources.list.d/*; do
+                  if [ -f "$f" ] && grep -q "apt\.repos\.intel\.com" "$f"; then
+                    rm -f "$f"
+                  fi
+                done
+                if [ -f /etc/apt/sources.list ]; then
+                  sed -i "/apt\.repos\.intel\.com/d" /etc/apt/sources.list
+                fi
+                rm -f /var/lib/apt/lists/apt.repos.intel.com*
+                apt-get update && apt-get install -y nlohmann-json3-dev
+              fi
               chmod a+x generate_build_info.sh
               cd source
               mkdir -p build && cd build

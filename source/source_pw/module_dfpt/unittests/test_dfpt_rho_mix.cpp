@@ -20,6 +20,7 @@
 
 #include <cmath>
 #include <complex>
+#include <iomanip>
 #include <vector>
 
 class DFPTRhoMixTest : public ::testing::Test
@@ -60,6 +61,46 @@ class DFPTRhoMixTest : public ::testing::Test
         const int ik = 0;
         kq_.init(&pw_wfc_, &pw_rho_, q_cart_, ik);
         rho_.init({1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, std::string("rho_plain"), 0.4, 0.0});
+    }
+
+    void CheckKerkerHead(ModulePW::PW_Basis &grid, const double side)
+    {
+        const int iq = 0;
+        const int spin = 0;
+        const int nspin = 1;
+        const int nk = 1;
+        data_.init(&qlist_, nk, nbands_, pw_wfc_.npwk_max, grid.nrxx, nspin, ucell_.nat, nullptr);
+        const int ig_zero = grid.ig_gge0;
+        ASSERT_GE(ig_zero, 0);
+        ASSERT_LT(ig_zero, grid.npw);
+        const double beta = 0.4;
+        const int no_history = 0;
+        const double long_wave = 5.0e-7;
+        const double threshold = 1.0e-10;
+        const double inside = std::nextafter(threshold, 0.0);
+        const double outside = std::nextafter(threshold, 1.0);
+        std::vector<std::complex<double>> drho_g(grid.npw);
+        drho_g[ig_zero] = std::complex<double>(1.0, -0.5);
+        for (const double qx : {0.0, inside, -inside, threshold, -threshold, outside, -outside, long_wave, -long_wave})
+        {
+            // Choose a^2 = |q|^2 for finite waves, giving a G=0 weight of one half.
+            const double q_cart = (qx == 0.0 ? long_wave : qx) / side;
+            const double screen2 = q_cart * q_cart;
+            const ModuleDFPT::DFPT_Rho::Config cfg = {
+                nspin, grid.nrxx, &grid, nullptr, grid.G, "rho_kerker", beta, screen2, no_history};
+            ModuleDFPT::DFPT_Rho mixer;
+            mixer.init(cfg);
+            qlist_.kvec_d[iq] = ModuleBase::Vector3<double>(qx, 0.0, 0.0);
+            data_.set_drho_g(iq, spin, drho_g);
+            mixer.mix_drho(iq, data_);
+            const std::vector<std::complex<double>> mixed = data_.get_drho_g(iq, spin);
+            ASSERT_EQ(mixed.size(), drho_g.size());
+            const double weight = std::abs(qx) < threshold ? 0.0 : 0.5;
+            const std::complex<double> head = beta * weight * drho_g[ig_zero];
+            const std::complex<double> error = mixed[ig_zero] - head;
+            const double discrepancy = std::abs(error);
+            EXPECT_LT(discrepancy, 1.0e-14) << "lat0=" << grid.lat0 << " qx=" << std::setprecision(17) << qx;
+        }
     }
 
     static std::vector<std::complex<double>> model_density(
@@ -141,18 +182,44 @@ TEST_F(DFPTRhoMixTest, MixDrhoSecondStepCombinesCorrectly)
     }
 }
 
+TEST_F(DFPTRhoMixTest, KerkerKeepsTheFiniteLongWaveHead)
+{
+    CheckKerkerHead(pw_rho_, dfpt_test::cubic_edge);
+    // In the same 14-bohr cube, 7 * (qx * (1/7)) can round the boundary down to the inner neighbor.
+    const double edge_bohr = 14.0;
+    const double cutoff_ry = dfpt_test::rho_mult * dfpt_test::ecutwfc;
+    const bool gamma_only = false;
+    const int fft_mode = 0;
+    for (const double lat0 : {14.0, 2.0})
+    {
+        const double side = edge_bohr / lat0;
+        const ModuleBase::Matrix3 lattice(side, 0, 0, 0, side, 0, 0, 0, side);
+        ModulePW::PW_Basis grid;
+        grid.initgrids(lat0, lattice, cutoff_ry);
+        grid.initparameters(gamma_only, cutoff_ry);
+        grid.fft_bundle.initfftmode(fft_mode);
+        grid.setuptransform();
+        grid.collect_local_pw();
+        CheckKerkerHead(grid, side);
+    }
+}
+
 TEST_F(DFPTRhoMixTest, MixDrhoKerkerFirstStepIsPreconditionedScaledOutput)
 {
     // first step from the zero input: mixed[ig] = beta * f[ig] * out[ig]
     // with the Kerker screen f[ig] = |G+q|^2 / (|G+q|^2 + a^2) built from
-    // gcar + q_frac * G (1/lat0^2 units), the v_hartree_q convention
+    // gcar + q_frac * G (1/lat0^2 units), the Hartree convention
     ModuleDFPT::DFPT_Rho rho_k;
     double w2_min = 0.0;
     for (int ig = 0; ig < pw_rho_.npw; ++ig)
     {
         const ModuleBase::Vector3<double> w = pw_rho_.gcar[ig] + q_cart_;
         const double w2 = w * w;
-        if (w2 > 1.0e-12 && (w2_min == 0.0 || w2 < w2_min))
+        if (w2 <= 0.0)
+        {
+            continue;
+        }
+        if (w2_min == 0.0 || w2 < w2_min)
         {
             w2_min = w2;
         }
@@ -190,7 +257,7 @@ TEST_F(DFPTRhoMixTest, MixDrhoKerkerFirstStepIsPreconditionedScaledOutput)
     {
         const ModuleBase::Vector3<double> w = pw_rho_.gcar[ig] + q_cart_;
         const double w2 = w * w;
-        const double f = (w2 < 1.0e-12) ? 0.0 : w2 / (w2 + a2);
+        const double f = w2 / (w2 + a2);
         const std::complex<double> ref = 0.7 * f * out[ig];
         EXPECT_NEAR(mixed[ig].real(), ref.real(), 1.0e-12);
         EXPECT_NEAR(mixed[ig].imag(), ref.imag(), 1.0e-12);

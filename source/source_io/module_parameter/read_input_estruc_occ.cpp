@@ -16,8 +16,10 @@ void ReadInput::item_elec_stru_occ()
         item.annotation = "number of bands";
         item.category = "Electronic structure";
         item.type = "Integer";
-        item.description = "The number of Kohn-Sham orbitals to calculate. It is recommended to setup this value, especially when smearing techniques are utilized, more bands should be included.";
-        item.default_value = "";
+        item.description = R"(Number of Kohn-Sham orbitals to calculate. Omitting `nbands` is equivalent to setting it to `0`.
+* In KSDFT, `0` selects the band count automatically based on the electron count and spin configuration, with extra bands for unoccupied states. In LCAO calculations, this count cannot exceed the number of atomic orbitals in the basis. When using smearing, include enough unoccupied bands.
+* In SDFT (`esolver_type=sdft`), `0` means no deterministic Kohn-Sham orbitals. A positive value sets their number for mixed stochastic-deterministic DFT. Use `nbands_sto` to set the number of stochastic orbitals.)";
+        item.default_value = "0";
         item.unit = "";
         read_sync_int(input.nbands);
         this->add_item(item);

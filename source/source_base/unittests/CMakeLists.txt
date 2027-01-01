@@ -4,6 +4,11 @@ abacus_copy_test_files(support)
 # Retain the existing MPI-build scope of unrelated unit-test targets.
 if(ENABLE_MPI)
   addtest(
+    TARGET MODULE_BASE_clebsch_gordan_coeff_test
+    SOURCES test_clebsch_gordan_coeff.cpp
+    LIBS parameter base device)
+
+  addtest(
     TARGET MODULE_BASE_additional_coverage
     LIBS parameter base device container
     SOURCES test_additional_coverage.cpp)

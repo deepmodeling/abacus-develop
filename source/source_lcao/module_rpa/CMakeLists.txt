@@ -24,7 +24,8 @@ add_library(
   rpa_lri_velocity.cpp
   rpa_lri_basis.cpp
   rpa_lri_eigenvector_v1.cpp
-  rpa_lri_eigenvector.cpp)
+  rpa_lri_eigenvector.cpp
+  librpa_2d_coulomb_head.cpp)
 target_include_directories(
   rpa
   PRIVATE ${ABACUS_SOURCE_DIR} ${ABACUS_SOURCE_DIR}/source_lcao/module_ri

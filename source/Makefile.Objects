@@ -304,6 +304,8 @@ OBJS_ELECSTAT=elecstate.o\
     pcc_0d.o\
     pcc_2d.o\
     pot_pcc.o\
+    mt_kernel.o\
+    pot_mt.o\
     pot_sccs.o\
     potential_sccs.o\
     sccs_fixed_src.o\
@@ -381,7 +383,7 @@ OBJS_ESOLVER_LCAO=esolver_ks_lcao.o\
 OBJS_GINT=batch_biggrid.o\
       big_grid.o\
       biggrid_info.o\
-      divide_info.o\
+      gint_slab_layout.o\
       gint_atom.o\
       gint_common.o\
       gint_dvlocal.o\
@@ -413,6 +415,7 @@ OBJS_HAMILT=hamilt_pw.o\
     td_ion_pw.o\
     td_ion_pi_pw.o\
     td_ion_accel.o\
+    pt_op.o\
     ion_pi_op.o\
     nl_current_op.o\
     ion_deriv_op.o\
@@ -421,7 +424,6 @@ OBJS_HAMILT=hamilt_pw.o\
     td_history_pw.o\
     td_conserv_pw.o\
     td_endpoint_pw.o\
-    td_pi_sample.o\
     td_currents_pw.o\
     td_spin_pw.o\
     td_pw.o\
@@ -505,6 +507,7 @@ OBJS_DFPT=dfpt_symm.o\
     dfpt_run_session.o\
     dfpt_stern.o\
     dfpt_write_dyn.o\
+    dfpt_xc_response.o\
     dfpt_xc_analytic.o\
     dfpt_gs_extract.o
 
@@ -564,7 +567,11 @@ OBJS_HSOLVER=diago_cg.o\
     para_lin_tf.o\
     hsolver.o\
     hsolver_pw.o\
+    cn_batch_pw.o\
     cn_solver_pw.o\
+    pt_cn_solver.o\
+    pt_common.o\
+    pt_precond.o\
     td_orbital_ops.o\
     orb_buffer.o\
     exp_action.o\
@@ -806,7 +813,6 @@ OBJS_IO=module_parameter/input_conv.o\
     module_dos/write_dos_pw.o\
     module_energy/write_bands.o\
     module_energy/td_eij_io.o\
-    module_energy/td_eij_pw.o\
     module_ctrl/ctrl_output_td_pw.o\
     module_output/td_conserv_io.o\
     module_dos/cal_dos.o\
@@ -901,6 +907,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_input_tddft_efield.o\
     module_parameter/read_input_tddft_waveform.o\
     module_parameter/read_input_lr_tddft.o\
+    module_parameter/nacv_input.o\
     module_parameter/read_input_bse.o\
     module_parameter/read_input_dfpt.o\
     module_parameter/read_input_deepks.o\
@@ -1043,11 +1050,13 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       hybrid_gauge_phase.o\
       hybrid_image_domain.o\
       exx_lri_interface.o\
+      exx_lri_scf.o\
       exx_lri_ions.o\
       exx_distribution.o\
       symm_rotation.o\
       symm_rot_out.o\
       gaussian_abfs.o\
+      gaussian_abfs_2d.o\
       gaussian_abfs_strain.o\
       exx_lri_detail.o\
       exx_workspace.o\
@@ -1071,6 +1080,7 @@ OBJS_MODULE_RPA=rpa_lri.o\
       librpa_bz_sampling.o\
       librpa_stru_symmetry.o\
       librpa_stru_units.o\
+      librpa_2d_coulomb_head.o\
       rpa_lri_coeff_io.o\
       rpa_lri_velocity.o\
       rpa_lri_basis.o\
@@ -1280,6 +1290,7 @@ OBJS_TENSOR=tensor.o\
     refcount.o
 
     OBJS_LR=lr_util.o\
+    lr_xc.o\
     utils/lr_io.o\
     utils/lr_sparse.o\
     utils/exciton_plotter.o\
@@ -1314,6 +1325,7 @@ OBJS_TENSOR=tensor.o\
     lr_zeq.o\
     lr_sforce.o\
     lr_core.o\
+    lr_state_io.o\
     lr_gs_pot.o\
     esolver_lr.o\
 
@@ -1327,6 +1339,12 @@ OBJS_LR_GRAD=lr_force.o\
     grad_jt.o\
     gradient_output.o\
     lr_grad_cs.o\
+    nacv.o\
+    nacv_ao.o\
+    nacv_response.o\
+    nacv_solver.o\
+    nacv_factor.o\
+    nacv_tools.o\
     window_response.o\
     window_response_math.o\
     lr_grad_os.o\

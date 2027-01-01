@@ -105,7 +105,12 @@ public:
     std::map<int,std::map<int,std::map<Abfs::Vector3_Order<double>,RI::Tensor<Tdata>>>> Cws;
     std::map<int,std::map<int,std::map<Abfs::Vector3_Order<double>,std::array<RI::Tensor<Tdata>,3>>>> dVws;
     std::map<int,std::map<int,std::map<Abfs::Vector3_Order<double>,std::array<RI::Tensor<Tdata>,3>>>> dCws;
-private:
+  public:
+    /// Range of the Coulomb interaction between two types, for code outside the class.
+    double get_V_Rcut(const int it0, const int it1) { return this->cal_V_Rcut(it0, it1); }
+
+  private:
+
     pthread_rwlock_t rwlock_Vw;
     pthread_rwlock_t rwlock_Cw;
     pthread_rwlock_t rwlock_dVw;
