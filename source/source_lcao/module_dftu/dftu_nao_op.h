@@ -78,6 +78,10 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
      */
     void contributeHR() override;
 
+    /// Add the stored Hubbard potential to an independent H(R) with the
+    /// Hamiltonian's sparsity, without refreshing occupations or solver energy.
+    void add_stored_potential(hamilt::HContainer<TR>& hr, int spin) const;
+
     /// Bind temporary LCAO linear mixing parameters and solver-owned block flags.
     void set_occupation_linear_mixing(double beta, std::vector<unsigned char>& initialized)
     {
@@ -106,6 +110,11 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     void contribute_hubbard_atoms(const Parallel_Orbitals& pv,
                                   const hamilt::HContainer<double>* dmr);
+
+    std::vector<TR> onsite_potential(const std::vector<double>& occ,
+                                     int tlp1,
+                                     double u_value,
+                                     double& u_energy) const;
 
     void finish_spin_step();
 

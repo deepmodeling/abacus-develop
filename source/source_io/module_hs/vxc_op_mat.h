@@ -7,7 +7,6 @@
 #include "source_estate/module_pot/potential_new.h"
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_lcao/module_operator_lcao/veff_lcao.h"
-#include "source_lcao/module_dftu/dftu_nao_op_legacy.h"
 #include "source_io/module_hs/vxc_op_tools.h"
 
 #include <complex>
@@ -24,7 +23,11 @@ namespace hamilt
 {
 template <typename T>
 class HContainer;
+template <typename TK, typename TR>
+class HamiltLCAO;
 } // namespace hamilt
+
+class Plus_U_Base;
 
 namespace ModuleIO
 {
@@ -61,7 +64,9 @@ void write_Vxc(const int nspin,
                const std::vector<double>& orb_cutoff,
                const ModuleBase::matrix& wg,
                Grid_Driver& gd,
-               const bool dft_plus_u,
+               const int dft_plus_u,
+               Plus_U_Base& dftu,
+               hamilt::HamiltLCAO<TK, TR>& hamiltonian,
                const bool gamma_only,
                const bool out_mat,
                const int out_app_flag,

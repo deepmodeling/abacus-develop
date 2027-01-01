@@ -606,10 +606,10 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     if (inp.out_mat_tk[0])
     {
-        // Mode-2 MAT/ subdirectory is created lazily at write time.
         ModuleBase::ensure_directory(global_mat_dir);
         hamilt::HS_Matrix_K<TK> hsk(&pv, true);
         hamilt::HContainer<TR> hR(&pv);
+        if (gamma_only) { hR.fix_gamma(); }
         hamilt::Operator<TK>* ekinetic
             = new hamilt::EKinetic<hamilt::OperatorLCAO<TK, TR>>(&hsk,
                                                                     kv.kvec_d,
@@ -752,7 +752,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
                                     orb.cutoffs(),
                                     pelec->wg,
                                     gd,
-                                    inp.dft_plus_u,
+                                    inp.dft_plus_u, dftu, *p_hamilt,
                                     gamma_only,
                                     out_mat_xc_on,
                                     out_app_flag,

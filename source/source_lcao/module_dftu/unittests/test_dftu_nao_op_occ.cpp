@@ -4,6 +4,7 @@
 
 #include <complex>
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace
@@ -221,4 +222,116 @@ TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
             op.contributeHR();
         },
         ::testing::ExitedWithCode(1), "LCAO occupation mixing block size changed");
+}
+
+TEST_F(DFTUTest, StoredPotentialProjectionIsReadOnly)
+{
+    const int nspin = 2;
+    ucell.atoms[0].nwl = 2;
+    const std::vector<int> channels{2};
+    dftu.occmat().init(ucell, channels, nspin, 1);
+    const ModuleBase::Vector3<double> origin(0., 0., 0.);
+    const std::vector<ModuleBase::Vector3<double>> kvec(nspin, origin);
+    hamilt::HS_Matrix_K<double> hsk(paraV, true);
+    module_dm::DensityMatrix<double, double> dm(paraV, nspin);
+    dm.init_dmr(*HR);
+    Grid_Driver grid(0, 0);
+    const std::vector<double> cutoffs(1, 1.0);
+    const std::vector<std::string> modes{"fll", "amf", "mixed"};
+    const std::vector<double> weights{1.0, 0.0, 0.37};
+
+    // The shared fixture has unit projector overlaps. Thus every H(R)
+    // element is the sum of the Hubbard-shell potential over all centers.
+    double trace[2] = {0., 0.};
+    double sum[2] = {0., 0.};
+    for (int atom = 0; atom < test_size; ++atom)
+    {
+        for (int spin = 0; spin < nspin; ++spin)
+        {
+            ModuleBase::matrix& n = dftu.occmat().data()[atom][2][spin];
+            for (int i = 0; i < 5; ++i)
+            {
+                for (int j = 0; j < 5; ++j)
+                {
+                    n(i, j) = i == j ? 0.2 + 0.1 * i + 0.05 * spin + 0.01 * atom : 0.01 * (i + j + 1) + 0.002 * atom;
+                    sum[spin] += n(i, j);
+                    if (i == j)
+                    {
+                        trace[spin] += n(i, j);
+                    }
+                }
+            }
+        }
+    }
+    const std::size_t entries = HR->get_nnr();
+    for (std::size_t mode = 0; mode < modes.size(); ++mode)
+    {
+        SCOPED_TRACE(modes[mode]);
+        dftu.set_occmat_ready();
+        const double alpha = weights[mode];
+        hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
+            &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, nspin,
+            onsite_radius_test, &dm, modes[mode], alpha);
+        if (mode == 0)
+        {
+            ASSERT_FALSE(dm.is_dmr_ready());
+            dftu.set_occmat_stale();
+            hamilt::HContainer<double> empty(*HR);
+            const double old_energy = dftu.get_energy();
+            op.add_stored_potential(empty, 0);
+            for (std::size_t entry = 0; entry < entries; ++entry)
+            {
+                EXPECT_DOUBLE_EQ(empty.get_wrapper()[entry], 0.0);
+            }
+            EXPECT_DOUBLE_EQ(dftu.get_energy(), old_energy);
+
+            // A real occupation-file seed is valid before DMR is available.
+            dftu.set_occmat_ready();
+            hamilt::HContainer<double> seeded(*HR);
+            op.add_stored_potential(seeded, 0);
+            const double seeded_expected = U_test * (2.5 * test_size - sum[0]);
+            for (std::size_t entry = 0; entry < entries; ++entry)
+            {
+                EXPECT_NEAR(seeded.get_wrapper()[entry], seeded_expected, 1e-10);
+            }
+            EXPECT_DOUBLE_EQ(dftu.get_energy(), old_energy);
+            EXPECT_TRUE(dftu.is_occmat_ready());
+
+            dm.cal_dmr(-1);
+            ASSERT_TRUE(dm.is_dmr_ready());
+        }
+        // Once DMR is ready, a stale flag asks SCF to refresh next time.
+        // Output still uses the existing stored occupations, not zero DMR.
+        dftu.set_occmat_stale();
+        for (int spin = 0; spin < nspin; ++spin)
+        {
+            SCOPED_TRACE(spin);
+            hamilt::HContainer<double> potential(*HR);
+            const double old_energy = dftu.get_energy();
+            const bool old_ready = dftu.is_occmat_ready();
+            op.add_stored_potential(potential, spin);
+            const double expected = U_test * (
+                alpha * 2.5 * test_size + (1.0 - alpha) * trace[spin] - sum[spin]);
+            ASSERT_EQ(potential.get_nnr(), entries);
+            for (std::size_t entry = 0; entry < entries; ++entry)
+            {
+                EXPECT_NEAR(potential.get_wrapper()[entry], expected, 1e-10);
+            }
+            EXPECT_DOUBLE_EQ(dftu.get_energy(), old_energy);
+            EXPECT_EQ(dftu.is_occmat_ready(), old_ready);
+            for (int atom = 0; atom < test_size; ++atom)
+            {
+                const ModuleBase::matrix& n = dftu.occmat().data()[atom][2][spin];
+                for (int i = 0; i < 5; ++i)
+                {
+                    for (int j = 0; j < 5; ++j)
+                    {
+                        const double original = i == j ? 0.2 + 0.1 * i + 0.05 * spin + 0.01 * atom : 0.01 * (i + j + 1) + 0.002 * atom;
+                        EXPECT_DOUBLE_EQ(n(i, j), original);
+                    }
+                }
+            }
+        }
+    }
+    dftu.set_occmat_stale();
 }
