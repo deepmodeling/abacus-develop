@@ -72,7 +72,7 @@ void ExpLanczos<T, Device>::combine(
     T *data = coefficients_.template data<T>();
     base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>()(
         data, coefficients.data(), coefficients.size());
-    const int dim = layout.npol == 2 ? layout.ld : layout.npw;
+    const int dim = orb_dim(layout);
     const int stride = layout.ld * layout.bands;
     linear_op<T, Device>().combine(layout.ld, dim, layout.bands, count, stride, basis, data, output);
     ModuleBase::timer::end("ExpLanczos", "combine");
@@ -85,7 +85,7 @@ std::vector<Wide> ExpLanczos<T, Device>::basis_gram(const OrbLayout &layout, int
     const int size = layout.bands * count * count;
     ct::reserve_buffer<Wide, Device>(&products_, size);
     Wide *data = products_.template data<Wide>();
-    const int dim = layout.npol == 2 ? layout.ld : layout.npw;
+    const int dim = orb_dim(layout);
     const int stride = layout.ld * layout.bands;
     linear_op<T, Device>().block_gram(layout.ld, dim, layout.bands, count, stride, basis, data);
     std::vector<Wide> gram(size);
@@ -146,7 +146,7 @@ ExpResult ExpLanczos<T, Device>::attempt(
     using Real = typename T::value_type;
     const int ld = layout.ld;
     const int bands = layout.bands;
-    const int dim = layout.npol == 2 ? ld : layout.npw;
+    const int dim = orb_dim(layout);
     const int stride = ld * bands;
     const int limit = this->exp_ctrl_.krylov_max;
     const int64_t size = std::max(1, stride);

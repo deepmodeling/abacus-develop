@@ -31,7 +31,7 @@ class TDCurrentPW
     std::vector<double> nl_host_;
 
     void add_nl_current(
-        const hamilt::NLOrbData<Real, Device> &orbs,
+        const hamilt::NLOrbData &orbs,
         const int &ik,
         const ModuleBase::matrix &weights,
         const CurrentRequest &request,
@@ -49,16 +49,14 @@ class TDCurrentPW
     /** @brief Compute requested charge and spin currents on all ranks, restoring the wavefunction's k-point cursor.
      * Spin current requires npol=2; requests must agree across ranks.
      * @param a Kinetic momentum shift, in Hartree atomic units.
-     * @param nonlocal_a Nonlocal projector momentum shift, in Hartree atomic units.
+     * @param nl_orbs Nonlocal operator and any overlaps computed at this endpoint.
      */
     TDCurrentResult cal_current(
         const psi::Psi<Complex, Device> &psi,
         const elecstate::ElecState &state,
         const ModuleBase::Vector3<double> &a,
-        const ModuleBase::Vector3<double> &nonlocal_a,
-        const std::vector<ModuleBase::Vector3<double>> &ion_vel,
         const CurrentRequest &request,
-        const hamilt::NLOrbData<Real, Device> *nl_orbs);
+        const hamilt::NLOrbData &nl_orbs);
 };
 } // namespace pw
 #endif

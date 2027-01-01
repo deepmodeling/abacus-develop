@@ -5,6 +5,7 @@
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
+#include "source_pw/module_pwdft/force_pw.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,13 +14,10 @@
 
 namespace pw
 {
-void finish_ion_force(
-    const UnitCell &cell,
-    const ModuleBase::matrix &hess,
-    const ModuleBase::matrix &rate,
-    const bool &velocity_dep,
-    IonForce *force)
+void finish_ion_force(const UnitCell &cell, const PiDerivs &nuclear, IonForce *force)
 {
+    const ModuleBase::matrix &hess = nuclear.hess;
+    const ModuleBase::matrix &rate = nuclear.rate;
     ModuleBase::timer::start("pw", "finish_ion_force");
 
     // Position terms remain reusable; every call overwrites the assembled Ehrenfest force and diagnostics.
@@ -37,7 +35,7 @@ void finish_ion_force(
         for (int ia = 0; ia < cell.atoms[it].na; ++ia, ++atom)
         {
             const ModuleBase::Vector3<int> &movable = cell.atoms[it].mbl[ia];
-            if (!velocity_dep)
+            if (hess.nr == 0)
             {
                 for (int i = 0; i < 3; ++i)
                 {
@@ -141,4 +139,45 @@ void finish_ion_force(
     ModuleBase::timer::end("pw", "finish_ion_force");
 }
 
+template <typename Device>
+void correct_ion_force(
+    UnitCell &cell,
+    const PiDerivs &nuclear,
+    const hamilt::NLOrbData &nl,
+    const elecstate::ElecState &estate,
+    const ModulePW::PW_Basis_K &basis,
+    const pseudopot_cell_vnl &pp,
+    const psi::Psi<std::complex<double>, Device> &wave,
+    IonForce *force)
+{
+    if (nuclear.hess.nr == 0)
+    {
+        return;
+    }
+    // At fixed positions the traveling projectors are the only velocity-dependent position force.
+    Forces<double, Device> ff(cell.nat);
+    ff.update_nl_force(nl, estate, basis, pp, cell, &wave, &force->position);
+    finish_ion_force(cell, nuclear, force);
+}
+
+template void correct_ion_force(
+    UnitCell &,
+    const PiDerivs &,
+    const hamilt::NLOrbData &,
+    const elecstate::ElecState &,
+    const ModulePW::PW_Basis_K &,
+    const pseudopot_cell_vnl &,
+    const psi::Psi<std::complex<double>, base_device::DEVICE_CPU> &,
+    IonForce *);
+#if defined(__CUDA) || defined(__ROCM)
+template void correct_ion_force(
+    UnitCell &,
+    const PiDerivs &,
+    const hamilt::NLOrbData &,
+    const elecstate::ElecState &,
+    const ModulePW::PW_Basis_K &,
+    const pseudopot_cell_vnl &,
+    const psi::Psi<std::complex<double>, base_device::DEVICE_GPU> &,
+    IonForce *);
+#endif
 } // namespace pw

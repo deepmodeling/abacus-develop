@@ -29,6 +29,8 @@ namespace
 constexpr double gamma_q_norm_tolerance = 1e-10;
 }
 
+void Gaussian_Abfs::set_slab_only(const bool value) { this->slab_only = value; }
+
 void Gaussian_Abfs::init(const UnitCell& ucell,
                          const int& Lmax,
                          const std::vector<ModuleBase::Vector3<double>>& kvec_c,
@@ -45,6 +47,10 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     this->tpiba = ucell.tpiba;
     this->lat0 = ucell.lat0;
     this->omega = ucell.omega;
+    // Length of the cell along z, used by the slab lattice sum.
+    const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * this->lat0;
+    const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * this->lat0;
+    this->lz_bohr = this->omega / (a1_bohr ^ a2_bohr).norm();
     std::vector<ModuleBase::Vector3<double>> Gvec;
     Gvec.resize(3);
     Gvec[0].x = G.e11;
@@ -58,8 +64,10 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     Gvec[2].x = G.e31;
     Gvec[2].y = G.e32;
     Gvec[2].z = G.e33;
+    this->gvecs_direct = Gvec;
 
     this->n_cells.resize(nks0);
+    this->n_supercells_2d.resize(nks0);
     this->qGvecs.resize(nks0);
     this->check_gamma.resize(nks0);
     this->ylm.resize(nks0);
@@ -77,6 +85,14 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
         int total_cells = std::accumulate(n_supercells.begin(), n_supercells.end(), 1, [](int a, int b) {
             return a * (2 * b + 1);
         });
+
+        if (this->slab_only)
+        {
+            // Only the in-plane bounds are needed; the 3D tables grow with the vacuum height.
+#pragma omp critical(Gaussian_Abfs_init)
+            this->n_supercells_2d[ik] = {n_supercells[0], n_supercells[1]};
+            continue;
+        }
 
         std::vector<ModuleBase::Vector3<double>> qGvec_ik(total_cells);
         std::vector<bool> check_gamma_ik(total_cells);
@@ -100,6 +116,7 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
 #pragma omp critical(Gaussian_Abfs_init)
         {
             this->n_cells[ik] = total_cells;
+            this->n_supercells_2d[ik] = {n_supercells[0], n_supercells[1]};
             this->qGvecs[ik] = qGvec_ik;
             this->check_gamma[ik] = check_gamma_ik;
             this->ylm[ik] = ylm_ik;

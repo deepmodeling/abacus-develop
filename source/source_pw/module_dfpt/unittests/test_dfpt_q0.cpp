@@ -1,8 +1,4 @@
-// Serial unit tests of the DFPT_Q0 core (dfpt_q0.cpp): build_vkb_dk
-// against a central finite difference of build_vkb, compute_eps (the SCF
-// contraction on synthetic response stashes), compute_born (the
-// closed-form screened-leg product with the dpsi-slot sentinel), and the
-// build_stars + rotate_tensor cyclic-group regression.
+// Serial DFPT_Q0 tests of projector derivatives, polar tensors and star rotations.
 
 #include "dfpt_test_tool.h"
 #include "source_basis/module_pw/pw_basis.h"
@@ -41,7 +37,6 @@ class DFPTQ0SerialTest : public ::testing::Test
     ModuleDFPT::DFPT_Q0 q0_;
 
     const ModuleBase::Vector3<double> k_d_{0.0, 0.0, 0.0};
-    const ModuleBase::Vector3<double> gx_{0.1, 0.0, 0.0}; // 1/lat0 units
 
     void SetUp() override
     {
@@ -77,6 +72,7 @@ class DFPTQ0SerialTest : public ::testing::Test
 
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <vector>
 
 TEST_F(DFPTQ0SerialTest, BuildVkbDkMatchesFiniteDifference)
@@ -173,7 +169,7 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
         data_.set_dpsi_efield(b, e);
     }
 
-    q0_.compute_eps(wg, data_);
+    ASSERT_TRUE(q0_.compute_eps(wg, data_));
     const ModuleBase::matrix eps = data_.get_dielectric();
 
     for (int a = 0; a < 3; ++a)
@@ -187,6 +183,111 @@ TEST_F(DFPTQ0SerialTest, ComputeEpsScfSyntheticStash)
             EXPECT_NEAR(eps(a, b), expect, 1.0e-12) << "a=" << a << " b=" << b;
         }
     }
+
+    // A zero reference weight must not hide a nonfinite weight in another band.
+    const double nonfinite = std::numeric_limits<double>::quiet_NaN();
+    wg(0, 0) = 0.0;
+    wg(0, 1) = nonfinite;
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
+    wg(0, 0) = 2.0;
+    wg(0, 1) = 0.0;
+    ASSERT_TRUE(q0_.compute_eps(wg, data_));
+
+    const int npw_max = pw_wfc_.npwk_max;
+    pw_wfc_.npwk_max = npwk - 1;
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
+    pw_wfc_.npwk_max = npw_max;
+    ASSERT_TRUE(q0_.compute_eps(wg, data_));
+
+    const int field_z = 2;
+    std::vector<std::vector<std::vector<std::complex<double>>>> field = data_.get_dpsi_efield(field_z);
+    field[0][0].pop_back();
+    data_.set_dpsi_efield(field_z, field);
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
+
+    field[0][0].push_back(nonfinite);
+    data_.set_dpsi_efield(field_z, field);
+    EXPECT_FALSE(q0_.compute_eps(wg, data_));
+    EXPECT_EQ(data_.get_dielectric().nr, 0);
+}
+
+TEST_F(DFPTQ0SerialTest, BornRequiresCompleteOccupiedResponsesOnRetry)
+{
+    dfpt_test::make_two_atom_cell(ucell_);
+    const int nk = 1;
+    const int nocc = 2;
+    const int nspin = 1;
+    data_.init(&qlist_, nk, nocc, pw_wfc_.npwk_max, pw_rho_.nrxx, nspin, ucell_.nat, nullptr);
+    const int ik = 0;
+    const int npw = pw_wfc_.npwk[ik];
+    ASSERT_GT(npw, 1);
+    const bool k_first = true;
+    psi::Psi<std::complex<double>> psi(nk, nocc, npw, npw, k_first);
+    ModuleBase::matrix wg(nk, nocc);
+    wg(ik, 0) = 2.0;
+    wg(ik, 1) = 2.0;
+    std::vector<std::complex<double>> unit_g(npw);
+    unit_g.front() = 1.0;
+    std::vector<std::vector<std::vector<std::complex<double>>>> column = {{unit_g, unit_g}};
+
+    const int first_atom = 0;
+    const int last_atom = 1;
+    const int last_occ = nocc - 1;
+    const int z = 2;
+    // The second occupied band distinguishes the six displacement columns.
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        column[ik][last_occ].front() = dir + 1;
+        data_.set_pos_resp(dir, column);
+        data_.set_dpsi_disp(first_atom, dir, column);
+        column[ik][last_occ].front() = -(dir + 1);
+        data_.set_dpsi_disp(last_atom, dir, column);
+    }
+    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
+
+    const double nonfinite = std::numeric_limits<double>::quiet_NaN();
+    column[ik][last_occ].front() = nonfinite;
+    data_.set_dpsi_disp(last_atom, z, column);
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+    EXPECT_EQ(data_.get_born(first_atom).nr, 0);
+    EXPECT_EQ(data_.get_born(last_atom).nr, 0);
+
+    column[ik][last_occ].front() = -(z + 1);
+    data_.set_dpsi_disp(last_atom, z, column);
+    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
+    // Each element is Z_ion * delta(a,d) - 4 * (1 +/- u[a] * u[d]), u = (1, 2, 3).
+    const double born_ref[2][9] = {{-4, -12, -16, -12, -16, -28, -16, -28, -36}, {2, 4, 8, 4, 14, 20, 8, 20, 34}};
+    for (int iat = 0; iat < ucell_.nat; ++iat)
+    {
+        const ModuleBase::matrix retried = data_.get_born(iat);
+        ASSERT_EQ(retried.nr, 3);
+        ASSERT_EQ(retried.nc, 3);
+        for (int entry = 0; entry < 9; ++entry)
+        {
+            EXPECT_DOUBLE_EQ(retried.c[entry], born_ref[iat][entry]) << "atom=" << iat << " entry=" << entry;
+        }
+    }
+
+    ModuleBase::matrix bad_weights = wg;
+    bad_weights(ik, last_occ) = nonfinite;
+    EXPECT_FALSE(q0_.compute_born(psi, bad_weights, data_));
+    EXPECT_EQ(data_.get_born(last_atom).nr, 0);
+    data_.set_dpsi_disp(last_atom, z, {});
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+
+    // Matching short legs must still be rejected against the actual PW basis.
+    column[ik][last_occ].pop_back();
+    for (int dir = 0; dir < 3; ++dir)
+    {
+        data_.set_pos_resp(dir, column);
+        data_.set_dpsi_disp(first_atom, dir, column);
+        data_.set_dpsi_disp(last_atom, dir, column);
+    }
+    EXPECT_FALSE(q0_.compute_born(psi, wg, data_));
+    EXPECT_EQ(data_.get_born(last_atom).nr, 0);
 }
 
 TEST_F(DFPTQ0SerialTest, ComputeBornTwoLevelAnalytic)
@@ -197,19 +298,14 @@ TEST_F(DFPTQ0SerialTest, ComputeBornTwoLevelAnalytic)
     ASSERT_GE(ig0, 0);
     ASSERT_GE(igx, 0);
 
-    const double e1 = ucell_.tpiba2 * (gx_ * gx_);
-    psi::Psi<std::complex<double>> psi(1, 2, npwk, npwk, true);
-    psi.zero_out();
-    psi(0, 0, ig0) = std::sqrt(0.6);
-    psi(0, 0, igx) = std::sqrt(0.4);
-    psi(0, 1, ig0) = std::sqrt(0.2);
+    const int nk = 1;
+    const int nbands = 2;
+    const bool k_first = true;
+    psi::Psi<std::complex<double>> psi(nk, nbands, npwk, npwk, k_first);
 
     ModuleBase::matrix wg(1, 2);
     wg(0, 0) = 2.0;
     wg(0, 1) = 0.0;
-    ModuleBase::matrix eig(1, 2);
-    eig(0, 0) = 0.4 * e1;
-    eig(0, 1) = e1;
 
     // sentinel dpsi in the q = 0 slot: compute_born never touches the dpsi
     // slots, the sentinel must survive verbatim
@@ -248,7 +344,7 @@ TEST_F(DFPTQ0SerialTest, ComputeBornTwoLevelAnalytic)
         data_.set_pos_resp(a, y);
     }
 
-    q0_.compute_born(psi, wg, eig, data_);
+    ASSERT_TRUE(q0_.compute_born(psi, wg, data_));
     const ModuleBase::matrix zstar = data_.get_born(0);
 
     const double zion = ucell_.atoms[0].ncpp.zv;

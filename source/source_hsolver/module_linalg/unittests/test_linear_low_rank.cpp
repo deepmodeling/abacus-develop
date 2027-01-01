@@ -50,10 +50,10 @@ TYPED_TEST(LinearLowRankTest, CoarseAndHistoryCorrectionsMatchDenseReference)
     response.update(algebra, ld, dim, rank, local_z.data(), zero.data(), local_w.data(), 1e-8, &workspace);
     ASSERT_EQ(response.rank(), rank);
     ct::Tensor correction_workspace;
-    for (const bool history: {false, true})
+    for (const bool history : {false, true})
     {
         SCOPED_TRACE(history);
-        const std::vector<T>& test = history ? w : z;
+        const std::vector<T> &test = history ? w : z;
         std::vector<Wide> gram(rank * rank, Wide(0));
         std::vector<Wide> projected(rank, Wide(0));
         for (int i = 0; i < rank; ++i)
@@ -73,7 +73,8 @@ TYPED_TEST(LinearLowRankTest, CoarseAndHistoryCorrectionsMatchDenseReference)
         hsolver::LinearLowRank<T, Device> preconditioner(algebra, local_d.data(), dim);
         if (history)
         {
-            preconditioner.prepare_response(ld, response.rank(), response.directions(), response.images(), &correction_workspace);
+            preconditioner.prepare_response(
+                ld, response.rank(), response.directions(), response.images(), &correction_workspace);
         }
         else
         {
@@ -82,7 +83,7 @@ TYPED_TEST(LinearLowRankTest, CoarseAndHistoryCorrectionsMatchDenseReference)
         ASSERT_EQ(preconditioner.rank(), rank);
         std::vector<T> actual(ld * rank, T(0));
         // Both corrections must satisfy P*(A*Z) = Z on the represented space.
-        preconditioner.apply(local_w.data(), actual.data(), ld, rank);
+        preconditioner.apply(local_w.data(), actual.data(), ld, rank, nullptr);
         for (int j = 0; j < rank; ++j)
         {
             for (int i = 0; i < dim; ++i)
@@ -90,7 +91,7 @@ TYPED_TEST(LinearLowRankTest, CoarseAndHistoryCorrectionsMatchDenseReference)
                 EXPECT_LT(std::abs(Wide(actual[j * ld + i]) - Wide(local_z[j * ld + i])), tolerance);
             }
         }
-        preconditioner.apply(local_x.data(), actual.data(), ld, 1);
+        preconditioner.apply(local_x.data(), actual.data(), ld, 1, nullptr);
         for (int i = 0; i < dim; ++i)
         {
             const int row = start + i;
@@ -110,7 +111,7 @@ TYPED_TEST(LinearLowRankTest, CoarseAndHistoryCorrectionsMatchDenseReference)
             preconditioner.prepare_subspace(ld, 0, nullptr, nullptr, factor, &correction_workspace);
         }
         EXPECT_EQ(preconditioner.rank(), 0);
-        preconditioner.apply(local_x.data(), actual.data(), ld, 1);
+        preconditioner.apply(local_x.data(), actual.data(), ld, 1, nullptr);
         for (int i = 0; i < dim; ++i)
         {
             EXPECT_LT(std::abs(actual[i] - local_d[i] * local_x[i]), tolerance);

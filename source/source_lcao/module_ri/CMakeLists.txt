@@ -34,6 +34,7 @@ if(ENABLE_LIBRI)
       exx_opt_orb_print.cpp
       exx_opt_orb.cpp
       gaussian_abfs.cpp
+      gaussian_abfs_2d.cpp
       gaussian_abfs_strain.cpp
       singular_value.cpp
       exx_lri_interface.cpp

@@ -21,7 +21,7 @@ void pw::setup_pot(
     pseudopot_cell_vnl &ppcell,                         // non-local pseudopotentials
     VSep *vsep_cell,                                    // U-1/2 method
     psi::Psi<T, Device> *kspw_psi,                      // electronic wave functions
-    psi::Psi<std::complex<double>, Device> *onsite_psi, // persistent double-precision mirror
+    psi::Psi<std::complex<double>, Device> *onsite_psi, // double-precision orbitals for static projections
     hamilt::HamiltBase *p_hamilt,                       // hamiltonian
     ModulePW::PW_Basis_K *pw_wfc,                       // pw for wfc
     const ModulePW::PW_Basis *pw_rhod,                  // pw for rhod
@@ -70,9 +70,7 @@ void pw::setup_pot(
     //----------------------------------------------------------
     //! 4) Onsite projectors
     //----------------------------------------------------------
-    const bool spinor_rt = inp.esolver_type == "tddft" && inp.nspin == 4;
-    // The RT observer owns endpoint projection setup, including spinor precision conversion.
-    if (inp.onsite_radius > 0 && !spinor_rt)
+    if (onsite_psi != nullptr)
     {
         projectors::OnsiteProjector<double, Device> *onsite_p =
             projectors::OnsiteProjector<double, Device>::get_instance();

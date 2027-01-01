@@ -64,6 +64,12 @@ void zhegv_(const int* itype, const char* jobz, const char* uplo, const int* n,
             const int* ldb, double* w, std::complex<double>* work,
             const int* lwork, double* rwork, int* info);
 
+// Complex Schur decomposition
+void zgees_(const char* jobvs, const char* sort, int (*select)(std::complex<double>*), const int* n,
+            std::complex<double>* a, const int* lda, int* sdim, std::complex<double>* w,
+            std::complex<double>* vs, const int* ldvs, std::complex<double>* work, const int* lwork,
+            double* rwork, int* bwork, int* info);
+
 // General nonsymmetric eigenproblems
 void dgeev_(const char* jobvl, const char* jobvr, const int* n, double* a, const int* lda,
             double* wr, double* wi, double* vl, const int* ldvl, double* vr,
@@ -383,6 +389,17 @@ void hegvx(const int itype, const char jobz, const char range, const char uplo, 
             work, &lwork, rwork, iwork, ifail, &info);
 }
 
+
+//! Compute the unsorted complex Schur form and vectors, or query workspace with lwork=-1.
+static inline
+void gees(int n, std::complex<double>* a, std::complex<double>* w, std::complex<double>* vs,
+          std::complex<double>* work, int lwork, double* rwork, int* info)
+{
+    const char vectors = 'V';
+    const char sort = 'N';
+    int selected = 0;
+    zgees_(&vectors, &sort, nullptr, &n, a, &n, &selected, w, vs, &n, work, &lwork, rwork, nullptr, info);
+}
 
 // Column-major general eigenproblems; preserve the supplied workspace/query policy.
 static inline
