@@ -465,7 +465,6 @@ void Force_Stress_LCAO<T>::calForcePwPart(UnitCell& ucell,
         f_pw.cal_force_ew(ucell, fewalds, rhopw, &sf);
         f_pw.cal_force_cc(fcc, rhopw, chr, locpp.numeric, ucell,
                           cfg.nspin, cfg.domag, cfg.domag_z, cfg.gga_grad);
-        f_pw.cal_force_scc(fscc, rhopw, vnew, vnew_exist, locpp.numeric, ucell);
     }
     else
 #endif
@@ -475,8 +474,13 @@ void Force_Stress_LCAO<T>::calForcePwPart(UnitCell& ucell,
         f_pw.cal_force_ew(ucell, fewalds, rhopw, &sf);
         f_pw.cal_force_cc(fcc, rhopw, chr, locpp.numeric, ucell,
                           cfg.nspin, cfg.domag, cfg.domag_z, cfg.gga_grad);
-        f_pw.cal_force_scc(fscc, rhopw, vnew, vnew_exist, locpp.numeric, ucell);
     }
+
+    // No self-consistency correction (fscc stays zero). It stands for the integral of V[rho_out] - V[rho_in]
+    // with the density that moves with the atoms. In this basis the Pulay term of the local potential is
+    // evaluated with V[rho_out] (Potential::get_vnew leaves that potential in place), so this part is
+    // already there; adding the correction of the plane-wave code counted it twice and made the error of the
+    // forces first order in rho_out - rho_in instead of second order.
 
     return;
 }
