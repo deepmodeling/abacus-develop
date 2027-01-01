@@ -102,13 +102,15 @@ class DFPT_Phon
         DFPT_PW_Data &data,
         const std::vector<std::complex<double>> &dvxc_r);
 
-    void diagonalize(int q_idx, DFPT_PW_Data &data);
+    /// Both solvers return an empty diagnostic on success. A failed solve
+    /// invalidates the corresponding spectrum, including on a retry.
+    std::string diagonalize(int q_idx, DFPT_PW_Data &response);
 
     /// Diagonalize the LO-TO corrected Gamma dynamical matrix (after
     /// add_loto has merged the non-analytic term into data.dynmat(0)) and
     /// store the signed frequencies (cm^-1) into data.phon_freq_loto; the
     /// uncorrected data.phon_freq(0) of the plain diagonalize stays intact.
-    void diagonalize_loto(DFPT_PW_Data &data);
+    std::string diagonalize_loto(DFPT_PW_Data &response);
 
     /// Human-readable per-q frequency report: a header carrying the q index
     /// and the direct q coordinates plus one signed-frequency line per mode.
