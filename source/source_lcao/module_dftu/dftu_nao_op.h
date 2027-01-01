@@ -7,6 +7,7 @@
 #include "source_lcao/module_dftu/dftu_nao_adj.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h" // ModuleSymmetry::Symmetry_rotation_k (value member); LibRI-free
 
+#include <memory>
 #include <vector>
 #include <string>
 
@@ -77,6 +78,8 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
      * <phi_{\mu, 0}|chi_m> pot_onsite(m,m') <chi_m'|phi_{\nu, R}>
      */
     void contributeHR() override;
+    /// Use the full-star density for both the restart seed and later mixer outputs.
+    void prepare_dmr_for_mixing(module_dm::DensityMatrix<TK, double>& dm);
 
     /// Bind temporary LCAO linear mixing parameters and solver-owned block flags.
     void set_occupation_linear_mixing(double beta, std::vector<unsigned char>& initialized)
@@ -102,7 +105,8 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     std::vector<ModuleBase::Vector3<double>> build_full_bz_kvectors(const int nspin0) const;
 
-    void contribute_from_symmetric_dmr(const Parallel_Orbitals& pv);
+    std::unique_ptr<module_dm::DensityMatrix<TK, double>> restored_dmr(
+        const module_dm::DensityMatrix<TK, double>& source, const Parallel_Orbitals& pv, int dmr_nspin = 0);
 
     void contribute_hubbard_atoms(const Parallel_Orbitals& pv,
                                   const hamilt::HContainer<double>* dmr);

@@ -650,7 +650,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
         std::cout << " >> NOTICE: Gint grid-integration precision switched from fp32 to fp64" << std::endl;
     }
 
-    mixing_driver::finish_mixing_lcao(
+    hamilt_lcao->finish_mixing_dmr(
         iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
     ModuleIO::ctrl_iter_lcao<TK, TR>(

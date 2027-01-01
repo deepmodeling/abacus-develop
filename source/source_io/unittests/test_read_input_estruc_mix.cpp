@@ -1,12 +1,11 @@
 #include "read_input_test_helpers.h"
 
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 using ReadInputTest::check_item;
 using ReadInputTest::item_named;
 
-TEST(ReadInputEstrucMix, OnsiteDmrSymmetryWarning)
+TEST(ReadInputEstrucMix, OnsiteDmrWithAndWithoutSymmetry)
 {
     ModuleIO::ReadInput readinput(0);
     const ModuleIO::Input_Item item = item_named(readinput, "mixing_dmr");
@@ -19,18 +18,13 @@ TEST(ReadInputEstrucMix, OnsiteDmrSymmetryWarning)
     inp.mixing_dftu = false;
     inp.mixing_dmr = true;
     inp.dft_plus_u = 1;
-    inp.symmetry = "1";
-
-    testing::internal::CaptureStdout();
-    check_item(item, param);
-    const std::string warning = testing::internal::GetCapturedStdout();
-    EXPECT_THAT(warning, testing::HasSubstr("may bypass the mixed DMR"));
-    EXPECT_THAT(warning, testing::HasSubstr("Use symmetry=0"));
-
-    inp.symmetry = "0";
-    testing::internal::CaptureStdout();
-    check_item(item, param);
-    EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+    for (const char* symmetry : {"0", "1"})
+    {
+        inp.symmetry = symmetry;
+        testing::internal::CaptureStdout();
+        check_item(item, param);
+        EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+    }
 }
 
 TEST(ReadInputEstrucMix, DmrMixingRestrictions)

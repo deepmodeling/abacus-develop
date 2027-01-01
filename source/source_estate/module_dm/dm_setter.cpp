@@ -81,6 +81,17 @@ void DensityMatrix<TK, TR>::save_dmr()
     ModuleBase::timer::end("DensityMatrix", "save_dmr");
 }
 
+template <typename TK, typename TR>
+void DensityMatrix<TK, TR>::use_full_star_dmr(const DensityMatrix& restored)
+{
+    for (std::size_t spin = 0; spin < this->dmr.size(); ++spin)
+    {
+        const hamilt::HContainer<TR>& source = *restored.dmr[spin];
+        std::copy_n(source.get_wrapper(), source.get_nnr(), this->dmr[spin]->get_wrapper());
+    }
+    this->dmr_state_ = DmrState::full_star;
+}
+
 // T of HContainer can be double or std::complex<double>
 template class DensityMatrix<double, double>;               // Gamma-Only case
 template class DensityMatrix<std::complex<double>, double>; // Multi-k case

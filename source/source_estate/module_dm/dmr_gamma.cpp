@@ -74,7 +74,7 @@ void DensityMatrix<double, double>::cal_dmr(const int ik_in)
             }
         }
     }
-    this->_dmr_ready = true;
+    this->dmr_state_ = DmrState::folded;
     ModuleBase::timer::end("DensityMatrix", "cal_dmr");
 }
 

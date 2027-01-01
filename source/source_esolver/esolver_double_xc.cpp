@@ -304,7 +304,7 @@ void ESolver_DoubleXC<TK, TR>::iter_finish(
 
     // 8) mix the density matrix after a mixing restart when mixing_dmr is enabled,
     // except at convergence or the maximum iteration count.
-    mixing_driver::finish_mixing_lcao(
+    hamilt_lcao->finish_mixing_dmr(
         iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
     // 9) evaluate the two XC Hamiltonians and energies at the sampled density

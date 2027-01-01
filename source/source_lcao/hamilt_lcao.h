@@ -35,6 +35,8 @@ struct Input_para;
 class BasisFlattenedIndexing; // Defined in source/source_base/basis_flattened_indexing.h
 class Parallel_Blkcyclic; // Defined in source/source_base/parallel_blkcyc.h
 
+class Charge_Mixing;
+
 namespace hamilt
 {
 
@@ -157,6 +159,8 @@ class HamiltLCAO : public Hamilt<TK>
 
     // for target K point, update consequence of hPsi() and matrix()
     void updateHk(const int ik) override;
+    void finish_mixing_dmr(int iter, int limit, bool converged, Charge_Mixing& mix,
+                           module_dm::DensityMatrix<TK, double>& dm, const Input_para& inp);
 
     /**
      * @brief special for LCAO, update SK only
