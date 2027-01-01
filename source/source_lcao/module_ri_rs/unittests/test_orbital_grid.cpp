@@ -95,7 +95,8 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
     const int dofs = stress+rot_components;
     const Vec3d site = geom.centers[geom.origins[1]];
     const Vec3List samples{{.2,.3,-.75},{.8,0.,-.15},{1.7,.25,.55},{2.2,.1,.4}};
-    const int npts = dimension(samples.size());
+    const size_t sample_count = samples.size();
+    const int npts = dimension(sample_count);
     const size_t entries = size_t(nao)*npts;
     QuadPoints batch;
     RealArray weights(entries);
@@ -135,7 +136,9 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
             {
                 EXPECT_LT(std::abs(force[3+axis]-grad[axis]),nao_tol);
                 EXPECT_LT(std::abs(force[axis]+grad[axis]),nao_tol);
-                EXPECT_LT(std::abs(force[stress+3*axis]-site.x*grad[axis]),nao_tol);
+                const double stress_delta = force[stress+3*axis]-site.x*grad[axis];
+                const double stress_error = std::abs(stress_delta);
+                EXPECT_LT(stress_error,nao_tol);
                 for (int j = 0; j < 3; ++j)
                 {
                     EXPECT_LT(std::abs(moment[3*axis+j]+x[j]*grad[axis]),nao_tol);
@@ -147,7 +150,8 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
     }
     const NaoGrid<TestDevice> grid(nao_table,batch,geom,mesh,bins,owner);
     const RealArray phi = grid.nao_values();
-    ASSERT_EQ(entries,phi.size());
+    const size_t value_count = phi.size();
+    ASSERT_EQ(entries,value_count);
     const size_t second = size_t(nao_per_atom)*npts;
     for (size_t i = second; i < entries; ++i) EXPECT_NEAR(values[i],phi[i],nao_tol);
     RealArray force(dofs);
@@ -155,13 +159,16 @@ TEST(OrbitalGrid, ThroughGAndCartesianPullback)
     grid.nao_forces(weights,force,moment,cell.nat,fixed_grid);
     for (int axis = 0; axis < 3; ++axis)
     {
-        EXPECT_NEAR(total[axis],force[3+axis],nao_tol);
-        EXPECT_NEAR(-total[axis],force[axis],nao_tol);
+        const double site_force = force[3+axis];
+        const double reaction = -total[axis];
+        EXPECT_NEAR(total[axis],site_force,nao_tol);
+        EXPECT_NEAR(reaction,force[axis],nao_tol);
         for (int j = 0; j < 3; ++j)
         {
             const int index = 3*axis+j;
             const double virial = site[j]*total[axis];
-            EXPECT_NEAR(virial,force[stress+index],nao_tol);
+            const double stress_component = force[stress+index];
+            EXPECT_NEAR(virial,stress_component,nao_tol);
             EXPECT_NEAR(torque[index],moment[index],nao_tol);
         }
     }
@@ -242,7 +249,8 @@ TEST(OrbitalGrid, PeriodicRotatingProjection)
         }
     }
     const NaoGrid<TestDevice> grid(table,points,geom,mesh,bins,owner);
-    ASSERT_EQ(columns,grid.columns.size());
+    const size_t column_count = grid.columns.size();
+    ASSERT_EQ(columns,column_count);
     TestDevice::Buffer dw;
     dw.zero(count);
     RealArray force(dofs);
@@ -257,7 +265,11 @@ TEST(OrbitalGrid, PeriodicRotatingProjection)
 #endif
     for (int i = 0; i < count; ++i) EXPECT_NEAR(weights[i],actual[i],tol);
     for (int i = 0; i < dofs; ++i) EXPECT_NEAR(expected[i],force[i],tol);
-    for (int i = 0; i < rot_components; ++i) EXPECT_NEAR(-expected[stress+i],moment[i],tol);
+    for (int i = 0; i < rot_components; ++i)
+    {
+        const double torque = -expected[stress+i];
+        EXPECT_NEAR(torque,moment[i],tol);
+    }
 }
 
 TEST(OrbitalGrid, AngularProjectionAdjoint)

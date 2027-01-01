@@ -18,7 +18,9 @@ enum class ExxStep { Converged, Limit, Repeat };
 inline ExxStep outer_step(int cycle, int limit, bool separate, int iter, double delta_ev, double scf_thr_ev)
 {
     if (cycle == 0) return ExxStep::Repeat;
-    if (!separate || iter == 1 || delta_ev < scf_thr_ev) return ExxStep::Converged;
+    if (!separate) return ExxStep::Converged;
+    if (iter == 1) return ExxStep::Converged;
+    if (delta_ev < scf_thr_ev) return ExxStep::Converged;
     return cycle >= limit ? ExxStep::Limit : ExxStep::Repeat;
 }
 

@@ -88,8 +88,20 @@ void check_screened_xc(double alpha, double omega)
         // HSE06 has separate HF and PBE ranges. CWP22 stores the range last.
         const bool hse = ids[i] == XC_HYB_GGA_XC_HSE06;
         const bool cwp = ids[i] == XC_GGA_X_ITYH || ids[i] == XC_GGA_C_LYPR;
-        if ((hse && p.size() == 3 && (p[0] != alpha || p[1] != omega || p[2] != omega))
-            || (cwp && !p.empty() && p.back() != omega))
+        bool conflict = false;
+        if (hse)
+        {
+            if (p.size() != 3) continue;
+            const bool alpha_mismatch = p[0] != alpha;
+            const bool omega_mismatch = p[1] != omega || p[2] != omega;
+            conflict = alpha_mismatch || omega_mismatch;
+        }
+        else if (cwp)
+        {
+            if (p.empty()) continue;
+            conflict = p.back() != omega;
+        }
+        if (conflict)
         {
             ModuleBase::WARNING_QUIT("RI-RS", "Conflicting Libxc screening parameters. Match xc_exch_ext or "
                                              "xc_corr_ext to exx_erfc_alpha and exx_erfc_omega.");
