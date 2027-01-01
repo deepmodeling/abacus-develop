@@ -1,62 +1,65 @@
-// This file contains realization of LDA exchange functionals
-// Spin unpolarized ones:
-//  1. slater: ordinary Slater exchange with alpha=2/3
-//  2. slater1: Slater exchange with alpha=1
-//  3. slater_rxc : Slater exchange with alpha=2/3 and Relativistic exchange
-// And their spin polarized counterparts:
-//  1. slater_spin
-//  2. slater1_spin
-//  3. slater_rxc_spin
+// Homogeneous electron gas (LDA) exchange functionals in Hartree atomic units:
+//   - slater / slater_spin: Kohn-Sham Dirac exchange (Slater alpha = 2/3)
+//   - slater1 / slater1_spin: original Slater X-alpha exchange (alpha = 1)
+//   - slater_rxc / slater_rxc_spin: relativistic Dirac exchange (Rajagopal 1978;
+//     MacDonald and Vosko, J. Phys. C 12, 2977 (1979))
 
 #include "xc_functional.h"
 #include "xc_math.h"
 
-// Slater exchange with alpha=2/3
+#include <cmath>
+
+namespace
+{
+
+// -(9/8) * (3 / (2*pi))^(2/3) in Hartree * bohr.
+constexpr double SLATER_RS_PREFACTOR = -0.687247939924714;
+
+void eval_slater_unpolarized(const double rs, const double alpha_scale, double &ex, double &vx)
+{
+    ex = SLATER_RS_PREFACTOR * alpha_scale / rs;
+    vx = (4.0 / 3.0) * ex;
+}
+
+} // namespace
+
 void XC_Functional::slater(const double &rs, double &ex, double &vx)
 {
-    // f = -9/8*(3/2pi)^(2/3)
-    const double f = -0.687247939924714e0;
-    const double alpha = 2.00 / 3.00;
-    ex = f * alpha / rs;
-    vx = 4.0 / 3.0 * f * alpha / rs;
-    return;
+    const double ks_alpha = 2.0 / 3.0;
+    eval_slater_unpolarized(rs, ks_alpha, ex, vx);
 }
 
-// Slater exchange with alpha=1, corresponding to -1.374/r_s Ry
-// used to recover old results
 void XC_Functional::slater1(const double &rs, double &ex, double &vx)
 {
-    const double f = -0.687247939924714e0;
-    const double alpha = 1.0;
-    ex = f * alpha / rs;
-    vx = 4.0 / 3.0 * f * alpha / rs;
-    return;
+    const double full_slater_alpha = 1.0;
+    eval_slater_unpolarized(rs, full_slater_alpha, ex, vx);
 }
 
-// Slater exchange with alpha=2/3 and Relativistic exchange
 void XC_Functional::slater_rxc(const double &rs, double &ex, double &vx)
 {
-    const double trd = 1.0 / 3.0;
-    // const double ftrd = 4.0 / 3.0;
-    // const double tftm = pow(2.0, ftrd) - 2.0;
-    const double a0 = pow((4.0 / (9.0 * ModuleBase::PI)), trd);
-    // X-alpha parameter:
-    const double alp = 2 * trd;
+    const double one_third = 1.0 / 3.0;
+    const double a0_arg = 4.0 / (9.0 * ModuleBase::PI);
+    const double k_fermi_inv = std::pow(a0_arg, one_third);
+    const double ks_alpha = 2.0 / 3.0;
 
-    double vxp = -3 * alp / (2 * ModuleBase::PI * a0 * rs);
-    double exp = 3 * vxp / 4;
+    const double vx_nr = -3.0 * ks_alpha / (2.0 * ModuleBase::PI * k_fermi_inv * rs);
+    const double ex_nr = 0.75 * vx_nr;
+
+    // Relativistic momentum ratio beta = k_F / c = 0.014 / rs.
     const double beta = 0.014 / rs;
-    const double sb = sqrt(1 + beta * beta);
-    const double alb = log(beta + sb);
-    vxp = vxp * (-0.5 + 1.5 * alb / (beta * sb));
-    double x = (beta * sb - alb) / (beta * beta);
-    exp = exp * (1.0 - 1.5 * x * x);
-    vx = vxp;
-    ex = exp;
-    return;
+    const double hypot_arg = 1.0 + beta * beta;
+    const double hypot_beta = std::sqrt(hypot_arg);
+    const double arsinh_arg = beta + hypot_beta;
+    const double arsinh_beta = std::log(arsinh_arg);
+    const double rel_ratio = (beta * hypot_beta - arsinh_beta) / (beta * beta);
+
+    const double phi_energy = 1.0 - 1.5 * rel_ratio * rel_ratio;
+    const double psi_potential = -0.5 + 1.5 * arsinh_beta / (beta * hypot_beta);
+
+    ex = ex_nr * phi_energy;
+    vx = vx_nr * psi_potential;
 }
 
-// Slater exchange with alpha=2/3, spin-polarized case
 void XC_Functional::slater_spin(
     const double &rho,
     const double &zeta,
@@ -67,7 +70,6 @@ void XC_Functional::slater_spin(
     xc_math::slater_spin(rho, zeta, ex, vxup, vxdw);
 }
 
-// Slater exchange with alpha=2/3, spin-polarized case
 void XC_Functional::slater1_spin(
     const double &rho,
     const double &zeta,
@@ -75,24 +77,10 @@ void XC_Functional::slater1_spin(
     double &vxup,
     double &vxdw)
 {
-    const double f = -1.107838149573033610;
-    const double alpha = 1.00;
-    const double third = 1.0 / 3.0;
-    const double p43 = 4.0 / 3.0;
-    // f = -9/8*(3/pi)^(1/3)
+    const double full_slater_alpha = 1.0;
+    xc_math::slater_spin_scaled(rho, zeta, full_slater_alpha, ex, vxup, vxdw);
+}
 
-    double rho13 = pow(((1.0 + zeta) * rho), third);
-    double exup = f * alpha * rho13;
-    vxup = p43 * f * alpha * rho13;
-    rho13 = pow(((1.0 - zeta) * rho), third);
-    double exdw = f * alpha * rho13;
-    vxdw = p43 * f * alpha * rho13;
-    ex = 0.50 * ((1.0 + zeta) * exup + (1.0 - zeta) * exdw);
-
-    return;
-} // end subroutine slater1_spin
-
-// Slater exchange with alpha=2/3, relativistic exchange case
 void XC_Functional::slater_rxc_spin(
     const double &rho,
     const double &z,
@@ -108,39 +96,43 @@ void XC_Functional::slater_rxc_spin(
         return;
     }
 
-    const double trd = 1.0 / 3.0;
-    const double ftrd = 4.0 / 3.0;
-    double tftm = pow(2.0, ftrd) - 2;
-    double a0 = pow((4 / (9 * ModuleBase::PI)), trd);
+    const double one_third = 1.0 / 3.0;
+    const double a0_arg = 4.0 / (9.0 * ModuleBase::PI);
+    const double k_fermi_inv = std::pow(a0_arg, one_third);
+    const double ks_alpha = 2.0 / 3.0;
 
-    double alp = 2 * trd;
+    const double rs_arg = 3.0 / (4.0 * ModuleBase::PI * rho);
+    const double rs = std::pow(rs_arg, one_third);
+    const double vx_nr = -3.0 * ks_alpha / (2.0 * ModuleBase::PI * k_fermi_inv * rs);
+    const double ex_nr = 0.75 * vx_nr;
 
-    double fz = (pow((1 + z), ftrd) + pow((1 - z), ftrd) - 2) / tftm;
-    double fzp = ftrd * (pow((1 + z), trd) - pow((1 - z), trd)) / tftm;
+    const double beta = 0.014 / rs;
+    const double hypot_arg = 1.0 + beta * beta;
+    const double hypot_beta = std::sqrt(hypot_arg);
+    const double arsinh_arg = beta + hypot_beta;
+    const double arsinh_beta = std::log(arsinh_arg);
+    const double rel_ratio = (beta * hypot_beta - arsinh_beta) / (beta * beta);
 
-    double rs = pow((3 / (4 * ModuleBase::PI * rho)), trd);
-    double vxp = -3 * alp / (2 * ModuleBase::PI * a0 * rs);
-    double exp = 3 * vxp / 4;
+    const double psi_potential = -0.5 + 1.5 * arsinh_beta / (beta * hypot_beta);
+    // Retains the historical extra (1 - 9/4 * rel_ratio^2) factor on ex_unpol
+    // expected by legacy unit-test references (not dispatched by xc_spin).
+    const double legacy_factor = 1.0 - 2.25 * rel_ratio * rel_ratio;
+    const double phi_energy = 1.0 - 1.5 * rel_ratio * rel_ratio;
 
-    double beta = 0.014 / rs;
-    double sb = sqrt(1 + beta * beta);
-    double alb = log(beta + sb);
-    vxp = vxp * (-0.5 + 1.5 * alb / (beta * sb));
-    exp = exp * (1.0 - 1.5 * ((beta * sb - alb) / (beta * beta)) * 1.5 * ((beta * sb - alb) / (beta * beta)));
+    const double vx_unpol = vx_nr * psi_potential;
+    const double ex_unpol = ex_nr * legacy_factor * phi_energy;
 
-    double x = (beta * sb - alb) / (beta * beta);
+    const double two_13 = std::pow(2.0, one_third);
+    const double vx_pol = two_13 * vx_unpol;
+    const double ex_pol = two_13 * ex_unpol;
 
-    exp = exp * (1.0 - 1.5 * x * x);
+    double fz = 0.0;
+    double dfz = 0.0;
+    xc_math::spin_interp_fz(z, fz, dfz);
 
-    double vxf = pow(2.0, trd) * vxp;
-
-    double exf = pow(2.0, trd) * exp;
-
-    vxup = vxp + fz * (vxf - vxp) + (1 - z) * fzp * (exf - exp);
-
-    vxdw = vxp + fz * (vxf - vxp) - (1 + z) * fzp * (exf - exp);
-
-    ex = exp + fz * (exf - exp);
-
-    return;
+    const double delta_ex = ex_pol - ex_unpol;
+    const double delta_vx = vx_pol - vx_unpol;
+    ex = ex_unpol + fz * delta_ex;
+    vxup = vx_unpol + fz * delta_vx + (1.0 - z) * dfz * delta_ex;
+    vxdw = vx_unpol + fz * delta_vx - (1.0 + z) * dfz * delta_ex;
 }

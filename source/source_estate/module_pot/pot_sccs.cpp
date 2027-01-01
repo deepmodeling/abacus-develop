@@ -66,7 +66,7 @@ void sccs_cfg_input(const Input_para& input,
     else if (input.assume_isolated == "pcc_2d")
     {
         config.boundary = ModuleSccs::Boundary::Pcc2d;
-        config.pcc_2d_axis = input.pcc_2d_axis;
+        config.pcc_2d_axis = input.isolated_2d_axis;
     }
     else
     {

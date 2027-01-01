@@ -228,15 +228,11 @@ class XC_Functional
     //  xc_gga_wrap.cpp
     //-------------------
 
-    // This file contains wrapper for the GGA functionals
-    // it includes 4 subroutines:
-    // 1. gcxc, which is the wrapper for gradient correction part
-    // 2. gcx_spin, spin polarized, exchange only
-    // 3. gcc_spin, spin polarized, correlation only
-
-    // The difference between our realization (gcxc/gcx_spin/gcc_spin) and
-    // LIBXC, and the reason for not having gcxc_libxc is explained
-    // in the NOTE in the comment for xc_gga_wrap.cpp part
+    // This file contains built-in GGA gradient-correction wrappers:
+    // 1. gcxc, spin-unpolarized gradient correction
+    // 2. gcx_spin, spin-polarized exchange gradient correction
+    // 3. gcc_spin, spin-polarized correlation gradient correction
+    // (LibXC GGA wrappers live in libxc_abacus.h / libxc_gga_wrap.cpp.)
 
     // GGA
     static void gcxc(
@@ -503,10 +499,9 @@ class XC_Functional
     //  2. ggac : PW91
     //  3. pbec
     //  4. glyp
-    // And some of their spin polarized counterparts:
+    // And their spin polarized counterparts:
     //  1. perdew86_spin
-    //  2. ggac_spin
-    //  3. pbec_spin
+    //  2. pbec_spin
 
     static void perdew86(
         const double rho,
@@ -557,7 +552,7 @@ class XC_Functional
         double &v2c);
 
     //-------------------
-    //  xc_funct_hcth.cpp
+    //  xc_hcth.cpp
     //-------------------
     // This file contains realizations of the HCTH GGA functional
     // hcth calls pwcorr
@@ -576,4 +571,4 @@ class XC_Functional
         double &dg);
 };
 
-#endif // XC_FUNCTION_H
+#endif // XC_FUNCTIONAL_H

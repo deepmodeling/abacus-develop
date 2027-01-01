@@ -31,7 +31,6 @@ void NLProjPW<Real, Device>::select(
         const std::unique_ptr<Sample> &sample = samples_[i];
         if (sample->a == a && sample->tau == tau && sample->vel == vel)
         {
-            active_ = sample.get();
             std::rotate(samples_.begin() + i, samples_.begin() + i + 1, samples_.end());
             return;
         }
@@ -45,21 +44,9 @@ void NLProjPW<Real, Device>::select(
     }
     else
     {
-        // Preserve the active operator and projectors borrowed by endpoint observables.
-        for (size_t i = 0; i < samples_.size(); ++i)
-        {
-            Sample *entry = samples_[i].get();
-            if (entry != active_ && entry != endpoint_)
-            {
-                sample = std::move(samples_[i]);
-                samples_.erase(samples_.begin() + i);
-                break;
-            }
-        }
-        if (!sample)
-        {
-            ModuleBase::WARNING_QUIT("NLProjPW", "No unborrowed projector sample is available.");
-        }
+        // Selection keeps the active sample last. Recycle the least recently used slot.
+        sample = std::move(samples_.front());
+        samples_.erase(samples_.begin());
     }
 
     // A reused slot keeps its buffers but invalidates projectors for every k point.
@@ -69,61 +56,48 @@ void NLProjPW<Real, Device>::select(
     sample->phase.prep(cell_, pp_.psf->phase_grid(), tau);
     sample->beta.resize(basis_.nks);
     sample->version.assign(basis_.nks, std::numeric_limits<size_t>::max());
-    active_ = sample.get();
     samples_.push_back(std::move(sample));
-}
-
-template <typename Real, typename Device>
-void NLProjPW<Real, Device>::hold_endpoint()
-{
-    endpoint_ = active_;
-}
-
-template <typename Real, typename Device>
-void NLProjPW<Real, Device>::drop_endpoint()
-{
-    endpoint_ = nullptr;
 }
 
 template <typename Real, typename Device>
 const std::complex<Real> *NLProjPW<Real, Device>::phases(const int &ik)
 {
-    if (active_ == nullptr)
+    if (samples_.empty())
     {
         ModuleBase::WARNING_QUIT("NLProjPW", "Select an atomic sample before evaluating projectors.");
     }
     const int64_t size = static_cast<int64_t>(cell_.nat) * basis_.npwk[ik];
     ct::reserve_buffer<Complex, Device>(&sk_, size);
     Complex *sk = sk_.template data<Complex>();
-    active_->phase.cal_sk(basis_, ik, sk);
+    samples_.back()->phase.cal_sk(basis_, ik, sk);
     return sk;
 }
 
 template <typename Real, typename Device>
-const std::complex<Real> *NLProjPW<Real, Device>::beta(const int &ik)
+const ct::Tensor &NLProjPW<Real, Device>::beta(int ik)
 {
-    if (active_ == nullptr)
+    if (samples_.empty())
     {
         ModuleBase::WARNING_QUIT("NLProjPW", "Select an atomic sample before evaluating projectors.");
     }
-    std::unique_ptr<ct::Tensor> &buffer = active_->beta.at(ik);
-    if (!buffer)
+    Sample &active = *samples_.back();
+    ct::Tensor &buffer = active.beta.at(ik);
+    if (active.version[ik] != pp_.table_version())
     {
-        buffer.reset(new ct::Tensor);
-    }
-    const int64_t size = static_cast<int64_t>(pp_.nkb) * basis_.npwk_max;
-    ct::reserve_buffer<Complex, Device>(buffer.get(), size);
-
-    // Radial-table growth changes interpolated projectors even when the physical sample is unchanged.
-    if (active_->version[ik] != pp_.table_version())
-    {
+        // A previous endpoint can still use this block when the slot or the radial table changes.
+        if (!buffer.buffer().ref_count_is_one())
+        {
+            buffer = ct::Tensor();
+        }
+        const int64_t size = static_cast<int64_t>(pp_.nkb) * basis_.npwk_max;
+        ct::reserve_buffer<Complex, Device>(&buffer, size);
         const Complex *sk = phases(ik);
         pp_.build_vnl(
-            static_cast<Device *>(nullptr), cell_, ik, active_->a, active_->vel, sk, buffer->template data<Complex>(),
+            static_cast<Device *>(nullptr), cell_, ik, active.a, active.vel, sk, buffer.data<Complex>(),
             basis_.npwk_max);
-        active_->version[ik] = pp_.table_version();
+        active.version[ik] = pp_.table_version();
     }
-    return buffer->template data<Complex>();
+    return buffer;
 }
 
 template class NLProjPW<float, base_device::DEVICE_CPU>;

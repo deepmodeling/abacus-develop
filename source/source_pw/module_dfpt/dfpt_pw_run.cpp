@@ -15,21 +15,19 @@ namespace ModuleDFPT
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
 {
-    // C7 note: the uniform E-field / position-operator responses of the
-    // periodic crystal are ill-defined as bare matrix elements, so they
-    // are obtained instead as the well-defined periodic commutator
-    // [H_SCf, r] (QE dfpt_kernel / dfpt_tetra / dvpsi_e layout). The
-    // compute_q0_response kernel stashes the irrep info consumed by the
-    // per-direction solves below.
-    if (data_.get_compute_q0())
+    if (!wired())
     {
-        q0_.compute_q0_response(data_);
+        return ResponseResult::success();
     }
-    if (wired())
+    // The basis is borrowed and polar response can be enabled after init.
+    // Check its bounds before the projector first indexes the Gamma states.
+    const bool polar = q_idx == 0 && data_.get_compute_q0();
+    if (polar && !q0_.valid_basis(wg_, &gs_psi_))
     {
-        proj_gamma_occ(q_idx);
+        return ResponseResult::failure("Inconsistent ground-state basis for polar response");
     }
-    if (q_idx != 0 || !data_.get_compute_q0() || !wired())
+    proj_gamma_occ(q_idx);
+    if (!polar)
     {
         return ResponseResult::success();
     }
@@ -50,7 +48,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     {
         return field;
     }
-    q0_.compute_eps(wg_, data_);
+    if (!q0_.compute_eps(wg_, data_))
+    {
+        return ResponseResult::failure("Incomplete or nonfinite dielectric response");
+    }
     return ResponseResult::success();
 }
 
@@ -107,95 +108,54 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
             }
         }
     }
-    // nlcc: the 2n+1 kernel term needs the first-order XC potential of
-    // each displacement's TOTAL response (valence + core). Precompute the
-    // nlcc flag once per pass; the per-displacement core response is
-    // recomputed here because the working drhoc slot holds the LAST
-    // solved displacement, and the valence response comes from the
-    // per-displacement stash.
-    bool nlcc_any = false;
-    for (int it = 0; it < ucell_->ntype; ++it)
+    // NLCC couples each core response to all displacement columns, including
+    // the valence response of atoms without a core correction.
+    std::vector<std::vector<std::complex<double>>> dvxc_modes_r;
+    const bool nlcc_any = has_nlcc();
+    if (nlcc_any)
     {
-        if (ucell_->atoms[it].ncpp.nlcc)
-        {
-            nlcc_any = true;
-            break;
-        }
-    }
-    const int npw = pw_rho_->npw;
-    const int nrxx = pw_rho_->nrxx;
-    const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
-    // per-q table of f_xc.(drho_val + drhoc) for every displacement slot:
-    // the total-response first-order XC potential that the Hermitized
-    // kernel term contracts against the core responses (QE dynmat_nlcc
-    // semantics; built once, before the accumulation pass)
-    std::vector<std::vector<std::complex<double>>> dvxc_core;
-    if (nlcc_any && xc_ != nullptr)
-    {
-        // fill EVERY displacement slot: the kernel term X(i,j) contracts
-        // the row's dvaux with the COLUMN's core response, so rows of
-        // non-nlcc atoms need their dvaux too (f_xc applied to their
-        // valence response alone -- they have no core piece). Leaving
-        // their slots empty silently dropped the entire X(N,B) cross
-        // block (the dominant mixed piece for a B-N cell).
-        dvxc_core.resize(3 * nat);
-        std::vector<std::complex<double>> drhoc_g;
+        const ModuleBase::Vector3<double> q_cart = q_frac * ucell_->G;
+        const int nmodes = 3 * nat;
+        dvxc_modes_r.resize(nmodes);
         for (int iat = 0; iat < nat; ++iat)
         {
-            const bool iat_nlcc = ucell_->atoms[ucell_->iat2it[iat]].ncpp.nlcc;
+            const bool with_core = ucell_->atoms[ucell_->iat2it[iat]].ncpp.nlcc;
             for (int idir = 0; idir < 3; ++idir)
             {
-                std::vector<std::complex<double>> a_r(nrxx, std::complex<double>(0.0, 0.0));
-                if (iat_nlcc)
+                std::vector<std::complex<double>> drhoc_g;
+                if (with_core)
                 {
                     rho_.compute_drhoc_g(*ucell_, iat, idir, q_cart, drhoc_g);
-                    if (static_cast<int>(drhoc_g.size()) == npw)
-                    {
-                        pw_rho_->recip2real(drhoc_g.data(), a_r.data());
-                    }
                 }
-                // add the stashed converged valence response of this
-                // displacement (the working slots hold the last one)
-                const std::vector<std::complex<double>> drho_a_g = data_.get_drho_disp(iat, idir);
-                if (static_cast<int>(drho_a_g.size()) == npw)
-                {
-                    std::vector<std::complex<double>> dval_r(nrxx);
-                    pw_rho_->recip2real(drho_a_g.data(), dval_r.data());
-                    for (int ir = 0; ir < nrxx; ++ir)
-                    {
-                        a_r[ir] += dval_r[ir];
-                    }
-                }
-                xc_->set_context(q_cart);
+                const std::vector<std::complex<double>> *core_g = with_core ? &drhoc_g : nullptr;
+                const std::vector<std::complex<double>> drho_g = data_.get_drho_disp(iat, idir);
                 const int mode = 3 * iat + idir;
-                xc_->compute_dvxc(*pw_rho_, a_r, dvxc_core[mode]);
+                const ResponseResult xc_status = xc_potential(q_cart, drho_g, core_g, dvxc_modes_r[mode]);
+                if (!xc_status.ok)
+                {
+                    return xc_status;
+                }
             }
         }
-        phon_.set_dvxc_core_table(&dvxc_core);
+        phon_.set_dvxc_core_table(&dvxc_modes_r);
     }
+    const std::vector<std::complex<double>> no_nlcc;
     for (int iat = 0; iat < nat; ++iat)
     {
         for (int idir = 0; idir < 3; ++idir)
         {
-            std::vector<std::complex<double>> dvxc_r;
-            if (nlcc_any && xc_ != nullptr)
-            {
-                const int slot = 3 * iat + idir;
-                if (slot < static_cast<int>(dvxc_core.size()) && static_cast<int>(dvxc_core[slot].size()) == nrxx)
-                {
-                    dvxc_r = dvxc_core[slot];
-                }
-            }
-            // 2n+1 accumulation of this converged displacement
+            const int mode = 3 * iat + idir;
+            const std::vector<std::complex<double>> &dvxc_r = nlcc_any ? dvxc_modes_r[mode] : no_nlcc;
             phon_.accumulate_electron(q_idx, iat, idir, gs_psi_, wg_, data_, dvxc_r);
         }
     }
+    phon_.set_dvxc_core_table(nullptr);
     data_.add_residual(q_idx, irrep, worst);
     data_.set_converged(q_idx, irrep, worst < data_.get_conv_thr());
     return {true, worst, {}};
 }
 
-void DFPT_PW::Impl::run_q0_post(int q_idx)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_post(int q_idx)
 {
     // Screened Born charges: the Gonze-Lee 2n+1 form consumes the
     // converged (screened) dpsi of every q = 0 displacement stashed by
@@ -203,10 +163,14 @@ void DFPT_PW::Impl::run_q0_post(int q_idx)
     // above and before the LO-TO term below consumes it.
     if (q_idx != 0 || !data_.get_compute_q0() || !wired())
     {
-        return;
+        return ResponseResult::success();
     }
-    q0_.compute_born(gs_psi_, wg_, eig_, data_);
+    if (!q0_.compute_born(gs_psi_, wg_, data_))
+    {
+        return ResponseResult::failure("Incomplete or nonfinite Born-charge response");
+    }
     symmetrize_q0_tensors();
+    return ResponseResult::success();
 }
 
 void DFPT_PW::Impl::symmetrize_q0_tensors()
@@ -329,7 +293,7 @@ bool DFPT_PW::Impl::init_orbit_projection()
     return true;
 }
 
-void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
 {
     phon_.assemble(q_idx, data_);
     const bool symmetrize_q = kq_orbits != nullptr && !kq_orbits->ops.empty();
@@ -375,31 +339,36 @@ void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
     // diagnostics; the loto-corrected matrix is audited separately below).
     // The raw audit does not consume frequencies, so the ordinary
     // eigensolve runs once after any applicable ASR correction
-    if (asr_type_ != "no")
+    const bool apply_asr = asr_type_ != "no";
+    if (apply_asr)
     {
         phon_.audit_asr("raw", q_idx, data_);
-        // enforce the sum rule on the raw matrix (with the Z* sum rule),
-        // diagonalize once and audit; the LO-TO term below then consumes
-        // the corrected Born charges (QE dynmat set_asr order)
+        // Correct the Born charges before applying the non-analytic term.
         phon_.apply_asr(asr_type_, q_idx, data_);
-        phon_.diagonalize(q_idx, data_);
-        phon_.audit_asr("asr", q_idx, data_);
     }
-    else
+    const std::string phon_error = phon_.diagonalize(q_idx, data_);
+    if (!phon_error.empty())
     {
-        phon_.diagonalize(q_idx, data_);
-        phon_.audit_asr("raw", q_idx, data_);
+        const std::string message =
+            "DFPT response failure: stage=phonon_spectrum q_index=" + std::to_string(q_idx) + " " + phon_error;
+        return ResponseResult::failure(message);
     }
+    const char *asr_stage = apply_asr ? "asr" : "raw";
+    phon_.audit_asr(asr_stage, q_idx, data_);
     if (q_idx != 0 || !data_.get_loto())
     {
-        return;
+        return ResponseResult::success();
     }
-    // non-analytic LO-TO correction along the data-layer direction
-    // (default isotropic (1,1,1)/sqrt(3) for cubic crystals;
-    // set_loto_dir overrides, e.g. per irrep direction in stage A)
+    // Non-analytic LO-TO correction along the requested Gamma direction.
     phon_.add_loto(data_.get_loto_dir(), data_);
-    phon_.diagonalize_loto(data_);
+    const std::string loto_error = phon_.diagonalize_loto(data_);
+    if (!loto_error.empty())
+    {
+        const std::string message = "DFPT response failure: stage=loto_spectrum q_index=0 " + loto_error;
+        return ResponseResult::failure(message);
+    }
     phon_.audit_asr("loto", q_idx, data_);
+    return ResponseResult::success();
 }
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponsePlan *kq_orbits)
@@ -422,22 +391,36 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponse
     {
         return disp_status;
     }
-    run_q0_post(q_idx);
-    run_assemble(q_idx, kq_orbits);
-    return ResponseResult::success();
+    const ResponseResult polar_status = run_q0_post(q_idx);
+    if (!polar_status.ok)
+    {
+        return polar_status;
+    }
+    return run_assemble(q_idx, kq_orbits);
 }
 
 DFPT_PW::ResponseResult DFPT_PW::run_report()
 {
     ModuleBase::TITLE("DFPT_PW", "run_report");
     ModuleBase::timer::Scope timer("DFPT_PW", "run_report");
+    const ResponseResult xc_status = pimpl_->require_xc();
+    if (!xc_status.ok)
+    {
+        pimpl_->phon_.clear_elec_dyn();
+        pimpl_->data_.discard_responses();
+        return xc_status;
+    }
     const int nq = pimpl_->qlist_.get_nq();
     for (int q_idx = 0; q_idx < nq; ++q_idx)
     {
         const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
         const bool use_finite_q = pimpl_->wired() && !is_gamma_q(q_frac);
         ResponseResult q_status = ResponseResult::success();
-        if (use_finite_q)
+        if (use_finite_q && q_idx == 0 && pimpl_->data_.get_compute_q0())
+        {
+            q_status = ResponseResult::failure("Polar response requires Gamma as the first q point");
+        }
+        else if (use_finite_q)
         {
             q_status = pimpl_->run_non_gamma(q_idx);
         }
