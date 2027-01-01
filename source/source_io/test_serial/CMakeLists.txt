@@ -27,6 +27,7 @@ add_library(
   ../module_parameter/read_input_tddft_efield.cpp
   ../module_parameter/read_input_tddft_waveform.cpp
   ../module_parameter/read_input_lr_tddft.cpp
+  ../module_parameter/nacv_input.cpp
   ../module_parameter/read_input_bse.cpp
   ../module_parameter/read_input_dfpt.cpp
   ../module_parameter/read_input_deepks.cpp
@@ -66,6 +67,7 @@ add_library(
   ../module_parameter/availability.cpp
   ../module_parameter/availability_validator.cpp
   ../module_parameter/input_default.cpp
+  ../module_parameter/input_default_expr.cpp
   ../module_parameter/input_domain.cpp
   # read_set_globalv.cpp references stru_frame_io::extract_last_frame, so
   # every target linking io_input_serial needs this translation unit.
@@ -88,6 +90,7 @@ addtest(
   LIBS parameter base device io_input_serial
   SOURCES ../unittests/test_read_input_item.cpp
           ../unittests/test_read_input_sccs_check.cpp
+          ../unittests/test_nacv_input.cpp
           ../module_parameter/unittests/test_read_input_estruc.cpp)
 
 addtest(
@@ -98,7 +101,8 @@ addtest(
 addtest(
   TARGET MODULE_IO_input_default
   LIBS parameter base device io_input_serial
-  SOURCES ../unittests/test_input_default.cpp ../input_help.cpp)
+  SOURCES ../unittests/test_input_default.cpp
+          ../unittests/test_input_default_expr.cpp ../input_help.cpp)
 
 addtest(TARGET MODULE_IO_read_input_tool SOURCES read_input_tool_test.cpp)
 

@@ -72,7 +72,7 @@ class ReadInput
   private:
     friend class ReadInputStageTest;
     void initialize_default_metadata();
-    std::string resolve_staged_defaults(Parameter& param);
+    std::string resolve_staged_defaults(Parameter& param, const InputValues& requests);
     std::string check_finalized_defaults(const Parameter& param, const std::string& writer) const;
     InputContext context_;
     InputResolutions resolutions_;
@@ -213,6 +213,10 @@ class ReadInput
     void item_tdofdft();
     // items for linear response tddft
     void item_lr_tddft();
+    /** @brief Register the optional NAC state-pair and spin controls. */
+    void item_lr_nacv();
+    /** @brief Register the NAC orbital-response convergence controls. */
+    void item_lr_nacv_response();
     // items for BSE
     void item_bse();
     // items for density functional perturbation theory

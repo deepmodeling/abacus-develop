@@ -39,6 +39,7 @@ const std::complex<double> NEG_IMAG_UNIT(0.0,-1.0);
 //==========================================================
 // EXPLAIN : physical constants
 //==========================================================
+const double LIGHT_SPEED_SI   = 299792458.0; // m/s
 const double K_BOLTZMAN_SI    = 1.3806504e-23;// J K^-1
 const double K_BOLTZMAN_AU    = 3.1667e-6;// Hartree K^-1
 const double Hartree_to_K     = 3.1577464e5; // Hartree to K
@@ -79,6 +80,7 @@ const double e2 = 2.0;							// the square of the electron charge
 const double DEGSPIN = 2.0;						// the number of spins per level
 const double Hartree_to_eV = 27.211396;// slcbb  // 27.21138344; // eV
 const double Ry_to_eV = 13.605698;				// 13.60569172; // conversion from Ry to eV
+const double Ry_to_Hartree = 0.5;				// 1 Hartree = 2 Rydberg exactly
 //const double eV_to_kelvin = 1.16044;  			// from ev to Kelvin
 const double NA = 6.02214129e23;				// mol
 const double EMASS_SI = 9.1093826e-31;         // mass of electron (kg)

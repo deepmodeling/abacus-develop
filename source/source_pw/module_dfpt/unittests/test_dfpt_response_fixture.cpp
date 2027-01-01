@@ -105,7 +105,14 @@ void DFPTResponseTest::SetUp()
     driver_.set_lin_conv_thr(1e-10);
     driver_.set_mix_type("rho_broyden");
     driver_.set_mix_beta(0.2);
+    // This model screens with Hartree alone unless the test specifies a local XC derivative.
+    const int lda = 1;
+    const double zero_kernel = 0.0;
+    xc_kernel_.ground_basis = &rho_;
+    xc_kernel_.func_type = lda;
+    xc_kernel_.k_rr.assign(rho_.nrxx, zero_kernel);
     DFPT_PW_InitContext context{};
+    context.xc = &xc_kernel_;
     context.ucell = &cell_;
     context.psi = &states_;
     context.pw_rho = &rho_;
@@ -124,8 +131,7 @@ void DFPTResponseTest::SetUp()
     qfile_.clear();
     scratch_.clear();
     const int gamma_q = 0;
-    const DFPT_PW::ResponseResult occupied = impl().build_occ_kq(gamma_q);
-    ASSERT_TRUE(occupied.ok) << occupied.message;
+    impl().proj_gamma_occ(gamma_q);
 }
 
 void DFPTResponseTest::TearDown()
@@ -176,6 +182,8 @@ DFPT_PW::ResponseResult DFPTResponseTest::run_gamma_disp()
 {
     const int gamma_q = 0;
     const int first_irrep = 0;
+    // A previous run may have ended at finite q. Restore the Gamma projector.
+    impl().proj_gamma_occ(gamma_q);
     return impl().run_displacement_irrep_pass(gamma_q, first_irrep, nullptr);
 }
 DFPT_PW::ResponseResult DFPTResponseTest::run_gamma_field()

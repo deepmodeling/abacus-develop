@@ -29,6 +29,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "ewald_tail_utils.h"
 
 template <typename Tdata>
 auto Ewald_Vq<Tdata>::cal_Vq_minus_gauss(const UnitCell& ucell,
@@ -170,10 +171,14 @@ auto Ewald_Vq<Tdata>::cal_Vq(const UnitCell& ucell,
     ModuleBase::TITLE("Ewald_Vq", "cal_Vq");
     ModuleBase::timer::start("Ewald_Vq", "cal_Vq");
 
-    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss = this->cal_Vs_minus_gauss(ucell,
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss = this->cal_Vs_minus_gauss_with_tail(ucell,
                                                                                              this->list_A0,
                                                                                              this->list_A1,
-                                                                                             Vs_in); //{ia0, {ia1, R}}
+                                                                                             Vs_in,
+                                                                                             this->tail_mode_
+                                                                                                 == EwaldVqDetail::TailMode::Enlarge
+                                                                                                 || this->tail_mode_
+                                                                                                        == EwaldVqDetail::TailMode::Strict); //{ia0, {ia1, R}}
     const T_func_DPcal_Vq_dVq_minus_gauss<RI::Tensor<std::complex<double>>, RI::Tensor<Tdata>> func_cal_Vq_minus_gauss
         = std::bind(&Ewald_Vq<Tdata>::cal_Vq_minus_gauss,
                     this,
@@ -215,6 +220,15 @@ auto Ewald_Vq<Tdata>::cal_dVq(const UnitCell& ucell,
                                     this->list_A0,
                                     this->list_A1,
                                     dVs_in); //{ia0, {ia1, R}}
+    GradientWaves waves = gradient_waves(ucell, chi, dVs_minus_gauss);
+    ModuleBase::timer::end("Ewald_Vq", "cal_dVq");
+    return waves;
+}
+
+template <typename Tdata>
+typename Ewald_Vq<Tdata>::GradientWaves Ewald_Vq<Tdata>::gradient_waves(
+    const UnitCell& ucell, double chi, Gradients& dVs_minus_gauss)
+{
     const T_func_DPcal_Vq_dVq_minus_gauss<std::array<RI::Tensor<std::complex<double>>, Ndim>,
                                           std::array<RI::Tensor<Tdata>, Ndim>>
         func_cal_dVq_minus_gauss = std::bind(&Ewald_Vq<Tdata>::cal_dVq_minus_gauss,
@@ -232,15 +246,8 @@ auto Ewald_Vq<Tdata>::cal_dVq(const UnitCell& ucell,
                     chi,
                     std::placeholders::_1);
 
-    auto dVq = this->set_Vq_dVq(ucell,
-                                this->list_A0_pair_k,
-                                this->list_A1_pair_k,
-                                dVs_minus_gauss,
-                                func_cal_dVq_minus_gauss,
-                                func_cal_dVq_gauss); //{ia0, ia1}
-
-    ModuleBase::timer::end("Ewald_Vq", "cal_dVq");
-    return dVq;
+    return set_Vq_dVq(ucell, list_A0_pair_k, list_A1_pair_k, dVs_minus_gauss,
+                      func_cal_dVq_minus_gauss, func_cal_dVq_gauss);
 }
 
 template <typename Tdata>
@@ -310,16 +317,23 @@ auto Ewald_Vq<Tdata>::set_Vq_dVq(const UnitCell& ucell,
             // check the Fourier transformed V(q)
             // whether ccp_rmesh_times * Rcut >= rIJ
             // skip some IJ pairs
-            auto it_outer = Vq_dVq_minus_gauss.find(list_A0_pair_k[i0]);
-            if (it_outer == Vq_dVq_minus_gauss.end())
-                continue;
-
-            auto it_inner = it_outer->second.find(re_index);
-            if (it_inner == it_outer->second.end())
+            const typename std::map<TA, std::map<TAK, Tout>>::const_iterator it_outer
+                = Vq_dVq_minus_gauss.find(list_A0_pair_k[i0]);
+            const bool has_short_range = it_outer != Vq_dVq_minus_gauss.end()
+                                         && it_outer->second.find(re_index) != it_outer->second.end();
+            // In a slab the long-range kernel exp(-q |dz|) / q is nonzero
+            // even for pairs whose short-range residual has decayed, e.g.
+            // two planes far apart along z. Keep such pairs with a zero
+            // residual instead of dropping the Gaussian block altogether.
+            if (!has_short_range && this->ewald_dimension != 2)
                 continue;
 
             const size_t size0 = this->index_abfs[it0].count_size;
             const size_t size1 = this->index_abfs[it1].count_size;
+            Tout short_range;
+            LRI_CV_Tools::init_elem(short_range, size0, size1);
+            if (has_short_range)
+                short_range = it_outer->second.at(re_index);
             Tout data;
             LRI_CV_Tools::init_elem(data, size0, size1);
             for (int l0 = 0; l0 != this->g_abfs_ccp.at(it0).size(); ++l0)
@@ -358,8 +372,8 @@ auto Ewald_Vq<Tdata>::set_Vq_dVq(const UnitCell& ucell,
 
             this->apply_gamma_g0_correction(ucell, it0, it1, ik, data);
 #pragma omp critical(Ewald_Vq_set_Vq_dVq)
-            if (LRI_CV_Tools::exist(Vq_dVq_minus_gauss.at(list_A0_pair_k[i0]).at(re_index)))
-                Vq_dVq[list_A0_pair_k[i0]][re_index] = Vq_dVq_minus_gauss.at(list_A0_pair_k[i0]).at(re_index) + data;
+            if (this->ewald_dimension == 2 || LRI_CV_Tools::exist(short_range))
+                Vq_dVq[list_A0_pair_k[i0]][re_index] = short_range + data;
         }
     }
 
@@ -374,6 +388,11 @@ void Ewald_Vq<Tdata>::apply_gamma_g0_correction(const UnitCell& ucell,
                                                  const int ik,
                                                  RI::Tensor<std::complex<double>>& data) const
 {
+    // The terms are specific to the periodic kernel 4 pi / G^2.
+    if (this->ewald_dimension != 3)
+    {
+        return;
+    }
     const double alpha = EwaldVqDetail::fock_alpha_sum(this->coulomb_param);
     if (!EwaldVqDetail::gamma_g0_correction_applies(this->kvec_c.at(static_cast<std::size_t>(ik)).norm(), alpha))
     {

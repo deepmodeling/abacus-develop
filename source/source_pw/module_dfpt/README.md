@@ -1,5 +1,15 @@
 # PW DFPT symmetry
 
+Build with `-DENABLE_LIBXC=ON` for analytic LDA and GGA response at Gamma
+and finite q. A build without Libxc rejects PW DFPT before ground-state setup.
+
+The converged valence and core densities determine a single set of real-space
+XC derivatives. The screening potential and all NLCC displacement columns
+use the same fields. Each application takes the response basis and Cartesian
+q explicitly. The real-space grids must agree even when the two reciprocal
+cutoffs differ. A missing kernel, incompatible grid or absent ground-state
+XC potential for an NLCC species stops the response before publication.
+
 The response implementation currently supports single-rank, nonmagnetic,
 insulating NC-pseudopotential calculations. It rejects an unconverged GS SCF
 endpoint and an occupied/empty degeneracy or inversion, including a degenerate
@@ -12,20 +22,47 @@ time-reversal-only and trivial space-group sampling. Use `symmetry -1` as the
 full-mesh reference. For non-Gamma calculations, use
 the per-q response paths described below.
 
-Non-Gamma `symmetry 1` now uses a per-q unitary little-group response list
-on an original uniform Monkhorst-Pack mesh. `symmetry 0` uses the same new
-NSCF/FFT response pipeline on the full list and is its direct numerical
-reference. If the selected operations cannot act on the k mesh, FFT grid
-or harmonic support, the response list is rebuilt as the actual full mesh
-before NSCF. A supplied IBZ list without its original uniform mesh remains
-rejected. Antiunitary k reduction and q-star response rotation are follow-ups.
+## Finite-q response
 
-`symmetry -1` retains the historical solver, state source and truncated
-rho basis. At low cutoff this need not match the new complete FFT response
-basis because some q-shifted harmonics can fall outside the GS sphere.
-Use `symmetry 0` for a full-list check with the same response support.
+All finite-q calculations use the complete response FFT basis on the existing
+real-space grid. The ground-state density sphere can omit shifted harmonics.
+Both k and k+q states are diagonalized in the final effective potential with
+the same NSCF tolerance, `min(1e-10, 0.1 * dfpt_lin_conv_thr)`. Both spectra
+must pass the insulating-gap check before any displacement is solved.
+This can change previous finite-q results for `symmetry -1`.
+
+- On a uniform Monkhorst-Pack mesh the displacements share one response
+  history. With `symmetry 1` the unitary little group can reduce the list
+  of k pairs. Incompatible k meshes, FFT grids or harmonic support trigger
+  a full-list fallback. Both `symmetry 0` and `symmetry -1` use all pairs.
+- An explicit `symmetry -1` list retains its original k coordinates, order
+  and weights. Each displacement converges separately. An IBZ list alone
+  cannot supply the original mesh required for `symmetry 0` or `1`.
+
+For pseudopotentials with a nonlinear core correction (NLCC), the model
+core retains the actual ground-state density cutoff on the complete FFT
+grid. The first derivative uses the shifted G+q sphere. The diagonal
+second derivative uses the unshifted G sphere because the two wavevectors
+cancel. Both include the cutoff shell. Valence and exchange-correlation
+operators still use the complete response grid.
+
+The driver restores the ground-state basis, wavefunctions, occupations and
+energies after each finite q, including a failed response. Gamma continues
+to use the original ground-state projectors.
 
 ## Gamma response
+
+DFPT uses the fractional wavevector supplied by `QList` after input processing.
+For example, when reading Direct coordinates from `QFILE`, the shared grid
+conversion can already have set components smaller than `1e-10` in magnitude
+to zero. DFPT classifies the resulting vector as Gamma when its squared
+fractional norm is strictly below `1e-20`. The response uses exact zero
+for these points before conversion to Cartesian coordinates. All other points
+use a shifted basis, even in a cell where the Cartesian shift is very small.
+This criterion also applies to the first q point required by `dfpt_compute_q0`.
+For shifted harmonics, density, Hartree, Kerker, local perturbation and
+Ewald terms test the sum of integer G and fractional q before conversion.
+A Cartesian round trip can move a boundary point below the cutoff.
 
 Actual GS sampling facts are passed explicitly during initialization.
 For symmetry 0, compare the original and stored MP counts. For symmetry 1,
@@ -59,6 +96,26 @@ bilinear contractions sum over occupied bands before completing the k stars;
 independent phases and unitary rotations inside equally occupied degenerate
 subspaces therefore cancel. Averaging individual response wavefunctions from
 different k points would require an additional band-gauge transformation.
+
+The driver checks occupations at initialization and verifies the borrowed
+basis and wavefunction dimensions before the Gamma projection. The driver
+and standalone callers use the same `compute_eps` and `compute_born` entry
+points. Each checks basis bounds and tests every band weight for finiteness
+while checking the three position responses, even at zero-weight k points.
+
+Both polar tensors require all three position responses for each occupied
+band at each k point. The dielectric tensor also needs the three electric
+field responses, and Born charges need every Cartesian displacement.
+Each contraction borrows one column per direction or displacement through
+`DFPT_PW_Data::DpsiView`. Access bands by k point and band index. A missing
+band returns a null pointer. An existing band can have zero local plane
+waves. Discard the view before changing or clearing the response. The
+existing snapshot getters still return copies.
+
+All occupied response lengths must match the local plane-wave count. An incomplete
+response or a nonfinite tensor stops the run before tensor symmetrization,
+matrix assembly and LO–TO output. Each contraction clears its previous
+tensor before retrying.
 
 After electronic and ionic matrix assembly, `reconstruct_gamma_matrix`
 completes the weighted Gamma matrix as
@@ -109,8 +166,7 @@ the analytic GGA kernel accepts that basis explicitly while retaining its
 GS kernel fields. Gamma continues to use the original GS basis and band
 ordering. The `si_q_unitary` regression at the Si L point compares the
 four representative response pairs with an independent eight-pair solve
-using `symmetry 0`. Analytic GGA requires Libxc. The existing amplitude
-finite-difference fallback supports LDA.
+using `symmetry 0`.
 
 Each finite-q NSCF solve retains up to the requested ground-state band
 count within the actual basis capacity. All occupied states must fit.

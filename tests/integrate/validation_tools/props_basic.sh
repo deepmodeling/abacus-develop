@@ -20,6 +20,13 @@
 
 run_basic_props() {
 
+  # Opt-in band-window diagnostic counts for dedicated bandwindow.ref cases.
+  if [ -f bandwindow.ref ]; then
+    warning_count=$(grep -c '^\[BAND-WINDOW WARNING\]' "$running_path" || true)
+    printf 'warning %s\n' "$warning_count" > bandwindow.out
+    record_compare_result "$props_result_file" "BandWindow_pass" bandwindow.ref bandwindow.out 0
+  fi
+
   #----------------------------
   # total energy information
   #----------------------------
@@ -31,6 +38,33 @@ run_basic_props() {
     etotperatom=$(awk 'BEGIN {x='$etot';y='$natom';printf "%.10f\n",x/y}')
     echo "etotref $etot" >> $props_result_file
     echo "etotperatomref $etotperatom" >> $props_result_file
+  fi
+
+  # Opt-in solver checks use native output; no iteration count is prescribed.
+  if [ -f scf_converged.ref ]; then
+    awk 'BEGIN {converged = -1}
+         /#SCF IS CONVERGED#/ {converged = 1}
+         /!!SCF IS NOT CONVERGED!!/ {converged = 0}
+         END {print converged}' "$running_path" > scf_converged.out
+    record_compare_result "$props_result_file" "CompareScfConvergence_pass" scf_converged.ref scf_converged.out 8
+  fi
+  if [ -f result.ref ] && grep -q '^CompareExxEarlyStop_pass ' result.ref; then
+    run_and_record_status "$props_result_file" "CompareExxEarlyStop_pass" awk -v nmax="$(get_input_key_value scf_nmax INPUT)" '
+      /#ELEC ITER#/ {last = $NF}
+      /^# Iteration / {niter = $3}
+      /EXX outer loop reached exx_hybrid_step/ {warning_iter = $NF + 0}
+      END {exit !(last > 0 && last < nmax && niter == last && warning_iter == last)}
+    ' "$running_path" OUT.autotest/eig_occ.txt log.txt
+  fi
+  if [ -f uramping.ref ]; then
+    # U-ramping notices are written to stdout (log.txt in Autotest), not
+    # running_scf.log. Keep every stage and every species, as emitted.
+    awk '/U-Ramping! Current U =/ {
+             sub(/^.*Current U = */, "")
+             sub(/ *eV *$/, "")
+             print
+         }' log.txt > uramping.out
+    record_compare_result "$props_result_file" "CompareURamping_pass" uramping.ref uramping.out 6
   fi
 
   # Opt-in collinear DFT+U check. Use spin sums so a global spin flip

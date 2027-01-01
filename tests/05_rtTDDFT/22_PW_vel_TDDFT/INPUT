@@ -38,6 +38,7 @@ init_vel            1
 td_dt               0.01
 md_nstep            3
 estep_per_md        4
+td_propagator       4
 cal_stress          0
 
 # Linear solver

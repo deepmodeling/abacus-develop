@@ -2,7 +2,6 @@
 #define HSOLVER_ORB_BUFFER_H
 
 #include "source_base/module_container/ATen/core/tensor.h"
-#include "source_base/module_device/memory_op.h"
 
 namespace hsolver
 {
@@ -15,14 +14,17 @@ struct OrbLayout
     int bands;
 };
 
+//! Rows per orbital in dense algebra. Spinors include both zero-padded component blocks.
+inline int orb_dim(const OrbLayout &layout) { return layout.npol == 2 ? layout.ld : layout.npw; }
+
 /** @brief Clear all spin-component tails, including scalar-orbital padding. */
 template <typename T, typename Device>
-void zero_pad(T* data, const OrbLayout& layout);
+void zero_pad(T *data, const OrbLayout &layout);
 
-/** @brief Borrow scalar input, or copy spinors into scratch and clear their padding.
- *  Scratch must have room for ld * bands coefficients; input remains unchanged.
+/** @brief Borrow scalar orbitals and unpadded spinors directly.
+ *  For padded spinors, copy ld * bands coefficients into scratch and clear the component tails.
  */
 template <typename T, typename Device>
-const T* clean_orbs(const T* input, const OrbLayout& layout, ct::Tensor* scratch);
+const T *clean_orbs(const T *input, const OrbLayout &layout, ct::Tensor *scratch);
 } // namespace hsolver
 #endif

@@ -4,7 +4,7 @@
 
 namespace hsolver
 {
-const char* linear_status_name(const LinearSolveStatus status)
+const char *linear_status_name(const LinearSolveStatus status)
 {
     switch (status)
     {
@@ -23,8 +23,7 @@ const char* linear_status_name(const LinearSolveStatus status)
 }
 
 template <typename T, typename Device>
-HSolverLinear<T, Device>::HSolverLinear(const LinearControls& linear_ctrl, const diag_comm_info& comm)
-    : max_iter_(linear_ctrl.max_iterations), reconstruct_(linear_ctrl.reconstruct)
+HSolverLinear<T, Device>::HSolverLinear(const LinearControls &linear_ctrl, const diag_comm_info &comm)
 {
     using Real = typename GetTypeReal<T>::type;
     const double roundoff_tolerance = 100.0 * std::numeric_limits<Real>::epsilon();
@@ -48,31 +47,18 @@ HSolverLinear<T, Device>::HSolverLinear(const LinearControls& linear_ctrl, const
 }
 
 template <typename T, typename Device>
-LinearSolveResult HSolverLinear<T, Device>::solve(const LinearOperator<T, Device>& op,
-                                                  const LinearOperator<T, Device>& preconditioner,
-                                                  int ld,
-                                                  int nvec,
-                                                  int dim,
-                                                  T* x,
-                                                  const T* b,
-                                                  const T* initial_residual,
-                                                  bool force_check)
-{
-    return solve(op, preconditioner, ld, nvec, dim, x, b, initial_residual, force_check, max_iter_, reconstruct_);
-}
-
-template <typename T, typename Device>
-LinearSolveResult HSolverLinear<T, Device>::solve(const LinearOperator<T, Device>& op,
-                                                  const LinearOperator<T, Device>& preconditioner,
-                                                  int ld,
-                                                  int nvec,
-                                                  int dim,
-                                                  T* x,
-                                                  const T* b,
-                                                  const T* initial_residual,
-                                                  bool force_check,
-                                                  int max_iter,
-                                                  bool reconstruct)
+LinearSolveResult HSolverLinear<T, Device>::solve(
+    const LinearOperator<T, Device> &op,
+    const LinearOperator<T, Device> &preconditioner,
+    int ld,
+    int nvec,
+    int dim,
+    T *x,
+    const T *b,
+    const T *initial_residual,
+    bool force_check,
+    int max_iter,
+    bool reconstruct)
 {
     if (bicgstab_)
     {
@@ -84,7 +70,8 @@ LinearSolveResult HSolverLinear<T, Device>::solve(const LinearOperator<T, Device
     }
     else if (gmres_)
     {
-        return gmres_->solve(op, preconditioner, ld, nvec, dim, x, b, initial_residual, force_check, max_iter, reconstruct);
+        return gmres_->solve(
+            op, preconditioner, ld, nvec, dim, x, b, initial_residual, force_check, max_iter, reconstruct);
     }
     else
     {

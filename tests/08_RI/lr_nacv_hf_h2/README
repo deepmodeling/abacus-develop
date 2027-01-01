@@ -1,0 +1,4 @@
+H2 closed-shell HF NACVs for pairs 0-1 and 1-3. The 1-3 coupling probes the H-H stretch.
+One ionic step limits forces to the first excited state. Slater FD uses h = 0.000125 bohr at the input geometry.
+Columns: pair, atom, axis, raw, ETF (raw minus the moving-AO term).
+Allow one common sign per pair across all atoms and both columns. Absolute tolerance: 1e-5 bohr^-1.

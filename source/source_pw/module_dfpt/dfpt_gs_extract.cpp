@@ -41,51 +41,31 @@ void validate_xc_functional(const UnitCell &ucell)
     }
 }
 
-XC_First_Order *build_xc_first_order(
-    const UnitCell &ucell,
-    const Charge &charge,
-    ModulePW::PW_Basis &rho_basis,
-    int nspin,
-    bool domag,
-    bool domag_z,
-    int gga_grad,
-    bool out_elf,
-    double test_charge)
+std::unique_ptr<XC_First_Order> build_xc_kernel(const Charge &charge, const ModulePW::PW_Basis &rho_basis)
 {
-    (void)ucell;
-    (void)domag;
-    (void)domag_z;
 #ifdef __LIBXC
-    // kernel linearization point: the ground-state XC density, i.e. valence
-    // plus the nonlinear core correction density when the pseudopotentials
-    // carry one (PotXC_FDM adds chg->rho_core the same way); the first-order
-    // density itself stays valence-only (a frozen core does not respond)
     const bool has_core = charge.rho_core != nullptr;
     std::vector<double> rho0_r(rho_basis.nrxx, 0.0);
     for (int ir = 0; ir < rho_basis.nrxx; ++ir)
     {
         rho0_r[ir] = charge.rho[0][ir] + (has_core ? charge.rho_core[ir] : 0.0);
     }
-    // the kernel must differentiate the SAME effective functional the
-    // ground state used: external/in-built libxc parameters (finite-T
-    // LDA, tuned fractions) and the signed per-component combination
-    // factors (e.g. BLYP_LR subtracts its short-range components)
+    // Match the ground-state functional, including signed component weights.
     const std::vector<int> xc_func_id = XC_Functional::get_func_id();
-    const std::vector<std::vector<double>> xc_ext_params = XC_Functional_Libxc::ext_params_for(
-        xc_func_id, XC_Functional::get_hybrid_alpha(), XC_Functional::get_hse_omega());
+    const int func_type = XC_Functional::get_func_type();
+    const double hybrid_alpha = XC_Functional::get_hybrid_alpha();
+    const double hse_omega = XC_Functional::get_hse_omega();
+    const std::vector<std::vector<double>> xc_ext_params =
+        XC_Functional_Libxc::ext_params_for(xc_func_id, hybrid_alpha, hse_omega);
     std::vector<double> xc_weights(xc_func_id.size(), 1.0);
     for (size_t i = 0; i < xc_func_id.size(); ++i)
     {
         xc_weights[i] = XC_Functional::get_weight(xc_func_id[i]);
     }
-    return new XC_First_Order_Analytic(
-        xc_func_id, XC_Functional::get_func_type(), rho0_r, &rho_basis, xc_ext_params, xc_weights);
+    return make_xc_kernel(xc_func_id, func_type, rho0_r, rho_basis, xc_ext_params, xc_weights);
 #else
-    ModuleBase::WARNING(
-        "ModuleDFPT::build_xc_first_order",
-        "built without libxc: the DFPT XC kernel falls back to the finite-difference "
-        "amplitude path (LDA-only support; the GGA response at q != 0 lacks the "
-        "i(q.f_grad)A carrier term)");
+    (void)charge;
+    (void)rho_basis;
     return nullptr;
 #endif
 }
@@ -122,9 +102,7 @@ std::vector<double> build_nlcc_vxc(
         }
         return vxc_r;
     }
-    ModuleBase::WARNING(
-        "ModuleDFPT::build_nlcc_vxc", "failed to evaluate the ground-state XC potential; "
-                                      "the nlcc diagonal dynamical-matrix term is skipped");
+    // The driver rejects a missing NLCC potential through the response report.
     return {};
 }
 

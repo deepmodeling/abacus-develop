@@ -18,7 +18,6 @@ list(
   module_energy/write_bands.cpp
   module_energy/write_eig_occ.cpp
   module_energy/td_eij_io.cpp
-  module_energy/td_eij_pw.cpp
   module_bessel/numerical_basis.cpp
   module_bessel/numerical_basis_overlap.cpp
   module_bessel/numerical_basis_output.cpp
@@ -98,6 +97,7 @@ if(ENABLE_LCAO)
     APPEND
     objects_advanced
     module_unk/unk_overlap_lcao.cpp
+    module_unk/unk_overlap_orb.cpp
     module_hs/hs_dense_io.cpp
     module_hs/hs_sparse_io.cpp
     module_hs/dhs_sparse_writer.cpp
@@ -145,6 +145,7 @@ add_library(
   module_parameter/read_input_tddft_efield.cpp
   module_parameter/read_input_tddft_waveform.cpp
   module_parameter/read_input_lr_tddft.cpp
+  module_parameter/nacv_input.cpp
   module_parameter/read_input_bse.cpp
   module_parameter/read_input_dfpt.cpp
   module_parameter/read_input_deepks.cpp
@@ -179,6 +180,7 @@ add_library(
   module_parameter/availability.cpp
   module_parameter/availability_validator.cpp
   module_parameter/input_default.cpp
+  module_parameter/input_default_expr.cpp
   module_parameter/input_domain.cpp
   module_parameter/read_input.cpp
   module_parameter/read_input_tool.cpp

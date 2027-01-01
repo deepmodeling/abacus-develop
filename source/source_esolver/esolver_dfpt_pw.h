@@ -13,6 +13,8 @@
 #include "source_pw/module_dfpt/dfpt_pw.h"
 #include "source_pw/module_dfpt/dfpt_run_session.h"
 
+#include <memory>
+
 namespace ModuleDFPT
 {
 class XC_First_Order;
@@ -32,16 +34,16 @@ class ESolver_DFPT_PW : public ESolver_KS_PW<std::complex<double>, base_device::
     void after_all_runners(BaseCell &basecell) override;
 
   protected:
-    ModuleDFPT::DFPT_PW *dfpt_ = nullptr;
+    std::string diag_policy(const int istep) const override;
+
+    // The response driver borrows the kernel and must be destroyed first.
+    std::unique_ptr<ModuleDFPT::XC_First_Order> xc_kernel_;
+    std::unique_ptr<ModuleDFPT::DFPT_PW> dfpt_;
 
     ///< Output-generation state machine: owns the unique run identity,
     ///< the staging directory and the Complete/Failed markers so an
     ///< interrupted or failed run never leaves a stale Complete marker
     ModuleDFPT::DFPT_RunSession dfpt_session_;
-
-    ///< first-order XC kernel adapter over elecstate::PotXC_FDM (C7),
-    ///< owned here so module_dfpt stays free of pot_xc_fdm.h dependencies
-    ModuleDFPT::XC_First_Order *xc_adapter_ = nullptr;
 
     bool gs_done_ = false;
 
@@ -57,13 +59,6 @@ class ESolver_DFPT_PW : public ESolver_KS_PW<std::complex<double>, base_device::
     double ecutwfc_ = 0.0;
 
     bool dft_plus_u_ = false;
-
-    ///< magnetization flags derived from (nspin, noncolin) with the exact
-    ///< switch of ReadInput::set_globalv; consumed by the FDM XC kernel
-    ///< fallback adapter (replaces the former global-record reads)
-    bool domag_ = false;
-
-    bool domag_z_ = false;
 
     void run_gs(UnitCell &ucell);
 

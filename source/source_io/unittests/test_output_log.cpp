@@ -3,8 +3,10 @@
 #include "source_io/module_parameter/parameter.h"
 #include <unistd.h>
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <sstream>
+#include <vector>
 
 #include "source_base/constants.h"
 #include "source_base/global_variable.h"
@@ -247,37 +249,102 @@ Sep_Cell::~Sep_Cell() noexcept {}
 
 TEST(OutputVacuumLevelTest, OutputVacuumLevel)
 {
-    TestParameters::input().nspin = 1;
+    Input_para input;
     UnitCell ucell;
-    const int nx = 50, ny = 50, nz = 50, nxyz = 125000, nrxx = 125000, nplane = 50, startz_current = 0;
-
-    double** rho = new double*[1];
-    rho[0] = new double[nrxx];
-    double* v_elecstat = new double[nrxx];
-    for (int ir = 0; ir < nrxx; ++ir)
+    const int n = 50;
+    const int size = n * n * n;
+    std::vector<double> density(size);
+    std::vector<double> potential(size);
+    for (int ir = 0; ir < size; ++ir)
     {
-        rho[0][ir] = 0.01 * ir;
-        v_elecstat[ir] = 0.02 * ir;
+        density[ir] = 0.01 * ir;
+        potential[ir] = 0.02 * ir;
     }
+    const double* rho = density.data();
+    std::ostringstream log;
+    ModuleIO::output_vacuum_level(&ucell, input, &rho, potential.data(), n, n, n, size, size, n, 0, log);
+    EXPECT_EQ(log.str(), "The vacuum level is 2380.86 eV\n");
+}
 
-    std::ofstream ofs_running("test_output_vacuum_level.txt");
-    ModuleIO::output_vacuum_level(&ucell, rho, v_elecstat, nx, ny, nz, nxyz, nrxx, nplane, startz_current, ofs_running);
-    ofs_running.close();
+TEST(OutputVacuumLevelTest, RotatedSlabRequiresOnePlateau)
+{
+    UnitCell cell;
+    cell.nat = 1;
+    cell.atoms[0].na = 1;
+    cell.atoms[0].taud[0].set(0.5, 0.5, 0.5);
+    Input_para input;
+    const int n = 8;
+    const int size = n * n * n;
+    std::vector<double> density(size);
+    std::vector<double> potential(size);
+    const double* rho = density.data();
+    const double vacuum = 1.0 / ModuleBase::Ry_to_eV;
+    for (const int axis : {2, 0})
+    {
+        input.assume_isolated = axis == 2 ? "mt_2d" : "pcc_2d";
+        input.isolated_2d_axis = axis;
+        cell.latvec = axis == 2 ? ModuleBase::Matrix3(0, 0, -5, 0, 5, 0, 20, 0, 0)
+                                : ModuleBase::Matrix3(0, 0, -20, 0, 5, 0, 5, 0, 0);
+        const std::function<std::string(double, double, int)> profile = [&](double step, double slope, int width) {
+            for (int ir = 0; ir < size; ++ir)
+            {
+                const int plane = axis == 2 ? ir % n : ir / n / n;
+                const bool slab = plane >= width && plane <= n - width;
+                density[ir] = slab ? 0.01 : 0.0;
+                potential[ir] = slab ? 0.0 : vacuum + (plane > n / 2 ? step : 0.0) + slope * plane;
+            }
+            std::ostringstream log;
+            ModuleIO::output_vacuum_level(&cell, input, &rho, potential.data(), n, n, n, size, size, n, 0, log);
+            return log.str();
+        };
+        const std::string no_plateau = "No single vacuum plateau along the open axis.\n";
+        EXPECT_EQ(profile(0.0, 0.0, 3), "The vacuum level is 1 eV\n");
+        EXPECT_EQ(profile(0.1, 0.0, 3), no_plateau);
+        EXPECT_EQ(profile(0.0, 0.1, 3), no_plateau);
+        EXPECT_EQ(profile(0.0, 0.0, 1), no_plateau);
+    }
+}
 
-    std::ifstream ifs_running("test_output_vacuum_level.txt");
-    std::stringstream ss;
-    ss << ifs_running.rdbuf();
-    std::string file_content = ss.str();
-    ifs_running.close();
-
-    std::string expected_content = "The vacuum level is 2380.86 eV\n";
-
-    EXPECT_EQ(file_content, expected_content);
-    std::remove("test_output_vacuum_level.txt");
-
-    delete[] rho[0];
-    delete[] rho;
-    delete[] v_elecstat;
+TEST(PrintForce, IsolationLabelsMatchTheSelectedMethod)
+{
+    UnitCell cell;
+    PWForceResult result;
+    result.shifted = true;
+    result.local.create(cell.nat, 3);
+    result.nonlocal.create(cell.nat, 3);
+    result.core.create(cell.nat, 3);
+    result.ion.create(cell.nat, 3);
+    result.scc.create(cell.nat, 3);
+    result.pcc.create(cell.nat, 3);
+    result.pcc(0, 0) = 1.0;
+    Input_para& input = TestParameters::input();
+    const std::string saved_method = input.assume_isolated;
+    const std::string path = testing::TempDir() + "force-parts-" + std::to_string(getpid());
+    const std::string mt = "#MT       FORCE (eV/Angstrom)#";
+    const std::string pcc = "#PCC      FORCE (eV/Angstrom)#";
+    const std::string methods[] = {"mt_0d", "mt_2d", "pcc_0d", "pcc_2d", "none"};
+    for (const std::string& method : methods)
+    {
+        SCOPED_TRACE(method);
+        input.assume_isolated = method;
+        for (const bool details : {true, false})
+        {
+            std::ofstream log(path);
+            ModuleIO::out_force_parts(&log, cell, result, details);
+            log.close();
+            std::ifstream file(path);
+            std::ostringstream contents;
+            contents << file.rdbuf();
+            const std::string output = contents.str();
+            const bool is_mt = method == "mt_0d" || method == "mt_2d";
+            const bool is_pcc = method == "pcc_0d" || method == "pcc_2d";
+            EXPECT_EQ(output.find(mt) != std::string::npos, details && is_mt);
+            EXPECT_EQ(output.find(pcc) != std::string::npos, details && is_pcc);
+            EXPECT_EQ(output.find("25.7110532015") != std::string::npos, details && (is_mt || is_pcc));
+        }
+    }
+    input.assume_isolated = saved_method;
+    std::remove(path.c_str());
 }
 
 TEST(PrintForce, PrintForce)
@@ -387,10 +454,11 @@ int main(int argc, char** argv)
 {
 #ifdef __MPI
     setupmpi(argc, argv, GlobalV::NPROC, GlobalV::MY_RANK);
+    int kpar = 1;
     divide_pools(GlobalV::NPROC,
                  GlobalV::MY_RANK,
                  GlobalV::NPROC_IN_POOL,
-                 GlobalV::KPAR,
+                 kpar,
                  GlobalV::MY_POOL,
                  GlobalV::RANK_IN_POOL);
 #endif

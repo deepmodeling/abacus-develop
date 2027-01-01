@@ -10,6 +10,10 @@ if(ENABLE_LCAO)
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
   addtest(
+    TARGET MODULE_RI_exx_spin_pair
+    LIBS module_ri_libri_usage
+    SOURCES test_exx_spin_pair.cpp)
+  addtest(
     TARGET MODULE_RI_exx_distribution
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_exx_distribution.cpp ../exx_distribution.cpp
@@ -22,6 +26,20 @@ if(ENABLE_LCAO)
         $<TARGET_FILE:MODULE_RI_exx_distribution> ${MPIEXEC_POSTFLAGS})
     set_tests_properties(MODULE_RI_exx_distribution_mpi PROPERTIES PROCESSORS 4)
   endif()
+  addtest(
+    TARGET MODULE_RI_lri_cv_tools
+    LIBS base
+         parameter
+         device
+         cell
+         domain_decomposition
+         neighbor
+         symmetry
+         module_ri_libri_usage
+    SOURCES test_lri_cv_tools.cpp
+            ../../../source_cell/module_neighlist/neighbor_search.cpp
+            ../../../source_cell/module_neighlist/bin_manager.cpp
+            ../../../source_cell/module_neighlist/page_allocator.cpp)
   addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage
@@ -46,7 +64,14 @@ if(ENABLE_LCAO)
     TARGET MODULE_RI_ewald_vq
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_ewald_vq.cpp
+            test_gaussian_abfs_2d.cpp
+            ../ewald_tail_utils.cpp
+            ../ewald_mpi_utils.cpp
+            ../ewald_vq_tail_multipole.cpp
             ../gaussian_abfs.cpp
+            ../gaussian_abfs_2d.cpp
+            ../gaussian_abfs_strain.cpp
+            ../singular_value.cpp
             ../lri_cv.cpp
             ../lri_cv_tools.cpp
             ../matrix_orbs11.cpp
@@ -67,6 +92,13 @@ if(ENABLE_LCAO)
                                                     -fdata-sections)
   target_link_options(MODULE_RI_ewald_vq PRIVATE -Wl,--gc-sections)
 
+  addtest(
+    TARGET MODULE_RI_exx_lri_scf
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_lri_scf.cpp ../exx_lri_scf.cpp)
+  target_compile_options(MODULE_RI_exx_lri_scf PRIVATE -ffunction-sections
+                                                       -fdata-sections)
+  target_link_options(MODULE_RI_exx_lri_scf PRIVATE -Wl,--gc-sections)
   addtest(
     TARGET MODULE_RI_exx_lri
     LIBS base parameter device module_ri_libri_usage
@@ -111,6 +143,13 @@ addtest(
   LIBS parameter
   SOURCES test_abfs_vector3_order.cpp)
 addtest(TARGET MODULE_RI_ewald_gamma_g0 SOURCES test_ewald_gamma_g0.cpp)
+addtest(TARGET MODULE_RI_gaussian_abfs_2d_integrals
+        SOURCES test_gaussian_abfs_2d_integrals.cpp)
+addtest(
+  TARGET MODULE_RI_ewald_tail_utils
+  LIBS base device
+  SOURCES test_ewald_tail_utils.cpp ../ewald_tail_utils.cpp
+          ../ewald_mpi_utils.cpp)
 abacus_copy_test_files(support)
 
 addtest(

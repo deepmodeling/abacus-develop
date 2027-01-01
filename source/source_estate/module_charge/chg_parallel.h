@@ -19,7 +19,7 @@ namespace module_charge
  *
  * @param array_rho real-space array [chr.nrxx], reduced in place
  * @param chr charge object supplying the parallel grid and the local grid size
- * @param kpar number of k-point pools (GlobalV::KPAR)
+ * @param kpar number of k-point pools
  * @param all_ks_run whether all processes run KS calculations (PARAM.globalv.all_ks_run)
  * @param bndpar number of band groups (PARAM.inp.bndpar)
  */
@@ -31,7 +31,7 @@ void reduce_diff_pools(double* array_rho, const Charge& chr, const int kpar,
  *        allocated (meta-GGA functionals, or ELF output requested).
  *
  * @param chr charge object supplying rho/kin_r buffers
- * @param kpar number of k-point pools (GlobalV::KPAR)
+ * @param kpar number of k-point pools
  * @param all_ks_run whether all processes run KS calculations (PARAM.globalv.all_ks_run)
  * @param bndpar number of band groups (PARAM.inp.bndpar)
  * @param nspin number of spin channels (PARAM.inp.nspin)
@@ -44,7 +44,7 @@ void rho_mpi(Charge& chr, const int kpar, const bool all_ks_run,
  *        (meta-GGA functionals, or ELF output requested).
  *
  * @param chr charge object supplying kin_r buffers
- * @param kpar number of k-point pools (GlobalV::KPAR)
+ * @param kpar number of k-point pools
  * @param all_ks_run whether all processes run KS calculations (PARAM.globalv.all_ks_run)
  * @param bndpar number of band groups (PARAM.inp.bndpar)
  * @param nspin number of spin channels (PARAM.inp.nspin)

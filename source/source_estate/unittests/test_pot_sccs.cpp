@@ -185,7 +185,7 @@ TEST_F(PotSccsTest, WideSlabCorrectionIsInvariantToAtomOrder)
 
     Input_para input;
     input.assume_isolated = "pcc_2d";
-    input.pcc_2d_axis = 2;
+    input.isolated_2d_axis = 2;
     input.sccs_epsilon = 5.0;
     input.sccs_tol_rms = 1e-13;
     input.sccs_tol_max = 1e-12;
@@ -256,7 +256,7 @@ TEST_F(PotSccsTest, InputMapsOntoSccsConfig)
     input.assume_isolated = "pcc_2d";
     for (int axis = 0; axis < 3; ++axis)
     {
-        input.pcc_2d_axis = axis;
+        input.isolated_2d_axis = axis;
         elecstate::sccs_cfg_input(input, config, solver);
         EXPECT_EQ(config.boundary, ModuleSccs::Boundary::Pcc2d);
         EXPECT_EQ(config.pcc_2d_axis, axis);

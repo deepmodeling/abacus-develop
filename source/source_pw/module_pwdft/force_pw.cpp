@@ -2,14 +2,11 @@
 #include "source_pw/module_pwdft/force_result.h"
 
 #include "source_base/complexmatrix.h"
-#include "source_base/global_variable.h"
 #include "source_base/libm/libm.h"
-#include "source_base/math_integral.h"
 #include "source_base/mathzone.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
-#include "source_base/tool_threading.h"
 #include "source_base/truncated_func.h"
 #include "source_cell/module_symmetry/symmetry.h"
 #include "source_estate/module_pot/efield.h"
@@ -27,10 +24,8 @@
 
 template <typename FPTYPE, typename Device>
 void Forces<FPTYPE, Device>::cal_force(
-    const hamilt::NLOrbData<FPTYPE, Device> *nl_orbs,
+    const hamilt::NLOrbData &nl_orbs,
     const std::string &esolver_type,
-    const ModuleBase::Vector3<double> &nonlocal_a,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
     const int &nspin,
     const bool &domag,
     const bool &domag_z,
@@ -85,8 +80,7 @@ void Forces<FPTYPE, Device>::cal_force(
     if (wfc_basis != nullptr)
     {
         this->npwx = wfc_basis->npwk_max;
-        Forces::cal_force_nl(
-            nl_orbs, forcenl, nonlocal_a, ion_vel, wg, ekb, pkv, wfc_basis, p_sf, *p_nlpp, ucell, psi_in);
+        Forces::cal_force_nl(nl_orbs, forcenl, wg, ekb, pkv, wfc_basis, p_sf, *p_nlpp, ucell, psi_in);
 
         if (PARAM.globalv.use_uspp)
         {
@@ -154,7 +148,7 @@ void Forces<FPTYPE, Device>::cal_force(
     ModuleBase::matrix &forcesol = result->solvent;
     ModuleBase::matrix &forcepcc = result->pcc;
     forcepcc.create(nat, 3);
-    elec.pot->add_pcc_force(ucell, forcepcc);
+    elec.pot->add_isolated_force(ucell, forcepcc);
     if (solvation_model != 0)
     {
         forcesol.create(this->nat, 3);
@@ -208,13 +202,9 @@ void Forces<FPTYPE, Device>::sum_force(const UnitCell &cell, ModuleSymmetry::Sym
 
 template <typename FPTYPE, typename Device>
 void Forces<FPTYPE, Device>::update_nl_force(
-    const hamilt::NLOrbData<FPTYPE, Device> *nl_orbs,
-    const ModuleBase::Vector3<double> &nonlocal_a,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
+    const hamilt::NLOrbData &nl_orbs,
     const elecstate::ElecState &elec,
-    K_Vectors *kv,
-    ModulePW::PW_Basis_K *basis,
-    Structure_Factor *sf,
+    const ModulePW::PW_Basis_K &basis,
     const pseudopot_cell_vnl &pp,
     UnitCell &cell,
     const psi::Psi<std::complex<FPTYPE>, Device> *wave,
@@ -222,12 +212,11 @@ void Forces<FPTYPE, Device>::update_nl_force(
 {
     ModuleBase::timer::start("Forces", "update_nl_force");
     this->device = base_device::get_device_type(this->ctx);
-    this->npwx = basis->npwk_max;
+    this->npwx = basis.npwk_max;
 
     // Only the traveling-projector term changes when PW RT-TDDFT receives the completed MD velocity.
     result->nonlocal.create(nat, 3);
-    this->cal_force_nl(
-        nl_orbs, result->nonlocal, nonlocal_a, ion_vel, elec.wg, elec.ekb, kv, basis, sf, pp, cell, wave);
+    this->cal_force_nl(nl_orbs, result->nonlocal, elec.wg, elec.ekb, elec.klist, &basis, pp.psf, pp, cell, wave);
 
     this->sum_force(cell, &cell.symm, result);
     ModuleBase::timer::end("Forces", "update_nl_force");

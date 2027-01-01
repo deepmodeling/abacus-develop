@@ -1,4 +1,5 @@
 #include "dfpt_test_tool.h"
+#include "source_base/constants.h"
 #include "source_pw/module_dfpt/dfpt_pw_impl.h"
 
 #include <iostream>
@@ -65,6 +66,105 @@ TEST_F(DFPTResponseTest, DisplacementRejectsOuterBudgetExhaustion)
     EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
 }
 
+TEST_F(DFPTResponseTest, ScreeningSeparatesValenceAndCore)
+{
+    // G = 0 at finite q gives a constant periodic amplitude with nonzero Hartree response.
+    const int iq = 1;
+    const int fixed_ions = -1;
+    const int atom = 0;
+    const int g0 = rho_.ig_gge0;
+    ASSERT_GE(g0, 0);
+    const ModuleBase::Vector3<double> q_cart = data().get_qvec(iq) * cell_.G;
+    const double q2 = cell_.tpiba2 * q_cart.norm2();
+    ASSERT_GT(q2, 0.0);
+    std::vector<std::complex<double>> drho_g(rho_.npw);
+    std::vector<std::complex<double>> drhoc_g(rho_.npw);
+    drho_g[g0] = {0.0125, -0.021};
+    drhoc_g[g0] = {-0.004, 0.009};
+    cell_.atoms[atom].ncpp.nlcc = true;
+    data().set_drhoc_g(iq, drhoc_g);
+
+    DFPT_PW::Impl &solver = impl();
+    std::vector<std::complex<double>> hartree_r;
+    std::vector<std::complex<double>> val_r;
+    std::vector<std::complex<double>> disp_r;
+    const DFPT_PW::ResponseResult hartree = solver.assemble_v_sc(iq, atom, q_cart, drho_g, hartree_r);
+    ASSERT_TRUE(hartree.ok) << hartree.message;
+    const double k_rr = -0.45;
+    xc_kernel_.k_rr.assign(rho_.nrxx, k_rr);
+    const DFPT_PW::ResponseResult valence = solver.assemble_v_sc(iq, fixed_ions, q_cart, drho_g, val_r);
+    const DFPT_PW::ResponseResult displaced = solver.assemble_v_sc(iq, atom, q_cart, drho_g, disp_r);
+    ASSERT_TRUE(valence.ok) << valence.message;
+    ASSERT_TRUE(displaced.ok) << displaced.message;
+    const std::size_t nrxx = static_cast<std::size_t>(rho_.nrxx);
+    ASSERT_EQ(hartree_r.size(), nrxx);
+    ASSERT_EQ(val_r.size(), nrxx);
+    ASSERT_EQ(disp_r.size(), nrxx);
+    const std::complex<double> dv_ha = ModuleBase::e2 * ModuleBase::FOUR_PI * drho_g[g0] / q2;
+    const std::complex<double> dv_val = dv_ha + k_rr * drho_g[g0];
+    const std::complex<double> dv_disp = dv_val + k_rr * drhoc_g[g0];
+    const double tol_ry = 1.0e-12;
+    for (int ir = 0; ir < rho_.nrxx; ++ir)
+    {
+        const std::complex<double> err_ha = hartree_r[ir] - dv_ha;
+        const std::complex<double> err_val = val_r[ir] - dv_val;
+        const std::complex<double> err_disp = disp_r[ir] - dv_disp;
+        EXPECT_LT(std::abs(err_ha), tol_ry);
+        EXPECT_LT(std::abs(err_val), tol_ry);
+        EXPECT_LT(std::abs(err_disp), tol_ry);
+    }
+}
+
+TEST_F(DFPTResponseTest, ScreeningRequiresBothDensitiesForNlcc)
+{
+    const int iq = 0;
+    const int atom = 0;
+    const ModuleBase::Vector3<double> gamma;
+    cell_.atoms[atom].ncpp.nlcc = true;
+    std::vector<std::complex<double>> drho_g(rho_.npw);
+    std::vector<std::complex<double>> dv_r;
+    DFPT_PW::Impl &solver = impl();
+    const DFPT_PW::ResponseResult no_core = solver.assemble_v_sc(iq, atom, gamma, drho_g, dv_r);
+    expect_failure(no_core, "core density response");
+    data().set_drhoc_g(iq, drho_g);
+    drho_g.clear();
+    const DFPT_PW::ResponseResult no_val = solver.assemble_v_sc(iq, atom, gamma, drho_g, dv_r);
+    expect_failure(no_val, "valence density response");
+}
+
+TEST_F(DFPTResponseTest, MissingKernelRejectsWiredDriver)
+{
+    DFPT_PW response;
+    const std::vector<double> veff_r(rho_.nrxx);
+    const double nelec = 2.0;
+    const int rank = 0;
+    response.init(
+        cell_, states_, &rho_, &wfc_, &structure_, veff_r, weights_, energies_, nullptr, nelec, dfpt_test::ecutwfc,
+        nullptr, rank);
+    const DFPT_PW::ResponseResult missing = response.run_report();
+    expect_failure(missing, "Missing DFPT XC kernel");
+    const DFPT_PW::ResponseResult check = response.verify_response_qualification();
+    EXPECT_FALSE(check.ok);
+}
+
+TEST_F(DFPTResponseTest, NlccRequiresGroundStatePotential)
+{
+    cell_.atoms[0].ncpp.nlcc = true;
+    const DFPT_PW::ResponseResult missing = driver_.run_report();
+    expect_failure(missing, "Missing ground-state XC potential");
+    EXPECT_FALSE(driver_.verify_response_qualification().ok);
+}
+
+TEST_F(DFPTResponseTest, IncompleteKernelInvalidatesPastResults)
+{
+    seed_q_results();
+    xc_kernel_.k_rr.pop_back();
+    const DFPT_PW::ResponseResult invalid = driver_.run_report();
+    expect_failure(invalid, "Invalid DFPT XC fields");
+    const DFPT_PW::ResponseResult check = driver_.verify_response_qualification();
+    EXPECT_FALSE(check.ok);
+}
+
 TEST_F(DFPTResponseTest, PublicRunRejectsTheFirstUnqualifiedResponse)
 {
     driver_.set_max_iter(1);
@@ -76,35 +176,6 @@ TEST_F(DFPTResponseTest, PublicRunRejectsTheFirstUnqualifiedResponse)
         ::testing::ExitedWithCode(1), "stage=displacement q_index=0");
 }
 
-TEST_F(DFPTResponseTest, FiniteQConvergesWithAdequateBudgets)
-{
-    ASSERT_TRUE(impl().build_occ_kq(1).ok);
-    const DFPT_PW::ResponseResult result = impl().solve_displacement(1, 0, 0);
-    ASSERT_TRUE(result.ok) << result.message;
-    EXPECT_LT(result.residual, 1e-6);
-    ASSERT_FALSE(data().get_dpsi_disp(0, 0).empty());
-    EXPECT_EQ(data().get_dpsi_disp(0, 0).at(0).at(0), data().get_dpsi(1, 0, 0));
-}
-
-TEST_F(DFPTResponseTest, FiniteQRejectsInnerFailure)
-{
-    ASSERT_TRUE(impl().build_occ_kq(1).ok);
-    driver_.set_lin_max_iter(1);
-    const DFPT_PW::ResponseResult result = impl().solve_displacement(1, 0, 0);
-    expect_failure(result, "stage=displacement_inner q_index=1");
-    EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
-    EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
-}
-
-TEST_F(DFPTResponseTest, FiniteQRejectsOuterBudgetExhaustion)
-{
-    ASSERT_TRUE(impl().build_occ_kq(1).ok);
-    driver_.set_max_iter(1);
-    const DFPT_PW::ResponseResult result = impl().solve_displacement(1, 0, 0);
-    expect_failure(result, "stage=displacement q_index=1");
-    EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
-    EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
-}
 TEST_F(DFPTResponseTest, FailedRunStopsBeforeAssemblyAndTheNextQ)
 {
     driver_.set_max_iter(1);

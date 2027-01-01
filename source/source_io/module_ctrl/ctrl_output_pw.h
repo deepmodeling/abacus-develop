@@ -6,6 +6,7 @@
 #include "source_estate/elecstate_lcao.h"     // use pelec
 #include "source_psi/psi.h"                   // define psi
 #include "source_psi/setup_psi_pw.h"          // use Setup_Psi class
+#include "source_pw/module_pwdft/op_pw_exx.h"
 
 #include <fstream>
 
@@ -56,6 +57,7 @@ void ctrl_runner_pw(UnitCell& ucell,
                     pseudopot_cell_vnl& ppcell,
                     Parallel_Grid& para_grid,
                     const int istep,
+                    const hamilt::OperatorEXXPW<T, Device>* op_exx,
                     const Input_para& inp,
                     std::ofstream& ofs_running);
 

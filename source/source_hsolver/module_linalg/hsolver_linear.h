@@ -17,38 +17,27 @@ class HSolverLinear
     std::unique_ptr<LinearCGS<T, Device>> cgs_;
     std::unique_ptr<LinearGMRES<T, Device>> gmres_;
     double tolerance_ = 0.0;
-    const int max_iter_;
-    const bool reconstruct_;
 
   public:
-    HSolverLinear(const LinearControls& linear_ctrl, const diag_comm_info& comm);
+    HSolverLinear(const LinearControls &linear_ctrl, const diag_comm_info &comm);
     /** @brief Return the effective tolerance after resolving the precision-dependent default. */
-    double tolerance() const
-    {
-        return tolerance_;
-    }
-    /** @brief Reuse an optional CN residual and control independent GMRES verification. */
-    LinearSolveResult solve(const LinearOperator<T, Device>& op,
-                            const LinearOperator<T, Device>& preconditioner,
-                            int ld,
-                            int nvec,
-                            int dim,
-                            T* x,
-                            const T* b,
-                            const T* initial_residual,
-                            bool force_check);
-    /** @brief Reuse solver storage with an explicit per-call budget and reconstruction policy. */
-    LinearSolveResult solve(const LinearOperator<T, Device>& op,
-                            const LinearOperator<T, Device>& preconditioner,
-                            int ld,
-                            int nvec,
-                            int dim,
-                            T* x,
-                            const T* b,
-                            const T* initial_residual,
-                            bool force_check,
-                            int max_iter,
-                            bool reconstruct);
+    double tolerance() const { return tolerance_; }
+    /** @brief Reuse solver storage with an explicit per-call budget and reconstruction policy.
+     *  @param initial_residual Optional CN residual b - A x for the supplied initial guess.
+     *  @param force_check Require GMRES to verify convergence by independently recomputing b - A x.
+     */
+    LinearSolveResult solve(
+        const LinearOperator<T, Device> &op,
+        const LinearOperator<T, Device> &preconditioner,
+        int ld,
+        int nvec,
+        int dim,
+        T *x,
+        const T *b,
+        const T *initial_residual,
+        bool force_check,
+        int max_iter,
+        bool reconstruct);
 };
 } // namespace hsolver
 #endif

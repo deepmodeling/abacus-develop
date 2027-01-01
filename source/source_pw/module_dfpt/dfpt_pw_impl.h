@@ -49,12 +49,6 @@ class DFPT_PW::Impl
     Impl();
     ~Impl();
 
-    /// occupied-state projector set at k+q for every k of this q
-    /// (nscf path: the k+q states come from a block-Davidson
-    /// diagonalization of the full H(k+q) on the k+q ball, QE run_nscf
-    /// alignment)
-    ResponseResult build_occ_kq(int q_idx);
-
     /// one self-consistent Sternheimer cycle for the displacement
     /// (iat, idir) at q; returns the achieved density residual (zero
     /// when unwired)
@@ -77,12 +71,10 @@ class DFPT_PW::Impl
     /// E-field SCF response dpsi^E,a of the q = 0 mesh
     ResponseResult solve_efield_resp(int q_idx);
 
-    /// per-iteration assembly of the screened response potential
-    /// v_sc^q = v_Hartree(drho_in) + xc(drho_in) on the shared grid;
-    /// shared by solve_displacement and solve_efield_resp so the
-    /// real-space Hartree+XC add loop is not duplicated
-    void assemble_v_sc(
+    /// Hartree acts on valence charge alone. A negative atom index denotes fixed ions.
+    ResponseResult assemble_v_sc(
         int q_idx,
+        int moved_atom,
         const ModuleBase::Vector3<double> &q_cart,
         const std::vector<std::complex<double>> &drho_in_g,
         std::vector<std::complex<double>> &v_sc_r) const;
@@ -90,6 +82,14 @@ class DFPT_PW::Impl
   private:
     friend class DFPT_PW;
     friend class DFPTResponseTest;
+
+    bool has_nlcc() const;
+    ResponseResult require_xc() const;
+    ResponseResult xc_potential(
+        const ModuleBase::Vector3<double> &q_cart,
+        const std::vector<std::complex<double>> &drho_g,
+        const std::vector<std::complex<double>> *drhoc_g,
+        std::vector<std::complex<double>> &dvxc_r) const;
 
     // ----- initialisation helpers (dfpt_pw_init.cpp) -----
     void setup_q_list(UnitCell &ucell);
@@ -102,22 +102,24 @@ class DFPT_PW::Impl
         int nspin,
         int nat);
 
-    // ----- build_occ_kq helpers (dfpt_pw_init.cpp) -----
+    /// Map the ground-state occupied bands into the Gamma projector basis.
+    void proj_gamma_occ(int q_idx);
     int occupied_band_count(int ik) const;
 
     // ----- run() dispatch helpers (dfpt_pw_run.cpp) -----
-    ResponseResult run_q(int q_idx, const QResponsePlan *kq_orbits);
+    ResponseResult run_prepared_q(int q_idx, const QResponsePlan *kq_orbits);
     ResponseResult run_q0_pre(int q_idx);
     ResponseResult run_displacement_irrep_pass(int q_idx, int irrep, const QResponsePlan *kq_orbits);
     QResponsePlan make_response_plan(int q_idx) const;
     ResponseResult run_non_gamma(int q_idx);
-    void bind_response_basis(ModulePW::PW_Basis_K *basis);
+    void init_mp_basis(const QResponsePlan &kq_orbits, ModulePW::PW_Basis_K &mp_basis) const;
+    void bind_resp_basis(ModulePW::PW_Basis_K *wfc_basis, double core_ggecut);
     ResponseResult build_response_states(
         int q_idx,
-        const QResponsePlan &kq_orbits,
+        const QResponsePlan *kq_orbits,
         int nbands,
         int nocc,
-        const std::vector<int> &plane_wave_counts);
+        const std::vector<int> &npw_by_k);
 
     /// lazily built on the first symmetry-reduced displacement pass:
     /// the mode-image table of the crystal operations and the FFT-grid
@@ -137,7 +139,7 @@ class DFPT_PW::Impl
     std::vector<ModeOpImage> orbit_ops_;
     std::vector<int> orbit_ixyz2ipw_;
     bool orbit_ready_ = false;
-    void run_q0_post(int q_idx);
+    ResponseResult run_q0_post(int q_idx);
 
     /// Project the q=0 response tensors (epsilon_inf, Born charges) onto
     /// the crystal point-group form after compute_born and before the ASR
@@ -145,7 +147,7 @@ class DFPT_PW::Impl
     /// dielec/symmatrix parity). No-op under nosym: the raw tensors stay
     /// visible as the audit channel for cross-code comparisons.
     void symmetrize_q0_tensors();
-    void run_assemble(int q_idx, const QResponsePlan *kq_orbits);
+    ResponseResult run_assemble(int q_idx, const QResponsePlan *kq_orbits);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
     ResponseResult require_q_converged(int q_idx) const;
@@ -246,13 +248,9 @@ class DFPT_PW::Impl
     double ecutwfc_ = 0.0;
     const Plus_U_Base *dftu_ = nullptr;
 
-    ///< occupied states at k+q on the k+q G list, [ik][occ m][igl];
-    ///< rebuilt per q (they depend on q and k only); produced by the nscf
-    ///< diagonalization (DFPT_NSCF on the full H(k+q)), aligned with QE
+    /// Occupied k+q states in the projector basis. Gamma reuses the ground state.
     std::vector<std::vector<std::vector<std::complex<double>>>> occ_kq_;
-    ///< nscf eigenvalues at k+q, [ik][occ m] (Ry), ascending; diagnostic
-    ///< companion of occ_kq_ (the Sternheimer shift keeps using the GS
-    ///< eigenvalue of the coupled k band)
+    /// Corresponding energies in Ry. The Sternheimer shift uses the k leg.
     std::vector<std::vector<double>> eig_kq_;
     ///< remembers the (q_idx, ik) the shifted operator was last cached at
     int last_q_ = -1;

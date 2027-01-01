@@ -17,6 +17,10 @@ reviews:
         oversized `.cpp`/`.h`/`.hpp`/`.cu` files exceeding 500 lines,
         module placement, CMakeLists.txt linkage, C++11 compatibility, and
         focused tests for behavior changes.
+        Check whether new or renamed identifiers preserve the physical
+        quantity, operator, and index space. When a name obscures the meaning,
+        suggest the module's established notation. Treat naming and the
+        15-character target as advisory, with context from the callers.
         During the legacy global-state migration period, treat a net increase in
         GlobalV/GlobalC/PARAM code references as blocking, and treat
         migration-neutral added usage as reviewer-visible warnings requiring

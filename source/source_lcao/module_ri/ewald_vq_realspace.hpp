@@ -10,6 +10,7 @@
 // between them and the Gaussian blocks, and the ranges of the interaction.
 
 #include "ewald_vq.h"
+#include "ewald_gamma_g0.h"
 #include "lri_cv_tools.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -21,6 +22,7 @@
 #include <cstddef>
 #include <map>
 #include <vector>
+#include "ewald_tail_utils.h"
 
 template <typename Tdata>
 double Ewald_Vq<Tdata>::cal_V_Rcut(const int it0, const int it1)
@@ -67,10 +69,19 @@ auto Ewald_Vq<Tdata>::set_Vs_dVs_minus_gauss(const UnitCell& ucell,
             const ModuleBase::Vector3<double> tau0 = ucell.atoms[it0].tau[ia0];
             const ModuleBase::Vector3<double> tau1 = ucell.atoms[it1].tau[ia1];
 
-            const double Rcut = std::min(this->cal_V_Rcut(it0, it1), this->cal_V_Rcut(it1, it0));
+            // A block of the difference is missing when the bare block lies
+            // outside the range of the bare interaction.
+            const typename std::map<TA, std::map<TAC, Tresult>>::const_iterator bare_blocks = Vs_dVs_in.find(iat0);
+            if (bare_blocks == Vs_dVs_in.end()) continue;
+            const typename std::map<TAC, Tresult>::const_iterator bare_block = bare_blocks->second.find(list_A1[i1]);
+            if (bare_block == bare_blocks->second.end()) continue;
             const Abfs::Vector3_Order<double> R_delta
                 = -tau0 + tau1 + (RI_Util::array3_to_Vector3(cell1) * ucell.latvec);
-            if (R_delta.norm() * ucell.lat0 < Rcut)
+            const double Rcut = std::min(this->cal_V_Rcut(it0, it1), this->cal_V_Rcut(it1, it0));
+            // In the adaptive modes the real-space range is selected by the
+            // tail check, so no block is dropped by the cutoff here.
+            if (EwaldVqDetail::uses_adaptive_realspace_range(this->tail_mode_)
+                || R_delta.norm() * ucell.lat0 < Rcut)
             {
                 const size_t size0 = this->index_abfs[it0].count_size;
                 const size_t size1 = this->index_abfs[it1].count_size;
@@ -147,17 +158,88 @@ auto Ewald_Vq<Tdata>::cal_dVs(
     -> std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>
 {
     ModuleBase::TITLE("Ewald_Vq", "cal_dVs");
+    this->require_fixed_realspace_range_for_derivatives("cal_dVs");
     ModuleBase::timer::start("Ewald_Vq", "cal_dVs");
 
-    std::map<TA, std::map<TAK, std::array<RI::Tensor<std::complex<double>>, Ndim>>> dVq
-        = this->cal_dVq(ucell, chi, dVs_in);
-    auto dVs = this->set_Vs_dVs<std::array<RI::Tensor<Tdata>, Ndim>>(ucell,
-                                                                     this->list_A0_pair_R_period,
-                                                                     this->list_A1_pair_R_period,
-                                                                     dVq); //{ia0, ia1}
-
+    const Gaussian_Abfs::Strain dchi{};
+    Gradients dVs = derivatives(ucell, chi, dVs_in, dchi, nullptr);
     ModuleBase::timer::end("Ewald_Vq", "cal_dVs");
     return dVs;
+}
+
+template <typename Tdata>
+typename Ewald_Vq<Tdata>::Gradients Ewald_Vq<Tdata>::derivatives(
+    const UnitCell& ucell, double chi, Gradients& bare, const Gaussian_Abfs::Strain& dchi, StrainColumns* strain)
+{
+    this->require_three_dimensions("derivatives");
+    Gradients residual = cal_dVs_minus_gauss(ucell, list_A0, list_A1, bare);
+    if (strain)
+    {
+        for (size_t b = 0; b < Ndim; ++b)
+        {
+            (*strain)[b] = strain_column(ucell, chi, dchi, b, residual);
+        }
+    }
+    GradientWaves waves = gradient_waves(ucell, chi, residual);
+    return set_Vs_dVs<std::array<RI::Tensor<Tdata>, Ndim>>(ucell, list_A0_pair_R_period, list_A1_pair_R_period, waves);
+}
+
+template <typename Tdata>
+typename Ewald_Vq<Tdata>::Gradients Ewald_Vq<Tdata>::strain_column(
+    const UnitCell& ucell, double chi, const Gaussian_Abfs::Strain& dchi, size_t b, const Gradients& residual)
+{
+    using Q = RI::Tensor<std::complex<double>>;
+    using QColumn = std::array<Q, Ndim>;
+    using Column = std::array<RI::Tensor<Tdata>, Ndim>;
+    using Waves = std::map<TA, std::map<TAK, QColumn>>;
+
+    // Weight each real-space image before Fourier transformation. The final
+    // periodized force no longer carries the original displacement.
+    Gradients weighted;
+    for (const typename Gradients::value_type& row : residual)
+    {
+        const TA i = row.first;
+        const ModuleBase::Vector3<double>& ri = ucell.atoms[ucell.iat2it[i]].tau[ucell.iat2ia[i]];
+        for (const typename Gradients::mapped_type::value_type& block : row.second)
+        {
+            const TA j = block.first.first;
+            const ModuleBase::Vector3<double>& rj = ucell.atoms[ucell.iat2it[j]].tau[ucell.iat2ia[j]];
+            const ModuleBase::Vector3<double> image = RI_Util::array3_to_Vector3(block.first.second) * ucell.latvec;
+            const Tdata distance = rj[b] - ri[b] + image[b];
+            weighted[i][block.first] = LRI_CV_Tools::mul2(distance, block.second);
+        }
+    }
+    const T_func_DPcal_Vq_dVq_minus_gauss<QColumn, Column> short_range =
+        [&](Gradients& blocks) { return cal_dVq_minus_gauss(ucell, list_A0_pair_R, list_A1_pair_R, blocks); };
+    const std::complex<double> scale = 1.0 / ucell.lat0;
+    const T_func_DPget_Vq_dVq<QColumn> strain =
+        [&](int lp, int lq, size_t ik, const ModuleBase::Vector3<double>& tau) {
+            const QColumn column = gaussian_abfs.strain_Vq(lp, lq, ik, chi, dchi, b, tau, gaunt);
+            return LRI_CV_Tools::mul2(scale, column);
+        };
+    const T_func_DPcal_Vq_dVq_gauss<QColumn> long_range = [&](int shift) {
+        return set_Vq_dVq_gauss(ucell, list_A0_k, list_A1_k, shift, strain);
+    };
+    Waves waves = set_Vq_dVq(ucell, list_A0_pair_k, list_A1_pair_k, weighted, short_range, long_range);
+    // The finite G=0 monopole/dipole terms depend only on 1/volume.
+    const double alpha = EwaldVqDetail::fock_alpha_sum(coulomb_param);
+    for (typename Waves::value_type& row : waves)
+    {
+        const int it = ucell.iat2it[row.first];
+        for (typename Waves::mapped_type::value_type& block : row.second)
+        {
+            const int ik = block.first.second[0];
+            const double norm = kvec_c[ik].norm();
+            if (EwaldVqDetail::gamma_g0_correction_applies(norm, alpha))
+            {
+                const int jt = ucell.iat2it[block.first.first];
+                Q correction(block.second[b].shape);
+                apply_gamma_g0_correction(ucell, it, jt, ik, correction);
+                block.second[b] -= correction * scale;
+            }
+        }
+    }
+    return set_Vs_dVs<Column>(ucell, list_A0_pair_R_period, list_A1_pair_R_period, waves);
 }
 
 template <typename Tdata>

@@ -6,8 +6,10 @@
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/stru_fac.h"
+#include "source_cell/unitcell.h"
 #include "source_pw/module_dfpt/dfpt_pw.h"
 #include "source_pw/module_dfpt/dfpt_symm.h"
+#include "source_pw/module_dfpt/dfpt_xc_response.h"
 
 #include "gtest/gtest.h"
 
@@ -32,6 +34,7 @@ class DFPTResponseTest : public ::testing::Test
     ModulePW::PW_Basis rho_;
     ModulePW::PW_Basis_K wfc_;
     Structure_Factor structure_;
+    XC_First_Order xc_kernel_;
     DFPT_PW driver_;
     std::string scratch_;
     std::string qfile_;
@@ -45,6 +48,7 @@ class DFPTResponseTest : public ::testing::Test
     DFPT_PW::Impl &impl();
     DFPT_PW_Data &data();
     void prepare_joint_response();
+    DFPT_PW::ResponseResult run_finite_q();
     DFPT_PW::ResponseResult run_gamma_disp();
     DFPT_PW::ResponseResult run_gamma_field();
     void expect_failure(const DFPT_PW::ResponseResult &result, const std::string &reason);
@@ -55,6 +59,14 @@ class DFPTResponseTest : public ::testing::Test
 
 namespace dfpt_test
 {
+// Single k and q. Sample each ground-state band followed by its k+q response.
+psi::Psi<std::complex<double>> sample_states(
+    const ModulePW::PW_Basis_K &pw_wfc,
+    int npw_kq,
+    int nbands,
+    ModuleDFPT::DFPT_PW_Data &response,
+    unsigned seed);
+
 // Direct fractional operations of the primitive FCC lattice, without a basis.
 std::vector<ModuleBase::Matrix3> fcc_gmatrices();
 
@@ -86,6 +98,32 @@ constexpr double cubic_edge = 10.0; // cubic cell edge in lat0 units
 // the iat2it / iat2ia wiring; the atom itself is Coulomb flavor until a
 // make_*_atom call replaces it).
 void setup_cell(UnitCell &ucell, ModuleBase::Matrix3 &latvec);
+
+// Rebuild the cubic density grid at fixed physical size with a chosen lattice unit.
+// The long-wave tests place the ion at the origin, so tau needs no rescaling.
+inline void set_cubic_rho(
+    UnitCell &ucell,
+    ModulePW::PW_Basis &pw_rho,
+    double edge_bohr,
+    double lat0_bohr)
+{
+    const ModuleBase::Matrix3 identity;
+    const double cutoff_ry = 4.0;
+    const bool gamma_only = false;
+    const int fft_mode = 0;
+    ucell.lat0 = lat0_bohr;
+    ucell.latvec = identity * (edge_bohr / lat0_bohr);
+    pw_rho.initgrids(lat0_bohr, ucell.latvec, cutoff_ry);
+    pw_rho.initparameters(gamma_only, cutoff_ry);
+    pw_rho.fft_bundle.initfftmode(fft_mode);
+    pw_rho.setuptransform();
+    pw_rho.collect_local_pw();
+    ucell.G = pw_rho.G;
+    ucell.GT = pw_rho.GT;
+    ucell.tpiba = pw_rho.tpiba;
+    ucell.tpiba2 = pw_rho.tpiba2;
+    ucell.omega = pw_rho.omega;
+}
 
 // Reconfigure the cell's single atom as a bare Coulomb Z=4 atom at tau.
 void make_coulomb_atom(UnitCell &ucell);

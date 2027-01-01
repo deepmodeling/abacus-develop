@@ -1,11 +1,11 @@
 #include "edm_tddft.h"
 
-#include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 
+#include <algorithm>
 #include <cassert>
 #include <vector>
 
@@ -27,20 +27,29 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
     assert(nlocal >= 0);
 
 #ifdef __MPI
-    const int nloc = layout.size();
+    const std::size_t nloc = layout.size();
     const int ncol = layout.ncloc();
     const int nrow = layout.nrloc();
 
     edmk.create(ncol, nrow);
-    std::vector<std::complex<double>> Sinv_vec(nloc);
-    std::vector<std::complex<double>> tmp_vec(nloc);
+    // A rank with no local entries still participates in the distributed
+    // inverse and products. Give the Fortran calls addressable storage
+    // without changing the logical shapes or the const input matrices.
+    const std::size_t length = nloc ? nloc : std::max({1, nrow, ncol});
+    std::vector<std::complex<double>> Sinv_vec(length);
+    std::vector<std::complex<double>> tmp_vec(length);
+    std::vector<std::complex<double>> padding(nloc ? 0 : 3 * length);
+    const std::complex<double>* h = nloc ? h_mat.p : padding.data();
+    const std::complex<double>* density = nloc ? dmk : padding.data() + length;
+    std::complex<double>* output = nloc ? edmk.c : padding.data() + 2 * length;
     std::complex<double>* Sinv = Sinv_vec.data();
     std::complex<double>* tmp = tmp_vec.data();
-    const int inc = 1;
 
-    BlasConnector::copy(nloc, s_mat.p, inc, Sinv, inc);
+    if (nloc) { std::copy_n(s_mat.p, nloc, Sinv); }
 
-    std::vector<int> ipiv(nloc, 0);
+    // PZGETRF and PZGETRI require LOCr(M_A) + MB_A, independent of LOCc(N_A).
+    const std::size_t pivot_size = static_cast<std::size_t>(nrow) + layout.nb();
+    std::vector<int> ipiv(pivot_size, 0);
     int info = 0;
     const int one_int = 1;
 
@@ -67,9 +76,9 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                               &liwork,
                               &info);
 
-    lwork = work[0].real();
+    lwork = std::max(1, static_cast<int>(work[0].real()));
     work.resize(lwork, 0);
-    liwork = iwork[0];
+    liwork = std::max(1, iwork[0]);
     iwork.resize(liwork, 0);
 
     ScalapackConnector::getri(nlocal,
@@ -100,7 +109,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              one_int,
                              layout.desc(),
-                             h_mat.p,
+                             h,
                              one_int,
                              one_int,
                              layout.desc(),
@@ -121,18 +130,18 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                              one_int,
                              one_int,
                              layout.desc(),
-                             dmk,
+                             density,
                              one_int,
                              one_int,
                              layout.desc(),
                              zero_complex,
-                             edmk.c,
+                             output,
                              one_int,
                              one_int,
                              layout.desc());
 
     // P H Sinv = X^H. PZTRANC needs a separate source for the distributed adjoint.
-    BlasConnector::copy(nloc, edmk.c, inc, tmp, inc);
+    if (nloc) { std::copy_n(output, nloc, tmp); }
     ScalapackConnector::tranc(nlocal,
                               nlocal,
                               half_complex,
@@ -141,7 +150,7 @@ void edm_tddft(const Parallel_Blkcyclic& layout,
                               one_int,
                               layout.desc(),
                               half_complex,
-                              edmk.c,
+                              output,
                               one_int,
                               one_int,
                               layout.desc());
