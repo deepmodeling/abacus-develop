@@ -36,7 +36,7 @@ template<typename T>
 using TensorPacks = std::map<std::string, TensorMap<T>>;
 
 template<typename T>
-using DataPool = std::map<std::string, RI::Data_Pack<int, Cell, T>>;
+using DataPool = decltype(std::declval<RI::Exx<int, int, 3, T>&>().lri.data_pool);
 
 using LabelBindings = std::unordered_map<RI::Label::ab, std::string>;
 
@@ -154,7 +154,7 @@ void check_workspace()
     EXPECT_EQ(lr.lri.data_pool.count("Ds_0"), 0);
     EXPECT_EQ(lr.lri.data_pool.count("Ds_1"), 0);
     EXPECT_EQ(lr.lri.data_pool.size(), 26);
-    for (const std::pair<const std::string, RI::Data_Pack<int, Cell, T>>& pack : lr.lri.data_pool)
+    for (const typename DataPool<T>::value_type& pack : lr.lri.data_pool)
     {
         for (const auto& atom : pack.second.Ds_ab)
         {
