@@ -382,7 +382,6 @@ struct Input_para
 
     ///< trapezoid
     std::vector<double> td_trape_freq = {1.60}; ///< time(fs)^-1
-    // Trapezoidal
     std::vector<double> td_trape_phase = {0.0};
     std::vector<double> td_trape_t1 = {1875.0};
     std::vector<double> td_trape_t2 = {5625.0};
@@ -405,17 +404,19 @@ struct Input_para
     std::vector<int> td_supsine_tend = {1000};
 
     bool ocp = false;
-    // std::string ocp_set = "";
     std::vector<double> ocp_kb = {}; ///< OCP kb values
 
     // ==============   #Parameters (10.lr-tddft) ===========================
+    std::vector<int> lr_nac_pairs;                   ///< Optional pairs with S0=0 and LR roots counted from one.
+    std::string lr_nac_spin = "singlet";             ///< Closed-shell spin manifold for NAC output.
     int lr_nstates = 1;                              ///< the number of 2-particle states to be solved
     int lr_target_state = 0;                         ///< which excited state the geometry relaxation follows (0-based)
     std::string lr_target_spin = "singlet";          ///< nspin=1 LR channel, or relaxation target at nspin=2: singlet / triplet / updown
-    double lr_degen_thr
-        = 0.0; ///< max excitation-energy spread of a degenerate multiplet whose gradient matrix is computed (Ry); 0 disables
+    double lr_degen_thr = 0.0; ///< Maximum multiplet energy spread in Ry. Zero disables grouping.
     std::string lr_degen_mode = "state";       ///< what a relaxation follows when the target state sits in a degenerate multiplet: state / average
     std::string lr_grad_solver = "cg";               ///< the linear solver of the Z-vector equation for LR-TDDFT gradients: cg / lapack / scalapack / scalapack_chol / elpa
+    double lr_grad_thr = 1e-6;                       ///< NAC CG residual tolerance in Ry.
+    int lr_grad_maxiter = 100;                       ///< Maximum NAC CG iterations.
     std::vector<std::string> lr_init_xc_kernel = {}; ///< The method to initalize the xc kernel
     int nocc = -1;                                   ///< the number of occupied orbitals to form the 2-particle basis
     int nvirt = 1;                              ///< the number of virtual orbitals to form the 2-particle basis (nocc + nvirt <= nbands)
@@ -427,8 +428,7 @@ struct Input_para
     std::vector<double> abs_wavelen_range = {}; ///< the range of wavelength(nm) to output the absorption spectrum
     double abs_broadening = 0.01;               ///< the broadening (eta) for LR-TDDFT absorption spectrum
     std::string abs_gauge = "velocity";         ///< optical gauge: length, velocity, or none to skip the spectrum
-    std::string ri_hartree_benchmark = "none";  ///< whether to use the RI approximation for the Hartree potential in
-                                                ///< LR-TDDFT for benchmark (with FHI-aims/ABACUS read-in style)
+    std::string ri_hartree_benchmark = "none"; ///< LR RI Hartree benchmark with FHI-aims or ABACUS input.
     std::vector<int> aims_nbasis = {};          ///< the number of basis functions for each atom type used in FHI-aims (for benchmark)
     std::string bse_tda = "tda";                ///< TDA type can be: "tda", "full", "both"
     std::vector<std::string> bse_spin_types = {"singlet", "triplet"}; ///< spin types for close-shell case to be calculated
