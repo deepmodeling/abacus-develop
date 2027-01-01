@@ -22,10 +22,17 @@ if(ENABLE_MPI)
     LIBS base device
     SOURCES test_dftu_nao_energy.cpp)
 
+  # This test uses the real operator chain and must match its production ABI.
+  get_property(
+    dftu_native_features
+    DIRECTORY
+    PROPERTY ABACUS_DISABLED_FEATURE_DEFINITIONS)
   addtest(
     TARGET MODULE_DFTU_op_legacy
-    LIBS base device
-    SOURCES test_dftu_nao_op_legacy.cpp)
+    LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+    SOURCES test_dftu_nao_op_legacy.cpp
+            ../../../source_base/test/mpi_test_main.cpp
+    KEEP_FEATURE_DEFINITIONS ${dftu_native_features})
 
   addtest(
     TARGET MODULE_DFTU_for_r

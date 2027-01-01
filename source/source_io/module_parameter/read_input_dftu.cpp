@@ -237,7 +237,7 @@ and every lower angular momentum. A higher polarization shell is optional.)";
         item.description = "The screen length of Yukawa potential. If left to default, the screen length will be calculated as an average of the entire system. It's better to stick to the default setting unless there is a very good reason.";
         item.default_value = "Calculated on the fly.";
         item.unit = "";
-        item.set_availability("dft_plus_u==1 and yukawa_potential==true");
+        item.set_availability("dft_plus_u in [1, 2] and yukawa_potential==true");
         read_sync_double(input.yukawa_lambda);
         this->add_item(item);
     }
