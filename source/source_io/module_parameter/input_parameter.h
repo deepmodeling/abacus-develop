@@ -645,7 +645,6 @@ struct Input_para
 
     // ==============  #Parameters (14.vdW Correction) ===========================
     // ==========================================================
-    //  vdw
     //  Peize Lin add 2014-03-31, jiyy update 2019-08-01
     // ==========================================================
     std::string vdw_method = "none";                        ///< the method of calculating vdw (none; d2; d3_0; d3_bj; d4)
@@ -659,8 +658,7 @@ struct Input_para
     std::string vdw_C6_unit = "Jnm6/mol";                   ///< unit of C6, Jnm6/mol or eVA6
     std::string vdw_R0_file = "default";                    ///< filename of R0
     std::string vdw_R0_unit = "A";                          ///< unit of R0, A or Bohr
-    std::string vdw_cutoff_type = "radius";                 ///< expression model of periodic
-                                                            ///< structure, radius or period
+    std::string vdw_cutoff_type = "radius";                 ///< expression model of periodic structure, radius or period
     std::string vdw_cutoff_radius = "default";              ///< radius cutoff for periodic structure
     std::string vdw_radius_unit = "Bohr";                   ///< unit of radius cutoff for periodic structure
     double vdw_cutoff_width2 = 0.05;                        ///< smooth cutoff width for two-body dispersion, Bohr
@@ -669,6 +667,8 @@ struct Input_para
     std::string vdw_cn_thr_unit = "Bohr";                   ///< unit of cn_thr, Bohr or Angstrom
     std::string vdw_d4_xc = "default";                      ///< functional name passed to DFT-D4
     std::string vdw_d4_model = "d4";                        ///< DFT-D4 dispersion model (d4 or d4s)
+    double rvv10_b = 6.3;                                   ///< rVV10 parameter b
+    double rvv10_c = 0.0093;                                ///< rVV10 parameter C
     ModuleBase::Vector3<int> vdw_cutoff_period = {3, 3, 3}; ///< periods of periodic structure
 
     // =================   #Parameters (15.exx)  =================

@@ -38,6 +38,7 @@ struct XCFunctionalParameters
     std::vector<std::string> exx_erfc_alpha = {"default"};
     std::vector<double> xc_exch_ext;
     std::vector<double> xc_corr_ext;
+    std::vector<double> rvv10_params; ///< b and C of rVV10 (vdw_method rvv10); empty when rVV10 is not used
 };
 
 class XC_Functional
@@ -171,8 +172,7 @@ class XC_Functional
 
     static XCFunctionalParameters runtime_parameters;
 
-    // added by jghan, 2024-07-07
-    // as a scaling factor for different xc-functionals
+    // added by jghan, 2024-07-07, as a scaling factor for different xc-functionals
     static std::map<int, double> scaling_factor_xc;
 
   public:

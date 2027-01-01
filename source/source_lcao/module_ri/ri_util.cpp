@@ -4,18 +4,40 @@
 //=======================
 
 #include "ri_util.h"
+#include "smooth_cut_coulomb.h"
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
+#include "source_base/tool_quit.h"
 #include "source_cell/unitcell.h"
 
-#include <algorithm>
+#include <array>
 #include <cmath>
+#include <exception>
 #include <stdexcept>
 #include <string>
 
 namespace RI_Util
 {
+    // The nearest BvK image can be a combination of supercell edges.
+    static double revised_spencer_radius(const UnitCell &ucell, const K_Vectors &kv)
+    {
+        // Convert the three BvK translations to Cartesian row vectors in Bohr.
+        const ModuleBase::Vector3<double> a1 = (ucell.lat0 * kv.nmp[0]) * ucell.a1;
+        const ModuleBase::Vector3<double> a2 = (ucell.lat0 * kv.nmp[1]) * ucell.a2;
+        const ModuleBase::Vector3<double> a3 = (ucell.lat0 * kv.nmp[2]) * ucell.a3;
+        const std::array<std::array<double, 3>, 3> bvk_lattice = {{
+            Vector3_to_array3(a1), Vector3_to_array3(a2), Vector3_to_array3(a3)}};
+        try
+        {
+            return Conv_Coulomb_Pot_K::bvk_inscribed_radius(bvk_lattice);
+        }
+        catch (const std::exception &error)
+        {
+            ModuleBase::WARNING_QUIT("RI_Util::revised_spencer_radius", error.what());
+        }
+    }
+
     std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string,std::string>>>
     update_coulomb_param(
         const std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string,std::string>>> &coulomb_param,
@@ -35,11 +57,7 @@ namespace RI_Util
                 }
                 else if(param.at("singularity_correction") == "revised_spencer")
                 {
-                    // a1, a2, a3 are in units of lat0; Rcut is in Bohr
-                    const double bvk_a1 = ucell.a1.norm() * ucell.lat0 * p_kv->nmp[0];
-                    const double bvk_a2 = ucell.a2.norm() * ucell.lat0 * p_kv->nmp[1];
-                    const double bvk_a3 = ucell.a3.norm() * ucell.lat0 * p_kv->nmp[2];
-                    const double Rcut = 0.5 * std::min({bvk_a1, bvk_a2, bvk_a3});
+                    const double Rcut = revised_spencer_radius(ucell, *p_kv);
                     param["Rcut"] = ModuleBase::GlobalFunc::TO_STRING(Rcut);
                 }
             }
