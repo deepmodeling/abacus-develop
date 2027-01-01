@@ -672,8 +672,7 @@ struct Input_para
     ModuleBase::Vector3<int> vdw_cutoff_period = {3, 3, 3}; ///< periods of periodic structure
 
     // =================   #Parameters (15.exx)  =================
-    //  exx
-    //  Peize Lin add 2018-06-20
+    //  exx, Peize Lin add 2018-06-20
     // ==========================================================
     std::vector<std::string> exx_fock_alpha = {"default"};  ///< fraction of Fock exchange 1/r in hybrid functionals
     std::vector<std::string> exx_fock_lambda = {"default"}; ///< used to compensate for divergence points at G=0 in the
@@ -687,6 +686,7 @@ struct Input_para
                                                             ///< the evaluation of Fock exchange
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
     double exx_ewald_lambda = 1.0;               ///< Gaussian decay coefficient for Ewald full Coulomb in RI-EXX
+    int exx_ewald_dim = 3;                      ///< number of periodic directions in the Ewald sums, 2 or 3
     std::string exx_real_number = "default";                ///< exx calculated in real or complex
     std::string device_exx = "cpu";                        ///< computing device for LCAO EXX tensor contractions
     double exx_pca_threshold = 0.0001;                      ///< threshold to screen on-site ABFs in exx

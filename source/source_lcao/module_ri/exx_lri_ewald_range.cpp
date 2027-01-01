@@ -132,7 +132,13 @@ void check_ewald_realspace_tail(const Exx_Info_RI &info,
     {
         return;
     }
-    const std::array<bool, 3> periodic{true, true, true};
+    // A slab has no images along z, so its tail is probed in the x-y plane
+    // only: use a single cell along z for both the production and the probe
+    // period, so that the shell and the reference norm contain Rz = 0 only.
+    const bool slab = info.ewald_dimension == 2;
+    const std::array<bool, 3> periodic = slab ? std::array<bool, 3>{true, true, false}
+                                              : std::array<bool, 3>{true, true, true};
+    const std::array<int, 3> slab_period = slab ? std::array<int, 3>{period[0], period[1], 1} : period;
     const int mpi_rank = EwaldVqDetail::comm_rank();
     const int mpi_size = EwaldVqDetail::comm_size();
 
@@ -150,9 +156,9 @@ void check_ewald_realspace_tail(const Exx_Info_RI &info,
         }
     }
     const EwaldVqDetail::TailCell probe_period =
-        EwaldVqDetail::expand_odd_period(period, periodic, settings.guard_cells);
+        EwaldVqDetail::expand_odd_period(slab_period, periodic, settings.guard_cells);
     const std::vector<EwaldVqDetail::TailKey> local_shell_keys =
-        EwaldVqDetail::distribute_tail_shell_keys(atoms, period, probe_period, mpi_rank, mpi_size);
+        EwaldVqDetail::distribute_tail_shell_keys(atoms, slab_period, probe_period, mpi_rank, mpi_size);
     std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> shell_bare =
         build_explicit_ewald_bare_coulomb<Tdata>(ucell, abfs, local_shell_keys, object.cv);
     const EwaldVqDetail::TailStats stats = evq.cal_short_range_tail_stats(
@@ -162,7 +168,7 @@ void check_ewald_realspace_tail(const Exx_Info_RI &info,
         EwaldVqDetail::decide_tail(stats, settings.tolerances, tail_mode, 0, settings.max_expansions);
     if (mpi_rank == 0)
     {
-        print_ewald_tail_report(info, tail_mode, period, probe_period, stats, decision);
+        print_ewald_tail_report(info, tail_mode, slab_period, probe_period, stats, decision);
     }
     if (decision == EwaldVqDetail::TailDecision::Fail)
     {

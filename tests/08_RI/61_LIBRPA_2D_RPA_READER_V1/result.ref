@@ -1,0 +1,15 @@
+etotref -32.91003197425186
+etotperatomref -16.4550159871
+CompareVXC_pass 0
+CompareOrbXC_pass 0
+Etot_without_rpa  -1.470030640939791
+CompareRPA_KPT_info_pass 0
+CompareRPA_aux_basis_txt_pass 0
+CompareRPA_aux_basis_s_txt_pass 0
+CompareRPA_band_out_txt_pass 0
+CompareRPA_basis_map_txt_pass 0
+CompareRPA_bz_sample_txt_pass 0
+CompareRPA_librpa_2d_coulomb_head_txt_pass 0
+CompareRPA_stru_out_txt_pass 0
+CompareRPA_wfc_basis_txt_pass 0
+totaltimeref 58.96

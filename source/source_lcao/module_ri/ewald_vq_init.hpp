@@ -23,6 +23,7 @@
 #include "source_base/module_math/math_integral.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -63,6 +64,7 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
     // The width of the Gaussian and the mode of the tail check are set by the
     // exchange term and by the fixed settings of the check.
     this->ewald_lambda = info.ewald_lambda;
+    this->ewald_dimension = info.ewald_dimension;
     this->tail_mode_ = EwaldVqDetail::parse_tail_mode(EwaldVqDetail::tail_settings().mode);
     this->p_info_ri = &info;
     this->abfs = abfs_in;
@@ -137,7 +139,61 @@ void Ewald_Vq<Tdata>::init(const UnitCell& ucell,
     std::iota(this->atoms_vec.begin(), this->atoms_vec.end(), 0);
     this->nmp = {this->p_kv->nmp[0], this->p_kv->nmp[1], this->p_kv->nmp[2]};
 
+    if (this->ewald_dimension != 3)
+    {
+        this->check_slab(ucell);
+    }
+
     ModuleBase::timer::end("Ewald_Vq", "init");
+}
+
+template <typename Tdata>
+void Ewald_Vq<Tdata>::check_slab(const UnitCell& ucell) const
+{
+    if (this->ewald_dimension != 2)
+    {
+        ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim must be 2 or 3");
+    }
+    const double eps = 1e-10;
+    const ModuleBase::Vector3<double>& a1 = ucell.a1;
+    const ModuleBase::Vector3<double>& a2 = ucell.a2;
+    const ModuleBase::Vector3<double>& a3 = ucell.a3;
+    const double a3_norm = a3.norm();
+    // The slab sums assume that the periodic plane is the x-y plane and that
+    // the non-periodic direction is z.
+    if (this->nmp[2] != 1)
+    {
+        ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim=2 needs a single k point along z");
+    }
+    // kvec_c_full holds Cartesian coordinates (in units of 2 pi / a0), so
+    // convert them back to direct coordinates before comparing with the mesh.
+    const ModuleBase::Matrix3 lattice_t = ucell.latvec.Transpose();
+    for (const ModuleBase::Vector3<double>& kvec : this->p_kv->kvec_c_full)
+    {
+        const ModuleBase::Vector3<double> kd = kvec * lattice_t;
+        if (std::abs(kd.z) > eps)
+        {
+            ModuleBase::WARNING_QUIT("Ewald_Vq::init", "exx_ewald_dim=2 needs k points without an offset along z");
+        }
+        // The two-dimensional Massidda correction assumes the Gamma-centered
+        // Monkhorst-Pack mesh, whose k points are integer multiples of the
+        // reciprocal vectors divided by the mesh. A shifted mesh has no
+        // Gamma point, so its transfer grid needs a different treatment.
+        const double kx = kd.x * this->nmp[0];
+        const double ky = kd.y * this->nmp[1];
+        if (std::abs(kx - std::round(kx)) > eps || std::abs(ky - std::round(ky)) > eps)
+        {
+            ModuleBase::WARNING_QUIT("Ewald_Vq::init",
+                                     "exx_ewald_dim=2 needs a Gamma-centered Monkhorst-Pack mesh");
+        }
+    }
+    if (std::abs(a1.z) > eps || std::abs(a2.z) > eps || std::abs(a3.x) > eps || std::abs(a3.y) > eps
+        || std::abs(a1 * a3) > eps * a1.norm() * a3_norm || std::abs(a2 * a3) > eps * a2.norm() * a3_norm)
+    {
+        ModuleBase::WARNING_QUIT("Ewald_Vq::init",
+                                 "exx_ewald_dim=2 needs the lattice vectors a1 and a2 in the x-y plane "
+                                 "and a3 along z");
+    }
 }
 
 template <typename Tdata>
@@ -159,6 +215,20 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
         = RI::Distribute_Equally::distribute_atoms(this->mpi_comm, this->atoms_vec, period_Vs_NAO, 2, false);
     this->list_A0_pair_R = list_As_Vs_atoms.first;
     this->list_A1_pair_R = list_As_Vs_atoms.second[0];
+    if (this->ewald_dimension == 2)
+    {
+        // A slab has no images along z, so the short-range sum runs over the
+        // cells with R_z = 0 only.
+        const std::vector<TAC> all_cells = this->list_A1_pair_R;
+        this->list_A1_pair_R.clear();
+        for (const TAC& jr : all_cells)
+        {
+            if (jr.second[2] == 0)
+            {
+                this->list_A1_pair_R.push_back(jr);
+            }
+        }
+    }
 
     const std::pair<std::vector<TA>, std::vector<std::vector<std::pair<TA, TC>>>> list_As_Vs_atoms_period
         = RI::Distribute_Equally::distribute_atoms(this->mpi_comm, this->atoms_vec, this->nmp, 2, false);
@@ -187,6 +257,7 @@ void Ewald_Vq<Tdata>::init_ions(const UnitCell& ucell, const TC& period_Vs_NAO,
                    this->kvec_c.end(),
                    neg_kvec.begin(),
                    [](ModuleBase::Vector3<double>& vec) -> ModuleBase::Vector3<double> { return -vec; });
+    this->gaussian_abfs.set_slab_only(this->ewald_dimension == 2);
     this->gaussian_abfs.init(ucell, 2 * this->abfs_Lmax + 1, neg_kvec, ucell.G, this->ewald_lambda);
 
     ModuleBase::timer::end("Ewald_Vq", "init_ions");
@@ -207,11 +278,27 @@ double Ewald_Vq<Tdata>::get_singular_chi(const UnitCell& ucell, const std::vecto
     {
         if(param.at("singularity_correction") == "carrier")
         {
+            if (this->ewald_dimension == 2)
+            {
+                ModuleBase::WARNING_QUIT("Ewald_Vq::get_singular_chi",
+                                         "exx_ewald_dim=2 supports the massidda singularity correction only");
+            }
             chi = Singular_Value::cal_carrier(ucell, this->kvec_c, qdiv, 100, 30, 1e-6, 3, dchi);
         }
         else if(param.at("singularity_correction") == "massidda")
         {
-            chi = Singular_Value::cal_massidda(ucell, this->nmp, qdiv, 1, 5, 1e-4, dchi);
+            if (this->ewald_dimension == 2)
+            {
+                if (dchi != nullptr)
+                {
+                    this->require_three_dimensions("get_singular_chi");
+                }
+                chi = Singular_Value::cal_massidda_2d(ucell, this->nmp, 1.0, 5, 1e-4);
+            }
+            else
+            {
+                chi = Singular_Value::cal_massidda(ucell, this->nmp, qdiv, 1, 5, 1e-4, dchi);
+            }
         }
         else
         {            
