@@ -172,10 +172,10 @@ void Exx_NAO<TK>::before_scf(
 #ifdef __MPI
     if (inp.exx_method == "rirs")
     {
-        real_space.reset();
+        rirs_exx.reset();
         XC_Functional::set_xc_first_loop(ucell);
         const Parallel_Blkcyclic& distribution = pv.para_2d();
-        real_space.reset(new rirs::Exchange<TK>(ucell, kv, orb, distribution, inp));
+        rirs_exx.reset(new rirs::Exchange<TK>(ucell, kv, orb, distribution, inp));
         return;
     }
 #endif

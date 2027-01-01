@@ -1,5 +1,5 @@
-#include "../orbital_grid.h"
-#include "gpu.h"
+#include "../../orbital_grid.h"
+#include "rirs_cuda_backend.h"
 #include "source_base/kernels/cuda/sph_harm_gpu.cuh"
 
 namespace rirs
@@ -31,8 +31,9 @@ __global__ void intersect(int n, const ShellPoint* points, const OrbitalImage* c
 
 /// Hermite interpolation and the angular derivative tangent to the unit sphere.
 template<bool reverse>
-__device__ void orbitals(const RadialOrbital* shells, const double* table, const OrbitalImage& s,
-                         const ShellPoint& p, int stride, double* phi, double* grad)
+__device__ void eval_nao_shell_orbitals(const RadialOrbital* shells, const double* table,
+                                        const OrbitalImage& s, const ShellPoint& p, int stride,
+                                        double* phi, double* grad)
 {
     const double x = p.x-s.x;
     const double y = p.y-s.y;
@@ -98,7 +99,7 @@ __global__ void evaluate(int n, const ShellPoint* points, const OrbitalImage* ce
     if (j < n)
     {
         p = points[j];
-        orbitals<reverse>(shells,table,s,p,n,phi+j,grad);
+        eval_nao_shell_orbitals<reverse>(shells,table,s,p,n,phi+j,grad);
     }
     if (!reverse) return;
     const double arm[] = {s.x-host.x,s.y-host.y,s.z-host.z};

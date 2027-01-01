@@ -1,8 +1,8 @@
 #include "rirs_backend.h"
 #include "static_adjoint.h"
-#include "cpu.h"
+#include "rirs_cpu_backend.h"
 #ifdef __CUDA
-#include "cuda/gpu.h"
+#include "kernels/cuda/rirs_cuda_backend.h"
 #endif
 
 namespace rirs

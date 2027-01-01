@@ -255,7 +255,7 @@ void HamiltLCAO<TK, TR>::updateHk(const int ik)
     if (exchange)
     {
         TK* hk = this->getHk();
-        exchange->real_space->add_hk(ik, hk);
+        exchange->rirs_exx->add_hk(ik, hk);
     }
 #endif
     this->synchronize_spin_storage();

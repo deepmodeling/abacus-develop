@@ -29,7 +29,7 @@ class Exx_NAO
     ~Exx_NAO();
 
 #ifdef __MPI
-    std::unique_ptr<rirs::Exchange<TK>> real_space;
+    std::unique_ptr<rirs::Exchange<TK>> rirs_exx;
 #endif
 
 #ifdef __EXX

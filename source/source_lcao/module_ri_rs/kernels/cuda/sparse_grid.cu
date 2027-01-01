@@ -1,5 +1,5 @@
-#include "../sparse_grid.h"
-#include "local_solver.h"
+#include "../../sparse_grid.h"
+#include "local_exx_solver.h"
 #include <unordered_map>
 #include <numeric>
 

@@ -1,6 +1,6 @@
 #include "shell_kernel.cuh"
-#include "../shell_green.h"
-#include "gpu.h"
+#include "../../shell_green.h"
+#include "rirs_cuda_backend.h"
 
 namespace rirs
 {

@@ -1,6 +1,8 @@
-#ifndef ABACUS_RIRS_CUDA_LOCAL_SOLVER_H
-#define ABACUS_RIRS_CUDA_LOCAL_SOLVER_H
-#include "gpu.h"
+#ifndef ABACUS_RIRS_CUDA_LOCAL_EXX_SOLVER_H
+#define ABACUS_RIRS_CUDA_LOCAL_EXX_SOLVER_H
+
+// cuSOLVER Cholesky factorization and solves for the local RI-RS exchange fit.
+#include "rirs_cuda_backend.h"
 #include <cusolverDn.h>
 
 namespace rirs

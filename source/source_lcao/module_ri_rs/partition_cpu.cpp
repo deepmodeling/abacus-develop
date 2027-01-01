@@ -1,4 +1,4 @@
-#include "cpu.h"
+#include "rirs_cpu_backend.h"
 #include "partition_kernel.h"
 
 namespace rirs

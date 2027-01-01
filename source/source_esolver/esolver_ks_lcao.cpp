@@ -418,9 +418,9 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     {
         int exx_two_level_step = 0;
 #ifdef __MPI
-        if (this->exx_nao.real_space)
+        if (this->exx_nao.rirs_exx)
         {
-            exx_two_level_step = this->exx_nao.real_space->step();
+            exx_two_level_step = this->exx_nao.rirs_exx->step();
         }
 #endif
 #ifdef __EXX
@@ -449,9 +449,9 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
 
     // calculate exact-exchange
 #ifdef __MPI
-    if (this->exx_nao.real_space)
+    if (this->exx_nao.rirs_exx)
     {
-        this->exx_nao.real_space->iter_init(this->dmat.dm->get_dmk_vec());
+        this->exx_nao.rirs_exx->iter_init(this->dmat.dm->get_dmk_vec());
     }
 #endif
 #ifdef __EXX
@@ -549,9 +549,9 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
 
     // 4) EXX
 #ifdef __MPI
-    if (this->exx_nao.real_space)
+    if (this->exx_nao.rirs_exx)
     {
-        this->pelec->f_en.exx = this->exx_nao.real_space->energy();
+        this->pelec->f_en.exx = this->exx_nao.rirs_exx->energy();
     }
 #endif
 #ifdef __EXX

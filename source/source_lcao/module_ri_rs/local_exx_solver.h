@@ -1,5 +1,7 @@
-#ifndef ABACUS_RIRS_LOCAL_SOLVER_H
-#define ABACUS_RIRS_LOCAL_SOLVER_H
+#ifndef ABACUS_RIRS_LOCAL_EXX_SOLVER_H
+#define ABACUS_RIRS_LOCAL_EXX_SOLVER_H
+
+// Host-side assembly and forward and adjoint solves for the local RI-RS exchange fit.
 #include "sparse_ao.h"
 
 namespace rirs

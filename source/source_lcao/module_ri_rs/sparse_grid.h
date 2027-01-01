@@ -1,7 +1,7 @@
 #ifndef ABACUS_RIRS_SPARSE_GRID_H
 #define ABACUS_RIRS_SPARSE_GRID_H
 
-#include "local_solver.h"
+#include "local_exx_solver.h"
 #include "sparse_ao.h"
 #include <deque>
 #include <map>

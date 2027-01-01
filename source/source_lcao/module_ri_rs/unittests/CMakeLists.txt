@@ -17,11 +17,11 @@ addtest(
           ../../../source_base/test/mpi_test_main.cpp)
 
 if(USE_CUDA)
-  list(TRANSFORM rirs_cuda PREPEND "../")
+  list(TRANSFORM rirs_cuda_kernels PREPEND "../")
   addtest(
     TARGET MODULE_RI_RS_gpu
     KEEP_FEATURE_DEFINITIONS __CUDA
     LIBS base parameter device container abacus::link_libs
-    SOURCES ${host_tests} ${kernel_tests} ${rirs_cuda}
+    SOURCES ${host_tests} ${kernel_tests} ${rirs_cuda_kernels}
             ../../../source_base/test/mpi_test_main.cpp)
 endif()

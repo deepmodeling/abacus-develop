@@ -1,6 +1,6 @@
 #ifndef ABACUS_RIRS_SHELL_KERNEL_CUH
 #define ABACUS_RIRS_SHELL_KERNEL_CUH
-#include "../shell_kernel.h"
+#include "../../shell_kernel.h"
 #include <cmath>
 
 namespace rirs

@@ -88,7 +88,7 @@ VPATH=./src_global:\
 ./source_io/module_hs:\
 ./src_ri:\
 ./source_lcao/module_ri_rs:\
-./source_lcao/module_ri_rs/cuda:\
+./source_lcao/module_ri_rs/kernels/cuda:\
 ./source_lcao/module_ri:\
 ./source_lcao/module_ri/module_exx_symmetry:\
 ./source_lcao/module_rpa:\

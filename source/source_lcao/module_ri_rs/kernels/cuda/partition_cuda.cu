@@ -1,5 +1,5 @@
-#include "../partition_kernel.h"
-#include "gpu.h"
+#include "../../partition_kernel.h"
+#include "rirs_cuda_backend.h"
 #include <thrust/execution_policy.h>
 #include <thrust/remove.h>
 

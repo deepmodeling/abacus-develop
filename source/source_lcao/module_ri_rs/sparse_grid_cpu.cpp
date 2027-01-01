@@ -1,4 +1,4 @@
-#include "cpu.h"
+#include "rirs_cpu_backend.h"
 #include "sparse_grid.h"
 #include "source_base/module_external/lapack_connector.h"
 #include <numeric>

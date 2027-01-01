@@ -1,5 +1,7 @@
-#ifndef ABACUS_RIRS_CPU_H
-#define ABACUS_RIRS_CPU_H
+#ifndef ABACUS_RIRS_CPU_BACKEND_H
+#define ABACUS_RIRS_CPU_BACKEND_H
+
+// Host buffers, OpenMP helpers and BLAS operations for the RI-RS CPU backend.
 #include "sparse_ao.h"
 #include "source_base/module_external/blas_connector.h"
 #include <algorithm>

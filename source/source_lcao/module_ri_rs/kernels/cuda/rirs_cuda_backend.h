@@ -1,6 +1,8 @@
-#ifndef ABACUS_RIRS_GPU_H
-#define ABACUS_RIRS_GPU_H
-#include "../sparse_ao.h"
+#ifndef ABACUS_RIRS_CUDA_BACKEND_H
+#define ABACUS_RIRS_CUDA_BACKEND_H
+
+// Device buffers, data transfers and cuBLAS operations for the RI-RS CUDA backend.
+#include "../../sparse_ao.h"
 #include "source_base/module_device/memory_op.h"
 #include <cuda_runtime.h>
 #include <cublas_v2.h>

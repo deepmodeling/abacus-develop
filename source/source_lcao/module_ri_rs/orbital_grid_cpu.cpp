@@ -1,4 +1,4 @@
-#include "cpu.h"
+#include "rirs_cpu_backend.h"
 #include "orbital_grid.h"
 #include "source_base/ylm.h"
 
@@ -17,8 +17,9 @@ double radius(const ShellPoint& p, const OrbitalImage& s)
 }
 
 template<bool reverse>
-void orbitals(const OrbitalBasis<CPU>& basis, const OrbitalImage& s, const ShellPoint& p, double r,
-              int stride, double* phi, double* grad, Row& ylm)
+void eval_nao_shell_orbitals(const OrbitalBasis<CPU>& basis, const OrbitalImage& s,
+                             const ShellPoint& p, double r, int stride, double* phi,
+                             double* grad, Row& ylm)
 {
     const RadialOrbital* shells = basis.shells.data;
     const double* table = basis.radial.data;
@@ -102,7 +103,7 @@ void evaluate(const OrbitalBasis<CPU>& basis, const std::vector<OrbitalImage>& s
             if (r >= s.radius) continue;
             double grad[3] = {};
             double* values = phi+j;
-            orbitals<reverse>(basis,s,point,r,width,values,grad,ylm);
+            eval_nao_shell_orbitals<reverse>(basis,s,point,r,width,values,grad,ylm);
             if (!reverse) continue;
             const double offset[] = {point.x-origin.x,point.y-origin.y,point.z-origin.z};
             for (int i = 0; i < 3; ++i)
