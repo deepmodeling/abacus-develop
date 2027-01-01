@@ -5,7 +5,7 @@ import sys
 
 usage = '''
 python CompareFile.py file1 file2 [accuracy] [-abs 0] [-com_type 1] [-tol value]
-                 [-col-tol column abs_tol rel_tol]
+                 [-col-tol column abs_tol rel_tol] [-group-sign column]
 
 accuracy    - the accuracy of two float value.
               default value is 8, which means
@@ -19,6 +19,9 @@ accuracy    - the accuracy of two float value.
               in either absolute or relative difference mode
 -col-tol    - absolute and relative tolerances for a one-based numeric column.
               Repeat for each column that needs its own tolerance.
+
+-group-sign - allow one shared sign for the real values starting at the
+              given one-based column, grouped by the first field.
 
 This script is used to compare whether two files are the same.
 If compared two strings are different OR the difference 
@@ -38,6 +41,7 @@ def ReadParam():
     accur = 8
     tolerance = None
     column_tolerances = {}
+    group_sign = None
     useAbsoluteVal = False
     compareAbsoluteDiff = True
     argi = 3
@@ -54,6 +58,11 @@ def ReadParam():
                 sys.exit('Error: -col-tol requires a positive column and finite nonnegative tolerances.')
             column_tolerances[column - 1] = (abs_tol, rel_tol)
             argi += 3
+        elif sys.argv[argi] == '-group-sign':
+            argi += 1
+            if argi >= len(sys.argv) or not sys.argv[argi].isdigit() or int(sys.argv[argi]) < 2:
+                sys.exit('Error: -group-sign needs a starting column after the group key.')
+            group_sign = int(sys.argv[argi]) - 1
         elif sys.argv[argi] == '-tol':
             argi += 1
             if argi >= len(sys.argv):
@@ -73,8 +82,10 @@ def ReadParam():
         else:
             accur = int(sys.argv[argi])
         argi += 1
+    if group_sign is not None and useAbsoluteVal:
+        sys.exit('Error: -abs and -group-sign are mutually exclusive.')
     epsilon = 0.1**accur if tolerance is None else tolerance
-    return file1,file2,epsilon,useAbsoluteVal,compareAbsoluteDiff,column_tolerances
+    return file1,file2,epsilon,useAbsoluteVal,compareAbsoluteDiff,column_tolerances,group_sign
 
 def is_two_data_diff(data1,data2,epsilon,compareAbsoluteDiff,column_tolerance=None):
     if not math.isfinite(data1) or not math.isfinite(data2):
@@ -192,7 +203,8 @@ def ExitError(iline,line1,line2,jnumber=-1):
 
 
 if __name__ == "__main__":
-    file1,file2,epsilon,useAbsoluteVal,compareAbsoluteDiff,column_tolerances = ReadParam()
+    file1,file2,epsilon,useAbsoluteVal,compareAbsoluteDiff,column_tolerances,group_sign = ReadParam()
+    group_signs = {}
     lines1 = []
     lines2 = []
     ReadFile(file1,lines1)
@@ -201,7 +213,7 @@ if __name__ == "__main__":
     lines2 = normalize_lines(lines2)
    
     for i in range(min(len(lines1),len(lines2))):
-        if lines1[i].strip() == lines2[i].strip():
+        if group_sign is None and lines1[i].strip() == lines2[i].strip():
             if HasNonFiniteNumber(lines1[i]): ExitError(i,lines1[i],lines2[i])
             continue
         elif '' in [lines1[i].strip(),lines2[i].strip()]: ExitError(i,lines1[i],lines2[i])
@@ -211,6 +223,17 @@ if __name__ == "__main__":
             sline2 = lines2[i].split()
             for j in range(len(sline1)):
                 tolerance_args = (epsilon, compareAbsoluteDiff, column_tolerances.get(j))
+                if group_sign is not None and j >= group_sign:
+                    if not IsFloat(sline1[j]) or not IsFloat(sline2[j]):
+                        ExitError(i,sline1[j],sline2[j],j)
+                    # Near-zero values can match both signs. Keep both until another value resolves the sign.
+                    signs = group_signs.setdefault(sline1[0], {1, -1})
+                    for sign in tuple(signs):
+                        if is_two_data_diff(float(sline1[j]), sign * float(sline2[j]), *tolerance_args):
+                            signs.remove(sign)
+                    if not signs:
+                        ExitError(i,sline1[j],sline2[j],j)
+                    continue
                 x1 = IsComplex(sline1[j])
                 x2 = IsComplex(sline2[j])
                 if x1 and x2:

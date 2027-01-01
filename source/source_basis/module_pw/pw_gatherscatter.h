@@ -11,7 +11,7 @@ namespace detail
 template <typename T>
 inline void copy_complex_buffer(const std::complex<T>* in, std::complex<T>* out, const int count)
 {
-    if (count <= 0)
+    if (count <= 0 || in == out)
     {
         return;
     }
@@ -24,6 +24,10 @@ inline void copy_complex_buffer(const std::complex<T>* in, std::complex<T>* out,
 template <typename T>
 inline void copy_complex_buffer_parallel(const std::complex<T>* in, std::complex<T>* out, const int count)
 {
+    if (count <= 0 || in == out)
+    {
+        return;
+    }
     constexpr int chunk_size = 1024;
     if (count <= chunk_size)
     {
