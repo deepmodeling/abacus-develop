@@ -49,9 +49,21 @@ if(ENABLE_LCAO)
   target_compile_options(MODULE_RI_lri_cv PRIVATE -ffunction-sections
                                                   -fdata-sections)
   target_link_options(MODULE_RI_lri_cv PRIVATE -Wl,--gc-sections)
+  set(exx_workspace_libs base parameter device module_ri_libri_usage)
+  if(ENABLE_LIBRI_GPU)
+    list(
+      APPEND
+      exx_workspace_libs
+      cell
+      domain_decomposition
+      neighbor
+      neighbor_search
+      symmetry)
+  endif()
   addtest(
     TARGET MODULE_RI_exx_workspace
-    LIBS base parameter device module_ri_libri_usage ${math_libs}
+    LIBS ${exx_workspace_libs}
+    KEEP_FEATURE_DEFINITIONS __CUDA
     SOURCES test_exx_workspace.cpp ../exx_workspace.cpp ../exx_distribution.cpp
             ../lri_cv.cpp ../../../source_basis/module_ao/orb_atomic_lm.cpp)
   # Link the compiled LRI lifecycle while keeping unrelated integral assembly out

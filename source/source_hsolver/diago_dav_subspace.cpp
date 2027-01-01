@@ -75,15 +75,15 @@ Diago_DavSubspace<T, Device>::Diago_DavSubspace(const std::vector<Real>& precond
     const int local_storage = std::max(this->nbase_x * this->dim, 1);
     //<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
     resmem_complex_op()(this->psi_in_iter, local_storage, "DAV::psi_in_iter");
-    setmem_complex_op()(this->psi_in_iter, 0, this->nbase_x * this->dim);
+    setmem_complex_op()(this->psi_in_iter, 0, local_storage);
 
     // the product of H and psi in the reduced psi set
     resmem_complex_op()(this->hpsi, local_storage, "DAV::hpsi");
-    setmem_complex_op()(this->hpsi, 0, this->nbase_x * this->dim);
+    setmem_complex_op()(this->hpsi, 0, local_storage);
 
     // the product of S and psi in the reduced psi set
     resmem_complex_op()(this->spsi, local_storage, "DAV::spsi");
-    setmem_complex_op()(this->spsi, 0, this->nbase_x * this->dim);
+    setmem_complex_op()(this->spsi, 0, local_storage);
 
     // Hamiltonian on the reduced psi set
     resmem_complex_op()(this->hcc, this->nbase_x * this->nbase_x, "DAV::hcc");
@@ -101,8 +101,11 @@ Diago_DavSubspace<T, Device>::Diago_DavSubspace(const std::vector<Real>& precond
 #if defined(__CUDA) || defined(__ROCM)
     if (this->device == base_device::GpuDevice)
     {
-        resmem_real_op()(this->d_precondition, nbasis_in);
-        syncmem_var_h2d_op()(this->d_precondition, this->precondition.data(), nbasis_in);
+        if (nbasis_in > 0)
+        {
+            resmem_real_op()(this->d_precondition, nbasis_in);
+            syncmem_var_h2d_op()(this->d_precondition, this->precondition.data(), nbasis_in);
+        }
         resmem_complex_op()(this->d_scc, this->nbase_x * this->nbase_x);
         resmem_real_op()(this->d_eigenvalue, this->nbase_x);
     }
@@ -159,7 +162,11 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
 
     ModuleBase::timer::start("Diago_DavSubspace", "first");
 
-    syncmem_complex_2d_op()(this->psi_in_iter, this->dim, psi_in, psi_in_dmax, this->dim, this->n_band);
+    // Empty ranks still participate in Hamiltonian applications and global reductions.
+    if (this->dim > 0)
+    {
+        syncmem_complex_2d_op()(this->psi_in_iter, this->dim, psi_in, psi_in_dmax, this->dim, this->n_band);
+    }
     for (int m = 0; m < this->n_band; m++)
     {
         unconv[m] = m;
@@ -241,28 +248,18 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
         {
             ModuleBase::timer::start("Diago_DavSubspace", "last");
 
-            // updata eigenvectors of Hamiltonian
-            setmem_complex_op()(psi_in, 0, n_band * psi_in_dmax);
-
+            if (this->dim > 0)
+            {
+                const int output_size = n_band * psi_in_dmax;
+                setmem_complex_op()(psi_in, 0, output_size);
 #ifdef __DSP
-            ModuleBase::gemm_op_mt<T, Device>() // In order to not coding another whole template, using this method to
-                                                // minimize the code change.
+                ModuleBase::gemm_op_mt<T, Device>()
 #else
-            ModuleBase::gemm_op<T, Device>()
+                ModuleBase::gemm_op<T, Device>()
 #endif
-                ('N',
-                 'N',
-                 this->dim,
-                 this->n_band,
-                 nbase,
-                 this->one,
-                 this->psi_in_iter,
-                 matrix_ld,
-                 this->vcc,
-                 this->nbase_x,
-                 this->zero,
-                 psi_in,
-                 psi_ld);
+                    ('N', 'N', this->dim, this->n_band, nbase, this->one, this->psi_in_iter, matrix_ld,
+                     this->vcc, this->nbase_x, this->zero, psi_in, psi_ld);
+            }
 
             if (!this->notconv || (dav_iter == this->iter_nmax))
             {
@@ -277,8 +274,10 @@ int Diago_DavSubspace<T, Device>::diag_once(const HSOperator<T, Device>& op,
                 // then replace the first N (=nband) basis vectors with the current
                 // estimate of the eigenvectors and set the basis dimension to N;
 
-                // update this->psi_in_iter according to psi_in
-                syncmem_complex_2d_op()(this->psi_in_iter, this->dim, psi_in, psi_in_dmax, this->dim, this->n_band);
+                if (this->dim > 0)
+                {
+                    syncmem_complex_2d_op()(this->psi_in_iter, this->dim, psi_in, psi_in_dmax, this->dim, this->n_band);
+                }
 
                 this->refresh(this->dim,
                               this->n_band,
@@ -482,7 +481,7 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
         {
             continue;
         }
-        if (active != i)
+        if (dim > 0 && active != i)
         {
             syncmem_complex_op()(psi_iter + (nbase + active) * dim, residual, dim);
         }
@@ -498,27 +497,19 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
         return;
     }
 
-    // Precondition section
+    if (dim > 0)
+    {
+        const Real* diagonal = this->precondition.data();
+        const Real* eigenvalues = active_eigenvalues.data();
 #if defined(__CUDA) || defined(__ROCM)
-    if (this->device == base_device::GpuDevice)
-    {
-        syncmem_var_h2d_op()(this->d_eigenvalue, active_eigenvalues.data(), notconv);
-        precondition_op<T, Device>()(this->dim,
-                                    psi_iter,
-                                    nbase,
-                                    notconv,
-                                    d_precondition,
-                                    this->d_eigenvalue);
-    }
-    else
+        if (this->device == base_device::GpuDevice)
+        {
+            syncmem_var_h2d_op()(this->d_eigenvalue, eigenvalues, notconv);
+            diagonal = this->d_precondition;
+            eigenvalues = this->d_eigenvalue;
+        }
 #endif
-    {
-        precondition_op<T, Device>()(this->dim,
-                                    psi_iter,
-                                    nbase,
-                                    notconv,
-                                    this->precondition.data(),
-                                    active_eigenvalues.data());
+        precondition_op<T, Device>()(dim, psi_iter, nbase, notconv, diagonal, eigenvalues);
     }
 
     // Measure and validate before division. The same typed operations serve CPU
@@ -532,7 +523,10 @@ void Diago_DavSubspace<T, Device>::cal_grad(const HSOperator<T, Device>& op,
         {
             breakdown(unconv[i], residual_norm[i], norm, "unusable preconditioned direction");
         }
-        ModuleBase::vector_div_constant_op<T, Device>()(dim, direction, direction, norm);
+        if (dim > 0)
+        {
+            ModuleBase::vector_div_constant_op<T, Device>()(dim, direction, direction, norm);
+        }
     }
 
     // update hpsi[:, nbase:nbase+notconv]
@@ -557,17 +551,18 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
     ModuleBase::timer::start("Diago_DavSubspace", "cal_elem");
     const int matrix_ld = std::max(this->dim, 1);
 
+    const int offset = nbase * this->nbase_x;
+    const int contribution_size = notconv * this->nbase_x;
+    T* const h_contribution = hcc + offset;
+    T* const s_contribution = scc + offset;
     if (this->dim == 0)
     {
-        const int contribution_size = this->nbase_x * notconv;
-        T* const h_contribution = hcc + nbase * this->nbase_x;
-        T* const s_contribution = scc + nbase * this->nbase_x;
         // GEMV does not overwrite its output when the local row count is zero.
         setmem_complex_op()(h_contribution, 0, contribution_size);
         setmem_complex_op()(s_contribution, 0, contribution_size);
     }
-
-    if (notconv > 1){
+    else if (notconv > 1)
+    {
 #ifdef __DSP
     ModuleBase::gemm_op_mt<T, Device>()
 #else
@@ -584,7 +579,7 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          &hpsi[nbase * this->dim],
          matrix_ld,
          this->zero,
-         &hcc[nbase * this->nbase_x],
+         h_contribution,
          this->nbase_x);
 
 #ifdef __DSP
@@ -603,11 +598,11 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          spsi + nbase * this->dim,
          matrix_ld,
          this->zero,
-         &scc[nbase * this->nbase_x],
+         s_contribution,
          this->nbase_x);
-
-        } else {
-
+    }
+    else
+    {
 #ifdef __DSP
     ModuleBase::gemv_op_mt<T, Device>()
 #else
@@ -622,7 +617,7 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          &hpsi[nbase * this->dim], // X nbase
          1,                        // incx
          this->zero,               // beta
-         &hcc[nbase * this->nbase_x], // Y dim
+         h_contribution,           // Y dim
          1                         // incy
         );
 #ifdef __DSP
@@ -639,12 +634,10 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
          spsi + nbase * this->dim, // X nbase
          1,                        // incx
          this->zero,               // beta
-         &scc[nbase * this->nbase_x], // Y dim
+         s_contribution,           // Y dim
          1                         // incy
         );
-
-        }
-
+    }
 
 #ifdef __MPI
     if (this->diag_comm.nproc > 1)
@@ -654,14 +647,13 @@ void Diago_DavSubspace<T, Device>::cal_elem(const int& dim,
         mtfunc::dsp_dav_subspace_reduce(hcc, scc, nbase, this->nbase_x, this->notconv, this->diag_comm.comm);
 #else
         assert(this->diag_comm.comm == POOL_WORLD);
-        Parallel_Reduce::reduce_pool(hcc + nbase * this->nbase_x, notconv * this->nbase_x);
-        Parallel_Reduce::reduce_pool(scc + nbase * this->nbase_x, notconv * this->nbase_x);
+        Parallel_Common::reduce_dev<T, Device>(h_contribution, contribution_size, this->diag_comm.comm);
+        Parallel_Common::reduce_dev<T, Device>(s_contribution, contribution_size, this->diag_comm.comm);
 #endif
     }
 #endif
 
-    const size_t last_nbase = nbase; // init: last_nbase = 0
-    nbase = nbase + notconv;
+    nbase += notconv;
 
     ModuleBase::timer::end("Diago_DavSubspace", "cal_elem");
     return;
@@ -807,8 +799,8 @@ void Diago_DavSubspace<T, Device>::diag_zhegvx(const int& nbase,
         // vcc: nbase * nband
         for (int i = 0; i < nband; i++)
         {
-            // fix a bug here when vcc is real: bcast according to the true type
-            Parallel_Common::bcast_data(&vcc[i * this->nbase_x], nbase, this->diag_comm.comm, 0);
+            T* const coefficients = vcc + i * this->nbase_x;
+            Parallel_Common::bcast_dev<T, Device>(coefficients, nbase, this->diag_comm.comm, 0);
         }
         Parallel_Common::bcast_data((*eigenvalue_iter).data(), nband, this->diag_comm.comm, 0);
     }
@@ -947,51 +939,20 @@ void Diago_DavSubspace<T, Device>::refresh(const int& dim,
                                            T* vcc)
 {
     ModuleBase::timer::start("Diago_DavSubspace", "refresh");
-    const int matrix_ld = std::max(this->dim, 1);
-
+    if (dim > 0)
+    {
+        const int block_size = nband * dim;
+        T* const ritz_block = psi_iter + block_size;
 #ifdef __DSP
-    ModuleBase::gemm_op_mt<T, Device>()
+        ModuleBase::gemm_op_mt<T, Device> gemm;
 #else
-    ModuleBase::gemm_op<T, Device>()
+        ModuleBase::gemm_op<T, Device> gemm;
 #endif
-                        ('N',
-                         'N',
-                         this->dim,
-                         nband,
-                         nbase,
-                         this->one,
-                         this->hpsi,
-                         matrix_ld,
-                         this->vcc,
-                         this->nbase_x,
-                         this->zero,
-                         psi_iter + nband * this->dim,
-                         matrix_ld);
-
-    // update hpsi
-    syncmem_complex_op()(hpsi, psi_iter + nband * this->dim, this->dim * nband);
-
-#ifdef __DSP
-    ModuleBase::gemm_op_mt<T, Device>()
-#else
-    ModuleBase::gemm_op<T, Device>()
-#endif
-        ('N',
-         'N',
-         this->dim,
-         nband,
-         nbase,
-         this->one,
-         this->spsi,
-         matrix_ld,
-         this->vcc,
-         this->nbase_x,
-         this->zero,
-         psi_iter + nband * this->dim,
-         matrix_ld);
-
-    // update spsi
-    syncmem_complex_op()(spsi, psi_iter + nband * this->dim, this->dim * nband);
+        gemm('N', 'N', dim, nband, nbase, this->one, hpsi, dim, vcc, this->nbase_x, this->zero, ritz_block, dim);
+        syncmem_complex_op()(hpsi, ritz_block, block_size);
+        gemm('N', 'N', dim, nband, nbase, this->one, spsi, dim, vcc, this->nbase_x, this->zero, ritz_block, dim);
+        syncmem_complex_op()(spsi, ritz_block, block_size);
+    }
 
     nbase = nband;
 

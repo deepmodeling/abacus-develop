@@ -69,7 +69,7 @@ void ReadInput::item_lr_tddft()
         item.category = "Linear Response TDDFT";
         item.type = "String";
         item.description = R"(The method to solve the Casida equation in LR-TDDFT under Tamm-Dancoff approximation (TDA).
-* dav/dav_subspace/cg: Construct and diagonalize the Hamiltonian matrix iteratively with Davidson/Non-ortho-Davidson/CG algorithm.
+* dav/dav_subspace/cg: Use Davidson, nonorthogonal Davidson or conjugate gradients. For LCAO dav_subspace, pw_diag_nmax limits iterations per attempt on both CPU and GPU. With device=gpu, subspace iterations run on the GPU and LR Hamiltonian applications use host buffers.
 * lapack: Construct the full matrix and directly diagonalize with LAPACK.
 * spectrum: Calculate absorption spectrum only without solving Casida equation.)";
         item.default_value = "dav";

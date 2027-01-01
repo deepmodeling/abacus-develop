@@ -110,25 +110,36 @@ namespace LR
             }
             const T* co = &psi_ks_full(ik, 0, 0);
             const T* cv = &psi_ks_full(ik, nocc, 0);
-            if (dm_pq_ == MO_TO_AO_TYPE::CC_vo || occupied)
+            const T* left[2] = {co, co};
+            const T* right[2] = {occupied ? co : cv, nullptr};
+            int terms = 1;
+            if (dm_pq_ == MO_TO_AO_TYPE::CXC)
             {
-                const T* right = occupied ? co : cv;
-                project_exx(h.data(), co, right, naos, nocc, nright, factor,
-                            scratch.data(), result.data());
+                left[0] = &cvx_full(ik, 0, 0);
+                right[1] = &coxt_full(ik, 0, 0);
+                terms = 2;
             }
-            else
+            else if (dm_pq_ == MO_TO_AO_TYPE::CXC_o)
             {
-                const T* coxt = &coxt_full(ik, 0, 0);
-                if (dm_pq_ == MO_TO_AO_TYPE::CXC)
+                right[0] = &coxt_full(ik, 0, 0);
+            }
+            if (projection_workspace_) { projection_workspace_->prepare(h.data()); }
+            for (int term = 0; term < terms; ++term)
+            {
+                const double scale = term == 0 ? factor : -factor;
+                const T* lhs = left[term];
+                const T* rhs = right[term];
+                if (projection_workspace_)
                 {
-                    const T* cvx = &cvx_full(ik, 0, 0);
-                    project_exx(h.data(), cvx, cv, naos, nocc, nvirt, factor,
+                    projection_workspace_->accumulate(lhs, rhs, scale);
+                }
+                else
+                {
+                    project_exx(h.data(), lhs, rhs, naos, nocc, nright, scale,
                                 scratch.data(), result.data());
                 }
-                const double occ_factor = dm_pq_ == MO_TO_AO_TYPE::CXC ? -factor : factor;
-                project_exx(h.data(), co, coxt, naos, nocc, nvirt, occ_factor,
-                            scratch.data(), result.data());
             }
+            if (projection_workspace_) { projection_workspace_->download(result.data()); }
             const int result_size = static_cast<int>(result.size());
             Parallel_Reduce::reduce_all(result.data(), result_size);
             const bool transpose = occupied && std::is_same<T, std::complex<double>>::value;

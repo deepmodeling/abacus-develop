@@ -251,6 +251,7 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
     }
     else if (inp.lr_solver != "spectrum")
     {
+        const bool use_gpu = inp.device == "gpu";
         const std::string suffix = this->relax.target.active() ? "_step" + std::to_string(istep) : "";
         std::vector<double> precondition(inp.lr_solver == "lapack" ? 0 : this->amp.nloc, 1.0);
         // allocate and initialize A matrix and density matrix
@@ -275,18 +276,17 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
                 *this->refs.exx_lri, this->refs.hybrid_alpha,
 #endif
                 this->pot.pot, *this->refs.kv, this->amp.para_x, this->amp.para_c, this->gs.para_mat);
-            double* const energies = ekb;
             LR::HSolver::solve(hulr, this->amp.x[0].template data<T>(), this->amp.nloc, this->dim.nstates,
-                               this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, energies, inp.lr_solver,
-                               inp.lr_thr, precondition, true);
+                               this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x, ekb, inp.lr_solver,
+                               inp.lr_thr, precondition, use_gpu, inp.pw_diag_nmax, true);
             if (nac_requested)
             {
                 residuals[0] = LR::collect_nac_eigenpairs(
-                    hulr, this->amp.x[0].template data<T>(), energies,
+                    hulr, this->amp.x[0].template data<T>(), ekb,
                     this->amp.nloc, this->dim.nstates, true, geometry_index, this->amp.spin_types[0],
                     this->refs.my_rank, *this->refs.log);
             }
-            this->write_states(0, energies, suffix);
+            this->write_states(0, ekb, suffix);
         }
         else
         {
@@ -312,7 +312,7 @@ std::vector<std::vector<double>> Core<T>::solve(double* ekb, const int istep)
                 double* const energies = ekb + is * this->dim.nstates;
                 LR::HSolver::solve(hlr, this->amp.x[is].template data<T>(), this->amp.nloc, this->dim.nstates,
                                    this->dim.nk, this->dim.nocc, this->dim.nvirt, this->amp.para_x,
-                                   energies, inp.lr_solver, inp.lr_thr, precondition, true);
+                                   energies, inp.lr_solver, inp.lr_thr, precondition, use_gpu, inp.pw_diag_nmax, true);
                 if (nac_requested)
                 {
                     residuals[is] = LR::collect_nac_eigenpairs(

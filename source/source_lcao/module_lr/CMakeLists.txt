@@ -38,6 +38,7 @@ if(ENABLE_LCAO)
     lr_state_io.cpp
     init_helpers.cpp
     hsolver_lrtd.cpp
+    lr_davidson.cpp
     zeq_solver.cpp
     zeq_cg.cpp
     hamilt_ulr.cpp

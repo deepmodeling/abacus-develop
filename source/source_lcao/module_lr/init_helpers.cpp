@@ -4,6 +4,11 @@
 #include "source_basis/module_nao/two_center_bundle.h"
 #include "source_lcao/lcao_nonlocal_info.h"
 #include "source_cell/unitcell.h"
+#ifdef __EXX
+#include "source_hamilt/module_xc/exx_info.h"
+#include "source_lcao/module_ri/exx_lri.h"
+#include <complex>
+#endif
 #include <set>
 namespace LR
 {
@@ -59,4 +64,25 @@ void check_lr_parameters(const Input_para& input, const std::string& xc_kernel, 
     }
 }
 
+#ifdef __EXX
+template <typename T>
+std::shared_ptr<Exx_LRI<T>> make_owned_lr_exx(Exx_Info& info, const UnitCell& ucell, const K_Vectors& kv,
+                                               const LCAO_Orbitals& orb, const bool use_gpu)
+{
+    // Keep the Coulomb operator and basis file lists consistent with Exx_NAO::init.
+    info.sync_from_global();
+    info.info_ri.files_abfs = ucell.abfs_orbital_files;
+    info.info_opt_abfs.files_abfs = ucell.abfs_orbital_files;
+    info.info_opt_abfs.files_jles = ucell.jle_orbital_files;
+    std::shared_ptr<Exx_LRI<T>> exx = std::make_shared<Exx_LRI<T>>(info.info_ri);
+    exx->configure_lr_contractions(use_gpu);
+    exx->init(MPI_COMM_WORLD, ucell, kv, orb);
+    return exx;
+}
+
+template std::shared_ptr<Exx_LRI<double>> make_owned_lr_exx<double>(
+    Exx_Info&, const UnitCell&, const K_Vectors&, const LCAO_Orbitals&, bool);
+template std::shared_ptr<Exx_LRI<std::complex<double>>> make_owned_lr_exx<std::complex<double>>(
+    Exx_Info&, const UnitCell&, const K_Vectors&, const LCAO_Orbitals&, bool);
+#endif
 }
