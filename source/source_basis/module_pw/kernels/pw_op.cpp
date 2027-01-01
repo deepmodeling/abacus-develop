@@ -72,14 +72,20 @@ struct set_real_to_recip_output_op<FPTYPE, base_device::DEVICE_CPU>
                     const std::complex<FPTYPE>* in,
                     std::complex<FPTYPE>* out)
     {
-        if(add) {
-            for(int ig = 0; ig < npw_k; ++ig) {
-                out[ig] += factor / static_cast<FPTYPE>(nxyz) * in[box_index[ig]];
+        const FPTYPE inv_nxyz = static_cast<FPTYPE>(1.0) / static_cast<FPTYPE>(nxyz);
+        if (add)
+        {
+            const FPTYPE scale = factor * inv_nxyz;
+            for (int ig = 0; ig < npw_k; ++ig)
+            {
+                out[ig] += scale * in[box_index[ig]];
             }
         }
-        else {
-            for(int ig = 0; ig < npw_k; ++ig) {
-                out[ig] = in[box_index[ig]] / static_cast<FPTYPE>(nxyz);
+        else
+        {
+            for (int ig = 0; ig < npw_k; ++ig)
+            {
+                out[ig] = inv_nxyz * in[box_index[ig]];
             }
         }
     }
