@@ -332,13 +332,9 @@ void ESolver_KS::iter_finish(
         ucell.omega, this->chr.nrxx, this->chr.nxyz, this->chr.rho, this->inp_->nspin, two_fermi, this->inp_->nelec,
         this->pelec->nelec_spin.data());
 
-    // 2.2) Harris-Foulkes energy. It belongs to the density that built the Hamiltonian
-    // of this iteration, so it is evaluated here: Hartree and exchange-correlation
-    // energies still belong to that density, charge mixing and the update of the
-    // potential below replace them.
+    // 2.2) Harris-Foulkes energy (evaluated on input density before charge mixing / update_pot)
     this->pelec->cal_energies(
         1, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u, this->inp_->assume_isolated);
-
     // 2.3) charge mixing
     // SCF will continue if U is not converged for uramping calculation
     bool converged_u = true;
