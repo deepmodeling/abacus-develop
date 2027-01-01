@@ -24,25 +24,6 @@ namespace ModuleDFPT
 
 class DFPT_KQ_Basis;
 
-/// First-order XC potential induced by a complex density response.
-/// The solver supplies either an analytic kernel or a finite-difference adapter.
-class XC_First_Order
-{
-  public:
-    virtual ~XC_First_Order() = default;
-
-    /// Set q in Cartesian reciprocal coordinates before computing the
-    /// response. Analytic GGA derivatives use i(G + q) on the Bloch field.
-    virtual void set_context(const ModuleBase::Vector3<double> &q_cart) const { (void)q_cart; }
-
-    /// Compute delta V_xc on the shared real-space grid. The response
-    /// basis selects the Fourier components used for response gradients.
-    /// The output is overwritten and must not alias the input.
-    virtual void compute_dvxc(
-        const ModulePW::PW_Basis &response_basis, const std::vector<std::complex<double>> &drho_r,
-        std::vector<std::complex<double>> &dvxc_r) const = 0;
-};
-
 /**
  * @brief First-order density response (C3).
  *
@@ -64,8 +45,8 @@ class XC_First_Order
  * With mix_type = "rho_plain" beta_g = beta on every shell; with mix_type =
  * "rho_kerker" beta_g = beta * f_g, the Kerker screen
  *   f_g = |G+q|^2 / (|G+q|^2 + a^2),
- * evaluated with the same q_shifted |G+q| = |gcar + q_cart * recip| (in
- * 1/lat0^2 units) convention as v_hartree_q, so the Coulomb-stiffness
+ * evaluated in 1/lat0^2 units after testing G+q in fractional coordinates,
+ * as in v_hartree_frac. This way the Coulomb-stiffness
  * eigenvalues concentrated on the smallest shells (lambda ~ -2.2 on
  * {111}/{200} for the diamond smoke case, where plain mixing needs
  * beta < 2 / (1 + |lambda|)) become stabilizable at beta up to 1. The
@@ -94,7 +75,11 @@ class DFPT_Rho
     DFPT_Rho();
     ~DFPT_Rho();
 
+    static const double basis_only; ///< The density basis already bounds the core sphere.
     void init(const Config &cfg);
+    /// On a complete response grid, retain the ground-state core cutoff in units of (2 pi / lat0)^2.
+    void init(const Config &cfg, double core_ggecut);
+    bool outside_core(double g2) const { return g2 > core_ggecut_; }
 
     void compute_drho(
         const psi::Psi<std::complex<double>> &psi,
@@ -105,7 +90,7 @@ class DFPT_Rho
     /// q-shifted first-order core-density amplitude for an nlcc
     /// pseudopotential atom displaced along (iat, dir), in G space:
     ///   d rho_core/d tau_dir (G+q) = -i tpiba (G+q)_dir
-    ///       * rho_core~(|G+q|) * exp(i (G+q) tau_iat)
+    ///       * rho_core~(|G+q|) * exp(-i (G+q) tau_iat)
     /// where rho_core~ is the radial spherical-Bessel FT of the core
     /// charge (the same non_linear_core_correction used by the ground
     /// state). Non-nlcc atoms / types give zero. The result enters the
@@ -146,14 +131,18 @@ class DFPT_Rho
     /// self-consistent cycle).
     void reset_mixing(int q_idx);
 
+    /// Screen one local G coefficient using the fractional q and its Cartesian image.
+    double kerker_weight(
+        int ig, const ModuleBase::Vector3<double> &q_frac, const ModuleBase::Vector3<double> &q_cart) const;
+
     /// C6: q-shifted first-order Hartree potential in reciprocal space,
     ///   dV_H(G) = 4 pi e^2 / |G+q|^2 * drho_g,
     /// with the convention aligned with elecstate::H_Hartree_pw::v_hartree
     /// (fac = e2 * FOUR_PI / (tpiba2 * |G+q|^2)); the |G+q| = 0 component
     /// (ig = -q) is skipped. Serves both the C6 q->0 response and the C7
     /// screened potential at every q point.
-    void v_hartree_q(
-        const ModuleBase::Vector3<double> &q_cart, const std::vector<std::complex<double>> &drho_g,
+    void v_hartree_frac(
+        const ModuleBase::Vector3<double> &q_frac, const std::vector<std::complex<double>> &drho_g,
         std::vector<std::complex<double>> &dv_ha_g) const;
 
     double get_residual(int q_idx, DFPT_PW_Data &data) const;
@@ -175,14 +164,12 @@ class DFPT_Rho
         std::vector<double> &drho_r) const;
 
     /// charge conservation: zero the Delta = -q harmonic when -q is a G vector
-    void zero_neg_q_(const ModuleBase::Vector3<double> &q_cart, std::vector<std::complex<double>> &drho_g) const;
-
-    /// true if q is Gamma within 1e-10
-    static bool is_gamma_q_(const ModuleBase::Vector3<double> &q);
+    void zero_neg_q_(const ModuleBase::Vector3<double> &q_frac, std::vector<std::complex<double>> &drho_g) const;
 
     int nspin_ = 1;
     int nrxx_ = 0;
     ModulePW::PW_Basis *pw_rho_ = nullptr;
+    double core_ggecut_ = basis_only;
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;
     ///< reciprocal lattice matrix in 1/lat0 (UnitCell::G convention)
     ModuleBase::Matrix3 recip_matrix_;

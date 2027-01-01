@@ -10,6 +10,9 @@
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_pw/module_pwdft/op_pw_exx.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
+#include "source_pw/module_rt/td_hamilt_pw.h"
+
+#include <memory>
 
 namespace hamilt
 {
@@ -25,7 +28,6 @@ class HamiltPW : public Hamilt<T, Device>
     using syncmem_complex_h2d_op = base_device::memory::synchronize_memory_op<T, Device, base_device::DEVICE_CPU>;
 
   public:
-    // nonlocal_field controls nonlocal electromagnetic coupling only in RT-TDDFT velocity gauge.
     HamiltPW(
         elecstate::Potential *pot_in,
         ModulePW::PW_Basis_K *wfc_basis,
@@ -33,10 +35,12 @@ class HamiltPW : public Hamilt<T, Device>
         pseudopot_cell_vnl *nlpp,
         Plus_U_Base *p_dftu,
         const UnitCell *ucell,
-        const General_Exx_Info *exx_info,
-        bool nonlocal_field);
+        const General_Exx_Info *exx_info);
 
     ~HamiltPW();
+
+    //! Access the real-time operator for this TDDFT Hamiltonian.
+    pw::TDHamiltPW<T, Device> &td_operator() { return *td_op_; }
 
     // for target K point, update consequence of hPsi() and matrix()
     void updateHk(const int ik) override;
@@ -69,6 +73,8 @@ class HamiltPW : public Hamilt<T, Device>
     using syncmem_op = base_device::memory::synchronize_memory_op<T, Device, Device>;
 
   private:
+    std::unique_ptr<pw::TDHamiltPW<T, Device>> td_op_;
+
     //! Non-owning pointer to the exchange node owned by the operator chain.
     OperatorEXXPW<T, Device> *op_exx_ = nullptr;
 };

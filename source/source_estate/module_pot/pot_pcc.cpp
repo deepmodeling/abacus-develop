@@ -64,46 +64,6 @@ bool primitive_symmetry(const ModuleSymmetry::Symmetry& symmetry)
     }
     return true;
 }
-bool slab_operation_valid(const ModuleBase::Matrix3& rotation,
-                           const ModuleBase::Vector3<double>& translation,
-                           const int axis)
-{
-    const double entries[3][3] = {{rotation.e11, rotation.e12, rotation.e13},
-                                  {rotation.e21, rotation.e22, rotation.e23},
-                                  {rotation.e31, rotation.e32, rotation.e33}};
-    const double translations[3] = {translation.x, translation.y, translation.z};
-    for (int other = 0; other < 3; ++other)
-    {
-        if (other != axis && (std::abs(entries[axis][other]) > 1.0e-6
-                              || std::abs(entries[other][axis]) > 1.0e-6))
-        {
-            return false;
-        }
-    }
-    const double fraction = translations[axis] - std::round(translations[axis]);
-    return entries[axis][axis] < 0.0 || std::abs(fraction) <= 1.0e-6;
-}
-
-bool slab_symmetry_valid(const ModuleSymmetry::Symmetry& symmetry, const int axis)
-{
-    for (int operation = 0; operation < symmetry.nrotk; ++operation)
-    {
-        const bool valid = slab_operation_valid(symmetry.gmatrix[operation], symmetry.gtrans[operation], axis);
-        if (!valid) { return false; }
-    }
-    for (int operation = 0; operation < symmetry.nrotk_anti; ++operation)
-    {
-        const bool valid = slab_operation_valid(symmetry.gmatrix_anti[operation], symmetry.gtrans_anti[operation], axis);
-        if (!valid) { return false; }
-    }
-    const ModuleBase::Matrix3 identity;
-    for (const ModuleBase::Vector3<double>& translation : symmetry.ptrans)
-    {
-        const bool valid = slab_operation_valid(identity, translation, axis);
-        if (!valid) { return false; }
-    }
-    return true;
-}
 } // namespace
 
 namespace elecstate
@@ -126,6 +86,24 @@ PotPcc::PotPcc(const ModulePW::PW_Basis* basis,
     this->dynamic_mode = true;
 }
 
+void register_isolated(std::vector<std::string>& components,
+                       const std::string& method,
+                       const int open_axis,
+                       const std::vector<ModuleBase::Vector3<double>>& points,
+                       const int count)
+{
+    if (method == "pcc_0d")
+    {
+        components.push_back("pcc");
+    }
+    else if (method == "pcc_2d" || method == "mt_2d" || method == "mt_0d")
+    {
+        const int axis = method == "mt_0d" ? -1 : open_axis;
+        PotPcc::validate_kpoints(points, count, axis);
+        components.push_back(method);
+    }
+}
+
 void PotPcc::validate_kpoints(const std::vector<ModuleBase::Vector3<double>>& points,
                               const int count,
                               const int open_axis)
@@ -133,8 +111,7 @@ void PotPcc::validate_kpoints(const std::vector<ModuleBase::Vector3<double>>& po
     double maximum = 0.0;
     for (int ik = 0; ik < count; ++ik)
     {
-        const double components[3] = {points[ik].x, points[ik].y, points[ik].z};
-        const double absolute = std::abs(components[open_axis]);
+        const double absolute = open_axis < 0 ? points[ik].norm() : std::abs(points[ik][open_axis]);
         maximum = std::max(maximum, absolute);
     }
 #ifdef __MPI
@@ -143,7 +120,9 @@ void PotPcc::validate_kpoints(const std::vector<ModuleBase::Vector3<double>>& po
 #endif
     if (maximum > 1.0e-12)
     {
-        ModuleBase::WARNING_QUIT("PotPcc::validate_kpoints", "pcc_2d requires Gamma-only sampling along pcc_2d_axis");
+        const std::string message = open_axis < 0 ? "mt_0d requires Gamma-only sampling"
+                                                  : "pcc_2d and mt_2d require Gamma-only sampling along isolated_2d_axis";
+        ModuleBase::WARNING_QUIT("validate_kpoints", message);
     }
 }
 
@@ -205,7 +184,7 @@ void PotPcc::prepare_ions(const UnitCell& cell, ChargeMoments& ionic_moments)
                                      "PCC 2D requires the open lattice vector to be perpendicular to the periodic plane");
         }
         slab_parameters_ = make_pcc_2d_parameters(slab_);
-        if (!slab_symmetry_valid(cell.symm, open_axis_))
+        if (!unitcell::slab_symmetry_valid(cell.symm, open_axis_))
         {
             ModuleBase::WARNING_QUIT("PotPcc::prepare_ions",
                                      "PCC 2D symmetry must preserve the open axis without fractional translations along it");

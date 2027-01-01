@@ -1,2 +1,2 @@
-Multi-k same-density LDA/PBE pair with gradient labels and electronic-step sampling.
-Writes separate descriptor, energy-difference, Hamiltonian metric/projection files for each electronic state and force/stress metrics/projections after convergence.
+PBE/HSE gradient labels for H2 on a shifted Monkhorst-Pack mesh with PBE as the SCF functional.
+Checks the descriptor, energy difference and H(R) metric and projection at every electronic step, and the force and stress metrics and projections at convergence.

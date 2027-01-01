@@ -96,8 +96,9 @@ void Exx_NAO<TK>::before_runner(
     {
         if (exx_info.info_global.cal_exx)
         {
-            if (inp.init_wfc != "file")
-            { // if init_wfc==file, directly enter the EXX loop
+            // Skip semilocal preconvergence when Hexx can be built from the initial DM or read from file.
+            if (!exx_info.info_ri.has_initial_dm && !this->need_load_hexx(inp))
+            {
                 XC_Functional::set_xc_first_loop(ucell);
             }
 
@@ -182,6 +183,12 @@ void Exx_NAO<TK>::before_scf(
 #endif
     if (inp.calculation != "nscf")
     {
+        // Coupled hybrid SCF mixes the initial density matrix from the first iteration.
+        if (istep == 0 && inp.esolver_type != "tddft" && exx_info.info_ri.has_initial_dm &&
+            !exx_info.info_global.separate_loop)
+        {
+            p_chgmix->close_kerker_gg0();
+        }
         const bool update_symmetry = inp.calculation == "cell-relax"
                                      && istep > 0
                                      && ModuleSymmetry::Symmetry::symm_flag == 1;

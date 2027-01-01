@@ -47,6 +47,7 @@ struct DFPT_PW_InitContext
     const std::vector<double> *veff_r;
     const ModuleBase::matrix *wg;
     const ModuleBase::matrix *eig;
+    /// Borrowed, read-only ground-state fields for all q points. Required for a PW response.
     const XC_First_Order *xc;
     double nelec;
     double ecutwfc;
@@ -58,7 +59,7 @@ struct DFPT_PW_InitContext
     int myrank;
     /// ground-state XC potential on the rho grid (valence + core charge
     /// input, the same density the kernel linearizes around); consumed by
-    /// the nlcc diagonal 2n+1 term (QE dynmatcc). Null disables that term.
+    /// the nlcc diagonal 2n+1 term (QE dynmatcc). Required for NLCC species.
     /// No default member initializer: C++11 aggregate rules require it.
     const std::vector<double> *vxc_r;
     /// Full uniform mesh before GS IBZ reduction, in Cartesian 2pi/lat0
@@ -74,7 +75,7 @@ struct DFPT_PW_InitContext
  * first-order XC kernel contract; run() then drives, per irreducible q, the
  * per-displacement self-consistent Sternheimer cycle
  *   build_dv (bare external)
- *   -> [ dv_sc = v_hartree_q(drho_in) + delta V_xc(drho_in)
+ *   -> [ dv_sc = v_hartree_frac(q_frac, drho_in) + delta V_xc(drho_in)
  *        -> Sternheimer solve of (H(k+q) - eps_n) P_c dpsi = -P_c (dV_ext
  *           + dV_sc)|psi_n> with the k+q occupied states as the projector
  *        -> compute_drho -> mix_drho ]*
@@ -92,13 +93,7 @@ class DFPT_PW
     DFPT_PW();
     ~DFPT_PW();
 
-    /// Package-and-forward convenience wrapper: the former 12-argument
-    /// signature is retained for backward compatibility with the small
-    /// number of call sites (esolver_dfpt_pw.cpp + three test fixtures),
-    /// and the actual validation/submodule wiring happens in the
-    /// InitContext overload below. Keeping the thin wrapper inline avoids
-    /// a separate TU and gives the call-site aggregate initialization the
-    /// same performance as a direct call.
+    /// For coreless species or a q list without PW bases.
     void init(
         UnitCell &ucell,
         const psi::Psi<std::complex<double>> &psi,
@@ -119,9 +114,7 @@ class DFPT_PW
         init(ctx);
     }
 
-    /// Single-context init carrying the twelve parameters as named fields
-    /// so the function body stays under the coding-rule parameter-count
-    /// budget. Semantics are identical to the overload above.
+    /// The XC fields and their ground-state basis must outlive all responses.
     void init(const DFPT_PW_InitContext &ctx);
 
     /// A failed response must never reach a consumer. The residual is

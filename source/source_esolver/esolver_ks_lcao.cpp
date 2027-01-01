@@ -14,6 +14,7 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 #include "source_hamilt/hs_matrix_k.h"
 #include "source_hamilt/module_gint/gint.h"
+#include "source_hamilt/module_gint/gint_grid.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/force_stress_lcao.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -175,21 +176,20 @@ void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell &ucell, const int istep, const
     ESolver_KS::before_scf(ucell, output_step);
 
     //! 2) find search radius
+    const Input_para &inp = *this->inp_;
+    std::ofstream &log = GlobalV::ofs_running;
+    const bool gamma_only = PARAM.globalv.gamma_only_local;
     double search_radius = atom_arrange::set_sr_NL(
-        GlobalV::ofs_running, this->inp_->out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(),
-        PARAM.globalv.gamma_only_local);
+        log, inp.out_level, orb_.get_rcutmax_Phi(), ucell.infoNL->get_rcutmax_Beta(), gamma_only);
 
     //! 3) use search_radius to search adj atoms
-    atom_arrange::search(
-        PARAM.globalv.search_pbc, GlobalV::ofs_running, this->gd, ucell, search_radius, this->inp_->test_atom_input);
+    atom_arrange::search(PARAM.globalv.search_pbc, log, this->gd, ucell, search_radius, inp.test_atom_input);
 
     //! 4) initialize grid-integration information
-    // The unique pointer owns the grid-integration information.
+    const ModuleGint::FFTGridView grid = ModuleGint::make_gint_grid(*this->pw_big);
     gint_info_.reset(new ModuleGint::GintInfo(
-        this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbz, this->pw_rho->nx, this->pw_rho->ny, this->pw_rho->nz,
-        0, 0, this->pw_big->nbzp_start, this->pw_big->nbx, this->pw_big->nby, this->pw_big->nbzp, orb_.Phi, ucell,
-        this->gd, this->inp_->nspin, PARAM.globalv.gamma_only_local, PARAM.globalv.domag, this->inp_->device == "gpu",
-        this->inp_->nstream));
+        grid, log, orb_.Phi, ucell, this->gd, inp.nspin, gamma_only, PARAM.globalv.domag,
+        inp.device == "gpu", inp.nstream));
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 
     // 5) For each atom, record the adjacent atoms in different cells
@@ -314,8 +314,8 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell &basecell, ModuleBase::matrix &
     fsl.getForceStress(
         ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->gd, this->pv, *(this->basis_index_),
         this->pelec, this->dmat, this->psi, two_center_bundle_, orb_, force, this->scs, this->locpp, this->sf, this->kv,
-        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, fs_cfg,
-        this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
+        this->pw_rho, this->solvent, *this->dftu_, this->deepks, this->exx_nao, &ucell.symm, this->exx_info_, nullptr,
+        fs_cfg, this->get_td_info(), static_cast<hamilt::Hamilt<TK> *>(this->p_hamilt));
 
     fsl.printForceStress(
         ucell, vdw_result, this->inp_->cal_force, this->inp_->cal_stress, this->inp_->test_force,
@@ -653,11 +653,10 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(
     mixing_driver::finish_mixing_lcao(
         iter, iter_limit, conv_esolver, *this->p_chgmix, *this->dmat.dm, *this->inp_);
 
-    // control the output related to the finished iteration
     ModuleIO::ctrl_iter_lcao<TK, TR>(
         ucell, *this->inp_, this->kv, this->pelec, *this->dmat.dm, this->pv, this->gd, this->psi, this->chr,
         this->p_chgmix, hamilt_lcao, this->orb_, this->deepks, this->exx_nao, this->exx_info_, iter, istep,
-        conv_esolver, this->scf_ene_thr);
+        conv_esolver, this->scf_nmax_flag, this->scf_ene_thr);
 }
 
 template <typename TK, typename TR>
