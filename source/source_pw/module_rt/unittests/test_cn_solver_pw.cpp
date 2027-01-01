@@ -1,7 +1,8 @@
 #include "source_base/parallel_global.h"
+#include "source_hsolver/module_linalg/unittests/linear_test_utils.h"
 #include "source_pw/module_rt/cn_solver_pw.h"
 #include "source_pw/module_rt/td_orbital_ops.h"
-#include "source_hsolver/module_linalg/unittests/linear_test_utils.h"
+#include "source_pw/module_rt/unittests/cn_test_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,81 +15,16 @@
 namespace
 {
 using Device = base_device::DEVICE_CPU;
+using cn_test::DenseHamiltonian;
+using cn_test::initialize_basis;
 
 template <typename T>
-class DenseHamiltonian final : public hsolver::HSOperator<T>
-{
-  public:
-    std::vector<std::vector<T>> matrices;
-    std::vector<int> dimensions;
-    bool spinor = false;
-
-    explicit DenseHamiltonian(const std::vector<int>& sizes) : dimensions(sizes)
-    {
-        for (const int n: sizes)
-        {
-            matrices.push_back(linear_test::hermitian<T>(n));
-        }
-    }
-    void update_k(const int ik) override
-    {
-        current_k_ = ik;
-    }
-    void hpsi(const T* x, T* y, const int ld, const int nvec) const override
-    {
-        const int n = dimensions.at(current_k_);
-        const std::vector<T>& h = matrices.at(current_k_);
-        for (int band = 0; band < nvec; ++band)
-        {
-            std::fill_n(y + band * ld, ld, T(0));
-            for (int i = 0; i < n; ++i)
-            {
-                const int row = spinor ? (i / (n / 2)) * (ld / 2) + i % (n / 2) : i;
-                for (int j = 0; j < n; ++j)
-                {
-                    const int col = spinor ? (j / (n / 2)) * (ld / 2) + j % (n / 2) : j;
-                    y[band * ld + row] += h[j * n + i] * x[band * ld + col];
-                }
-            }
-        }
-    }
-    void spsi(const T* x, T* y, const int ld, const int nvec) const override
-    {
-        FAIL() << "PW CN propagation must not request an overlap operator";
-    }
-
-  private:
-    int current_k_ = -1;
-};
-
-void initialize_basis(const std::vector<int>& sizes, ModulePW::PW_Basis_K* basis)
-{
-    basis->nks = sizes.size();
-    basis->npwk_max = *std::max_element(sizes.begin(), sizes.end());
-    basis->tpiba = 0.8;
-    basis->tpiba2 = 0.64;
-    // These arrays are owned and released by PW_Basis/PW_Basis_K.
-    basis->npwk = new int[basis->nks];
-    basis->kvec_c = new ModuleBase::Vector3<double>[basis->nks];
-    const int size = basis->nks * basis->npwk_max;
-    basis->gcar = new ModuleBase::Vector3<double>[size];
-    basis->gk2 = new double[size]();
-    for (int ik = 0; ik < basis->nks; ++ik)
-    {
-        basis->npwk[ik] = sizes[ik];
-        basis->kvec_c[ik] = ModuleBase::Vector3<double>(0.1 * ik, 0.07, -0.03);
-        for (int i = 0; i < sizes[ik]; ++i)
-        {
-            const int index = ik * basis->npwk_max + i;
-            basis->gcar[index] = ModuleBase::Vector3<double>(0.2 * i, 0.1 * (i % 3), -0.15);
-            const ModuleBase::Vector3<double> q = basis->gcar[index] + basis->kvec_c[ik];
-            basis->gk2[index] = q.norm2();
-        }
-    }
-}
-
-template <typename T>
-std::vector<linear_test::Complex> dense_cn(const std::vector<T>& h, const std::vector<T>& previous, int n, int bands, double dt)
+std::vector<linear_test::Complex> dense_cn(
+    const std::vector<T> &h,
+    const std::vector<T> &previous,
+    int n,
+    int bands,
+    double dt)
 {
     std::vector<T> lhs(n * n);
     std::vector<T> rhs_matrix(n * n);
@@ -106,7 +42,11 @@ std::vector<linear_test::Complex> dense_cn(const std::vector<T>& h, const std::v
 }
 
 template <typename T>
-void check_dense_step(const DenseHamiltonian<T>& op, const psi::Psi<T>& previous, const psi::Psi<T>& current, const double dt)
+void check_dense_step(
+    const DenseHamiltonian<T> &op,
+    const psi::Psi<T> &previous,
+    const psi::Psi<T> &current,
+    const double dt)
 {
     const double tolerance = std::is_same<T, std::complex<float>>::value ? 1e-4 : 1e-10;
     const int bands = current.get_nbands();
@@ -173,11 +113,7 @@ TYPED_TEST(PWTDDFTTest, SpinorCNMatchesDenseSolve)
     cn_ctrl.linear.tolerance = single ? 2e-6 : 1e-13;
     cn_ctrl.linear.max_iterations = 100;
     cn_ctrl.kinetic_enabled = true;
-#ifdef __MPI
-    const hsolver::diag_comm_info comm(MPI_COMM_SELF, 0, 1);
-#else
-    const hsolver::diag_comm_info comm(0, 1);
-#endif
+    const hsolver::diag_comm_info comm = cn_test::self_comm();
     std::ostringstream log;
     hsolver::TDOrbOps<T, Device> orbitals(npol, hsolver::OrthMethod::cholesky, false, global_k, comm, log);
     hsolver::CNSolverPW<T, Device> solver(basis, cn_ctrl, npol, global_k, comm, log);
@@ -241,7 +177,8 @@ TYPED_TEST(PWTDDFTTest, SpinorCNMatchesDenseSolve)
                     overlap += std::conj(Wide(current(other, row))) * Wide(current(band, row));
                     for (int j = 0; j < n; ++j)
                     {
-                        expectation += std::conj(reference[other * n + i]) * Wide(op.matrices[ik][j * n + i]) * reference[band * n + j];
+                        expectation += std::conj(reference[other * n + i]) * Wide(op.matrices[ik][j * n + i]) *
+                                       reference[band * n + j];
                     }
                 }
                 const Wide identity = band == other ? Wide(1) : Wide(0);
@@ -263,11 +200,7 @@ TYPED_TEST(PWTDDFTTest, ComplexEijExcludesPadding)
     DenseHamiltonian<T> op(sizes);
     hsolver::CNControls cn_ctrl;
     const std::vector<int> global_k{0};
-#ifdef __MPI
-    const hsolver::diag_comm_info comm(MPI_COMM_SELF, 0, 1);
-#else
-    const hsolver::diag_comm_info comm(0, 1);
-#endif
+    const hsolver::diag_comm_info comm = cn_test::self_comm();
     std::ostringstream log;
     hsolver::TDOrbOps<T, Device> orbitals(1, hsolver::OrthMethod::cholesky, false, global_k, comm, log);
     hsolver::CNSolverPW<T, Device> solver(basis, cn_ctrl, 1, global_k, comm, log);
@@ -305,14 +238,10 @@ TYPED_TEST(PWTDDFTTest, DenseCNCorrectorsAndConservation)
     const int ld = 12;
     const double dt = 0.27;
     const ModuleBase::Vector3<double> shift(0.13, -0.07, 0.02);
-#ifdef __MPI
-    const hsolver::diag_comm_info comm(MPI_COMM_SELF, 0, 1);
-#else
-    const hsolver::diag_comm_info comm(0, 1);
-#endif
-    for (const std::string method: {"bicgstab", "cgs", "gmres", "bicgstab_cn", "cgs_cn"})
+    const hsolver::diag_comm_info comm = cn_test::self_comm();
+    for (const std::string method : {"bicgstab", "cgs", "gmres", "bicgstab_cn", "cgs_cn"})
     {
-        for (const std::string precond: {"none", "kinetic", "kinetic_recycle", "kinetic_subspace"})
+        for (const std::string precond : {"none", "kinetic", "kinetic_recycle", "kinetic_subspace"})
         {
             const bool recycle = precond == "kinetic_recycle";
             const bool cn_variant = method == "bicgstab_cn" || method == "cgs_cn";
@@ -467,17 +396,13 @@ TYPED_TEST(PWTDDFTTest, UnequalOccupationsAndDiagnosticsPreservePropagation)
     initialize_basis(sizes, &basis);
     DenseHamiltonian<T> op(sizes);
     const std::vector<Wide> h(op.matrices[0].begin(), op.matrices[0].end());
-#ifdef __MPI
-    const hsolver::diag_comm_info comm(MPI_COMM_SELF, 0, 1);
-#else
-    const hsolver::diag_comm_info comm(0, 1);
-#endif
+    const hsolver::diag_comm_info comm = cn_test::self_comm();
     ModuleBase::matrix occupations(1, bands);
     occupations(0, 0) = 1.0;
     occupations(0, 1) = 0.4;
     occupations(0, 2) = 0.0;
     std::vector<T> without_stat;
-    for (const bool out_stat: {false, true})
+    for (const bool out_stat : {false, true})
     {
         std::ostringstream log;
         hsolver::CNControls cn_ctrl;
@@ -535,14 +460,14 @@ TYPED_TEST(PWTDDFTTest, UnequalOccupationsAndDiagnosticsPreservePropagation)
             }
             const double expected_electrons = out_stat ? 1.4 : 0.0;
             EXPECT_NEAR(orbitals.wave_electrons(occupations), expected_electrons, tolerance);
-            const T* data = current.get_pointer();
+            const T *data = current.get_pointer();
             if (!out_stat)
             {
                 without_stat.insert(without_stat.end(), data, data + ld * bands);
             }
             else
             {
-                const T* baseline = without_stat.data() + (step - 1) * ld * bands;
+                const T *baseline = without_stat.data() + (step - 1) * ld * bands;
                 EXPECT_EQ(std::memcmp(data, baseline, ld * bands * sizeof(T)), 0);
             }
             previous = current;
@@ -552,7 +477,7 @@ TYPED_TEST(PWTDDFTTest, UnequalOccupationsAndDiagnosticsPreservePropagation)
 
 } // namespace
 
-int main(int argc, char** argv)
+int main(int argc, char **argv)
 {
     int nproc = 1;
     int nthread = 1;

@@ -40,8 +40,7 @@ class IstateInfoTest : public ::testing::Test
 
 TEST_F(IstateInfoTest, OutIstateInfoS1)
 {
-    // Global variables
-    GlobalV::KPAR = 1;
+    const int kpar = 1;
     const int nbands = 4;
     const int nspin = 1;
     const std::string out_dir = testing::TempDir();
@@ -54,7 +53,7 @@ TEST_F(IstateInfoTest, OutIstateInfoS1)
     Parallel_Global::init_pools(GlobalV::NPROC,
                                 GlobalV::MY_RANK,
                                 bndpar,
-                                GlobalV::KPAR,
+                                kpar,
                                 GlobalV::NPROC_IN_BNDGROUP,
                                 GlobalV::RANK_IN_BPGROUP,
                                 GlobalV::MY_BNDGROUP,
@@ -65,7 +64,7 @@ TEST_F(IstateInfoTest, OutIstateInfoS1)
     const int nkstot_init = 10;
     kv->set_nkstot(nkstot_init);
     int nkstot = kv->get_nkstot();
-    kv->para_k.kinfo(nkstot, GlobalV::KPAR, GlobalV::MY_POOL, GlobalV::RANK_IN_POOL,
+    kv->para_k.kinfo(nkstot, kpar, GlobalV::MY_POOL, GlobalV::RANK_IN_POOL,
     GlobalV::NPROC_IN_POOL, nspin);
     kv->set_nks(kv->para_k.nks_pool[GlobalV::MY_POOL]);
 

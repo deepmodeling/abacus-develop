@@ -18,7 +18,6 @@ list(
   module_energy/write_bands.cpp
   module_energy/write_eig_occ.cpp
   module_energy/td_eij_io.cpp
-  module_energy/td_eij_pw.cpp
   module_bessel/numerical_basis.cpp
   module_bessel/numerical_basis_overlap.cpp
   module_bessel/numerical_basis_output.cpp
@@ -98,6 +97,7 @@ if(ENABLE_LCAO)
     APPEND
     objects_advanced
     module_unk/unk_overlap_lcao.cpp
+    module_unk/unk_overlap_orb.cpp
     module_hs/hs_dense_io.cpp
     module_hs/hs_sparse_io.cpp
     module_hs/dhs_sparse_writer.cpp

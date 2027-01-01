@@ -6,6 +6,11 @@ if(ENABLE_LIBRI)
     APPEND
     objects
     invmat_ri.cpp
+    ewald_tail_utils.cpp
+    ewald_mpi_utils.cpp
+    ewald_vq_tail.cpp
+    ewald_vq_tail_multipole.cpp
+    exx_lri_ewald_range.cpp
     lri_cv_tools.cpp
     matrix_orbs11.cpp
     matrix_orbs21.cpp
@@ -29,8 +34,11 @@ if(ENABLE_LIBRI)
       exx_opt_orb_print.cpp
       exx_opt_orb.cpp
       gaussian_abfs.cpp
+      gaussian_abfs_2d.cpp
+      gaussian_abfs_strain.cpp
       singular_value.cpp
       exx_lri_interface.cpp
+      exx_lri_ions.cpp
       exx_distribution.cpp
       exx_lri_detail.cpp
       exx_workspace.cpp

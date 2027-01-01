@@ -1,15 +1,60 @@
-// This file contains realizations of gradient correction to exchange part
-// Spin unpolarized ones:
-//  1. becke88 : Becke88 exchange
-//  2. ggax : PW91 exchange
-//  3. pbex : PBE exchange (and revPBE)
-//  4. optx : OPTX, Handy et al.
-//  5. wcx : Wu-Cohen exchange
-// And some of their spin polarized counterparts:
-//  1. becke88_spin
+// Generalized-gradient approximation (GGA) exchange functionals in Hartree atomic units:
+//   - Becke88 (spin-unpolarized and single-spin-channel): A. D. Becke, Phys. Rev. A 38, 3098 (1988)
+//   - PW91 exchange (ggax): J. P. Perdew et al., Phys. Rev. B 46, 6671 (1992)
+//   - PBE / revPBE / PBEsol exchange (pbex): delegated to xc_math::pbex
+//   - OPTX total exchange (optx): N. C. Handy and A. J. Cohen, Mol. Phys. 99, 403 (2001)
+//   - Wu-Cohen exchange (wcx): Z. Wu and R. E. Cohen, Phys. Rev. B 73, 235116 (2006)
 
 #include "xc_functional.h"
 #include "xc_math.h"
+
+#include "source_base/constants.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+
+// Fermi wavevector prefactor (3 * pi^2)^(1/3).
+constexpr double FERMI_WAVEVECTOR_PREFACTOR = 3.0936677262801359;
+
+// Single-spin-channel Becke88 gradient correction:
+//   B_sigma(rho_s, gamma_s) = -beta * rho_s^(4/3) * x^2 / (1 + 6 * beta * x * asinh(x)),
+//   where gamma_s = |grad rho_s|^2 and x = sqrt(gamma_s) / rho_s^(4/3).
+// Outputs:
+//   sx  = B_sigma
+//   v1x = d(B_sigma) / d(rho_s)
+//   v2x = 2 * d(B_sigma) / d(gamma_s)
+void becke88_channel(
+    const double rho_s,
+    const double gamma_s,
+    double &sx,
+    double &v1x,
+    double &v2x)
+{
+    constexpr double beta = 0.0042;
+    const double rho_cbrt = std::cbrt(rho_s);
+    const double rho_43 = rho_s * rho_cbrt;
+    const double grad_norm = std::sqrt(gamma_s);
+    const double x = grad_norm / rho_43;
+    const double x2 = x * x;
+
+    const double one_plus_x2 = 1.0 + x2;
+    const double hypot_x = std::sqrt(one_plus_x2);
+    const double asinh_x = std::asinh(x);
+    const double denom = 1.0 + 6.0 * beta * x * asinh_x;
+    const double denom_sq = denom * denom;
+
+    // 1 - 6 * beta * x^2 / sqrt(1 + x^2) = D(x) - x * D'(x).
+    const double d_minus_xdprime = 1.0 - 6.0 * beta * x2 / hypot_x;
+
+    sx = -beta * gamma_s / (rho_43 * denom);
+    v1x = (4.0 / 3.0) * beta * rho_cbrt * (x2 / denom_sq) * d_minus_xdprime;
+    v2x = -beta * (denom + d_minus_xdprime) / (rho_43 * denom_sq);
+}
+
+} // namespace
 
 void XC_Functional::becke88(
     const double &rho,
@@ -18,28 +63,28 @@ void XC_Functional::becke88(
     double &v1x,
     double &v2x)
 {
-    //-----------------------------------------------------------------------
-    // Becke exchange: A.D. Becke, PRA 38, 3098 (1988)
-    // only gradient-corrected part, no Slater term included
-    //
-    double beta = 0.00420;
-    double third = 1.0 / 3.0;
-    double two13 = 1.2599210498948730;
-    double rho13 = pow(rho, third);
-    double rho43 = pow(rho13, 4);
-    double xs = two13 * sqrt(grho) / rho43;
-    double xs2 = xs * xs;
-    double sa2b8 = sqrt(1.00 + xs2);
-    double shm1 = log(xs + sa2b8);
-    double dd = 1.00 + 6.00 * beta * xs * shm1;
-    double dd2 = dd * dd;
-    double ee = 6.00 * beta * xs2 / sa2b8 - 1.0;
-    sx = two13 * grho / rho43 * (-beta / dd);
-    v1x = -(4.0 / 3.0) / two13 * xs2 * beta * rho13 * ee / dd2;
-    v2x = two13 * beta * (ee - dd) / (rho43 * dd2);
+    // Exact spin-scaling for closed-shell density: rho_sigma = rho / 2, |grad rho_sigma|^2 = grho / 4.
+    const double rho_half = 0.5 * rho;
+    const double gamma_quarter = 0.25 * grho;
+    double sx_chan = 0.0;
+    double v1x_chan = 0.0;
+    double v2x_chan = 0.0;
+    becke88_channel(rho_half, gamma_quarter, sx_chan, v1x_chan, v2x_chan);
 
-    return;
-} // end subroutine becke88
+    sx = 2.0 * sx_chan;
+    v1x = v1x_chan;
+    v2x = 0.5 * v2x_chan;
+}
+
+void XC_Functional::becke88_spin(
+    double rho,
+    double grho,
+    double &sx,
+    double &v1x,
+    double &v2x)
+{
+    becke88_channel(rho, grho, sx, v1x, v2x);
+}
 
 void XC_Functional::ggax(
     const double &rho,
@@ -48,37 +93,45 @@ void XC_Functional::ggax(
     double &v1x,
     double &v2x)
 {
-    //-----------------------------------------------------------------------
-    // Perdew-Wang GGA (PW91), exchange part:
-    // J.P. Perdew et al.,PRB 46, 6671 (1992)
-    const double f1 = 0.196450;
-    const double f2 = 7.79560;
-    const double f3 = 0.27430;
-    const double f4 = 0.15080;
-    const double f5 = 0.0040;
-    const double fp1 = -0.0192920212964260;
-    const double fp2 = 0.1616204596739950;
-    // fp1 = -3/(16 pi)*(3 pi^2)^(-1/3)
-    double rhom43 = pow(rho, (-4.0 / 3.0));
-    double s = fp2 * sqrt(grho) * rhom43;
-    double s2 = s * s;
-    double s3 = s2 * s;
-    double s4 = s2 * s2;
-    double exps = f4 * exp(-100.0 * s2);
-    double as = f3 - exps - f5 * s2;
-    double sa2b8 = sqrt(1.00 + f2 * f2 * s2);
-    double shm1 = log(f2 * s + sa2b8);
-    double bs = 1.0 + f1 * s * shm1 + f5 * s4;
-    double das = (200.0 * exps - 2.0 * f5) * s;
-    double dbs = f1 * (shm1 + f2 * s / sa2b8) + 4.0 * f5 * s3;
-    double dls = (das / as - dbs / bs);
+    // Perdew-Wang 1991 exchange gradient enhancement (Phys. Rev. B 46, 6671 (1992), Eq. (8)):
+    //   F_x(s) - 1 = s^2 * (a3 - a4 * exp(-d * s^2) - b1 * s^2) / (1 + a1 * s * asinh(a2 * s) + b1 * s^4).
+    constexpr double a1 = 0.19645;
+    constexpr double a2 = 7.7956;
+    constexpr double a3 = 0.2743;
+    constexpr double a4 = 0.1508;
+    constexpr double b1 = 0.004;
+    constexpr double exp_decay = 100.0;
 
-    sx = fp1 * grho * rhom43 * as / bs;
-    v1x = -4.0 / 3.0 * sx / rho * (1.0 + s * dls);
-    v2x = fp1 * rhom43 * as / bs * (2.0 + s * dls);
+    const double rho_cbrt = std::cbrt(rho);
+    const double kf = FERMI_WAVEVECTOR_PREFACTOR * rho_cbrt;
+    const double ex_unif = -0.75 * kf / ModuleBase::PI;
 
-    return;
-} // end subroutine ggax
+    const double four_kf2_rho2 = 4.0 * kf * kf * rho * rho;
+    const double p = grho / four_kf2_rho2;
+    const double s = std::sqrt(p);
+
+    const double exp_arg = -exp_decay * p;
+    const double exp_term = a4 * std::exp(exp_arg);
+    const double r_val = a3 - exp_term - b1 * p;
+    const double numer = p * r_val;
+    const double dnumer_dp = r_val + p * (exp_decay * exp_term - b1);
+
+    const double a2_s = a2 * s;
+    const double asinh_a2_s = std::asinh(a2_s);
+    const double one_plus_a2_s_sq = 1.0 + a2_s * a2_s;
+    const double hypot_a2_s = std::sqrt(one_plus_a2_s_sq);
+    const double denom = 1.0 + a1 * s * asinh_a2_s + b1 * p * p;
+
+    const double asinh_over_s = (s > 1.0e-12) ? (asinh_a2_s / s) : a2;
+    const double ddenom_dp = 0.5 * a1 * (asinh_over_s + a2 / hypot_a2_s) + 2.0 * b1 * p;
+
+    const double delta_fx = numer / denom;
+    const double d_delta_fx_dp = (dnumer_dp * denom - numer * ddenom_dp) / (denom * denom);
+
+    sx = rho * ex_unif * delta_fx;
+    v1x = ex_unif * ((4.0 / 3.0) * delta_fx - (8.0 / 3.0) * p * d_delta_fx_dp);
+    v2x = (ex_unif / (2.0 * kf * kf * rho)) * d_delta_fx_dp;
+}
 
 void XC_Functional::pbex(
     const double &rho,
@@ -98,54 +151,40 @@ void XC_Functional::optx(
     double &v1x,
     double &v2x)
 {
-    //     OPTX, Handy et al. JCP 116, p. 5411 (2002) and refs. therein
-    //     Present release: Mauro Boero, Tsukuba, 10/9/2002
-    //--------------------------------------------------------------------------
-    //     rhoa = rhob = 0.5 * rho in LDA implementation
-    //     grho is the SQUARE of the gradient of rho// --> gr=sqrt(grho)
-    //     sx  : total exchange correlation energy at point r
-    //     v1x : d(sx)/drho
-    //     v2x : 1/gr*d(sx)/d(gr)
-    //--------------------------------------------------------------------------
-    // use kinds, only: DP
-    // implicit none
-    // real(kind=DP) :: rho, grho, sx, v1x, v2x
+    // Handy-Cohen OPTX exchange (Mol. Phys. 99, 403 (2001), Eq. (10)).
+    // Note: OPTX returns the full exchange energy density (scaled Dirac + gradient term),
+    // because XC_Functional::xc sets the homogeneous term to zero when OPTX is active.
+    constexpr double rho_cutoff = 1.0e-30;
+    constexpr double grad_sq_floor = 1.0e-10;
+    constexpr double two_cbrt = 1.2599210498948732;
+    constexpr double two_53 = 3.1748021039363990;
+    constexpr double gamma_optx = 0.006;
+    constexpr double a1_cx = 0.97845711702844210; // 1.05151 * (3/4) * (6/pi)^(1/3)
+    constexpr double a2 = 1.43169;
 
-    // parameter :
-    const double small = 1.e-30;
-    const double smal2 = 1.e-10;
-    //.......coefficients and exponents....................
-    // parameter :
-    const double o43 = 4.00 / 3.00;
-    const double two13 = 1.2599210498948730;
-    const double two53 = 3.1748021039363990;
-    const double gam = 0.0060;
-    const double a1cx = 0.97845711702844210;
-    const double a2 = 1.431690;
-    //.......OPTX in compact form..........................
-
-    if (rho <= small)
+    if (rho <= rho_cutoff)
     {
-        sx = 0.00;
-        v1x = 0.00;
-        v2x = 0.00;
+        sx = 0.0;
+        v1x = 0.0;
+        v2x = 0.0;
+        return;
     }
-    else
-    {
-        double gr = (grho > smal2) ? grho : smal2; // max()
-        double rho43 = pow(rho, o43);
-        double xa = two13 * sqrt(gr) / rho43;
-        double gamx2 = gam * xa * xa;
-        double uden = 1.e+00 / (1.e+00 + gamx2);
-        double uu = a2 * gamx2 * gamx2 * uden * uden;
-        uden = rho43 * uu * uden;
-        sx = -rho43 * (a1cx + uu) / two13;
-        v1x = o43 * (sx + two53 * uden) / rho;
-        v2x = -two53 * uden / gr;
-    } // endif
 
-    return;
-} // end subroutine optx
+    const double sigma_eff = std::max(grho, grad_sq_floor);
+    const double rho_cbrt = std::cbrt(rho);
+    const double rho_43 = rho * rho_cbrt;
+    const double grad_eff = std::sqrt(sigma_eff);
+    const double x_sigma = two_cbrt * grad_eff / rho_43;
+    const double w = gamma_optx * x_sigma * x_sigma;
+    const double inv_one_plus_w = 1.0 / (1.0 + w);
+    const double u = w * inv_one_plus_w;
+    const double a2_u2 = a2 * u * u;
+    const double deriv_factor = rho_43 * a2_u2 * inv_one_plus_w;
+
+    sx = -rho_43 * (a1_cx + a2_u2) / two_cbrt;
+    v1x = (4.0 / 3.0) * (sx + two_53 * deriv_factor) / rho;
+    v2x = -two_53 * deriv_factor / sigma_eff;
+}
 
 void XC_Functional::wcx(
     const double &rho,
@@ -154,86 +193,31 @@ void XC_Functional::wcx(
     double &v1x,
     double &v2x)
 {
-    // numerical coefficients (NB: c2=(3 pi^2)^(1/3) )
-    const double third = 1.0 / 3.0;
-    const double c1 = 0.75 / ModuleBase::PI;
-    const double c2 = 3.093667726280136;
-    const double c5 = 4.0 * third;
-    const double teneightyone = 0.123456790123; // c6
-    // parameters of the functional
-    const double k = 0.804;
-    const double mu = 0.2195149727645171;
-    const double cwc = 0.00793746933516;
+    // Wu-Cohen exchange gradient enhancement (Phys. Rev. B 73, 235116 (2006), Eqs. (2)-(5)):
+    //   F_x(s) - 1 = x(p) / (1 + x(p) / kappa),   p = s^2,
+    //   x(p) = (10/81) * p + (mu - 10/81) * p * exp(-p) + ln(1 + c * p^2).
+    constexpr double kappa = 0.804;
+    constexpr double mu = 0.2195149727645171;
+    constexpr double mu_ge = 10.0 / 81.0;
+    constexpr double c_wc = 0.00793746933516;
 
-    const double agrho = sqrt(grho);
-    const double kf = c2 * pow(rho, third);
-    const double dsg = 0.5 / kf;
-    const double s1 = agrho * dsg / rho;
-    const double s2 = s1 * s1;
-    const double es2 = exp(-s2);
-    const double ds = -c5 * s1;
-    //
-    //   Energy
-    //
-    // x = 10/81 s^2 + (mu - 10/81) s^2 e^-s^2 + ln (1 + c s^4)
-    const double x1 = teneightyone * s2;
-    const double x2 = (mu - teneightyone) * s2 * es2;
-    const double x3 = log(1.0 + cwc * s2 * s2);
-    const double f1 = (x1 + x2 + x3) / k;
-    const double f2 = 1.0 + f1;
-    const double f3 = k / f2;
-    const double fx = k - f3;
-    const double exunif = -c1 * kf;
-    sx = exunif * fx;
-    //
-    //   Potential
-    //
-    const double dxunif = exunif * third;
-    const double dfx1 = f2 * f2;
-    const double dxds1 = teneightyone;
-    const double dxds2 = (mu - teneightyone) * es2 * (1.0 - s2);
-    const double dxds3 = 2.0 * cwc * s2 / (1.0 + cwc * s2 * s2);
-    const double dfx = 2.0 * s1 * (dxds1 + dxds2 + dxds3) / dfx1;
-    v1x = sx + dxunif * fx + exunif * dfx * ds;
-    v2x = exunif * dfx * dsg / agrho;
+    const double rho_cbrt = std::cbrt(rho);
+    const double kf = FERMI_WAVEVECTOR_PREFACTOR * rho_cbrt;
+    const double ex_unif = -0.75 * kf / ModuleBase::PI;
 
-    sx = sx * rho;
-    return;
+    const double p = grho / (4.0 * kf * kf * rho * rho);
+    const double neg_p = -p;
+    const double exp_minus_p = std::exp(neg_p);
+    const double one_plus_cp2 = 1.0 + c_wc * p * p;
+
+    const double x_val = mu_ge * p + (mu - mu_ge) * p * exp_minus_p + std::log(one_plus_cp2);
+    const double dx_dp = mu_ge + (mu - mu_ge) * (1.0 - p) * exp_minus_p + (2.0 * c_wc * p) / one_plus_cp2;
+
+    const double denom = 1.0 + x_val / kappa;
+    const double delta_fx = x_val / denom;
+    const double d_delta_fx_dp = dx_dp / (denom * denom);
+
+    sx = rho * ex_unif * delta_fx;
+    v1x = ex_unif * ((4.0 / 3.0) * delta_fx - (8.0 / 3.0) * p * d_delta_fx_dp);
+    v2x = (ex_unif / (2.0 * kf * kf * rho)) * d_delta_fx_dp;
 }
-
-void XC_Functional::becke88_spin(
-    double rho,
-    double grho,
-    double &sx,
-    double &v1x,
-    double &v2x)
-{
-    //-------------------------------------------------------------------
-    // Becke exchange: A.D. Becke, PRA 38, 3098 (1988) - Spin polarized case
-
-    // USE kinds
-    // implicit none
-    // real(kind=DP) :: rho, grho, sx, v1x, v2x
-    // input: charge
-    // input: gradient
-    // output: the up and down energies
-    // output: first part of the potential
-    // output: the second part of the potential
-
-    double beta = 0.00420;
-    double third = 1.0 / 3.0;
-    double rho13 = pow(rho, third);
-    double rho43 = pow(rho13, 4);
-    double xs = sqrt(grho) / rho43;
-    double xs2 = xs * xs;
-    double sa2b8 = sqrt(1.00 + xs2);
-    double shm1 = log(xs + sa2b8);
-    double dd = 1.00 + 6.00 * beta * xs * shm1;
-    double dd2 = dd * dd;
-    double ee = 6.00 * beta * xs2 / sa2b8 - 1.0;
-    sx = grho / rho43 * (-beta / dd);
-    v1x = -(4.0 / 3.0) * xs2 * beta * rho13 * ee / dd2;
-    v2x = beta * (ee - dd) / (rho43 * dd2);
-
-    return;
-} // end subroutine becke88_spin

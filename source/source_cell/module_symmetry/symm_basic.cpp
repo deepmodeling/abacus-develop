@@ -1,5 +1,4 @@
 #include "symmetry.h"
-#include "source_base/mymath.h"
 
 bool ModuleSymmetry::test_brav = 0;
 

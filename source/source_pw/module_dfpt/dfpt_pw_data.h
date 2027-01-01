@@ -45,6 +45,9 @@ void validate_q_ordering(const ModuleCell::QList &qlist, bool compute_q0);
 
 class DFPT_PW_Data
 {
+    // One response direction or displacement mode, indexed by [k][band][local G].
+    using DpsiColumn = std::vector<std::vector<std::vector<std::complex<double>>>>;
+
   public:
     DFPT_PW_Data();
     ~DFPT_PW_Data();
@@ -110,11 +113,26 @@ class DFPT_PW_Data
     void set_dynmat_raw(int q_idx, const ModuleBase::ComplexMatrix &dm);
     ModuleBase::ComplexMatrix get_dynmat_raw(int q_idx) const;
     bool has_dynmat_raw(int q_idx) const;
+
+    /// A failed Gamma solve also invalidates the dependent LO-TO branch.
+    void clear_spectrum(int q_idx)
+    {
+        if (q_idx >= 0 && static_cast<std::size_t>(q_idx) < phon_freq_.size())
+        {
+            phon_freq_[q_idx].clear();
+        }
+        if (q_idx == 0)
+        {
+            phon_freq_loto_.clear();
+        }
+    }
+
     void set_phon_freq(int q_idx, const std::vector<double> &freq);
     std::vector<double> get_phon_freq(int q_idx) const;
 
     void set_dielectric(const ModuleBase::matrix &eps);
     ModuleBase::matrix get_dielectric() const;
+    void clear_born() { born_.clear(); }
     void set_born(int atom_idx, const ModuleBase::matrix &z);
     ModuleBase::matrix get_born(int atom_idx) const;
 
@@ -206,6 +224,10 @@ class DFPT_PW_Data
     void discard_responses()
     {
         converged_.clear();
+        dynmat_.clear();
+        dynmat_raw_.clear();
+        phon_freq_.clear();
+        phon_freq_loto_.clear();
         vsc_r_.clear();
         drho_disp_.clear();
         dpsi_disp_.clear();
@@ -248,6 +270,73 @@ class DFPT_PW_Data
     /// -(Y^dir + dV_sc^E|psi>)), indexed [dir][k][band]
     void set_dpsi_efield(int dir, const std::vector<std::vector<std::vector<std::complex<double>>>> &d);
     std::vector<std::vector<std::vector<std::complex<double>>>> get_dpsi_efield(int dir) const;
+
+    /// Read-only view of one projected position (Y), field or displacement response.
+    /// Borrow only until the response is replaced, resized or discarded.
+    class DpsiView
+    {
+      public:
+        explicit DpsiView(const DpsiColumn *column) : column_(column) {}
+
+        bool has_shape(int nk, int nbands) const
+        {
+            if (!column_ || nk <= 0 || nbands <= 0 || column_->size() != static_cast<size_t>(nk))
+            {
+                return false;
+            }
+            for (const std::vector<std::vector<std::complex<double>>> &bands : *column_)
+            {
+                if (bands.size() != static_cast<size_t>(nbands))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// A missing band has no vector. A present band may have no local G vectors.
+        const std::vector<std::complex<double>> *band(int ik, int ib) const
+        {
+            if (!column_ || ik < 0 || static_cast<size_t>(ik) >= column_->size())
+            {
+                return nullptr;
+            }
+            const std::vector<std::vector<std::complex<double>>> &bands = (*column_)[ik];
+            if (ib < 0 || static_cast<size_t>(ib) >= bands.size())
+            {
+                return nullptr;
+            }
+            return &bands[ib];
+        }
+
+      private:
+        const DpsiColumn *column_;
+    };
+
+    DpsiView position_leg(int dir) const
+    {
+        const bool present = dir >= 0 && static_cast<size_t>(dir) < pos_resp_.size();
+        const DpsiColumn *column = present ? &pos_resp_[dir] : nullptr;
+        return DpsiView(column);
+    }
+
+    DpsiView field_leg(int dir) const
+    {
+        const bool present = dir >= 0 && static_cast<size_t>(dir) < dpsi_efield_.size();
+        const DpsiColumn *column = present ? &dpsi_efield_[dir] : nullptr;
+        return DpsiView(column);
+    }
+
+    DpsiView disp_leg(int atom_idx, int dir) const
+    {
+        if (atom_idx < 0 || dir < 0 || dir >= 3)
+        {
+            return DpsiView(nullptr);
+        }
+        const size_t mode = 3 * static_cast<size_t>(atom_idx) + dir;
+        const DpsiColumn *column = mode < dpsi_disp_.size() ? &dpsi_disp_[mode] : nullptr;
+        return DpsiView(column);
+    }
 
   private:
     ModuleCell::QList *qlist_ = nullptr;
@@ -301,14 +390,14 @@ class DFPT_PW_Data
     std::vector<std::vector<std::complex<double>>> drho_disp_;
 
     /// converged dpsi per displacement (atom, dir): [3*nat][k][band] entries
-    std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> dpsi_disp_;
+    std::vector<DpsiColumn> dpsi_disp_;
 
     /// conduction-projected position response P_c r_dir|u> per direction:
     /// [3][k][band] entries
-    std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> pos_resp_;
+    std::vector<DpsiColumn> pos_resp_;
 
     /// converged E-field response dpsi^E per direction: [3][k][band]
-    std::vector<std::vector<std::vector<std::vector<std::complex<double>>>>> dpsi_efield_;
+    std::vector<DpsiColumn> dpsi_efield_;
 
     int max_iter_ = 100;
     double conv_thr_ = 1e-8;

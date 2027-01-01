@@ -8,12 +8,14 @@
 
 #include "gaussian_abfs.h"
 
+#include "ewald_gaussian_cutoff.h"
+
 #include <algorithm>
 // #include <chrono>
 
 #include "lri_cv_tools.h"
 #include "source_base/global_variable.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_io/module_parameter/parameter.h"
@@ -26,6 +28,8 @@ namespace
 {
 constexpr double gamma_q_norm_tolerance = 1e-10;
 }
+
+void Gaussian_Abfs::set_slab_only(const bool value) { this->slab_only = value; }
 
 void Gaussian_Abfs::init(const UnitCell& ucell,
                          const int& Lmax,
@@ -43,7 +47,10 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     this->tpiba = ucell.tpiba;
     this->lat0 = ucell.lat0;
     this->omega = ucell.omega;
-    const double eta = 35;
+    // Length of the cell along z, used by the slab lattice sum.
+    const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * this->lat0;
+    const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * this->lat0;
+    this->lz_bohr = this->omega / (a1_bohr ^ a2_bohr).norm();
     std::vector<ModuleBase::Vector3<double>> Gvec;
     Gvec.resize(3);
     Gvec[0].x = G.e11;
@@ -57,8 +64,10 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     Gvec[2].x = G.e31;
     Gvec[2].y = G.e32;
     Gvec[2].z = G.e33;
+    this->gvecs_direct = Gvec;
 
     this->n_cells.resize(nks0);
+    this->n_supercells_2d.resize(nks0);
     this->qGvecs.resize(nks0);
     this->check_gamma.resize(nks0);
     this->ylm.resize(nks0);
@@ -68,11 +77,22 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
     for (size_t ik = 0; ik != nks0; ++ik)
     {
         ModuleBase::Vector3<double> qvec = this->kvec_c[ik];
-        const double Gmax = std::sqrt(eta * this->lambda) + qvec.norm() * this->tpiba;
+        // The reciprocal sum is cut where the Gaussian has decayed for the
+        // largest angular momentum that is needed.
+        const double Gmax = EwaldGaussianCutoff::reciprocal_radius(this->lambda, Lmax)
+                          + qvec.norm() * this->tpiba;
         std::vector<int> n_supercells = get_n_supercells(this->lat0, G, Gmax);
         int total_cells = std::accumulate(n_supercells.begin(), n_supercells.end(), 1, [](int a, int b) {
             return a * (2 * b + 1);
         });
+
+        if (this->slab_only)
+        {
+            // Only the in-plane bounds are needed; the 3D tables grow with the vacuum height.
+#pragma omp critical(Gaussian_Abfs_init)
+            this->n_supercells_2d[ik] = {n_supercells[0], n_supercells[1]};
+            continue;
+        }
 
         std::vector<ModuleBase::Vector3<double>> qGvec_ik(total_cells);
         std::vector<bool> check_gamma_ik(total_cells);
@@ -96,6 +116,7 @@ void Gaussian_Abfs::init(const UnitCell& ucell,
 #pragma omp critical(Gaussian_Abfs_init)
         {
             this->n_cells[ik] = total_cells;
+            this->n_supercells_2d[ik] = {n_supercells[0], n_supercells[1]};
             this->qGvecs[ik] = qGvec_ik;
             this->check_gamma[ik] = check_gamma_ik;
             this->ylm[ik] = ylm_ik;
@@ -169,6 +190,28 @@ auto Gaussian_Abfs::get_dVq(const int& lp_max,
 
     ModuleBase::timer::end("Gaussian_Abfs", "get_dVq");
     return res;
+}
+
+std::array<RI::Tensor<std::complex<double>>, 3> Gaussian_Abfs::strain_Vq(
+    int lp, int lq, size_t ik, double chi, const Strain& dchi, size_t b,
+    const ModuleBase::Vector3<double>& tau, const ModuleBase::realArray& gaunt)
+{
+    using Column = std::array<RI::Tensor<std::complex<double>>, 3>;
+    const T_func_DPcal_lattice_sum<ComplexGradient> strain =
+        [&](double power, double exponent, bool exclude_gamma, int lmax) {
+            std::vector<ComplexGradient> sum = strain_sum(ik, b, power, exponent, exclude_gamma, lmax, tau);
+            if (exclude_gamma)
+            {
+                const double y00 = 1.0 / std::sqrt(ModuleBase::FOUR_PI);
+                for (size_t a = 0; a < 3; ++a)
+                {
+                    sum[0][a] += y00 * dchi[a][b];
+                }
+                sum[0][b] -= y00 * (chi - exponent);
+            }
+            return sum;
+        };
+    return DPcal_Vq_dVq<Column>(omega, lp, lq, ik, chi, tau, gaunt, strain);
 }
 
 template <typename Tout, typename Tin>

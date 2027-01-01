@@ -85,6 +85,40 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Evaluate the symmetric exchange stress in Ry/bohr^3 from the current SCF orbitals.
     ModuleBase::matrix cal_exx_stress(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg) const;
 
+    //! Whether the installed source k mesh is distributed across multiple MPI pools.
+    bool source_distributed() const { return source_points_->para_k.kpar > 1; }
+
+    //! Accumulate the Hartree-unit EXX velocity (0.5 * dH_EXX,Ry / dk) in Cartesian direction blocks.
+    //! For distributed sources use act_velocity_kpar so all pools exchange source orbitals in lockstep.
+    void act_velocity(
+        const int ik,
+        const int nbands,
+        const int nbasis,
+        const int npol,
+        const T *tmpsi_in,
+        T *tmvpsi,
+        const int vpsi_ld) const;
+
+    //! Collect one spin channel of source occupations in geometric q order for multi-pool act_velocity_kpar.
+    bool gather_velocity_bands(
+        const int spin,
+        ModuleBase::matrix *weights,
+        std::vector<std::vector<int>> *bands) const;
+
+    //! Multi-pool lockstep version of act_velocity. Idle pools pass active = false and participate in broadcasts.
+    void act_velocity_kpar(
+        const int ik,
+        const int spin,
+        const bool active,
+        const int nbands,
+        const int nbasis,
+        const int npol,
+        const T *tmpsi_in,
+        T *tmvpsi,
+        const int vpsi_ld,
+        const ModuleBase::matrix &weights,
+        const std::vector<std::vector<int>> &bands) const;
+
     //! Update the frozen source and rebuild ACE. Pass nullptr to skip the unscaled source exchange energy.
     void update_source(const psi::Psi<T, Device> &psi, const ModuleBase::matrix &wg, double *exx);
 
@@ -178,6 +212,34 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const ModuleBase::Vector3<double> &q_d,
         const Tensor &zero,
         double *kernel) const;
+
+    //! Fill the 3 Cartesian components of dV_EXX/dk (Ry*bohr^4) laid out as kernel[dir * npw + ig].
+    void velocity_kernel(
+        const int ik,
+        const ModuleBase::Vector3<double> &q_c,
+        const ModuleBase::Vector3<double> &q_d,
+        Real *kernel) const;
+
+    //! Expand the three derivative kernels onto the local FFT box when dense kernels are used.
+    void prepare_velocity_kernel(const ct::Tensor &vel_kernel_dev, ct::Tensor *box_vel_kernel) const;
+
+    //! Accumulate one real-space source orbital weighted by source_wg / spin_deg into all 3 velocity directions.
+    void add_source_velocity(
+        const int nbands,
+        const Real weight,
+        const ct::Tensor &vel_kernel_dev,
+        const ct::Tensor &box_vel_kernel,
+        ct::Tensor *vel_rho,
+        ct::Tensor *fock_dir) const;
+
+    //! Transform and accumulate all 3 real-space EXX velocity directions with the given output scale.
+    void project_fock_dir(
+        const int ik,
+        const int nbands,
+        const int width,
+        const Real scale,
+        ct::Tensor *fock_dir,
+        T *output) const;
 
     //! Copy SCF orbitals before the eigensolver updates them.
     void copy_source_psi(const psi::Psi<T, Device> &source_psi);

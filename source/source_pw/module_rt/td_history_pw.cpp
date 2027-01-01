@@ -4,6 +4,7 @@
 #include "source_base/module_device/memory_op.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
+#include "source_estate/module_pot/potential_new.h"
 
 #include <algorithm>
 
@@ -45,20 +46,6 @@ void TDHistoryPW<T, Device>::restore(psi::Psi<T, Device> *current, elecstate::El
 }
 
 template <typename T, typename Device>
-void TDHistoryPW<T, Device>::prepare(const elecstate::Potential &potential)
-{
-    ModuleBase::timer::start("TDHistoryPW", "prepare");
-
-    const ModuleBase::matrix &shape = potential.get_veff_smooth();
-    const int64_t size = static_cast<int64_t>(shape.nr) * shape.nc;
-
-    // Reuse the potential snapshot buffer while its capacity, precision and device remain suitable.
-    ct::reserve_buffer<Real, Device>(&veff_prev_, size);
-
-    ModuleBase::timer::end("TDHistoryPW", "prepare");
-}
-
-template <typename T, typename Device>
 const typename GetTypeReal<T>::type *TDHistoryPW<T, Device>::left_potential() const
 {
     return veff_prev_.template data<Real>();
@@ -73,9 +60,13 @@ void TDHistoryPW<T, Device>::save(
 {
     ModuleBase::timer::start("TDHistoryPW", "save");
 
+    // The fixed PW grids let all accepted endpoints reuse the first snapshot's storage.
+    const ModuleBase::matrix &shape = estate.pot->get_veff_smooth();
+    const int64_t size = static_cast<int64_t>(shape.nr) * shape.nc;
     if (!previous_)
     {
         previous_.reset(new psi::Psi<T, Device>(current));
+        ct::reserve_buffer<Real, Device>(&veff_prev_, size);
     }
     else
     {
@@ -99,9 +90,7 @@ void TDHistoryPW<T, Device>::save(
     }
 
     // Copy the accepted potential on its device so the next corrector retains a fixed left endpoint.
-    const ModuleBase::matrix &shape = estate.pot->get_veff_smooth();
     const Real *potential = estate.pot->template get_veff_smooth_data<Real>();
-    const int size = shape.nr * shape.nc;
     if (size > 0)
     {
         base_device::memory::synchronize_memory_op<Real, Device, Device>()(

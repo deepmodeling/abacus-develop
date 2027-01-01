@@ -19,9 +19,10 @@ TEST_F(Observables, SOCTorqueMatchesCommutator)
     {
         SCOPED_TRACE(vel[0].x);
         const Vector beta = projectors(a, vel);
-        const hamilt::NLOrbData<double, Device> orbs = project_orbs(a, vel, beta);
-        const pw::TDSpinResultPW shared = observer.cal_mag_torque(*psi_, state_, a, a, vel, &orbs);
-        const pw::TDSpinResultPW actual = observer.cal_mag_torque(*psi_, state_, a, a, vel, nullptr);
+        const hamilt::NLOrbData orbs = project_orbs(a, vel);
+        const pw::TDSpinResultPW shared = observer.cal_mag_torque(*psi_, state_, a, orbs);
+        const pw::TDSpinResultPW actual =
+            observer.cal_mag_torque(*psi_, state_, a, hamilt::NLOrbData::sample(hamilt::NLCoupling(2), a, vel));
         ASSERT_EQ(actual.atom_soc.size(), atom_values);
         ASSERT_EQ(shared.atom_soc.size(), actual.atom_soc.size());
 
@@ -106,7 +107,7 @@ TEST_F(Observables, DensityMomentsAndPeriodicVoronoi)
     pw::TDSpinPW<double, Device> observer;
     observer.initialize(cell_, basis_, basis_, kv_, sf_, pp_, mag_partition, "", 0.0, true);
     const ModuleBase::Vector3<double> zero(0, 0, 0);
-    const pw::TDSpinResultPW actual = observer.cal_mag_torque(*psi_, state_, zero, zero, {}, nullptr);
+    const pw::TDSpinResultPW actual = observer.cal_mag_torque(*psi_, state_, zero, hamilt::NLOrbData{});
     const double integral = cell_.omega * (1.0 + 0.005 * (basis_.nxyz - 1));
     EXPECT_NEAR(actual.electrons, 2 * integral, 1e-10);
     EXPECT_NEAR(actual.mag_abs, std::sqrt(0.38) * integral, 1e-10);

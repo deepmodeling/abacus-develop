@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -31,23 +32,76 @@ DFPT_Phon::~DFPT_Phon() {}
 namespace
 {
 
-// signed frequencies: omega = sgn(e) sqrt(|e|), converted to cm^-1
-// sqrt(Ry/(bohr^2 amu)) in cm^-1 = sqrt(RYDBERG_SI/amu_kg)/(bohr*2pi*c)
-std::vector<double> signed_freqs_cm1(const std::vector<double> &eigs)
+// LAPACK overwrites the caller's private matrix copy. Only a complete
+// set of signed frequencies in cm^-1 may replace the output spectrum.
+std::string solve_modes(ModuleBase::ComplexMatrix &dyn, int nat, std::vector<double> &freq_cm1)
 {
-    ModuleBase::TITLE("DFPT_Phon", "signed_freqs_cm1");
-    ModuleBase::timer::start("DFPT_Phon", "signed_freqs_cm1");
+    const int nmodes = dyn.nr;
+    const bool square = nmodes > 0 && dyn.nc == nmodes;
+    if (!square || nmodes != 3LL * nat || !dyn.c)
+    {
+        return "Invalid dynamical matrix dimensions";
+    }
+    for (std::size_t i = 0; i < dyn.size; ++i)
+    {
+        if (!std::isfinite(dyn.c[i].real()) || !std::isfinite(dyn.c[i].imag()))
+        {
+            return "Non-finite dynamical matrix";
+        }
+    }
+
+    const char values_only = 'N';
+    const char upper = 'U';
+    const int query = -1;
+    const std::size_t nrwork = 3 * static_cast<std::size_t>(nmodes) - 2;
+    std::vector<double> rwork(nrwork);
+    const double unset_eig = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> eigvals(nmodes, unset_eig);
+    std::complex<double> work_query;
+    int info = 0;
+    LapackConnector::zheev(
+        values_only, upper, nmodes, dyn, nmodes, eigvals.data(), &work_query, query, rwork.data(), &info);
+    if (info != 0)
+    {
+        return "zheev query info=" + std::to_string(info);
+    }
+    // ZHEEV requires at least 2*N-1 complex values for positive N.
+    const double opt_lwork = work_query.real();
+    const double min_lwork = 2.0 * nmodes - 1.0;
+    const bool valid_size = opt_lwork >= min_lwork && opt_lwork <= std::numeric_limits<int>::max();
+    const bool valid_query = std::trunc(opt_lwork) == opt_lwork && work_query.imag() == 0.0;
+    if (!valid_size || !valid_query)
+    {
+        return "Invalid zheev workspace";
+    }
+    const int lwork = static_cast<int>(opt_lwork);
+    std::vector<std::complex<double>> zwork(lwork);
+    LapackConnector::zheev(
+        values_only, upper, nmodes, dyn, nmodes, eigvals.data(), zwork.data(), lwork, rwork.data(), &info);
+    if (info != 0)
+    {
+        return "zheev solve info=" + std::to_string(info);
+    }
+
+    // sqrt(Ry/(bohr^2 amu)) in cm^-1, negative for imaginary modes.
     const double amu_kg = 1.0e-3 / ModuleBase::NA;
-    const double light_speed_cgs = 2.99792458e10; // cm/s, exact SI value
+    const double cm_per_m = 100.0;
+    const double light_speed_cgs = ModuleBase::LIGHT_SPEED_SI * cm_per_m;
     const double ry_bohr2_amu_to_cm1 = std::sqrt(ModuleBase::RYDBERG_SI / amu_kg) /
                                        (ModuleBase::BOHR_RADIUS_SI * ModuleBase::TWO_PI * light_speed_cgs);
-    std::vector<double> freq(eigs.size(), 0.0);
-    for (size_t i = 0; i < eigs.size(); ++i)
+    for (double &eigval : eigvals)
     {
-        freq[i] = ((eigs[i] >= 0.0) ? 1.0 : -1.0) * std::sqrt(std::abs(eigs[i])) * ry_bohr2_amu_to_cm1;
+        const double sign = eigval >= 0.0 ? 1.0 : -1.0;
+        const double abs_eig = std::abs(eigval);
+        const double freq = sign * std::sqrt(abs_eig) * ry_bohr2_amu_to_cm1;
+        if (!std::isfinite(freq))
+        {
+            return "Non-finite phonon frequency";
+        }
+        eigval = freq;
     }
-    ModuleBase::timer::end("DFPT_Phon", "signed_freqs_cm1");
-    return freq;
+    freq_cm1.swap(eigvals);
+    return {};
 }
 
 } // namespace
@@ -119,48 +173,35 @@ void DFPT_Phon::assemble(int q_idx, DFPT_PW_Data &data)
     // later set_dynmat calls (apply_asr, add_loto) update the working
     // matrix but must not overwrite this snapshot
     data.set_dynmat_raw(q_idx, dyn);
-    dynmat_accum_ = ModuleBase::ComplexMatrix();
-    accum_q_ = -1;
+    clear_elec_dyn();
     ModuleBase::timer::end("DFPT_Phon", "assemble");
 }
 
-void DFPT_Phon::diagonalize(int q_idx, DFPT_PW_Data &data)
+void DFPT_Phon::clear_elec_dyn()
+{
+    dynmat_accum_ = ModuleBase::ComplexMatrix();
+    accum_q_ = -1;
+}
+
+std::string DFPT_Phon::diagonalize(int q_idx, DFPT_PW_Data &response)
 {
     ModuleBase::TITLE("DFPT_Phon", "diagonalize");
-    ModuleBase::timer::start("DFPT_Phon", "diagonalize");
-    const int nat = ucell_->nat;
-    const int nat3 = 3 * nat;
-    ModuleBase::ComplexMatrix dyn = data.get_dynmat(q_idx);
-    if (dyn.nr != nat3)
+    ModuleBase::timer::Scope timer("DFPT_Phon", "diagonalize");
+    if (q_idx < 0)
     {
-        ModuleBase::timer::end("DFPT_Phon", "diagonalize");
-        return;
+        return "Invalid phonon q index";
     }
-
-    // eigenvalues of the complex Hermitian dynamical matrix (Ry/bohr^2/amu)
-    std::vector<double> w(nat3, 0.0);
-    std::vector<double> rwork(std::max(1, 3 * nat3 - 2), 0.0);
-    std::vector<std::complex<double>> work(1);
-    int info = 0;
-    LapackConnector::zheev('N', 'U', nat3, dyn, nat3, w.data(), work.data(), -1, rwork.data(), &info);
-    work.resize(std::max(1, static_cast<int>(work[0].real())));
-    LapackConnector::zheev(
-        'N', 'U', nat3, dyn, nat3, w.data(), work.data(), static_cast<int>(work.size()), rwork.data(), &info);
-
-    // signed frequencies: omega = sgn(e) sqrt(|e|), converted to cm^-1
-    // sqrt(Ry/(bohr^2 amu)) in cm^-1 = sqrt(RYDBERG_SI/amu_kg)/(bohr*2pi*c)
-    const double amu_kg = 1.0e-3 / ModuleBase::NA;
-    const double light_speed_cgs = 2.99792458e10; // cm/s, exact SI value
-    const double ry_bohr2_amu_to_cm1 = std::sqrt(ModuleBase::RYDBERG_SI / amu_kg) /
-                                       (ModuleBase::BOHR_RADIUS_SI * ModuleBase::TWO_PI * light_speed_cgs);
-    std::vector<double> freq(nat3, 0.0);
-    for (int i = 0; i < nat3; ++i)
+    ModuleBase::ComplexMatrix dyn = response.get_dynmat(q_idx);
+    const int nat = ucell_ ? ucell_->nat : 0;
+    std::vector<double> freq_cm1;
+    const std::string phon_error = solve_modes(dyn, nat, freq_cm1);
+    if (!phon_error.empty())
     {
-        const double e = w[i];
-        freq[i] = ((e >= 0.0) ? 1.0 : -1.0) * std::sqrt(std::abs(e)) * ry_bohr2_amu_to_cm1;
+        response.clear_spectrum(q_idx);
+        return phon_error;
     }
-    data.set_phon_freq(q_idx, freq);
-    ModuleBase::timer::end("DFPT_Phon", "diagonalize");
+    response.set_phon_freq(q_idx, freq_cm1);
+    return {};
 }
 
 void DFPT_Phon::add_loto(const ModuleBase::Vector3<double> &qhat, DFPT_PW_Data &data)
@@ -190,27 +231,38 @@ void DFPT_Phon::add_loto(const ModuleBase::Vector3<double> &qhat, DFPT_PW_Data &
         ModuleBase::timer::end("DFPT_Phon", "add_loto");
         return;
     }
+    // Z*(polarization, displacement): project the polarization index onto q.
+    const int axes = 3;
+    std::vector<ModuleBase::Vector3<double>> qz(nat);
+    for (int iat = 0; iat < nat; ++iat)
+    {
+        const ModuleBase::matrix born = data.get_born(iat);
+        if (born.nr != axes || born.nc != axes)
+        {
+            ModuleBase::timer::end("DFPT_Phon", "add_loto");
+            return;
+        }
+        for (int dir = 0; dir < axes; ++dir)
+        {
+            qz[iat][dir] = qhat.x * born(0, dir) + qhat.y * born(1, dir) + qhat.z * born(2, dir);
+        }
+    }
     const double pref = ModuleBase::FOUR_PI * ModuleBase::e2 / ucell_->omega / qeq;
     for (int ia = 0; ia < nat; ++ia)
     {
         const double ma = ucell_->atoms[ucell_->iat2it[ia]].mass;
-        const ModuleBase::matrix za = data.get_born(ia);
-        if (za.nr != 3 || za.nc != 3)
-        {
-            continue;
-        }
         for (int ib = 0; ib < nat; ++ib)
         {
             const double mb = ucell_->atoms[ucell_->iat2it[ib]].mass;
-            const ModuleBase::matrix zb = data.get_born(ib);
-            for (int da = 0; da < 3; ++da)
+            const double mass_pair = ma * mb;
+            const double mass_norm = std::sqrt(mass_pair);
+            for (int da = 0; da < axes; ++da)
             {
-                // (qhat Z*_a)_da = sum_gamma qhat_gamma Z_a(da,gamma)
-                const double qza = qhat.x * za(da, 0) + qhat.y * za(da, 1) + qhat.z * za(da, 2);
-                for (int db = 0; db < 3; ++db)
+                const int row = axes * ia + da;
+                for (int db = 0; db < axes; ++db)
                 {
-                    const double qzb = qhat.x * zb(db, 0) + qhat.y * zb(db, 1) + qhat.z * zb(db, 2);
-                    dyn(3 * ia + da, 3 * ib + db) += pref * qza * qzb / std::sqrt(ma * mb);
+                    const int col = axes * ib + db;
+                    dyn(row, col) += pref * qz[ia][da] * qz[ib][db] / mass_norm;
                 }
             }
         }
@@ -219,30 +271,18 @@ void DFPT_Phon::add_loto(const ModuleBase::Vector3<double> &qhat, DFPT_PW_Data &
     ModuleBase::timer::end("DFPT_Phon", "add_loto");
 }
 
-void DFPT_Phon::diagonalize_loto(DFPT_PW_Data &data)
+std::string DFPT_Phon::diagonalize_loto(DFPT_PW_Data &response)
 {
     ModuleBase::TITLE("DFPT_Phon", "diagonalize_loto");
-    ModuleBase::timer::start("DFPT_Phon", "diagonalize_loto");
-    const int nat3 = 3 * ucell_->nat;
-    // the stored Gamma matrix already carries the non-analytic term added
-    // by add_loto; the copy below is destroyed by the solver, the stored
-    // one stays available for the plain report
-    ModuleBase::ComplexMatrix dyn = data.get_dynmat(0);
-    if (dyn.nr != nat3)
-    {
-        ModuleBase::timer::end("DFPT_Phon", "diagonalize_loto");
-        return;
-    }
-    std::vector<double> w(nat3, 0.0);
-    std::vector<double> rwork(std::max(1, 3 * nat3 - 2), 0.0);
-    std::vector<std::complex<double>> work(1);
-    int info = 0;
-    LapackConnector::zheev('N', 'U', nat3, dyn, nat3, w.data(), work.data(), -1, rwork.data(), &info);
-    work.resize(std::max(1, static_cast<int>(work[0].real())));
-    LapackConnector::zheev(
-        'N', 'U', nat3, dyn, nat3, w.data(), work.data(), static_cast<int>(work.size()), rwork.data(), &info);
-    data.set_phon_freq_loto(signed_freqs_cm1(w));
-    ModuleBase::timer::end("DFPT_Phon", "diagonalize_loto");
+    ModuleBase::timer::Scope timer("DFPT_Phon", "diagonalize_loto");
+    const int gamma = 0;
+    ModuleBase::ComplexMatrix dyn = response.get_dynmat(gamma);
+    const int nat = ucell_ ? ucell_->nat : 0;
+    std::vector<double> freq_cm1;
+    const std::string loto_error = solve_modes(dyn, nat, freq_cm1);
+    // An empty result invalidates a previous LO-TO spectrum on retry.
+    response.set_phon_freq_loto(freq_cm1);
+    return loto_error;
 }
 
 std::string DFPT_Phon::format_q_report(int q_idx, const DFPT_PW_Data &data) const

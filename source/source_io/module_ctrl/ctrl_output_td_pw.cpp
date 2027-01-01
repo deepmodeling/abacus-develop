@@ -2,13 +2,14 @@
 
 #include "source_base/constants.h"
 #include "source_base/formatter.h"
+#include "source_base/fs_compat.h"
 #include "source_base/global_function.h"
-#include "source_io/module_current/td_current_pw.h"
-#include "source_io/module_current/td_spin_pw_io.h"
+#include "source_base/tool_quit.h"
 #include "source_io/module_efield/td_efield_io.h"
 #include "source_io/module_efield/td_vecpot_io.h"
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_output/td_conserv_io.h"
+#include "source_io/module_output/write_notice.h"
 
 #include <iomanip>
 #include <sstream>
@@ -16,6 +17,42 @@
 
 namespace ModuleIO
 {
+void write_orb_deriv(
+    const std::string &directory,
+    int totstep,
+    double time_fs,
+    const std::array<double, 2> &deriv,
+    std::ofstream *log)
+{
+    const std::string path = directory + "pt_deriv.txt";
+    const std::ios::openmode mode = totstep == 0 ? std::ios::out : std::ios::app;
+    std::ofstream output(path.c_str(), mode);
+    if (!output)
+    {
+        ModuleBase::WARNING_QUIT("write_orb_deriv", "Cannot open " + path);
+    }
+    if (totstep == 0)
+    {
+        output << "# D_S  = sum_ik w_ik ||H_k psi_ik||^2\n"
+               << "# D_PT = sum_ik w_ik ||(1-P_k) H_k psi_ik||^2\n"
+               << "# w_ik is the weighted occupation of band i at k.\n"
+               << "# P_k projects onto bands at k with the same occupation as band i.\n"
+               << "# D_S and D_PT in Hartree_atomic_time^(-2)\n"
+               << std::left << std::setw(6) << "#step" << "  " << std::right << std::setw(10) << "time_fs"
+               << "  " << std::setw(19) << "D_S" << "  " << std::setw(19) << "D_PT" << '\n';
+        const std::string full_path = ModuleBase::absolute_path_for_log(path);
+        write_notice(*log, "orbital time derivative norms", full_path);
+    }
+    output << std::setw(6) << totstep + 1 << "  " << std::fixed << std::setprecision(6) << std::setw(10) << time_fs
+           << std::scientific << std::setprecision(12) << "  " << std::setw(19) << deriv[0] << "  " << std::setw(19)
+           << deriv[1] << '\n';
+    output.close();
+    if (!output)
+    {
+        ModuleBase::WARNING_QUIT("write_orb_deriv", "Failed to write " + path);
+    }
+}
+
 //! Format an interval in fs for substep and retry messages.
 std::string td_interval_text(const double &left, const double &right)
 {
@@ -106,14 +143,14 @@ void out_td_energy(
     const std::string &out_dir,
     int totstep,
     double dt,
+    double potential,
     double total,
     double total_field,
-    double elec_field,
-    double ion_field,
     double kinetic,
     double vel_corr,
-    double potential,
     double smearing,
+    double elec_field,
+    double ion_field,
     bool out_stat,
     int rank,
     std::ofstream *log,
@@ -217,45 +254,5 @@ void print_td_vecpot(const ModuleBase::Vector3<double> &vecpot, std::ofstream *l
     ModuleBase::GlobalFunc::OUT(*log, "Cartesian vector potential Ax(t)", vecpot[0]);
     ModuleBase::GlobalFunc::OUT(*log, "Cartesian vector potential Ay(t)", vecpot[1]);
     ModuleBase::GlobalFunc::OUT(*log, "Cartesian vector potential Az(t)", vecpot[2]);
-}
-
-void out_curr_spin_pw(
-    const pw::TDCurrentResult &currents,
-    const pw::TDSpinResultPW &moments,
-    const pw::CurrentRequest &request,
-    const std::string &mag_partition,
-    const std::string &orbital_dir,
-    double onsite_radius,
-    bool calc_torque,
-    const std::vector<std::string> &orbital_fn,
-    int totstep,
-    double dt_ha,
-    int nspin,
-    int nkstot,
-    int rank,
-    const std::string &directory,
-    std::ofstream *log)
-{
-    if (rank != 0)
-    {
-        return;
-    }
-    if (request.charge_total)
-    {
-        const int spin_mult = nspin == 2 ? 2 : 1;
-        const int nk = nkstot / spin_mult;
-        write_current_pw(currents, totstep, nk, request.charge_per_k, directory, log);
-        if (request.charge_ions)
-        {
-            write_ion_current_pw(currents, totstep, directory, log);
-        }
-    }
-    if (nspin == 4)
-    {
-        const double time = totstep * dt_ha * ModuleBase::AU_to_FS;
-        write_td_spin_pw(
-            directory, totstep, time, orbital_fn, mag_partition, orbital_dir, onsite_radius, calc_torque,
-            request.spin_current, moments, currents, log);
-    }
 }
 } // namespace ModuleIO

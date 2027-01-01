@@ -1,10 +1,10 @@
 #include "occupy.h"
 
+#include <cmath>
 #include <limits>
 #include <sstream>
 
 #include "source_base/constants.h"
-#include "source_base/mymath.h"
 #include "source_base/parallel_reduce.h"
 #include "source_io/module_parameter/parameter.h"
 
@@ -255,44 +255,30 @@ void Occupy::gweights(const int nks,
                       const int& is,
                       const std::vector<int>& isk)
 {
-    // ModuleBase::TITLE("Occupy","gweights");
-    //===============================
-    //  Calculate the Fermi energy ef
-    //===============================
-    // Keep the centered solution when constructing the occupations.
+    // Retain the centered solution for both moments of the broadened levels.
     const FermiLevel level = find_fermi_level(ekb, nband, nks, nelec, wk, smearing_sigma, ngauss, is, isk);
     ef = level.reference + level.offset;
     demet = 0.0;
 
     for (int ik = 0; ik < nks; ik++)
     {
-        // mohan add 2011-04-03
-        if (is != -1 && is != isk[ik]) {
-            continue;
-}
-
-        for (int ib = 0; ib < nband; ib++)
+        if (is != -1 && is != isk[ik])
         {
-            //================================
-            // Calculate the gaussian weights
-            //================================
-            // call wgauss
+            continue;
+        }
+
+        for (int ib = 0; ib < nband; ++ib)
+        {
             const double relative_energy = ekb(ik, ib) - level.reference;
             const double argument = (level.offset - relative_energy) / smearing_sigma;
             wg(ik, ib) = wk[ik] * occupy_smearing::wgauss(argument, ngauss);
 
-            //====================================================================
-            // The correct form of the band energy is  \int e n(e) de   for e<ef
-            // demet is the correction to add to the sum of eigenvalues
-            //====================================================================
-            // Mohan fix bug 2010-1-9
-            // call w1gauss
             demet += wk[ik] * smearing_sigma * occupy_smearing::w1gauss(argument, ngauss);
         }
     }
 
     return;
-} // end subroutine gweights
+}
 
 /**
  * @brief Finds the Fermi energy in a centered coordinate
@@ -561,189 +547,112 @@ double occupy_smearing::sumkg(const ModuleBase::matrix& ekb,
     return sum_occupations(ekb, nband, nks, wk, smearing_sigma, ngauss, reference, e, is, isk);
 }
 
+namespace
+{
+// ABACUS retains a finite exponential tail for the polynomial corrections.
+double gaussian_density(const double x)
+{
+    const double exponent = x * x;
+    const double bounded = exponent > 200.0 ? 200.0 : exponent;
+    const double decay = -bounded;
+    return std::exp(decay) / std::sqrt(ModuleBase::PI);
+}
+
+double gaussian_cdf(const double x)
+{
+    const double lower_limit = -x;
+    return 0.5 * std::erfc(lower_limit);
+}
+
+// Methfessel & Paxton, Phys. Rev. B 40, 3616 (1989). With t = x^2,
+// H_{2k}(x) = (-4)^k k! L_k^(-1/2)(t) (DLMF 18.7.19). The first moment
+// telescopes to -g(x) L_n^(-1/2)(t) / 2. The occupation adds
+// x g(x) / 2 times the sum of L_{k-1}^(1/2)(t) / k for k = 1,...,n.
+struct SmearingPolynomials
+{
+    double occupation_sum;
+    double moment_factor;
+};
+
+SmearingPolynomials mp_polynomials(const double x, const int order)
+{
+    const double t = x * x;
+    double previous = 0.0;
+    double current = 1.0;
+    double cumulative = 1.0;
+    double sum = 0.0;
+    for (int k = 0; k < order; ++k)
+    {
+        const double degree = k + 1.0;
+        // The partial sum of L_j^(-1/2) through j=k is L_k^(1/2).
+        sum += cumulative / degree;
+        const double next = ((2.0 * k + 0.5 - t) * current - (k - 0.5) * previous) / degree;
+        previous = current;
+        current = next;
+        cumulative += current;
+    }
+    return {sum, current};
+}
+} // namespace
+
 double occupy_smearing::wgauss(const double& x, const int n)
 {
-    // ModuleBase::TITLE("Occupy","wgauss");
-    //=====================================================================
-    //  This function computes the approximate theta function for the
-    //  iven order n, at the point x.
-    //  --> (n>=0) : Methfessel-Paxton case. See PRB 40, 3616 (1989).
-    //  --> (n=-1 ): Cold smearing
-    //               (Marzari-Vanderbilt). See PRL 82, 3296 (1999)
-    //        1/2*erf(x-1/sqrt(2)) + 1/sqrt(2*pi)*exp(-(x-1/sqrt(2))**2) + 1/2
-    //  --> (n=-99): Fermi-Dirac case: 1.0/(1.0+exp(-x)).
-    //=====================================================================
-    //============================
-    //  The value of this function
-    //============================
-    double wga = 0.0;
-    const double maxarg = 200.0;
-
-    //===========================
-    // Fermi-Dirac(fd) smearing
-    //===========================
-    if (n == -99)
+    switch (n)
     {
-        if (x < -maxarg)
+    case -1:
+    {
+        // Marzari et al., Phys. Rev. Lett. 82, 3296 (1999).
+        const double shifted = x - 1.0 / ModuleBase::SQRT2;
+        return gaussian_cdf(shifted) + gaussian_density(shifted) / ModuleBase::SQRT2;
+    }
+    case -99:
+    {
+        if (std::abs(x) > 200.0)
         {
-            wga = 0.0;
+            return x > 0.0 ? 1.0 : 0.0;
         }
-        else if (x > maxarg)
+        const double exponent = -x;
+        return 1.0 / (1.0 + std::exp(exponent));
+    }
+    default:
+    {
+        const double baseline = gaussian_cdf(x);
+        if (n <= 0)
         {
-            wga = 1.0;
+            return baseline;
         }
-        else
-        {
-            wga = 1.00 / (1.0 + std::exp(-x));
-        }
-        return wga;
+        const SmearingPolynomials mp = mp_polynomials(x, n);
+        return baseline + 0.5 * x * gaussian_density(x) * mp.occupation_sum;
     }
-
-    //===================
-    // Cold smearing(mv)
-    //===================
-    if (n == -1)
-    {
-        const double xp = x - 1.00 / ModuleBase::SQRT2;
-        const double arg = std::min(maxarg, xp * xp);
-        const double negative_xp = -xp;
-        wga = 0.50 * std::erfc(negative_xp) + 1.00 / sqrt(ModuleBase::TWO_PI) * std::exp(-arg);
-        return wga;
     }
-
-    //====================
-    // Methfessel-Paxton       //pengfei 2014-10-13
-    //====================
-    const double negative_x = -x;
-    wga = 0.5 * std::erfc(negative_x);
-    // wga = gauss_freq(x * ModuleBase::SQRT2);
-    //	std::cout<<"\n x="<<x<<" wga="<<wga;
-    if (n == 0)
-    {
-        return wga;
-    }
-
-    // double hd = 0.0;
-
-    int ni = 0;
-    const double arg = std::min(maxarg, x * x);
-    double hp = std::exp(-arg);
-    double h0 = 1.00;
-    double h1 = -2.00 * x;
-    double a = 1.0 / sqrt(ModuleBase::PI);
-    for (int i = 0; i < n; i++)
-    {
-        a = -a / (static_cast<double>(i + 1) * 4.00);
-        wga = wga + a * h1 * hp;
-        ++ni;
-        // std::cout << " wga = " <<wga<<std::endl;
-        h0 = 2.00 * (-x) * h1 - 2.00 * static_cast<double>(ni) * h0;
-        ++ni;
-
-        h1 = 2.00 * (-x) * h0 - 2.00 * static_cast<double>(ni) * h1;
-    }
-    return wga;
-} // end function wgauss
+}
 
 double occupy_smearing::w1gauss(const double& x, const int n)
 {
-    //========================================================================
-    //    w1gauss(x,n) = \int_{-\infty}^x   y delta(y) dy
-    //    where delta(x) is the current approximation for the delta function,
-    //    as obtained from w0gauss(x,n)
-    //
-    // --> (n>=0) : Methfessel-Paxton case
-    //
-    // --> (n=-1): Cold smearing (Marzari-Vanderbilt)
-    //     w1gauss = 1/sqrt(2*pi)*(x-1/sqrt(2))*exp(-(x-1/sqrt(2))**2)
-    //
-    // --> (n=-99): Fermi-Dirac case. In this case w1gauss corresponds
-    //     to the negative of the electronic entropy.
-    //========================================================================
-    double w1 = 0.0;
-
-    //=======================
-    // Fermi-Dirac smearing
-    //=======================
-    if (n == -99)
+    switch (n)
     {
-        if (std::abs(x) <= 36.0)
+    case -1:
+    {
+        const double shifted = x - 1.0 / ModuleBase::SQRT2;
+        return shifted * gaussian_density(shifted) / ModuleBase::SQRT2;
+    }
+    case -99:
+    {
+        // Binary negative entropy expressed through the smaller population.
+        // Avoid subtracting a nearly full occupation from unity.
+        const double distance = std::abs(x);
+        if (distance > 36.0)
         {
-            const double f = 1.00 / (1.00 + exp(-x));
-            const double onemf = 1.00 - f;
-            w1 = f * log(f) + onemf * log(onemf);
-            //==================================================
-            // in order to avoid problems for large values of x
-            //==================================================
+            return 0.0;
         }
-        else
-        {
-            //=============================================
-            // neglect w1gauss when abs(w1gauss) < 1.0d-14
-            //=============================================
-            w1 = 0.00;
-        }
-        return w1;
+        const double exponent = -distance;
+        const double odds = std::exp(exponent);
+        return -std::log1p(odds) - distance * odds / (1.0 + odds);
     }
-    //===============
-    // Cold smearing
-    //===============
-
-    if (n == -1)
+    default:
     {
-        const double xp = x - 1.00 / ModuleBase::SQRT2;
-        const double arg = std::min(200.0, xp * xp);
-        w1 = 1.00 / sqrt(ModuleBase::TWO_PI) * xp * std::exp(-arg);
-        return w1;
+        const SmearingPolynomials mp = mp_polynomials(x, n);
+        return -0.5 * gaussian_density(x) * mp.moment_factor;
     }
-
-    //====================
-    // Methfessel-Paxton
-    //====================
-    const double arg = std::min(200.0, x * x);
-    w1 = -0.50 * std::exp(-arg) / sqrt(ModuleBase::PI);
-
-    // std::cout << "\n x=" << x << " w1=" << w1;
-    if (n == 0) // specific case : gaussian smearing.
-    {
-        return w1;
     }
-
-    /*    double hd = 0.0;
-        double hp = exp(- arg);
-        int ni = 0;
-        double a = 1.0 / sqrt(ModuleBase::PI);
-
-        for (int i = 0;i < n;i++)
-        {
-            hd = 2.00 * x * hp - 2.00 * static_cast<double>(ni) * hd;//dble(ni)
-            ni ++;
-            const double hpm1 = hp;
-            hp = 2.00 * x * hd - 2.00 * static_cast<double>(ni) * hp;//dble(ni)
-            ni ++;
-            // mohan fixed bug 2010-1-10
-            // description of bug: i should not be 0.
-            a = - a / ( static_cast<double>(i+1) * 4.00);//dble(i)
-            std::cout << " w1 == "<<w1<<std::endl;
-            w1 -= a * (0.50 * hp + static_cast<double>(ni) * hpm1);//dble(ni)
-            std::cout << " w1 == "<<w1<<std::endl;
-        }*/
-
-    int ni = 0;
-    double hp = std::exp(-arg);
-    double h0 = 1.00;
-    double h1 = 2.00 * x;
-    double a = 1.0 / sqrt(ModuleBase::PI);
-    for (int i = 0; i < n; i++)
-    {
-        a = -a / (static_cast<double>(i + 1) * 4.00);
-        ni++;
-        const double h0m1 = h0;
-        h0 = 2.00 * x * h1 - 2.00 * static_cast<double>(ni) * h0;
-        ni++;
-        h1 = 2.00 * x * h0 - 2.00 * static_cast<double>(ni) * h1;
-        w1 = w1 - a * (0.50 * h0 + static_cast<double>(ni) * h0m1) * hp;
-    }
-
-    return w1;
-} // end function w1gauss
+}

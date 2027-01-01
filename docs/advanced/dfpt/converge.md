@@ -1,5 +1,11 @@
 # Converging DFPT
 
+For `esolver_type dfpt`, configure ABACUS with `-DENABLE_LIBXC=ON`.
+The plane-wave response uses the analytic Libxc kernel for both LDA and
+GGA at all q points. Without Libxc, the calculation exits with status 1
+before ground-state initialization. Ordinary KS calculations can still
+use the built-in PZ and PBE functionals.
+
 A converged ground state is followed by separate response calculations.
 `dfpt_conv_thr` controls the outer density or screening-potential fixed-point
 residual; `dfpt_max_iter` caps that response iteration. The Sternheimer
@@ -31,6 +37,16 @@ The checks described here concern outer response self-consistency. They do
 not establish convergence with respect to basis cutoffs or sampling. A
 converged imaginary phonon frequency can describe structural instability and
 is not itself a response-convergence failure.
+
+For pseudopotentials with a nonlinear core correction (NLCC), check the
+convergence of finite-q phonon frequencies with respect to `ecutwfc` and
+the FFT grid. The model core retains the effective cutoff of the
+ground-state density basis even when the response uses the full FFT
+grid. Increasing `ecutrho` alone may leave this cutoff unchanged.
+The first derivative retains G+q vectors within the cutoff sphere.
+The same-atom second derivative retains G vectors because the two
+displacements carry opposite wavevectors. Both include the cutoff shell.
+This can change finite-q force constants and frequencies for systems with NLCC.
 
 Each production invocation establishes a new `run_id` and
 `OUT.<suffix>/dfpt.status` before ground-state setup. Only `Complete` for

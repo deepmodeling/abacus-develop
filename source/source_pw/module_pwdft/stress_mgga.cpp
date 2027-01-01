@@ -78,7 +78,7 @@ void Stress_Func<FPTYPE, Device>::stress_mgga(
         }
         const int npw = p_kv->ngk[ik];
 
-        for (int ibnd = 0; ibnd < PARAM.inp.nbands; ibnd++)
+        for (int ibnd = 0; ibnd < wg.nc; ibnd++)
         {
             const FPTYPE w1 = wg(ik, ibnd) / ucell.omega;
             const std::complex<FPTYPE> *psi = &psi_in[0](ik, ibnd, 0);

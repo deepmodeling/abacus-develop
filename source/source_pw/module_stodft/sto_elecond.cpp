@@ -741,7 +741,7 @@ void Sto_EleCond<FPTYPE, Device>::sKG(const int& smear_type,
         //-----------------------------------------------------------
         if (GlobalV::MY_BNDGROUP == 0 && allbands_ks > 0)
         {
-            this->jjresponse_ks(ik, nt, dt, dEcut, this->p_elec->wg, velop, ct11.data(), ct12.data(), ct22.data());
+            this->jjresponse_ks(ik, nt, dt, dEcut, this->p_elec->wg, velop, nullptr, ct11.data(), ct12.data(), ct22.data());
         }
 
         //-----------------------------------------------------------

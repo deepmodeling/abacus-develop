@@ -83,6 +83,9 @@ class DFPT_Phon
 
     void assemble(int q_idx, DFPT_PW_Data &data);
 
+    /// Release the pending electronic matrix after assembly or a failed q solve.
+    void clear_elec_dyn();
+
     /// Fill the D[b][*] row of the electronic dynamical-matrix contribution
     /// for the converged displacement (atom_idx, dir); psi/wg are the
     /// ground-state wavefunctions and occupations. dvxc_r is the first-order
@@ -99,13 +102,15 @@ class DFPT_Phon
         DFPT_PW_Data &data,
         const std::vector<std::complex<double>> &dvxc_r);
 
-    void diagonalize(int q_idx, DFPT_PW_Data &data);
+    /// Both solvers return an empty diagnostic on success. A failed solve
+    /// invalidates the corresponding spectrum, including on a retry.
+    std::string diagonalize(int q_idx, DFPT_PW_Data &response);
 
     /// Diagonalize the LO-TO corrected Gamma dynamical matrix (after
     /// add_loto has merged the non-analytic term into data.dynmat(0)) and
     /// store the signed frequencies (cm^-1) into data.phon_freq_loto; the
     /// uncorrected data.phon_freq(0) of the plain diagonalize stays intact.
-    void diagonalize_loto(DFPT_PW_Data &data);
+    std::string diagonalize_loto(DFPT_PW_Data &response);
 
     /// Human-readable per-q frequency report: a header carrying the q index
     /// and the direct q coordinates plus one signed-frequency line per mode.
@@ -225,8 +230,7 @@ class DFPT_Phon
     /// DFT+U contribution to the dynamical matrix (U0 reservation).
     void dftu_onsite(int q_idx, DFPT_PW_Data &data);
 
-    /// accumulated electronic rows of the current q (merged and cleared by
-    /// assemble)
+    /// All displacement blocks of one q attempt contribute to these rows.
     ModuleBase::ComplexMatrix dynmat_accum_;
     int accum_q_ = -1;
 };
