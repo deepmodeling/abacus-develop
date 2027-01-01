@@ -1,8 +1,8 @@
 #ifndef RELAX_DRIVER_H
 #define RELAX_DRIVER_H
 
+#include "relax_cg.h"
 #include "relax_nsync.h"
-#include "relax_sync.h"
 #include "source_base/matrix.h"
 #include "source_cell/unitcell.h"
 #include "source_esolver/esolver.h"
