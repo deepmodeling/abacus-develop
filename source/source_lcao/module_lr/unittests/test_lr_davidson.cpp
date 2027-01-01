@@ -215,9 +215,14 @@ class LRDavidsonGpu : public testing::Test
         const hipError_t status = hipGetDeviceCount(&devices);
         const bool available = status == hipSuccess && devices > 0;
 #endif
-        if (!available)
+        // The Hamiltonian and norm reductions require all ranks to enter the solve.
+        int unavailable = available ? 0 : 1;
+#ifdef __MPI
+        Parallel_Reduce::reduce_all(unavailable);
+#endif
+        if (unavailable != 0)
         {
-            GTEST_SKIP() << "GPU unavailable";
+            GTEST_SKIP() << "GPU unavailable on at least one rank";
         }
     }
 };
