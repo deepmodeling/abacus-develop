@@ -161,6 +161,65 @@ TEST_F(DFPTPhonSerialTest, AddLotoIsotropicClosedForm)
     EXPECT_DOUBLE_EQ(std::abs(dyn(1, 4)), 0.0);
 }
 
+TEST_F(DFPTPhonSerialTest, AddLotoProjectsThePolarizationIndex)
+{
+    dfpt_test::make_two_atom_cell(ucell_);
+    const int gamma = 0;
+    const int axes = 3;
+    const int modes = 6;
+    const int first_atom = 0;
+    const int second_atom = 1;
+    const bool zero_init = true;
+    qlist_.kvec_d[gamma] = ModuleBase::Vector3<double>();
+    const ModuleBase::ComplexMatrix zero_dyn(modes, modes, zero_init);
+    ModuleBase::matrix eps(axes, axes, zero_init);
+    eps(0, 0) = 3.0;
+    eps(1, 1) = 4.0;
+    eps(2, 2) = 5.0;
+    data_.set_dielectric(eps);
+    const double charge[axes][axes] = {{3, 2, -1}, {1, 4, 0.5}, {1, 2, 5}};
+    ModuleBase::matrix born(axes, axes);
+    for (int pol = 0; pol < axes; ++pol)
+    {
+        for (int dir = 0; dir < axes; ++dir)
+        {
+            born(pol, dir) = charge[pol][dir];
+        }
+    }
+    data_.set_born(first_atom, born);
+    born *= -1.0;
+    data_.set_born(second_atom, born);
+
+    // The normalization of [111] and [12-1] cancels between (q^T Z*)^2 and q^T eps q.
+    const ModuleBase::Vector3<double> default_dir = data_.get_loto_dir();
+    const ModuleBase::Vector3<double> oblique(1, 2, -1);
+    data_.set_loto_dir(oblique);
+    const int directions = 2;
+    const ModuleBase::Vector3<double> qhat[directions] = {default_dir, data_.get_loto_dir()};
+    const double qz[directions][axes] = {{5, 8, 4.5}, {4, 8, -5}};
+    const double qeq[directions] = {12, 24};
+    const double sign_inv_sqrt_m[] = {1.0 / std::sqrt(12.0), -1.0 / std::sqrt(4.0)};
+    const double tolerance = 1.0e-12;
+    for (int iq = 0; iq < directions; ++iq)
+    {
+        data_.set_dynmat(gamma, zero_dyn);
+        phon_.add_loto(qhat[iq], data_);
+        const ModuleBase::ComplexMatrix dyn = data_.get_dynmat(gamma);
+        const double pref = ModuleBase::FOUR_PI * ModuleBase::e2 / ucell_.omega / qeq[iq];
+        for (int row = 0; row < modes; ++row)
+        {
+            const double za = sign_inv_sqrt_m[row / axes] * qz[iq][row % axes];
+            for (int col = 0; col < modes; ++col)
+            {
+                const double zb = sign_inv_sqrt_m[col / axes] * qz[iq][col % axes];
+                const std::complex<double> delta = dyn(row, col) - pref * za * zb;
+                const double error = std::abs(delta);
+                EXPECT_LE(error, tolerance) << "direction=" << iq << " row=" << row << " col=" << col;
+            }
+        }
+    }
+}
+
 TEST_F(DFPTPhonSerialTest, CheckSumRuleAtGamma)
 {
     // the sum rule is a Gamma-only statement: use a Gamma q point

@@ -195,27 +195,38 @@ void DFPT_Phon::add_loto(const ModuleBase::Vector3<double> &qhat, DFPT_PW_Data &
         ModuleBase::timer::end("DFPT_Phon", "add_loto");
         return;
     }
+    // Z*(polarization, displacement): project the polarization index onto q.
+    const int axes = 3;
+    std::vector<ModuleBase::Vector3<double>> qz(nat);
+    for (int iat = 0; iat < nat; ++iat)
+    {
+        const ModuleBase::matrix born = data.get_born(iat);
+        if (born.nr != axes || born.nc != axes)
+        {
+            ModuleBase::timer::end("DFPT_Phon", "add_loto");
+            return;
+        }
+        for (int dir = 0; dir < axes; ++dir)
+        {
+            qz[iat][dir] = qhat.x * born(0, dir) + qhat.y * born(1, dir) + qhat.z * born(2, dir);
+        }
+    }
     const double pref = ModuleBase::FOUR_PI * ModuleBase::e2 / ucell_->omega / qeq;
     for (int ia = 0; ia < nat; ++ia)
     {
         const double ma = ucell_->atoms[ucell_->iat2it[ia]].mass;
-        const ModuleBase::matrix za = data.get_born(ia);
-        if (za.nr != 3 || za.nc != 3)
-        {
-            continue;
-        }
         for (int ib = 0; ib < nat; ++ib)
         {
             const double mb = ucell_->atoms[ucell_->iat2it[ib]].mass;
-            const ModuleBase::matrix zb = data.get_born(ib);
-            for (int da = 0; da < 3; ++da)
+            const double mass_pair = ma * mb;
+            const double mass_norm = std::sqrt(mass_pair);
+            for (int da = 0; da < axes; ++da)
             {
-                // (qhat Z*_a)_da = sum_gamma qhat_gamma Z_a(da,gamma)
-                const double qza = qhat.x * za(da, 0) + qhat.y * za(da, 1) + qhat.z * za(da, 2);
-                for (int db = 0; db < 3; ++db)
+                const int row = axes * ia + da;
+                for (int db = 0; db < axes; ++db)
                 {
-                    const double qzb = qhat.x * zb(db, 0) + qhat.y * zb(db, 1) + qhat.z * zb(db, 2);
-                    dyn(3 * ia + da, 3 * ib + db) += pref * qza * qzb / std::sqrt(ma * mb);
+                    const int col = axes * ib + db;
+                    dyn(row, col) += pref * qz[ia][da] * qz[ib][db] / mass_norm;
                 }
             }
         }
