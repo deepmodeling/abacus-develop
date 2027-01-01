@@ -332,7 +332,14 @@ void ESolver_KS::iter_finish(
         ucell.omega, this->chr.nrxx, this->chr.nxyz, this->chr.rho, this->inp_->nspin, two_fermi, this->inp_->nelec,
         this->pelec->nelec_spin.data());
 
-    // 2.2) charge mixing
+    // 2.2) Harris-Foulkes energy. It belongs to the density that built the Hamiltonian
+    // of this iteration, so it is evaluated here: Hartree and exchange-correlation
+    // energies still belong to that density, charge mixing and the update of the
+    // potential below replace them.
+    this->pelec->cal_energies(
+        1, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u, this->inp_->assume_isolated);
+
+    // 2.3) charge mixing
     // SCF will continue if U is not converged for uramping calculation
     bool converged_u = true;
     // to avoid unnecessary dependence on dft+u, refactor is needed
@@ -369,13 +376,10 @@ void ESolver_KS::iter_finish(
     this->oscillate_esolver = ctx.oscillate_esolver;
     conv_esolver = ctx.conv_esolver;
 
-    // 2.3) Update potentials (should be done every SF iter)
+    // 2.4) Update potentials (should be done every SF iter)
     elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);
 
     // 3.1) calculate energies
-    this->pelec->cal_energies(
-        1, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u,
-        this->inp_->assume_isolated); // Harris-Foulkes functional
     this->pelec->cal_energies(
         2, this->inp_->imp_sol, this->inp_->sc_mag_switch, this->inp_->dft_plus_u,
         this->inp_->assume_isolated); // Kohn-Sham functional
