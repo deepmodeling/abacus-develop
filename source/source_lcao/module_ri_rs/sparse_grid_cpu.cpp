@@ -1,5 +1,6 @@
 #include "rirs_cpu_backend.h"
 #include "sparse_grid.h"
+#include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/lapack_connector.h"
 #include <numeric>
 
@@ -18,18 +19,18 @@ void CPU::factorize(Row& gram, Row& moment, int n, int p)
 void CPU::solve(const Row& factor, Row& rhs, int n, int p)
 {
     constexpr int batch = 96;
-    int failure = 0;
-#pragma omp parallel for schedule(static) reduction(max:failure) if (p > batch)
+    constexpr double one = 1.;
+    const double* lower = factor.data();
+#pragma omp parallel for schedule(static) if (p > batch)
     for (int first = 0; first < p; first += batch)
     {
-        const int remaining = p-first;
-        const int columns = std::min(remaining,batch);
-        double* b = rhs.data()+size_t(n)*first;
-        int info = 0;
-        LapackConnector::potrs('U',n,columns,factor.data(),n,b,n,info);
-        failure = std::max(failure,std::abs(info));
+        const int remaining = p - first;
+        const int columns = std::min(remaining, batch);
+        double* rhs_panel = rhs.data() + size_t(n) * first;
+        // Solve L Y = B, then L^T X = Y in the same column-major panel.
+        dtrsm_("L", "L", "N", "N", &n, &columns, &one, lower, &n, rhs_panel, &n);
+        dtrsm_("L", "L", "T", "N", &n, &columns, &one, lower, &n, rhs_panel, &n);
     }
-    if (failure) throw std::runtime_error("RI-RS POTRS invalid argument "+std::to_string(failure));
 }
 
 namespace sparse

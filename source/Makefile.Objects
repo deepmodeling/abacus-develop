@@ -88,7 +88,6 @@ VPATH=./src_global:\
 ./source_io/module_hs:\
 ./src_ri:\
 ./source_lcao/module_ri_rs:\
-./source_lcao/module_ri_rs/kernels/cuda:\
 ./source_lcao/module_ri:\
 ./source_lcao/module_ri/module_exx_symmetry:\
 ./source_lcao/module_rpa:\
@@ -614,7 +613,6 @@ OBJS_HAMILT_LCAO += atomic_grid.o atomic_coulomb.o exchange.o rirs_backend.o \
                     sparse_grid_cpu.o shell_green_cpu.o orbital_grid_cpu.o partition_cpu.o
 ifeq ($(GPU), CUDA)
 OBJS_HSOLVER_LCAO += dm_cusolver.o
-OBJS_HAMILT_LCAO += sparse_grid.o shell_green.o orbital_grid.o partition_cuda.o
 endif
 endif
 

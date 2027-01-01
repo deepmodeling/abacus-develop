@@ -33,3 +33,10 @@ if(ENABLE_LCAO
             CASES_CPU.txt -r "^scf_hse_rirs_cpu$"
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/08_RI)
 endif()
+
+# Autotest writes into the same case directories for suite and focused runs.
+get_property(
+  ri_tests
+  DIRECTORY
+  PROPERTY TESTS)
+set_tests_properties(${ri_tests} PROPERTIES RESOURCE_LOCK abacus_08_RI)

@@ -3,6 +3,7 @@
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_math/math_integral.h"
 #include "source_base/module_math/math_ylmreal.h"
+#include "source_base/tool_quit.h"
 #include <cstdio>
 #include <cmath>
 #include <deque>
@@ -352,8 +353,9 @@ Points shared_grid(const Basis& shells, int alpha, bool owner, size_t count, MPI
             failed = 1.;
         }
     }
-    sum_matrix(&failed, 1, comm);
-    if (failed) throw std::runtime_error("RI-RS grid generation failed on the owning rank");
+    constexpr int one_flag = 1;
+    sum_matrix(&failed, one_flag, comm);
+    if (failed) ModuleBase::WARNING_QUIT("RI-RS", "Grid generation failed on the owning rank.");
     if (!owner) points.resize(count);
     static_assert(sizeof(Point) == 3 * sizeof(double), "packed offsets");
     double* coordinates = reinterpret_cast<double*>(points.data());

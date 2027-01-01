@@ -7,6 +7,7 @@
 #include "source_cell/unitcell.h"
 #include "source_cell/klist.h"
 #include "source_base/constants.h"
+#include "source_base/tool_quit.h"
 #include <functional>
 #include <utility>
 
@@ -52,7 +53,8 @@ struct KDensity
     void operator()(const std::vector<AOPair>& pairs, const std::vector<int>& start, Row& density) const
     {
         // Retain one phase row per thread. No k-by-R phase table.
-#pragma omp parallel
+        int bad_owner = 0;
+#pragma omp parallel reduction(|:bad_owner)
         {
             const int nk = kv.get_nks();
             std::vector<Complex> phases(nk);
@@ -65,7 +67,11 @@ struct KDensity
                 const Shell& b = shells.pieces[p.j];
                 const int row = pv.irloc(a.begin);
                 const int col = pv.icloc(b.begin);
-                if (row < 0 || col < 0) throw std::logic_error("AO owner does not match KS distribution");
+                if (row < 0 || col < 0)
+                {
+                    bad_owner = 1;
+                    continue;
+                }
                 const int ld = pv.nrloc();
                 double* dst = density.data()+start[n];
                 if (previous != p.cell)
@@ -90,6 +96,15 @@ struct KDensity
                             dst[i+a.width*j] += std::real(src[i+ld*j]*f);
                 }
             }
+        }
+        // All ranks must finish the read before the following density exchange.
+        double failures = bad_owner;
+        constexpr int one_flag = 1;
+        const MPI_Comm comm = pv.comm();
+        sum_matrix(&failures, one_flag, comm);
+        if (failures)
+        {
+            ModuleBase::WARNING_QUIT("RI-RS", "AO owner does not match KS distribution.");
         }
     }
 };

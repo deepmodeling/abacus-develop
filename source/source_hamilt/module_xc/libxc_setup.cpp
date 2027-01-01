@@ -6,10 +6,6 @@
 #include "source_base/tool_quit.h"
 #include "xc_functional.h"
 
-#ifdef __EXX
-#include "source_hamilt/module_xc/exx_info.h" // for Exx_Info type
-#endif
-
 #include <algorithm>
 #include <map>
 #include <regex>
@@ -177,8 +173,7 @@ const std::vector<double> in_built_xc_func_ext_params(const int id, const double
         return {XC_Functional::get_runtime_parameters().xc_temperature * 0.5};
     case XC_LDA_XC_GDSMFB:
         return {XC_Functional::get_runtime_parameters().xc_temperature * 0.5};
-#ifdef __EXX
-    // hybrid functionals
+    // The semilocal functional must match the Fock kernel for every EXX backend.
     case XC_HYB_GGA_XC_PBEH:
         return {hybrid_alpha};
     case XC_HYB_GGA_XC_HSE06:
@@ -197,56 +192,27 @@ const std::vector<double> in_built_xc_func_ext_params(const int id, const double
         // using the error function kernel.
         return {hse_omega}; // Range separation constant: 0.33
     }
-    case XC_HYB_GGA_XC_LC_WPBE: // Long-range corrected PBE (LC-wPBE) by Vydrov and Scuseria
+    case XC_HYB_GGA_XC_LC_WPBE:
+    case XC_HYB_GGA_XC_LRC_WPBE:
+    case XC_HYB_GGA_XC_LRC_WPBEH:
+    case XC_HYB_GGA_XC_CAM_PBEH:
     {
-        // This is a range-separated hybrid functional with range-separation constant  0.400,
-        // and  0.0% short-range and 100.0% long-range exact exchange,
-        // using the error function kernel.
-        return {
-            std::stod(
-                XC_Functional::get_runtime_parameters().exx_fock_alpha[0]), // Fraction of Hartree-Fock exchange: 1.0
-            std::stod(XC_Functional::get_runtime_parameters().exx_erfc_alpha[0]), // Fraction of short-range exact
-                                                                                  // exchange: -1.0
-            hse_omega};                                                           // Range separation constant: 0.4
+        // Direct Libxc names may have no ABACUS CAM coefficients. Keep Libxc defaults then.
+        const XCFunctionalParameters &xc = XC_Functional::get_runtime_parameters();
+        if (xc.exx_fock_alpha.empty() || xc.exx_erfc_alpha.empty())
+        {
+            return {};
+        }
+        const std::string &fock = xc.exx_fock_alpha.front();
+        const std::string &erfc = xc.exx_erfc_alpha.front();
+        if (fock == "default" || erfc == "default")
+        {
+            return {};
+        }
+        const double cam_alpha = std::stod(fock);
+        const double cam_beta = std::stod(erfc);
+        return {cam_alpha, cam_beta, hse_omega};
     }
-    case XC_HYB_GGA_XC_LRC_WPBE: // Long-range corrected PBE (LRC-wPBE) by by Rohrdanz, Martins and Herbert
-    {
-        // This is a range-separated hybrid functional with range-separation constant  0.300,
-        // and  0.0% short-range and 100.0% long-range exact exchange,
-        // using the error function kernel.
-        return {
-            std::stod(
-                XC_Functional::get_runtime_parameters().exx_fock_alpha[0]), // Fraction of Hartree-Fock exchange: 1.0
-            std::stod(XC_Functional::get_runtime_parameters().exx_erfc_alpha[0]), // Fraction of short-range exact
-                                                                                  // exchange: -1.0
-            hse_omega};                                                           // Range separation constant: 0.3
-    }
-    case XC_HYB_GGA_XC_LRC_WPBEH: // Long-range corrected short-range hybrid PBE (LRC-wPBEh) by Rohrdanz, Martins and
-                                  // Herbert
-    {
-        // This is a range-separated hybrid functional with range-separation constant  0.200,
-        // and 20.0% short-range and 100.0% long-range exact exchange,
-        // using the error function kernel.
-        return {
-            std::stod(
-                XC_Functional::get_runtime_parameters().exx_fock_alpha[0]), // Fraction of Hartree-Fock exchange: 1.0
-            std::stod(XC_Functional::get_runtime_parameters().exx_erfc_alpha[0]), // Fraction of short-range exact
-                                                                                  // exchange: -0.8
-            hse_omega};                                                           // Range separation constant: 0.2
-    }
-    case XC_HYB_GGA_XC_CAM_PBEH: // CAM hybrid screened exchange PBE version
-    {
-        // This is a range-separated hybrid functional with range-separation constant  0.700,
-        // and 100.0% short-range and 20.0% long-range exact exchange,
-        // using the error function kernel.
-        return {
-            std::stod(
-                XC_Functional::get_runtime_parameters().exx_fock_alpha[0]), // Fraction of Hartree-Fock exchange: 0.2
-            std::stod(XC_Functional::get_runtime_parameters().exx_erfc_alpha[0]), // Fraction of short-range exact
-                                                                                  // exchange: 0.8
-            hse_omega};                                                           // Range separation constant: 0.7
-    }
-#endif
     default:
         return std::vector<double>{};
     }

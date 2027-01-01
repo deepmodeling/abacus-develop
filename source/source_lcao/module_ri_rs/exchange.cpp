@@ -1,6 +1,7 @@
 #include "exchange.h"
 #include "rirs_backend.h"
 #include "source_base/tool_quit.h"
+#include "source_cell/module_symmetry/symmetry.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include <chrono>
 
@@ -26,6 +27,27 @@ Orbitals atomic_basis(int types, const LCAO_Orbitals& orbitals)
 
 CellIndex periods(const K_Vectors& kv)
 {
+    // The real part accounts for time reversal only, not space-group rotations.
+    if (ModuleSymmetry::Symmetry::symm_flag == 1)
+    {
+        const int full = kv.get_nkstot_nospin();
+        const int nspin = kv.get_spin_mult();
+        const bool reduced = kv.get_nkstot() < full * nspin;
+        bool merged_star = false;
+        for (size_t ik = 0; ik < kv.kstars.size(); ++ik)
+        {
+            if (kv.kstars[ik].size() > 1)
+            {
+                merged_star = true;
+                break;
+            }
+        }
+        if (reduced || merged_star)
+        {
+            ModuleBase::WARNING_QUIT("RI-RS", "Crystal k-point reduction is unsupported. "
+                                              "Use symmetry 0, symmetry -1 or exx_method libri.");
+        }
+    }
     CellIndex dims{1,1,1};
     if (kv.get_is_mp())
         for (int i = 0; i < 3; ++i) dims[i] = kv.nmp[i];
@@ -124,8 +146,14 @@ struct Exchange<T>::Model
 template<class T>
 Exchange<T>::Exchange(const UnitCell& cell, const K_Vectors& kv, const LCAO_Orbitals& orbitals,
                       const Parallel_Blkcyclic& distribution, const Input_para& input)
+try
 {
     model.reset(new Model(cell,kv,orbitals,distribution,input));
+}
+catch (const std::exception& error)
+{
+    const std::string reason = error.what();
+    ModuleBase::WARNING_QUIT("RI-RS", reason);
 }
 
 template<class T>
@@ -133,6 +161,7 @@ Exchange<T>::~Exchange() = default;
 
 template<class T>
 void Exchange<T>::compute_exx(const Density& density)
+try
 {
     Model& m = *model;
     const int nk = m.kv.get_nks();
@@ -157,6 +186,11 @@ void Exchange<T>::compute_exx(const Density& density)
         });
     }
     exchange_energy = exchange_scale(m.fraction,nspin)*trace;
+}
+catch (const std::exception& error)
+{
+    const std::string reason = error.what();
+    ModuleBase::WARNING_QUIT("RI-RS", reason);
 }
 
 template<class T>
@@ -215,9 +249,15 @@ bool Exchange<T>::advance_exx_loop(const Density& density, int iter, double ener
 
 template<class T>
 void Exchange<T>::compute_force_stress(ModuleBase::matrix& force, ModuleBase::matrix& stress)
+try
 {
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     Model& m = *model;
+    if (!m.grid || !m.frozen)
+    {
+        ModuleBase::WARNING_QUIT("RI-RS", "No fitted exchange for forces or stress. "
+                                         "Converge the initial semilocal SCF first or increase scf_nmax.");
+    }
     const Source metric = std::ref(*m.frozen);
     const FitParameters params{*m.mesh,m.input.exx_rirs_alpha,m.rank,m.ranks,m.comm,*m.shells,
                                metric,*m.support,*m.options,m.omega};
@@ -239,6 +279,11 @@ void Exchange<T>::compute_force_stress(ModuleBase::matrix& force, ModuleBase::ma
     }
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
     if (!m.rank) std::printf("RI-RS adjoint %.9f s\n", elapsed.count());
+}
+catch (const std::exception& error)
+{
+    const std::string reason = error.what();
+    ModuleBase::WARNING_QUIT("RI-RS", reason);
 }
 
 template class Exchange<double>;

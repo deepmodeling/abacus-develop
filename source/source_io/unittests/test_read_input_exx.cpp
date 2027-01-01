@@ -88,16 +88,11 @@ namespace
 {
 ModuleIO::Input_Item item_named(const ModuleIO::ReadInput& reader, const std::string& name)
 {
-    const auto& items = reader.get_input_lists();
-    const auto found = std::find_if(items.begin(), items.end(),
-                                  [&name](const std::pair<std::string, ModuleIO::Input_Item>& entry) {
-                                      return entry.first == name;
-                                  });
-    if (found == items.end())
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
     {
-        throw std::runtime_error("Missing INPUT registration: " + name);
+        if (entry.first == name) return entry.second;
     }
-    return found->second;
+    throw std::runtime_error("Missing INPUT registration: " + name);
 }
 } // namespace
 
@@ -161,4 +156,121 @@ TEST(ReadInputExx, HybridDefaults)
             }
         }
     }
+}
+
+TEST(ReadInputExx, RirsSymmetry)
+{
+    const int root = 0;
+    ModuleIO::ReadInput reader(root);
+    ModuleIO::Input_Item symmetry = item_named(reader, "symmetry");
+    Parameter param;
+    Input_para& inp = TestParameters::input(param);
+    inp.basis_type = "lcao";
+    symmetry.reset_value(symmetry, param);
+    EXPECT_EQ(inp.symmetry, "1");
+    inp.exx_method = "rirs";
+    symmetry.reset_value(symmetry, param);
+    EXPECT_EQ(inp.symmetry, "1");
+    inp.symmetry = "default";
+    symmetry.reset_value(symmetry, param);
+    EXPECT_EQ(inp.symmetry, "0");
+    inp.symmetry = "default";
+    inp.lspinorb = true;
+    symmetry.reset_value(symmetry, param);
+    EXPECT_EQ(inp.symmetry, "-1");
+}
+
+TEST(ReadInputExx, RirsScreening)
+{
+    const int root = 0;
+    ModuleIO::ReadInput reader(root);
+    const ModuleIO::Input_Item method = item_named(reader, "exx_method");
+    Parameter param;
+    Input_para& inp = TestParameters::input(param);
+    inp.basis_type = "lcao";
+    inp.exx_method = "rirs";
+    for (const std::string& xc : {"default", "HSE", "HYB_GGA_XC_HSE06", "xc_hyb_gga_xc_hse06", "cwp22"})
+    {
+        inp.dft_functional = xc;
+        inp.exx_fock_alpha = {"default"};
+        inp.exx_erfc_alpha = {"default"};
+        inp.exx_erfc_omega = {"default"};
+        for (const std::string& key : {"exx_fock_alpha", "exx_erfc_alpha", "exx_erfc_omega"})
+        {
+            ModuleIO::Input_Item term = item_named(reader, key);
+            term.reset_value(term, param);
+        }
+        const std::string fraction = xc == "cwp22" ? "1" : "0.25";
+        EXPECT_TRUE(inp.exx_fock_alpha.empty());
+        EXPECT_EQ(inp.exx_erfc_alpha, std::vector<std::string>{fraction});
+        EXPECT_EQ(inp.exx_erfc_omega, std::vector<std::string>{"0.11"});
+        // This target deliberately compiles the INPUT reader without MPI.
+        expect_rejected(method, param, "requires an MPI build");
+    }
+    inp.dft_functional = "pbe";
+    inp.exx_erfc_alpha = {"0.25"};
+    expect_rejected(method, param, "requires a screened hybrid");
+    inp.dft_functional = "hse";
+    inp.exx_fock_alpha = {"0.1"};
+    expect_rejected(method, param, "zero unscreened exchange");
+    inp.exx_fock_alpha.clear();
+    inp.exx_erfc_alpha = {"0.35"};
+    inp.exx_erfc_omega = {"0.12"};
+    expect_rejected(method, param, "requires an MPI build");
+    inp.exx_erfc_omega = {"0.12x"};
+    expect_rejected(method, param, "numeric exchange parameters");
+    inp.exx_erfc_omega = {"0"};
+    expect_rejected(method, param, "positive exx_erfc_omega");
+    inp.exx_erfc_omega.clear();
+    expect_rejected(method, param, "one screened exchange term");
+}
+
+TEST(ReadInputExx, RirsPoolsAndIO)
+{
+    const int root = 0;
+    ModuleIO::ReadInput reader(root);
+    const ModuleIO::Input_Item method = item_named(reader, "exx_method");
+    ModuleIO::Input_Item kpar = item_named(reader, "kpar");
+    Parameter param;
+    Input_para& inp = TestParameters::input(param);
+    inp.basis_type = "lcao";
+    inp.exx_method = "rirs";
+    inp.kpar = 2;
+    kpar.reset_value(kpar, param);
+#ifdef __LCAO
+    EXPECT_EQ(inp.kpar, 1);
+    EXPECT_EQ(param.globalv.kpar_lcao, 2);
+#endif
+    expect_rejected(method, param, "kpar=1");
+    inp.kpar = 1;
+    kpar.reset_value(kpar, param);
+    inp.bndpar = 2;
+    expect_rejected(method, param, "bndpar=1");
+    inp.bndpar = 1;
+    inp.out_hsr[0] = 1;
+    expect_rejected(method, param, "out_hsr");
+    inp.out_hsr[0] = 0;
+    inp.out_mat_xc[0] = 1;
+    expect_rejected(method, param, "out_mat_xc");
+    inp.out_mat_xc[0] = 0;
+    inp.out_mat_xc2[0] = 1;
+    expect_rejected(method, param, "out_mat_xc2");
+    inp.out_mat_xc2[0] = 0;
+    inp.out_eband = true;
+    expect_rejected(method, param, "out_eband");
+    inp.out_eband = false;
+    inp.init_exx = "file";
+    expect_rejected(method, param, "init_exx file");
+    inp.init_exx = "none";
+    inp.out_mat_exx[0] = 1;
+    expect_rejected(method, param, "out_mat_exx");
+    inp.out_mat_exx[0] = 0;
+    inp.out_mat_exxk[0] = 1;
+    expect_rejected(method, param, "out_mat_exxk");
+    inp.out_mat_exxk[0] = 0;
+    inp.out_ri_cv = true;
+    expect_rejected(method, param, "out_ri_cv");
+    inp.out_ri_cv = false;
+    inp.out_unshrinked_v = true;
+    expect_rejected(method, param, "out_unshrinked_v");
 }

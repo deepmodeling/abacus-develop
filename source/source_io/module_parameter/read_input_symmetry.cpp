@@ -19,7 +19,7 @@ void ReadInput::item_symmetry()
 * 0: Only time reversal symmetry would be considered in symmetry operations, which implied k point and -k point would be treated as a single k point with twice the weight.
 * 1: Symmetry analysis will be performed to determine the type of Bravais lattice and associated symmetry operations (point groups, space groups, primitive cells, and irreducible k-points). For a magnetic system, the symmetry of the initial magnetic structure will be analyzed and preserved.
 
-[NOTE] The usual default is `symmetry 1` for SCF and `symmetry 0` for get_wf and get_pchg. Spin-orbit coupling defaults to `symmetry -1`. When reusing SCF coefficients, set symmetry explicitly to the SCF value, including -1 when used. When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used.)";
+[NOTE] The usual default is `symmetry 1` for SCF and `symmetry 0` for RI-RS exchange, get_wf and get_pchg. Spin-orbit coupling defaults to `symmetry -1`. When reusing SCF coefficients, set symmetry explicitly to the SCF value, including -1 when used. When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used.)";
         item.default_value = "1 normally; 0 or -1 depending on the calculation and enabled features.";
         read_sync_string(input.symmetry);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -29,11 +29,15 @@ void ReadInput::item_symmetry()
                 {
                     para.input.symmetry = "-1";
                 }
+                else if (para.input.exx_method == "rirs")
+                {
+                    // RI-RS can pair k with -k, but cannot rotate a full crystal star.
+                    para.input.symmetry = "0";
+                }
                 else if (para.input.gamma_only || para.input.calculation == "nscf" || para.input.calculation == "get_s"
                     || para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
                 {
-                    para.input.symmetry = "0"; // if md or exx, symmetry will be
-                                               // force-set to 0 or -1 later
+                    para.input.symmetry = "0";
                 }
                 else
                 {

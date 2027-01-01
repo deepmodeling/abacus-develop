@@ -1,4 +1,5 @@
 #include "xc_functional.h"
+#include "general_exx_info.h"
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/tool_title.h"
@@ -74,8 +75,9 @@ void XC_Functional::set_xc_first_loop(const UnitCell &ucell)
 the first scf iteration only calculate the functional without exact
 exchange. but in "nscf" calculation, there is no need of "two-level"
 method. */
-    if (ucell.atoms[0].ncpp.xc_func == "HF" || ucell.atoms[0].ncpp.xc_func == "PBE0" ||
-        ucell.atoms[0].ncpp.xc_func == "HSE")
+    const std::string &xc_name = ucell.atoms[0].ncpp.xc_func;
+    const bool global_pbe = xc_name == "HF" || xc_name == "PBE0";
+    if (global_pbe || is_hse06(xc_name))
     {
         XC_Functional::set_xc_type("pbe");
     }
@@ -271,7 +273,7 @@ void XC_Functional::set_xc_type(const std::string xc_func_in)
         use_libxc = false;
     }
 #ifdef __LIBXC
-    else if (xc_func == "HSE")
+    else if (is_hse06(xc_func))
     {
         func_id.push_back(XC_HYB_GGA_XC_HSE06);
         func_type = 4;

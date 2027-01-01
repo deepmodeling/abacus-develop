@@ -1,6 +1,12 @@
 # Screened exchange with atomic orbitals
 
-For LCAO calculations, `exx_method libri` is the default. Use `exx_method rirs` for short-range exact exchange on atom-centred grids with MPI. Use `device cpu` for the OpenMP and BLAS/LAPACK implementation or `device gpu` for CUDA. CUDA builds support both devices. It supports `scf`, `relax` and `cell-relax` with `nspin 1` or collinear `nspin 2`, fractional occupations, one k-point pool, one band group and a Gamma-centred grid. The two spin channels share a fit built from their average semilocal density. Each exchange matrix uses only its own spin density.
+For LCAO calculations, `exx_method libri` is the default. Use `exx_method rirs` for short-range exact exchange on atom-centred grids with MPI. Use `device cpu` for the OpenMP and BLAS/LAPACK implementation or `device gpu` for CUDA. CUDA builds support both devices. RI-RS supports `scf`, `relax` and `cell-relax` with `nspin 1` or collinear `nspin 2` and fractional occupations. The two spin channels share a fit built from their average semilocal density. Each exchange matrix uses only its own spin density.
+
+Use a Gamma-centred grid with `kpar 1` and `bndpar 1`, including for LCAO solvers that use temporary k-point pools during diagonalization. RI-RS defaults to `symmetry 0` to retain time reversal. Use `symmetry -1` for the full grid. With explicit `symmetry 1`, RI-RS stops if crystal symmetry reduces the grid because the orbital density matrices of the omitted k-points are needed. A single Gamma point is supported with either spin setting.
+
+Select a screened hybrid such as `dft_functional hse` or the equivalent Libxc `HYB_GGA_XC_HSE06`. If the pseudopotential specifies HSE, you can omit `dft_functional`. For CWP22, set `dft_functional cwp22` explicitly. RI-RS requires one positive `exx_erfc_alpha` and one positive `exx_erfc_omega` in inverse bohr, with no full-range exchange. For HSE the defaults are 0.25 and 0.11, respectively.
+
+Use `exx_method libri` for `init_exx file`, `out_hsr`, `out_mat_exx`, `out_mat_exxk`, `out_mat_xc`, `out_mat_xc2`, `out_eband`, `out_ri_cv` or `out_unshrinked_v`.
 
 For example, add the following settings to an LCAO input for HSE06.
 

@@ -125,6 +125,40 @@ TEST(SparseGrid, RegularizedLocalGram)
     EXPECT_THROW(solve_cached<TestDevice>(indefinite, rhs, scale, 1, 1.e-8, factor), std::runtime_error);
 }
 
+TEST(SparseGrid, GramRhsBatches)
+{
+    constexpr int n = 2;
+    constexpr int batch = 96;
+    // Only the lower triangle is stored. The Cholesky factor has rows (2,0) and (1,2).
+    for (int nrhs : {1, batch - 1, batch, batch + 1})
+    {
+        const int entries = n * nrhs;
+        Row gram{4., 2., 0., 5.};
+        Row rhs(entries);
+        Row expected(entries);
+        for (int j = 0; j < nrhs; ++j)
+        {
+            const int col = n * j;
+            const double x = j + 1.;
+            const double y = 1. - j;
+            expected[col] = x;
+            expected[col + 1] = y;
+            rhs[col] = 4. * x + 2. * y;
+            rhs[col + 1] = 2. * x + 5. * y;
+        }
+        Row reused = rhs;
+        TestDevice::factorize(gram, rhs, n, nrhs);
+        EXPECT_EQ(expected, rhs);
+        TestDevice::solve(gram, reused, n, nrhs);
+        EXPECT_EQ(expected, reused);
+    }
+    constexpr int nrhs = batch + 1;
+    constexpr int entries = n * nrhs;
+    Row indefinite{1., 2., 0., 1.};
+    Row rhs(entries);
+    EXPECT_THROW(TestDevice::factorize(indefinite, rhs, n, nrhs), std::runtime_error);
+}
+
 TEST(SparseGrid, DenseBvkAndTruncation)
 {
     const Period bvk{2,{1,1,3}};
