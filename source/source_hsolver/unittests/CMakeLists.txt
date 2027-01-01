@@ -417,7 +417,7 @@ if(ENABLE_LCAO)
   addtest(
     TARGET MODULE_HSOLVER_empty_blocks
     LIBS ${DAVIDSON_OWNERSHIP_LIBS}
-    SOURCES ${DAVIDSON_OWNERSHIP_SOURCES})
+    SOURCES test_diago_iter_assist.cpp ${DAVIDSON_OWNERSHIP_SOURCES})
   set_tests_properties(
     MODULE_HSOLVER_empty_blocks
     PROPERTIES TIMEOUT 120 ENVIRONMENT
