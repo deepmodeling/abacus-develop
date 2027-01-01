@@ -28,6 +28,7 @@ void sum_stoeband(
     const bool all_ks_run,
     const int nproc_in_pool,
     const double gaussian_parameter,
+    const double negative_trace_mass,
     std::ofstream &ofs_running);
 
 #endif // STO_SUMBAND_H

@@ -79,10 +79,10 @@ void ReadInput::item_dos_stm()
     }
     {
         Input_Item item("dos_nche");
-        item.annotation = "orders of Chebyshev expansions for dos";
+        item.annotation = "stochastic DOS expansion order";
         item.category = "Density of states";
         item.type = "Integer";
-        item.description = "The order of Chebyshev expansions when using Stochastic Density Functional Theory (SDFT) to calculate DOS.";
+        item.description = R"(The stochastic DOS expansion order (Chebyshev for method_sto = 1, physical-H Lanczos for method_sto = 2). The DOS file sum is the original endpoint-inclusive sampled cumulative. For method 2, the log also reports continuous spectral weight and the integral over the requested energy window. Its error column is the successive-order difference, or a Gaussian Lipschitz bound when the requested order is one.)";
         item.default_value = "100";
         item.unit = "";
         read_sync_int(input.dos_nche);

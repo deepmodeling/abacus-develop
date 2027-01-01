@@ -3,10 +3,13 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/module_container/ATen/kernels/blas.h"
 #include "source_base/tool_quit.h"
 
 #include <cassert>
+#include <limits>
+#include <vector>
 
 namespace ModuleBase
 {
@@ -100,7 +103,9 @@ Chebyshev<REAL, Device>::~Chebyshev()
 template <typename REAL, typename Device>
 void Chebyshev<REAL, Device>::getpolyval(const REAL x, REAL* polyval, const int N)
 {
+    if (N <= 0) { return; }
     polyval[0] = 1;
+    if (N == 1) { return; }
     polyval[1] = x;
     for (int i = 2; i < N; ++i)
     {
@@ -120,6 +125,7 @@ REAL Chebyshev<REAL, Device>::ddot_real(const std::complex<REAL>* psi_L,
                                         const int LDA,
                                         const int m)
 {
+    if (N == 0 || m == 0) { return 0; }
     REAL result = 0;
     const base_device::DEVICE_CPU* cpu_ctx = {};
     if (N == LDA || m == 1)
@@ -427,6 +433,13 @@ void Chebyshev<REAL, Device>::calfinalvec_real(
         ndmxt = LDA * m;
     }
 
+    if (m == 0) { return; }
+    if (norder == 1)
+    {
+        apply_t0(wavein, waveout, ndmxt, std::complex<REAL>(coefr_cpu[0], 0));
+        return;
+    }
+
     resmem_complex_op()(arraynp1, ndmxt);
     resmem_complex_op()(arrayn, ndmxt);
     resmem_complex_op()(arrayn_1, ndmxt);
@@ -496,6 +509,13 @@ void Chebyshev<REAL, Device>::calfinalvec_complex(
         ndmxt = LDA * m;
     }
 
+    if (m == 0) { return; }
+    if (norder == 1)
+    {
+        apply_t0(wavein, waveout, ndmxt, coefc_cpu[0]);
+        return;
+    }
+
     resmem_complex_op()(arraynp1, ndmxt);
     resmem_complex_op()(arrayn, ndmxt);
     resmem_complex_op()(arrayn_1, ndmxt);
@@ -546,18 +566,21 @@ void Chebyshev<REAL, Device>::calpolyvec_complex(
     assert(N >= 0 && LDA >= N);
     const int ndmxt = LDA * m;
 
-    std::complex<REAL>* arraynp1 = polywaveout + 2 * ndmxt;
-    std::complex<REAL>* arrayn = polywaveout + ndmxt;
+    if (m == 0) { return; }
     std::complex<REAL>* arrayn_1 = polywaveout;
 
     std::complex<REAL>*tmpin = wavein, *tmpout = arrayn_1;
     for (int i = 0; i < m; ++i)
     {
-        memcpy_complex_op()(tmpout, tmpin, N);
+        if (N > 0) { memcpy_complex_op()(tmpout, tmpin, N); }
         // ModuleBase::GlobalFunc::DCOPY(tmpin, tmpout, N);
         tmpin += LDA;
         tmpout += LDA;
     }
+
+    if (norder == 1) { return; }
+    std::complex<REAL>* arraynp1 = polywaveout + 2 * ndmxt;
+    std::complex<REAL>* arrayn = polywaveout + ndmxt;
 
     // 1-st order
     funA(arrayn_1, arrayn, m);
@@ -573,13 +596,19 @@ void Chebyshev<REAL, Device>::calpolyvec_complex(
     return;
 }
 
+} // namespace ModuleBase
+
+#include "math_chebyshev_recurrence.h"
+
+namespace ModuleBase
+{
 template <typename REAL, typename Device>
-void Chebyshev<REAL, Device>::tracepolyA(
+void Chebyshev<REAL, Device>::tracepolyA_impl(
     std::function<void(std::complex<REAL>* in, std::complex<REAL>* out, const int)> funA,
     std::complex<REAL>* wavein,
     const int N,
     const int LDA,
-    const int m)
+    const int m, REAL* norms)
 {
     std::complex<REAL>* arraynp1 = nullptr;
     std::complex<REAL>* arrayn = nullptr;
@@ -595,6 +624,14 @@ void Chebyshev<REAL, Device>::tracepolyA(
         ndmxt = LDA * m;
     }
 
+    if (m == 0) { std::fill(polytrace, polytrace + norder, REAL(0)); return; }
+    if (norder == 1)
+    {
+        polytrace[0] = this->ddot_real(wavein, wavein, N, LDA, m);
+        if (norms) { record_norms(wavein, N, LDA, m, norms); }
+        return;
+    }
+
     resmem_complex_op()(arraynp1, ndmxt);
     resmem_complex_op()(arrayn, ndmxt);
     resmem_complex_op()(arrayn_1, ndmxt);
@@ -604,6 +641,11 @@ void Chebyshev<REAL, Device>::tracepolyA(
 
     funA(arrayn_1, arrayn, m);
 
+    if (norms)
+    {
+        record_norms(arrayn_1, N, LDA, m, norms);
+        record_norms(arrayn, N, LDA, m, norms + m);
+    }
     polytrace[0] = this->ddot_real(wavein, wavein, N, LDA, m);
     polytrace[1] = this->ddot_real(wavein, arrayn, N, LDA, m);
 
@@ -611,6 +653,7 @@ void Chebyshev<REAL, Device>::tracepolyA(
     for (int ior = 2; ior < norder; ++ior)
     {
         recurs_complex(funA, arraynp1, arrayn, arrayn_1, N, LDA, m);
+        if (norms) { record_norms(arraynp1, N, LDA, m, norms + ior * m); }
         polytrace[ior] = this->ddot_real(wavein, arraynp1, N, LDA, m);
         std::complex<REAL>* tem = arrayn_1;
         arrayn_1 = arrayn;
@@ -625,36 +668,6 @@ void Chebyshev<REAL, Device>::tracepolyA(
 }
 
 template <typename REAL, typename Device>
-void Chebyshev<REAL, Device>::recurs_complex(
-    std::function<void(std::complex<REAL>* in, std::complex<REAL>* out, const int)> funA,
-    std::complex<REAL>* arraynp1,
-    std::complex<REAL>* arrayn,
-    std::complex<REAL>* arrayn_1,
-    const int N,
-    const int LDA,
-    const int m)
-{
-    funA(arrayn, arraynp1, m);
-    const std::complex<REAL> two = 2.0;
-    const std::complex<REAL> invone = -1.0;
-    for (int ib = 0; ib < m; ++ib)
-    {
-        container::kernels::blas_scal<std::complex<REAL>, ct_Device>()(N, &two, arraynp1 + ib * LDA, 1);
-        container::kernels::blas_axpy<std::complex<REAL>, ct_Device>()(N,
-                                                                    &invone,
-                                                                    arrayn_1 + ib * LDA,
-                                                                    1,
-                                                                    arraynp1 + ib * LDA,
-                                                                    1);
-
-        // for (int i = 0; i < N; ++i)
-        // {
-        //     arraynp1[i + ib * LDA] = REAL(2.0) * arraynp1[i + ib * LDA] - arrayn_1[i + ib * LDA];
-        // }
-    }
-}
-
-template <typename REAL, typename Device>
 bool Chebyshev<REAL, Device>::checkconverge(
     std::function<void(std::complex<REAL>* in, std::complex<REAL>* out, const int)> funA,
     std::complex<REAL>* wavein,
@@ -664,99 +677,83 @@ bool Chebyshev<REAL, Device>::checkconverge(
     REAL& tmin,
     REAL stept)
 {
+    using Complex = std::complex<REAL>;
     bool converge = true;
-    std::complex<REAL>* arraynp1 = nullptr;
-    std::complex<REAL>* arrayn = nullptr;
-    std::complex<REAL>* arrayn_1 = nullptr;
-
-    resmem_complex_op()(arraynp1, LDA);
-    resmem_complex_op()(arrayn, LDA);
-    resmem_complex_op()(arrayn_1, LDA);
-
-    memcpy_complex_op()(arrayn_1, wavein, N);
-    // ModuleBase::GlobalFunc::DCOPY(wavein, arrayn_1, N);
-
-    if (tmin == tmax)
-    {
-        tmax += stept;
-    }
-
-    funA(arrayn_1, arrayn, 1);
-    REAL sum1, sum2;
-    REAL t;
-    if (base_device::get_device_type(this->ctx) == base_device::GpuDevice)
-    {
-        sum1 = this->ddot_real(arrayn_1, arrayn_1, N);
-        sum2 = this->ddot_real(arrayn_1, arrayn, N);
-    }
-    else
-    {
+    Complex* previous = nullptr;
+    Complex* current = nullptr;
+    Complex* next = nullptr;
+    resmem_complex_op()(previous, LDA);
+    resmem_complex_op()(current, LDA);
+    resmem_complex_op()(next, LDA);
+    memcpy_complex_op()(previous, wavein, N);
+    const std::function<REAL(const Complex*, const Complex*)> dot =
+        [this, N](const Complex* left, const Complex* right) {
 #ifdef __MPI
-        sum1 = ModuleBase::GlobalFunc::ddot_real(N, arrayn_1, arrayn_1);
-        sum2 = ModuleBase::GlobalFunc::ddot_real(N, arrayn_1, arrayn);
-#else
-        sum1 = this->ddot_real(arrayn_1, arrayn_1, N);
-        sum2 = this->ddot_real(arrayn_1, arrayn, N);
+            if (base_device::get_device_type(this->ctx) != base_device::GpuDevice)
+            {
+                return ModuleBase::GlobalFunc::ddot_real(N, left, right);
+            }
 #endif
-    }
-    t = sum2 / sum1 * (tmax - tmin) / 2 + (tmax + tmin) / 2;
-    if (t < tmin || tmin == 0)
-    {
-        converge = false;
-        tmin = t - stept;
-    }
-    if (t > tmax)
-    {
-        converge = false;
-        tmax = t + stept;
-    }
-
-    for (int ior = 2; ior < norder; ++ior)
-    {
-        funA(arrayn, arraynp1, 1);
-        if (base_device::get_device_type(this->ctx) == base_device::GpuDevice)
-        {
-            sum1 = this->ddot_real(arrayn, arrayn, N);
-            sum2 = this->ddot_real(arrayn, arraynp1, N);
-        }
-        else
-        {
+            REAL value = this->ddot_real(left, right, N);
 #ifdef __MPI
-            sum1 = ModuleBase::GlobalFunc::ddot_real(N, arrayn, arrayn);
-            sum2 = ModuleBase::GlobalFunc::ddot_real(N, arrayn, arraynp1);
-#else
-            sum1 = this->ddot_real(arrayn, arrayn, N);
-            sum2 = this->ddot_real(arrayn, arraynp1, N);
+            Parallel_Reduce::reduce_pool(value);
 #endif
-        }
-        t = sum2 / sum1 * (tmax - tmin) / 2 + (tmax + tmin) / 2;
-        if (t < tmin)
-        {
-            converge = false;
-            tmin = t - stept;
-        }
-        else if (t > tmax)
-        {
-            converge = false;
-            tmax = t + stept;
-        }
-        std::complex<REAL> two = 2.0;
-        std::complex<REAL> invone = -1.0;
-        container::kernels::blas_scal<std::complex<REAL>, ct_Device>()(N, &two, arraynp1, 1);
-        container::kernels::blas_axpy<std::complex<REAL>, ct_Device>()(N, &invone, arrayn_1, 1, arraynp1, 1);
-        // for (int i = 0; i < N; ++i)
-        // {
-        //     arraynp1[i] = REAL(2.0) * arraynp1[i] - arrayn_1[i];
-        // }
-        std::complex<REAL>* tem = arrayn_1;
-        arrayn_1 = arrayn;
-        arrayn = arraynp1;
-        arraynp1 = tem;
-    }
+            return value;
+        };
 
-    delmem_complex_op()(arraynp1);
-    delmem_complex_op()(arrayn);
-    delmem_complex_op()(arrayn_1);
+    const bool auto_trial = tmin == 0 && tmax == 0;
+    if (tmin == tmax) { tmax += stept; }
+    const REAL norm0 = dot(previous, previous);
+    const std::function<void(REAL, bool)> revise = [&](REAL rayleigh, bool choose_min) {
+        const REAL energy = rayleigh * (tmax - tmin) / 2 + (tmax + tmin) / 2;
+        const bool update_min = energy < tmin || choose_min;
+        const bool update_max = energy > tmax;
+        if (update_min) { tmin = energy - stept; }
+        if (update_max) { tmax = energy + stept; }
+        converge = converge && !update_min && !update_max;
+    };
+    REAL padding = 0;
+    const std::function<void(REAL, int)> observe_growth = [&](REAL norm, int order) {
+        if (!converge) { return; }
+        // Once the old directional proposal is complete, a fixed-scale
+        // recurrence can reveal an outlier that its Rayleigh mean misses.
+        padding = std::max(padding, growth_padding(norm0, norm, order, (tmax - tmin) / 2, stept));
+    };
+    if (norm0 > 0)
+    {
+        funA(previous, current, 1);
+        revise(dot(previous, current) / norm0, auto_trial);
+        for (int order = 2; order < norder; ++order)
+        {
+            funA(current, next, 1);
+            const REAL norm = dot(current, current);
+            if (norm > 0 && std::isfinite(norm))
+            {
+                const REAL ratio = dot(current, next) / norm;
+                if (std::isfinite(ratio)) { revise(ratio, false); }
+            }
+            // Once a bound changes, the remainder of the old recurrence is
+            // only a proposal. Acceptance requires another fixed-scale pass.
+            observe_growth(norm, order - 1);
+            if (converge && !std::isfinite(norm)) { break; }
+            const Complex two = 2.0;
+            const Complex minus_one = -1.0;
+            container::kernels::blas_scal<Complex, ct_Device>()(N, &two, next, 1);
+            container::kernels::blas_axpy<Complex, ct_Device>()(N, &minus_one, previous, 1, next, 1);
+            std::swap(previous, current);
+            std::swap(current, next);
+        }
+        if (converge && norder > 1) { observe_growth(dot(current, current), norder - 1); }
+        if (converge && padding > 0)
+        {
+            tmin -= padding;
+            tmax += padding;
+            converge = false;
+        }
+    }
+    delmem_complex_op()(next);
+    delmem_complex_op()(current);
+    delmem_complex_op()(previous);
     return converge;
 }
 

@@ -93,7 +93,7 @@ void Stochastic_WF<T, Device>::allocate_chi0()
     {
         igroup = PARAM.inp.bndpar - GlobalV::MY_BNDGROUP - 1;
     }
-    const int nchi = PARAM.inp.nbands_sto;
+    this->nchi = PARAM.inp.nbands_sto;
     const int npwx = this->npwx;
     const int nks = this->nks;
     const int ngroup = PARAM.inp.bndpar;

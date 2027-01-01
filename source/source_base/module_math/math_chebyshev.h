@@ -140,6 +140,13 @@ class Chebyshev
                     const int LDA = 1,
                     const int m = 1);
 
+    // Check every actual recurrence vector on one fixed normalization; the
+    // returned padding is a necessary interval correction, not a spectral proof.
+    REAL tracepolyA_checked(std::function<void(std::complex<REAL>*, std::complex<REAL>*, const int)> funA,
+                            std::complex<REAL>* wavein, int N, int LDA, int m, REAL radius, REAL stept);
+    REAL polyvec_padding(const std::complex<REAL>* polywaveout, int N, int LDA, int m,
+                         REAL radius, REAL stept);
+
     // get T_n(x)
     void getpolyval(REAL x, REAL* polyval, const int N);
 
@@ -225,6 +232,13 @@ class Chebyshev
                    const int m = 1);
   
   private:
+    void tracepolyA_impl(std::function<void(std::complex<REAL>*, std::complex<REAL>*, const int)> funA,
+                         std::complex<REAL>* wavein, int N, int LDA, int m, REAL* norms);
+    void record_norms(const std::complex<REAL>* wave, int N, int LDA, int m, REAL* norms);
+    void apply_t0(const std::complex<REAL>* wavein, std::complex<REAL>* waveout, int size,
+                  const std::complex<REAL> coefficient);
+    REAL recurrence_padding(const REAL* norms, int m, REAL radius, REAL stept);
+    REAL growth_padding(REAL norm0, REAL norm, int order, REAL radius, REAL stept) const;
     Device* ctx = {};
     base_device::DEVICE_CPU* cpu_ctx = {};
     using ct_Device = typename container::PsiToContainer<Device>::type;

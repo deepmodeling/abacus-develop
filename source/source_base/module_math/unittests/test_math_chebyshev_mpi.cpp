@@ -3,6 +3,7 @@
 #include "source_base/parallel_comm.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <vector>
 /************************************************
  *  unit test of class Chebyshev MPI part
  ***********************************************/
@@ -192,6 +193,247 @@ TEST_F(MathChebyshevTest, checkconverge_float)
     delete p_fchetest;
 }
 #endif
+
+
+// Positive and negative outliers with equal weight have zero Rayleigh
+// quotient at every order. The normalization must nevertheless expand.
+TEST_F(MathChebyshevTest, BalancedOutliersAndShift)
+{
+    using Complex = std::complex<double>;
+    ModuleBase::Chebyshev<double> che(100);
+    const std::function<void(double)> check = [&che](const double offset) {
+        double lower = offset - 1.0;
+        double upper = offset + 1.0;
+        const Complex phase(0.6, 0.8);
+        Complex state[2] = {1.0, phase};
+        const std::function<void(Complex*, Complex*, int)> op =
+            [&lower, &upper, offset](Complex* in, Complex* out, int) {
+                const double center = (lower + upper) / 2;
+                const double radius = (upper - lower) / 2;
+                out[0] = (offset - 1.5 - center) / radius * in[0];
+                out[1] = (offset + 1.5 - center) / radius * in[1];
+            };
+        EXPECT_FALSE(che.checkconverge(op, state, 2, 2, upper, lower, 0.2));
+        EXPECT_LE(lower, offset - 1.5);
+        EXPECT_GE(upper, offset + 1.5);
+        EXPECT_TRUE(che.checkconverge(op, state, 2, 2, upper, lower, 0.2));
+        // Direct trace of two finite-temperature scalars under a common shift.
+        struct Functions
+        {
+            double mu;
+            double temp;
+            double occ(double energy) const { return 1 / (1 + std::exp((energy - mu) / temp)); }
+            double entropy(double energy) const
+            {
+                const double f = occ(energy);
+                return -f * std::log(f) - (1 - f) * std::log1p(-f);
+            }
+        };
+        const double temps[] = {0.2, 25.57754484};
+        for (const double temp : temps)
+        {
+            const Functions functions = {offset + 0.1, temp};
+            const double mid = (lower + upper) / 2;
+            const double rad = (upper - lower) / 2;
+            const std::function<double(double)> occup =
+                [&functions, mid, rad](double x) { return functions.occ(mid + rad * x); };
+            const std::function<double(double)> entropy =
+                [&functions, mid, rad](double x) { return functions.entropy(mid + rad * x); };
+            che.tracepolyA(op, state, 2, 2, 1);
+            che.calcoef_real(occup);
+            double ne = 0.0;
+            for (int j = 0; j < che.norder; ++j) { ne += che.coef_real[j] * che.polytrace[j]; }
+            che.calcoef_real(entropy);
+            double ts = 0.0;
+            for (int j = 0; j < che.norder; ++j) { ts += che.coef_real[j] * che.polytrace[j]; }
+            EXPECT_NEAR(ne, functions.occ(offset - 1.5) + functions.occ(offset + 1.5), 1e-10);
+            EXPECT_NEAR(ts, functions.entropy(offset - 1.5) + functions.entropy(offset + 1.5), 1e-10);
+
+            // Method 2: independently sum the vector polynomial and take
+            // its squared norm. It must give the same scalar reference.
+            std::vector<Complex> polynomials(2 * che.norder);
+            che.calpolyvec_complex(op, state, polynomials.data(), 2, 2, 1);
+            const std::function<double(double)> root_entropy =
+                [&entropy](double x) { return std::sqrt(entropy(x)); };
+            che.calcoef_real(root_entropy);
+            Complex projected[2] = {};
+            for (int j = 0; j < che.norder; ++j)
+            {
+                projected[0] += che.coef_real[j] * polynomials[2 * j];
+                projected[1] += che.coef_real[j] * polynomials[2 * j + 1];
+            }
+            const double method2_entropy = std::norm(projected[0]) + std::norm(projected[1]);
+            EXPECT_NEAR(method2_entropy, functions.entropy(offset - 1.5) + functions.entropy(offset + 1.5), 1e-10);
+            const std::function<double(double)> root_occup =
+                [&occup](double x) { return std::sqrt(occup(x)); };
+            che.calcoef_real(root_occup);
+            projected[0] = 0;
+            projected[1] = 0;
+            for (int j = 0; j < che.norder; ++j)
+            {
+                projected[0] += che.coef_real[j] * polynomials[2 * j];
+                projected[1] += che.coef_real[j] * polynomials[2 * j + 1];
+            }
+            const double method2_ne = std::norm(projected[0]) + std::norm(projected[1]);
+            EXPECT_NEAR(method2_ne, functions.occ(offset - 1.5) + functions.occ(offset + 1.5), 1e-10);
+        }
+    };
+    check(0.0);
+    check(50.0);
+}
+
+TEST_F(MathChebyshevTest, ZeroIsAValidLowerTrial)
+{
+    using Complex = std::complex<double>;
+    ModuleBase::Chebyshev<double> che(40);
+    double lower = 0;
+    double upper = 3;
+    Complex state[2] = {1, 1};
+    const std::function<void(Complex*, Complex*, int)> op =
+        [&lower, &upper](Complex* in, Complex* out, int) {
+            const double center = (lower + upper) / 2;
+            const double radius = (upper - lower) / 2;
+            out[0] = (0.25 - center) / radius * in[0];
+            out[1] = (2.75 - center) / radius * in[1];
+        };
+    EXPECT_TRUE(che.checkconverge(op, state, 2, 2, upper, lower, 0.2));
+    EXPECT_EQ(lower, 0.0);
+    EXPECT_EQ(upper, 3.0);
+}
+
+// A legitimate second Rademacher probe occupies a missed spectral outlier.
+// Test the real batched recurrence in both production representations, with
+// distributed vectors and padded leading dimensions.
+TEST_F(MathChebyshevTest, ActualRecurrenceFindsMissedOutlier)
+{
+    using Complex = std::complex<double>;
+    int pool_size;
+    MPI_Comm_size(POOL_WORLD, &pool_size);
+    constexpr int N = 2, LDA = 3, m = 2;
+    const double amplitude = 1 / std::sqrt(double(N * pool_size));
+    const Complex u[N] = {amplitude, amplitude};
+    const Complex v[N] = {amplitude, -amplitude};
+    Complex chi[LDA * m] = {u[0], u[1], 0., v[0], v[1], 0.};
+    for (int order : {40, 100})
+    {
+        ModuleBase::Chebyshev<double> che(order);
+        double lower = -1, upper = 1;
+        const std::function<void(Complex*, Complex*, int)> op = [&](Complex* in, Complex* out, int count) {
+            const double center = (lower + upper) / 2;
+            const double radius = (upper - lower) / 2;
+            for (int i = 0; i < count; ++i)
+            {
+                Complex uv[2] = {};
+                for (int j = 0; j < N; ++j)
+                {
+                    uv[0] += std::conj(u[j]) * in[i * LDA + j];
+                    uv[1] += std::conj(v[j]) * in[i * LDA + j];
+                }
+                MPI_Allreduce(MPI_IN_PLACE, reinterpret_cast<double*>(uv), 4, MPI_DOUBLE, MPI_SUM, POOL_WORLD);
+                for (int j = 0; j < N; ++j)
+                {
+                    out[i * LDA + j] = (0.5 * u[j] * uv[0] + 2.0 * v[j] * uv[1]
+                                         - center * in[i * LDA + j]) / radius;
+                }
+            }
+        };
+        // The first vector cannot see eigenvalue 2, even with the previous
+        // norm check. The second actual vector must force a retry.
+        EXPECT_TRUE(che.checkconverge(op, chi, N, LDA, upper, lower, 0.2));
+        EXPECT_EQ(lower, -1.0);
+        EXPECT_EQ(upper, 1.0);
+        std::vector<Complex> pol(order * LDA * m);
+        che.calpolyvec_complex(op, chi, pol.data(), N, LDA, m);
+        const double padding2 = che.polyvec_padding(pol.data(), N, LDA, m, 1.0, 0.2);
+        const double padding1 = che.tracepolyA_checked(op, chi, N, LDA, m, 1.0, 0.2);
+        EXPECT_GT(padding1, 1.0);
+        EXPECT_NEAR(padding1, padding2, 1e-12);
+        lower -= padding1;
+        upper += padding1;
+        const double radius = (upper - lower) / 2;
+        che.calpolyvec_complex(op, chi, pol.data(), N, LDA, m);
+        EXPECT_EQ(che.polyvec_padding(pol.data(), N, LDA, m, radius, 0.2), 0.0);
+        EXPECT_EQ(che.tracepolyA_checked(op, chi, N, LDA, m, radius, 0.2), 0.0);
+        double trace = che.polytrace[order - 1];
+        MPI_Allreduce(MPI_IN_PLACE, &trace, 1, MPI_DOUBLE, MPI_SUM, POOL_WORLD);
+        EXPECT_NEAR(trace, std::cos((order - 1) * std::acos(0.5 / radius))
+                           + std::cos((order - 1) * std::acos(2.0 / radius)), 1e-12);
+    }
+}
+
+
+// Order one is a legal constant Chebyshev approximation. There is no T1
+// storage or Hamiltonian action, and the ordinary vector/stride contract
+// must still hold for both coefficient types.
+TEST_F(MathChebyshevTest, ConstantOrderUsesOnlyT0)
+{
+    using Complex = std::complex<double>;
+    constexpr int N = 2, lda = 4, count = 2, size = lda * count;
+    const Complex untouched(101, -37);
+    Complex input[size] = {{1, 2}, {-2, 3}, {71, 72}, {73, 74},
+                           {3, -1}, {-4, -1}, {81, 82}, {83, 84}};
+    ModuleBase::Chebyshev<double> che(1);
+    int applications = 0;
+    const std::function<void(Complex*, Complex*, int)> H =
+        [&applications](Complex*, Complex*, int) { ++applications; };
+
+    double t[2] = {-7, -8};
+    che.getpolyval(0.25, t, 0);
+    EXPECT_EQ(t[0], -7);
+    che.getpolyval(0.25, t, 1);
+    EXPECT_EQ(t[0], 1);
+    EXPECT_EQ(t[1], -8);
+    che.getpolyval(0.25, t, 2);
+    EXPECT_EQ(t[0], 1);
+    EXPECT_EQ(t[1], 0.25);
+
+    std::vector<Complex> poly(size + 2, untouched);
+    che.calpolyvec_complex(H, input, poly.data() + 1, N, lda, count);
+    for (int i = 0; i < size; ++i)
+    {
+        EXPECT_EQ(poly[i + 1], i % lda < N ? input[i] : untouched);
+    }
+    EXPECT_EQ(poly.front(), untouched);
+    EXPECT_EQ(poly.back(), untouched);
+    EXPECT_EQ(che.polyvec_padding(poly.data() + 1, N, lda, count, 1., 0.2), 0.);
+    che.tracepolyA(H, input, N, lda, count);
+    EXPECT_DOUBLE_EQ(che.polytrace[0], 45.);
+    EXPECT_DOUBLE_EQ(che.tracepolyA_checked(H, input, N, lda, count, 1., 0.2), 0.);
+    EXPECT_DOUBLE_EQ(che.polytrace[0], 45.);
+    che.tracepolyA(H, input, 0, lda, count);
+    EXPECT_DOUBLE_EQ(che.polytrace[0], 0.);
+    EXPECT_DOUBLE_EQ(che.tracepolyA_checked(H, input, 0, lda, count, 1., 0.2), 0.);
+    EXPECT_DOUBLE_EQ(che.polytrace[0], 0.);
+
+    che.calcoef_real([](double) { return 2.; });
+    che.calcoef_complex([](Complex) { return Complex(1., -2.); });
+    std::vector<Complex> out(size + 2, untouched);
+    che.calfinalvec_real(H, input, out.data() + 1, N, lda, count);
+    for (int i = 0; i < size; ++i)
+    {
+        EXPECT_NEAR(std::abs(out[i + 1] - 2. * input[i]), 0., 1e-12);
+    }
+    EXPECT_EQ(out.front(), untouched);
+    EXPECT_EQ(out.back(), untouched);
+    // Preserve the original in-place final-vector behavior.
+    che.calfinalvec_complex(H, out.data() + 1, out.data() + 1, N, lda, count);
+    for (int i = 0; i < size; ++i)
+    {
+        EXPECT_NEAR(std::abs(out[i + 1] - Complex(2., -4.) * input[i]), 0., 1e-12);
+    }
+    EXPECT_EQ(out.front(), untouched);
+    EXPECT_EQ(out.back(), untouched);
+
+    che.tracepolyA(H, input, N, lda, count);
+    che.tracepolyA(H, input, N, lda, 0);
+    EXPECT_DOUBLE_EQ(che.polytrace[0], 0.);
+    EXPECT_DOUBLE_EQ(che.tracepolyA_checked(H, input, N, lda, 0, 1., 0.2), 0.);
+    EXPECT_DOUBLE_EQ(che.polytrace[0], 0.);
+    che.calpolyvec_complex(H, input, poly.data() + 1, N, lda, 0);
+    che.calfinalvec_real(H, input, out.data() + 1, N, lda, 0);
+    che.calfinalvec_complex(H, input, out.data() + 1, N, lda, 0);
+    EXPECT_EQ(applications, 0);
+}
 
 int main(int argc, char** argv)
 {

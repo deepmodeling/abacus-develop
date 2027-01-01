@@ -168,7 +168,7 @@ void Stochastic_Iter<T, Device>::checkemm(
     const int &ik,
     const int istep,
     const int iter,
-    Stochastic_WF<T, Device> &stowf)
+    Stochastic_WF<T, Device> &stowf, const double lowest_ks, const double highest_ks)
 {
     // do something to verify this function has been called
     stowf.nchi++;
@@ -176,11 +176,11 @@ void Stochastic_Iter<T, Device>::checkemm(
 }
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::calPn(const int &ik, Stochastic_WF<T, Device> &stowf)
+double Stochastic_Iter<T, Device>::calPn(const int &ik, Stochastic_WF<T, Device> &stowf)
 {
     // do something to verify this function has been called
     stowf.nbands_diag++;
-    return;
+    return 0;
 }
 
 template <typename T, typename Device> void Stochastic_Iter<T, Device>::itermu(int iter, elecstate::ElecState *pes)
