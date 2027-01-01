@@ -1,9 +1,12 @@
 #include "exchange.h"
 #include "rirs_backend.h"
+#include "source_base/formatter.h"
 #include "source_base/tool_quit.h"
 #include "source_cell/module_symmetry/symmetry.h"
+#include "source_hamilt/module_xc/libxc_abacus.h"
 #include "source_hamilt/module_xc/xc_functional.h"
 #include <chrono>
+#include <cstdio>
 
 namespace rirs
 {
@@ -73,6 +76,27 @@ Complex phase_factor(Complex, double exx_frac, double angle)
 {
     return std::polar(exx_frac, angle);
 }
+
+#ifdef __LIBXC
+void check_screened_xc(double alpha, double omega)
+{
+    const std::vector<int> ids = XC_Functional::get_func_id();
+    const std::vector<std::vector<double>> params = XC_Functional_Libxc::ext_params_for(ids, alpha, omega);
+    for (size_t i = 0; i < ids.size(); ++i)
+    {
+        const std::vector<double>& p = params[i];
+        // HSE06 has separate HF and PBE ranges. CWP22 stores the range last.
+        const bool hse = ids[i] == XC_HYB_GGA_XC_HSE06;
+        const bool cwp = ids[i] == XC_GGA_X_ITYH || ids[i] == XC_GGA_C_LYPR;
+        if ((hse && p.size() == 3 && (p[0] != alpha || p[1] != omega || p[2] != omega))
+            || (cwp && !p.empty() && p.back() != omega))
+        {
+            ModuleBase::WARNING_QUIT("RI-RS", "Conflicting Libxc screening parameters. Match xc_exch_ext or "
+                                             "xc_corr_ext to exx_erfc_alpha and exx_erfc_omega.");
+        }
+    }
+}
+#endif
 }
 
 template<class T>
@@ -249,23 +273,34 @@ void Exchange<T>::iter_init(const KSpinDM& dmk)
 }
 
 template<class T>
-bool Exchange<T>::next_exx_cycle(const KSpinDM& dmk, int iter, double energy, double scf_thr_ev)
+ExxStep Exchange<T>::next_exx_cycle(const KSpinDM& dmk, int iter, double energy, double scf_thr_ev)
 {
     const Input_para& inp = state->input;
-    if (exx_cycle)
+    const double delta_ry = energy-prev_etot_ry;
+    const double delta_ev = std::abs(delta_ry)*ModuleBase::Ry_to_eV;
+    const ExxStep step = outer_step(exx_cycle, inp.exx_hybrid_step, inp.exx_separate_loop, iter, delta_ev, scf_thr_ev);
+    if (step == ExxStep::Limit && !state->rank)
     {
-        if (!inp.exx_separate_loop) return true;
-        if (iter == 1) return true;
-        const double delta_ry = energy-prev_etot_ry;
-        const double delta_ev = std::abs(delta_ry)*ModuleBase::Ry_to_eV;
-        if (delta_ev < scf_thr_ev) return true;
-        if (exx_cycle == inp.exx_hybrid_step) return true;
+        const std::string warning = FmtCore::format(
+            "RI-RS EXX outer loop reached exx_hybrid_step = %d without convergence. "
+            "Last inner iterations = %d. |dE| = %.9g eV, threshold = %.9g eV.",
+            inp.exx_hybrid_step, iter, delta_ev, scf_thr_ev);
+        const char* message = warning.c_str();
+        std::puts(message);
+        ModuleBase::WARNING("RI-RS", warning);
     }
-    else XC_Functional::set_xc_type(state->cell.atoms[0].ncpp.xc_func);
+    if (step != ExxStep::Repeat) return step;
+    if (!exx_cycle)
+    {
+        XC_Functional::set_xc_type(state->cell.atoms[0].ncpp.xc_func);
+#ifdef __LIBXC
+        check_screened_xc(state->exx_frac, state->omega);
+#endif
+    }
     if (inp.exx_separate_loop) compute_exx(dmk);
     prev_etot_ry = energy;
     ++exx_cycle;
-    return false;
+    return step;
 }
 
 template<class T>

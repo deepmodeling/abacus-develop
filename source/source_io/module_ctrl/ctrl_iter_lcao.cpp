@@ -49,8 +49,10 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     {
         const bool first = exx_nao.rirs_exx->step() == 0;
         const typename rirs::Exchange<TK>::KSpinDM& density = dm.get_dmk_vec();
-        conv_esolver = exx_nao.rirs_exx->next_exx_cycle(density, iter, pelec->f_en.etot, scf_ene_thr);
-        if (!conv_esolver) iter = 0;
+        const rirs::ExxStep step = exx_nao.rirs_exx->next_exx_cycle(density, iter, pelec->f_en.etot, scf_ene_thr);
+        conv_esolver = step == rirs::ExxStep::Converged;
+        exx_limit_reached = step == rirs::ExxStep::Limit;
+        if (step == rirs::ExxStep::Repeat) iter = 0;
         if (first)
         {
             if (!inp.exx_separate_loop) p_chgmix->close_kerker_gg0();

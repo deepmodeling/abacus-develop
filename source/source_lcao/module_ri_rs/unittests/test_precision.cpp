@@ -1,5 +1,30 @@
+#include "../exchange.h"
 #include "../precision.h"
 #include <gtest/gtest.h>
+
+TEST(Exchange, OuterCycleConvergenceAndLimit)
+{
+    using rirs::ExxStep;
+    using rirs::outer_step;
+    constexpr int semilocal = 0;
+    constexpr int first = 1;
+    constexpr int limit = 2;
+    constexpr int past_limit = 3;
+    constexpr int unchanged = 1;
+    constexpr int mixed = 4;
+    constexpr double threshold = 1.e-6;
+    constexpr double small = 1.e-8;
+    constexpr double large = 1.e-3;
+    constexpr bool separate = true;
+    constexpr bool combined = false;
+    EXPECT_EQ(ExxStep::Repeat, outer_step(semilocal, limit, separate, unchanged, small, threshold));
+    EXPECT_EQ(ExxStep::Repeat, outer_step(first, limit, separate, mixed, large, threshold));
+    EXPECT_EQ(ExxStep::Limit, outer_step(limit, limit, separate, mixed, threshold, threshold));
+    EXPECT_EQ(ExxStep::Limit, outer_step(past_limit, limit, separate, mixed, large, threshold));
+    EXPECT_EQ(ExxStep::Converged, outer_step(limit, limit, separate, unchanged, large, threshold));
+    EXPECT_EQ(ExxStep::Converged, outer_step(limit, limit, separate, mixed, small, threshold));
+    EXPECT_EQ(ExxStep::Converged, outer_step(first, limit, combined, mixed, large, threshold));
+}
 
 TEST(Precision, SinglePointCrossing)
 {

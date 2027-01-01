@@ -12,6 +12,16 @@
 
 namespace rirs
 {
+enum class ExxStep { Converged, Limit, Repeat };
+
+/// Cycle zero is the semilocal preconvergence, with no hybrid density yet.
+inline ExxStep outer_step(int cycle, int limit, bool separate, int iter, double delta_ev, double scf_thr_ev)
+{
+    if (cycle == 0) return ExxStep::Repeat;
+    if (!separate || iter == 1 || delta_ev < scf_thr_ev) return ExxStep::Converged;
+    return cycle >= limit ? ExxStep::Limit : ExxStep::Repeat;
+}
+
 /// One screened exchange operator and its fixed interpolation for an SCF calculation.
 template<class T>
 class Exchange
@@ -24,10 +34,8 @@ class Exchange
     ~Exchange();
     /// Update the hybrid operator at every inner step of a non-separated loop.
     void iter_init(const KSpinDM& dmk);
-    /// After inner SCF convergence, return true if the hybrid cycle is finished.
-    /// Otherwise activate hybrid XC on the first call, refresh EXX for a separate loop
-    /// and start the next outer iteration.
-    bool next_exx_cycle(const KSpinDM& dmk, int iter, double energy, double scf_thr_ev);
+    /// Advance exchange only when another inner SCF is required.
+    ExxStep next_exx_cycle(const KSpinDM& dmk, int iter, double energy, double scf_thr_ev);
     /// Number of exchange loops started after the semilocal stage.
     int step() const { return exx_cycle; }
     /// Exchange energy in Ry, including the functional coefficient.
