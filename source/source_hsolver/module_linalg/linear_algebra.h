@@ -6,7 +6,6 @@
 #include "source_base/module_device/memory_op.h"
 #include "source_hsolver/diag_comm_info.h"
 
-#include <algorithm>
 #include <complex>
 #include <cstdint>
 #include <vector>
@@ -73,6 +72,16 @@ class LinearAlgebra
 
     /** Owned reusable storage only; excludes returned vectors and borrowed views. */
     std::size_t storage_bytes(ct::DeviceType device) const;
+
+    //! Compute X^H Y and reduce in wavefunction precision into caller-owned host storage.
+    void project_into(
+        int ld,
+        int dim,
+        int nx,
+        int ny,
+        const T *x,
+        const T *y,
+        T *products);
 
     /** @brief Projection products and reductions in wavefunction precision; return double coefficients. */
     std::vector<Wide> projection_cross(

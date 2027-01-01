@@ -1,5 +1,6 @@
 scf_hse_rirs_cpu
 scf_hse_gamma
+scf_hse_dmk_gamma
 scf_hse_spin2_gamma
 scf_hse_spin4_multik
 scf_hse_loop0_gamma
@@ -35,3 +36,4 @@ lr_relax_lda_ch4
 60_LIBRPA_RPA_READER_V1
 63_librpa_soc_symmetry
 64_LIBRPA_NSPIN2
+61_LIBRPA_2D_RPA_READER_V1

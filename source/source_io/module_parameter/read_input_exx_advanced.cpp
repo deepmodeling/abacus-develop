@@ -142,6 +142,42 @@ void ReadInput::item_exx_advanced()
         this->add_item(item);
     }
     {
+        Input_Item item("exx_ewald_lambda");
+        item.annotation = "Gaussian decay coefficient for Ewald full Coulomb in RI-EXX";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Real";
+        item.description = "This parameter controls the Gaussian auxiliary functions used in the Ewald split of the full Coulomb matrix in RI-EXX. The real-space Gaussian cutoff is proportional to sqrt(35/exx_ewald_lambda).";
+        item.default_value = "1.0";
+        item.unit = "";
+        item.set_availability("");
+        read_sync_double(input.exx_ewald_lambda);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.exx_ewald_lambda <= 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "exx_ewald_lambda must > 0");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_ewald_dim");
+        item.annotation = "number of periodic directions in the Ewald sums of the full Coulomb matrix, 2 or 3";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Integer";
+        item.description = "This parameter selects the Coulomb kernel of the Ewald sums used for the full Coulomb matrix in RI-EXX and RPA. 3 is the periodic kernel 4 pi / G^2 of a bulk cell. 2 is the kernel of a slab that is periodic in the x-y plane and isolated along z; the cell must have a single k point along z, no k-point offset along z, and lattice vectors a1 and a2 in the x-y plane. Forces and stresses are not available with 2. It applies when the exchange term uses the Ewald method or when rpa=true. The default is 3.";
+        item.default_value = "3";
+        item.unit = "";
+        item.set_availability("");
+        read_sync_int(input.exx_ewald_dim);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.exx_ewald_dim != 2 && para.input.exx_ewald_dim != 3)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "exx_ewald_dim must be 2 or 3");
+            }
+        };
+        this->add_item(item);
+    }
+    {
         Input_Item item("exx_coul_moment");
         item.annotation = "whether to use moment method for Coulomb calculation";
         read_sync_bool(input.exx_coul_moment);

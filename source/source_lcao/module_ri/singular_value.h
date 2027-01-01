@@ -42,6 +42,17 @@ double cal_massidda(const UnitCell& ucell,
                   const int& niter,
                   const double& eps,
                   Gaussian_Abfs::Strain* dchi);
+/// Massidda correction of a slab that is periodic in the x-y plane. The
+/// kernel is 2 pi exp(-q_parallel |z|) / q_parallel, so the singularity at
+/// q_parallel = 0 is weaker than in three dimensions. eta is the starting
+/// exponent of the Gaussian used in the extrapolation.
+double cal_massidda_2d(const UnitCell& ucell,
+                       const std::array<int, 3>& nmp,
+                       const double& eta,
+                       const int& niter,
+                       const double& eps);
+/// Sum of exp(-eta q^2) / q over the nonzero points of the k mesh of the slab.
+double fq_massidda_2d(const UnitCell& ucell, const std::array<int, 3>& nmp, const double& eta);
 
 double solve_chi(const int& nks, const T_cal_fq_type_no& func_cal_fq, const double& fq_int);
 

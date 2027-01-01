@@ -55,18 +55,35 @@ auto Ewald_Vq<Tdata>::cal_dVs_gauss(const UnitCell& ucell, const std::vector<TA>
 }
 
 template <typename Tdata>
-auto Ewald_Vq<Tdata>::cal_Vs_minus_gauss(const UnitCell& ucell,
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> Ewald_Vq<Tdata>::cal_Vs_minus_gauss(
+    const UnitCell& ucell,
+    const std::vector<TA>& list_A0,
+    const std::vector<TAC>& list_A1,
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in)
+{
+    return this->cal_Vs_minus_gauss_with_tail(ucell, list_A0, list_A1, Vs_in, false);
+}
+
+template <typename Tdata>
+std::map<int, std::map<std::pair<int, std::array<int, 3>>, RI::Tensor<Tdata>>> Ewald_Vq<Tdata>::cal_Vs_minus_gauss_with_tail(const UnitCell& ucell,
                                          const std::vector<TA>& list_A0,
                                          const std::vector<TAC>& list_A1,
-                                         std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in)
-    -> std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>
+                                         std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs_in,
+                                         const bool truncate_analytic_tail)
 {
     ModuleBase::TITLE("Ewald_Vq", "cal_Vs_minus_gauss");
     ModuleBase::timer::start("Ewald_Vq", "cal_Vs_minus_gauss");
 
     std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_gauss = this->cal_Vs_gauss(ucell, list_A0, list_A1);
-    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss
-        = this->set_Vs_dVs_minus_gauss(ucell, list_A0, list_A1, Vs_in, Vs_gauss);
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> Vs_minus_gauss;
+    if (truncate_analytic_tail)
+    {
+        Vs_minus_gauss = this->set_Vs_minus_gauss_common_candidates(ucell, list_A0, list_A1, Vs_in, Vs_gauss);
+    }
+    else
+    {
+        Vs_minus_gauss = this->set_Vs_dVs_minus_gauss(ucell, list_A0, list_A1, Vs_in, Vs_gauss);
+    }
 
     ModuleBase::timer::end("Ewald_Vq", "cal_Vs_minus_gauss");
     return Vs_minus_gauss;
@@ -102,14 +119,25 @@ auto Ewald_Vq<Tdata>::cal_Vq_gauss(const UnitCell& ucell,
     ModuleBase::TITLE("Ewald_Vq", "cal_Vq_gauss");
     ModuleBase::timer::start("Ewald_Vq", "cal_Vq_gauss");
 
-    const T_func_DPget_Vq_dVq<RI::Tensor<std::complex<double>>> func_DPget_Vq = std::bind(&Gaussian_Abfs::get_Vq,
-                                                                                          &this->gaussian_abfs,
-                                                                                          std::placeholders::_1,
-                                                                                          std::placeholders::_2,
-                                                                                          std::placeholders::_3,
-                                                                                          chi,
-                                                                                          std::placeholders::_4,
-                                                                                          this->gaunt);
+    using VqKernel = T_func_DPget_Vq_dVq<RI::Tensor<std::complex<double>>>;
+    const VqKernel func_DPget_Vq
+        = this->ewald_dimension == 2
+              ? VqKernel(std::bind(&Gaussian_Abfs::get_vq_2d,
+                                   &this->gaussian_abfs,
+                                   std::placeholders::_1,
+                                   std::placeholders::_2,
+                                   std::placeholders::_3,
+                                   chi,
+                                   std::placeholders::_4,
+                                   this->gaunt))
+              : VqKernel(std::bind(&Gaussian_Abfs::get_Vq,
+                                   &this->gaussian_abfs,
+                                   std::placeholders::_1,
+                                   std::placeholders::_2,
+                                   std::placeholders::_3,
+                                   chi,
+                                   std::placeholders::_4,
+                                   this->gaunt));
     auto Vq_gauss = this->set_Vq_dVq_gauss(ucell, list_A0_k, list_A1_k, shift_for_mpi, func_DPget_Vq);
 
     ModuleBase::timer::end("Ewald_Vq", "cal_Vq_gauss");
@@ -126,6 +154,8 @@ auto Ewald_Vq<Tdata>::cal_dVq_gauss(const UnitCell& ucell,
 {
     ModuleBase::TITLE("Ewald_Vq", "cal_dVq_gauss");
     ModuleBase::timer::start("Ewald_Vq", "cal_dVq_gauss");
+
+    this->require_three_dimensions("cal_dVq_gauss");
 
     const T_func_DPget_Vq_dVq<std::array<RI::Tensor<std::complex<double>>, Ndim>> func_DPget_dVq
         = std::bind(&Gaussian_Abfs::get_dVq,

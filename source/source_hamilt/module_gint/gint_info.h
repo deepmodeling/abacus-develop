@@ -2,15 +2,16 @@
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_INFO_H
 
 #include "big_grid.h"
-#include "divide_info.h"
 #include "gint_atom.h"
 #include "gint_helper.h"
+#include "gint_slab_layout.h"
 #include "localcell_info.h"
 #include "source_cell/atom_spec.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "unitcell_info.h"
+#include <iosfwd>
 #include <memory>
 #include <vector>
 
@@ -27,18 +28,8 @@ class GintInfo
   public:
     // constructor
     GintInfo(
-        int nbx,
-        int nby,
-        int nbz,
-        int nmx,
-        int nmy,
-        int nmz,
-        int startidx_bx,
-        int startidx_by,
-        int startidx_bz,
-        int nbx_local,
-        int nby_local,
-        int nbz_local,
+        const FFTGridView &grid,
+        std::ostream &log,
         const Numerical_Orbital *Phi,
         const UnitCell &ucell,
         Grid_Driver &gd,
@@ -79,6 +70,7 @@ class GintInfo
     GintPrecision get_exec_precision() const { return exec_precision_; }
     int get_nspin() const { return nspin_; }
     bool get_domag() const { return domag_; }
+    const GintSlabLayout &layout() const { return *slab_layout_; }
     bool use_gpu() const { return use_gpu_; }
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }
 
@@ -121,8 +113,7 @@ class GintInfo
     // the meshgrid information
     std::shared_ptr<const MeshGridInfo> meshgrid_info_;
 
-    // the divide information
-    std::shared_ptr<const DivideInfo> divide_info_;
+    std::shared_ptr<const GintSlabLayout> slab_layout_;
 
     // the localcell information
     std::shared_ptr<const LocalCellInfo> localcell_info_;

@@ -1,8 +1,9 @@
 #include "source_hsolver/module_linalg/linear_low_rank.h"
-#include "source_base/module_container/ATen/core/tensor_reserve.h"
 
+#include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "source_hsolver/module_linalg/kernels/linear_op.h"
-#include "source_hsolver/module_linalg/linear_workspace.h"
+
+#include <limits>
 
 namespace hsolver
 {
@@ -139,7 +140,8 @@ void LinearLowRank<T, Device>::apply(
     const T *x,
     T *y,
     int ld,
-    int nvec) const
+    int nvec,
+    const int * /*initial_col_idx*/) const
 {
     if (diagonal_)
     {

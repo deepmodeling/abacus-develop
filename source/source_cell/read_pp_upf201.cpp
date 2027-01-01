@@ -537,7 +537,9 @@ void Pseudopot_upf::read_pseudo_upf201_nonlocal(std::ifstream& ifs, Atom_pseudo&
     if (pp.tvanp && ModuleBase::GlobalFunc::SCAN_BEGIN(ifs, "<PP_AUGMENTATION"))
     {
         this->getnameval(ifs, nparameter, name, val);
-        // default value
+        // Optional attributes must not inherit the previous species' expansion.
+        q_with_l = false;
+        nqf = 0;
         pp.nqlc = 2 * pp.lmax + 1;
         for (int ip = 0; ip < nparameter; ++ip)
         {
@@ -587,7 +589,6 @@ void Pseudopot_upf::read_pseudo_upf201_nonlocal(std::ifstream& ifs, Atom_pseudo&
         }
         ModuleBase::GlobalFunc::SCAN_END(ifs, "</PP_Q>");
 
-        // Read polinomial coefficients for Q_ij expansion at small radius
         this->rinner = std::vector<double>(pp.nqlc, 0.0);
         if (nqf <= 0)
         {
@@ -623,7 +624,6 @@ void Pseudopot_upf::read_pseudo_upf201_nonlocal(std::ifstream& ifs, Atom_pseudo&
             ModuleBase::GlobalFunc::SCAN_END(ifs, "</PP_RINNER>");
         }
 
-        // Read augmentation charge Q_ij
         if (q_with_l)
         {
             pp.qfuncl.create(2 * pp.lmax + 1, pp.nbeta * (pp.nbeta + 1) / 2, pp.mesh);

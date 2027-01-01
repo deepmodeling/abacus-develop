@@ -2,8 +2,11 @@
 #define TD_SPIN_PW_IO_H
 #include "source_pw/module_rt/td_obs_pw.h"
 
+#include <array>
 #include <fstream>
 #include <string>
+#include <vector>
+
 namespace ModuleIO
 {
 /**
@@ -11,7 +14,7 @@ namespace ModuleIO
  * @param totstep Zero-based global electronic step, written as totstep + 1.
  * @param time_fs Physical time in fs, written with six decimal places; the initial state is at zero.
  */
-void write_td_spin_pw(
+void write_td_mag(
     const std::string &directory,
     int totstep,
     double time_fs,
@@ -19,10 +22,23 @@ void write_td_spin_pw(
     const std::string &mag_partition,
     const std::string &orbital_dir,
     double onsite_radius,
-    bool calc_torque,
-    bool spin_current,
     const pw::TDSpinResultPW &spin,
-    const pw::TDCurrentResult &current,
+    std::ofstream *log);
+
+//! Write total and atom-resolved spin torques.
+void write_td_torque(
+    const std::string &directory,
+    int totstep,
+    double time_fs,
+    const pw::TDSpinResultPW &spin,
+    std::ofstream *log);
+
+//! Write the spin-current tensor in flow-major order.
+void write_spin_cur(
+    const std::string &directory,
+    int totstep,
+    double time_fs,
+    const std::array<double, 9> &spin,
     std::ofstream *log);
 } // namespace ModuleIO
 #endif

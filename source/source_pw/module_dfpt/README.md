@@ -3,6 +3,13 @@
 Build with `-DENABLE_LIBXC=ON` for analytic LDA and GGA response at Gamma
 and finite q. A build without Libxc rejects PW DFPT before ground-state setup.
 
+The converged valence and core densities determine a single set of real-space
+XC derivatives. The screening potential and all NLCC displacement columns
+use the same fields. Each application takes the response basis and Cartesian
+q explicitly. The real-space grids must agree even when the two reciprocal
+cutoffs differ. A missing kernel, incompatible grid or absent ground-state
+XC potential for an NLCC species stops the response before publication.
+
 The response implementation currently supports single-rank, nonmagnetic,
 insulating NC-pseudopotential calculations. It rejects an unconverged GS SCF
 endpoint and an occupied/empty degeneracy or inversion, including a degenerate
@@ -45,6 +52,18 @@ to use the original ground-state projectors.
 
 ## Gamma response
 
+DFPT uses the fractional wavevector supplied by `QList` after input processing.
+For example, when reading Direct coordinates from `QFILE`, the shared grid
+conversion can already have set components smaller than `1e-10` in magnitude
+to zero. DFPT classifies the resulting vector as Gamma when its squared
+fractional norm is strictly below `1e-20`. The response uses exact zero
+for these points before conversion to Cartesian coordinates. All other points
+use a shifted basis, even in a cell where the Cartesian shift is very small.
+This criterion also applies to the first q point required by `dfpt_compute_q0`.
+For shifted harmonics, density, Hartree, Kerker, local perturbation and
+Ewald terms test the sum of integer G and fractional q before conversion.
+A Cartesian round trip can move a boundary point below the cutoff.
+
 Actual GS sampling facts are passed explicitly during initialization.
 For symmetry 0, compare the original and stored MP counts. For symmetry 1,
 inspect the appended TR k-star members. Complete omitted conjugate partners
@@ -77,6 +96,26 @@ bilinear contractions sum over occupied bands before completing the k stars;
 independent phases and unitary rotations inside equally occupied degenerate
 subspaces therefore cancel. Averaging individual response wavefunctions from
 different k points would require an additional band-gauge transformation.
+
+The driver checks occupations at initialization and verifies the borrowed
+basis and wavefunction dimensions before the Gamma projection. The driver
+and standalone callers use the same `compute_eps` and `compute_born` entry
+points. Each checks basis bounds and tests every band weight for finiteness
+while checking the three position responses, even at zero-weight k points.
+
+Both polar tensors require all three position responses for each occupied
+band at each k point. The dielectric tensor also needs the three electric
+field responses, and Born charges need every Cartesian displacement.
+Each contraction borrows one column per direction or displacement through
+`DFPT_PW_Data::DpsiView`. Access bands by k point and band index. A missing
+band returns a null pointer. An existing band can have zero local plane
+waves. Discard the view before changing or clearing the response. The
+existing snapshot getters still return copies.
+
+All occupied response lengths must match the local plane-wave count. An incomplete
+response or a nonfinite tensor stops the run before tensor symmetrization,
+matrix assembly and LO–TO output. Each contraction clears its previous
+tensor before retrying.
 
 After electronic and ionic matrix assembly, `reconstruct_gamma_matrix`
 completes the weighted Gamma matrix as

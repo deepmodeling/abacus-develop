@@ -138,6 +138,11 @@ TEST(DFPTValidation, NonfiniteBandDataIsRejected)
     weights(0, 0) = 1.0;
     eigenvalues(0, 1) = std::numeric_limits<double>::quiet_NaN();
     expect_rejected(weights, eigenvalues, "invalid band occupation or eigenvalue");
+
+    weights(0, 0) = 0.0;
+    EXPECT_NO_THROW(ModuleDFPT::validate_insulating_occupations(weights, eigenvalues));
+    weights(0, 1) = std::numeric_limits<double>::quiet_NaN();
+    expect_rejected(weights, eigenvalues, "invalid band occupation at zero k weight");
 }
 
 TEST(DFPTValidation, GammaSymmetryReductionIsAllowed)

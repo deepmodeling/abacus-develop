@@ -9,6 +9,12 @@
 namespace elecstate
 {
 
+void register_isolated(std::vector<std::string>& components,
+                       const std::string& method,
+                       int open_axis,
+                       const std::vector<ModuleBase::Vector3<double>>& points,
+                       int count);
+
 /**
  * @brief Self-consistent vacuum point-counter-charge (PCC) correction.
  *
@@ -60,7 +66,8 @@ class PotPcc : public PotBase
     void cal_v_eff(const Charge* charge, const UnitCell* cell, ModuleBase::matrix& potential) override;
     double get_energy() const override;
     const std::vector<double>& electron_potential() const;
-    void add_force(const UnitCell& cell, ModuleBase::matrix& force) const;
+    const std::vector<double>* isolated_potential() const override { return &electron_potential_; }
+    void add_force(const UnitCell& cell, ModuleBase::matrix& force) const override;
 
   private:
     void prepare_ions(const UnitCell& cell, ChargeMoments& ionic_moments);
