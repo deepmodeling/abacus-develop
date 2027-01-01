@@ -82,7 +82,7 @@ class ReadInput
      *
      * @param param parameters of ABACUS
      * @param filename INPUT
-     * @return Empty on success, otherwise shared input-validation diagnostics.
+     * @return Empty on success, otherwise the input validation diagnostics.
      */
     std::string read_txt_input(Parameter& param, const std::string& filename);
     /// Validate the raw tokens of every keyword supplied in the INPUT file.
