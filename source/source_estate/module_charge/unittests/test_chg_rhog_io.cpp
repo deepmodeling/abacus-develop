@@ -260,7 +260,7 @@ TEST_F(ReadRhogTest, CollinearFileIntoNoncollinearRun)
     fill_rhog(2);
     const std::vector<std::vector<std::complex<double>>> stored = rhog_data;
 
-    const std::string tmpfile = "test_rhog_collinear.dat";
+    const std::string tmpfile = testing::TempDir() + "/test_rhog_collinear.dat";
     ASSERT_TRUE(module_charge::write_rhog(tmpfile, rhopw.gamma_only, &rhopw, 2, latvec(), rhog.data(), pw_world, nullptr));
 
     fill_rhog(4);
