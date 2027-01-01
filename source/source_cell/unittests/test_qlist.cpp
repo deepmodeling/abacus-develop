@@ -248,6 +248,74 @@ TEST_F(QListTest, ReadFromFileCartesian)
     check_weights();
 }
 
+TEST_F(QListTest, DirectBoundary)
+{
+    // The eight decimal rows include the adjacent doubles on each side of +/- 1e-10.
+    read_qfile(
+        "Q_POINTS\n8\nDirect\n"
+        "9.999999999999999e-11 0 0 1\n1e-10 0 0 1\n1.0000000000000002e-10 0 0 1\n"
+        "-9.999999999999999e-11 0 0 1\n-1e-10 0 0 1\n-1.0000000000000002e-10 0 0 1\n"
+        "8e-11 8e-11 0 1\n6e-11 -6e-11 6e-11 1\n");
+    const double cutoff = 1e-10;
+    const double gamma_x = 0.0;
+    const double reciprocal_x = 1.0;
+    const double below = std::nextafter(cutoff, gamma_x);
+    const double above = std::nextafter(cutoff, reciprocal_x);
+    const double weight = 0.125;
+    const std::vector<ModuleBase::Vector3<double>> q_ref = {{below, 0, 0}, {cutoff, 0, 0}, {above, 0, 0},
+        {-below, 0, 0}, {-cutoff, 0, 0}, {-above, 0, 0}, {8e-11, 8e-11, 0}, {6e-11, -6e-11, 6e-11}};
+    check_cubic(q_ref, weight);
+}
+
+TEST_F(QListTest, MixedScales)
+{
+    read_qfile("Q_POINTS\n2\nD\n0.125 8e-11 0 1 # mixed\n1 8e-11 -8e-11 3");
+    ASSERT_EQ(qlist.get_nq(), 2);
+    const std::vector<ModuleBase::Vector3<double>> q_ref = {{0.125, 8e-11, 0}, {1, 8e-11, -8e-11}};
+    EXPECT_EQ(qlist.kvec_d, q_ref);
+    EXPECT_EQ(qlist.kvec_c, q_ref);
+    const std::vector<double> weights = {0.25, 0.75};
+    EXPECT_EQ(qlist.wk, weights);
+}
+
+TEST_F(QListTest, SkewCell)
+{
+    // a1 = (2,0,0), a2 = (1,1,0). The Cartesian x component is half the direct x component.
+    ucell.latvec.e11 = 2;
+    ucell.latvec.e21 = 1;
+    ucell.GT = ucell.latvec.Inverse();
+    ucell.G = ucell.GT.Transpose();
+    const ModuleBase::Vector3<double> q_direct = {1.6e-10, 0, 0};
+    read_qfile("Q_POINTS\n1\nDirect\n1.6e-10 0 0 1\n");
+    ASSERT_EQ(qlist.get_nq(), 1);
+    ASSERT_EQ(qlist.kvec_c.size(), 1u);
+    EXPECT_EQ(qlist.get_q(first_q), q_direct);
+    EXPECT_DOUBLE_EQ(qlist.kvec_c[0].x, 8e-11);
+    EXPECT_DOUBLE_EQ(qlist.kvec_c[0].y, -8e-11);
+    EXPECT_DOUBLE_EQ(qlist.kvec_c[0].z, 0.0);
+
+    const ModuleBase::Vector3<double> q_cart = {8e-11, -4e-11, 0};
+    read_qfile("Q_POINTS\n1\nCartesian\n8e-11 -4e-11 0 1\n");
+    ASSERT_EQ(qlist.get_nq(), 1);
+    ASSERT_EQ(qlist.kvec_c.size(), 1u);
+    EXPECT_EQ(qlist.kvec_c[0], q_cart);
+    const ModuleBase::Vector3<double> q_frac = qlist.get_q(first_q);
+    EXPECT_DOUBLE_EQ(q_frac.x, 1.6e-10);
+    EXPECT_DOUBLE_EQ(q_frac.y, 4e-11);
+    EXPECT_DOUBLE_EQ(q_frac.z, 0.0);
+}
+
+TEST_F(QListTest, RereadQFile)
+{
+    const double weight = 1.0;
+    read_qfile("Q_POINTS\n1\nDirect\n0.25 0 0 1\n");
+    check_cubic({{0.25, 0, 0}}, weight);
+    read_qfile("Q_POINTS\n1\nC\n0 0.5 0 1\n");
+    check_cubic({{0, 0.5, 0}}, weight);
+    read_qfile("Q_POINTS\n1\nD\n0 0 -8e-11 1\n");
+    check_cubic({{0, 0, -8e-11}}, weight);
+}
+
 TEST_F(QListTest, ReadFromFileLinePath)
 {
     read_qfile("Q_POINTS\n2\nLine_Direct\n0 0 0 4\n0.5 0 0 1\n");
@@ -262,6 +330,15 @@ TEST_F(QListTest, ReadFromFileLineCartesian)
     check_cubic({{0, 0, 0}, {0.125, 0, 0}, {0.25, 0, 0}, {0.375, 0, 0}, {0.5, 0, 0}}, weight);
 }
 
+TEST_F(QListTest, LineMidpoint)
+{
+    read_qfile("Q_POINTS\n3\nLine_Direct\n0 0 0 2\n1.6e-10 -1.6e-10 0 1\n0.5 0 8e-11 1\n");
+    const double weight = 1.0;
+    check_cubic({{0, 0, 0}, {8e-11, -8e-11, 0}, {1.6e-10, -1.6e-10, 0}, {0.5, 0, 8e-11}}, weight);
+    const std::vector<int> segments = {0, 1, 1};
+    EXPECT_EQ(qlist.kl_segids, segments);
+}
+
 TEST_F(QListTest, ReadFromFileMonkhorstPack)
 {
     read_qfile("Q_POINTS\n0\nGamma\n2 2 2 0 0 0\n");
@@ -271,6 +348,63 @@ TEST_F(QListTest, ReadFromFileMonkhorstPack)
         {0, 0, 0}, {0.5, 0, 0}, {0, 0.5, 0}, {0.5, 0.5, 0}, {0, 0, 0.5}, {0.5, 0, 0.5}, {0, 0.5, 0.5}, {0.5, 0.5, 0.5}};
     check_cubic(q_ref, weight);
     check_weights();
+}
+
+TEST_F(QListTest, TinyOffsets)
+{
+    const double weight = 1.0;
+    read_qfile("Q_POINTS\n0\nGamma\n1 1 1 8e-11 -8e-11 0\n");
+    check_cubic({{8e-11, -8e-11, 0}}, weight);
+    read_qfile("Q_POINTS\n0\nMP\n1 1 1 1.6e-10 1.6e-10 0\n");
+    check_cubic({{8e-11, 8e-11, 0}}, weight);
+}
+
+TEST_F(QListTest, MeshOrder)
+{
+    const double weight = 0.25;
+    read_qfile("Q_POINTS\n0\nMP\n2 1 2 0 0 0\n");
+    check_cubic({{-0.25, 0, -0.25}, {0.25, 0, -0.25}, {-0.25, 0, 0.25}, {0.25, 0, 0.25}}, weight);
+    read_qfile("Q_POINTS\n0\nGamma\n2 1 2 0.5 -0.25 0.25\n");
+    check_cubic({{0.25, -0.25, 0.125}, {0.75, -0.25, 0.125}, {0.25, -0.25, 0.625}, {0.75, -0.25, 0.625}}, weight);
+    read_qfile("Q_POINTS\n0\nMonkhorst-Pack\n2 1 2 1 -0.5 0.5\n");
+    check_cubic({{0, -0.25, -0.125}, {0.5, -0.25, -0.125}, {0, -0.25, 0.375}, {0.5, -0.25, 0.375}}, weight);
+}
+
+TEST_F(QListTest, ShiftedRows)
+{
+    const double weight = 0.25;
+    read_qfile("Q_POINTS\n0\nGamma\n2 2 1 0 0.25 0\n");
+    check_cubic({{0, 0.125, 0}, {0.5, 0.125, 0}, {0, 0.625, 0}, {0.5, 0.625, 0}}, weight);
+}
+
+TEST_F(QListTest, MPCancellation)
+{
+    read_qfile("Q_POINTS\n0\nmp\n20 1 1 0.999999996000000002 0 0\n");
+    ASSERT_EQ(qlist.get_nq(), 20);
+    ASSERT_EQ(qlist.kvec_c.size(), 20u);
+    // Exact rational evaluation of (parsed double offset - 1)/40, rounded once.
+    const int tenth_q = 9;
+    const double q_x = -9.999999994736442e-11;
+    EXPECT_EQ(qlist.get_q(tenth_q).x, q_x);
+    EXPECT_EQ(qlist.kvec_c[tenth_q].x, q_x);
+}
+
+TEST_F(QListTest, OptionalOffsets)
+{
+    const double weight = 0.5;
+    read_qfile("Q_POINTS\n0\nGamma\n2 1 1\n");
+    check_cubic({{0, 0, 0}, {0.5, 0, 0}}, weight);
+    read_qfile("Q_POINTS\n0\nMP\n2 1 1 0.5 0\n");
+    check_cubic({{-0.125, 0, 0}, {0.375, 0, 0}}, weight);
+}
+
+TEST_F(QListTest, WrappedQPoints)
+{
+    const double weight = 1.0;
+    read_qfile("Q_POINTS\n1\nDirect\n0.25 8e-11 0\n1 # weight\n");
+    check_cubic({{0.25, 8e-11, 0}}, weight);
+    read_qfile("Q_POINTS\n2\nLine_Cartesian\n0 0 0\n2 # count\n0.5 0 0 1");
+    check_cubic({{0, 0, 0}, {0.25, 0, 0}, {0.5, 0, 0}}, weight);
 }
 
 TEST_F(QListTest, ReadFromFileNegativeNkstot)
@@ -286,6 +420,18 @@ TEST_F(QListTest, ReadFromFileLineRejectsZeroCount)
     EXPECT_EXIT(qlist.read_from_file(qfile_path, ucell), testing::ExitedWithCode(exit_failure), "");
 }
 
+TEST_F(QListTest, BadLineCounts)
+{
+    const int exit_failure = 1;
+    for (const char *q_text :
+        {"Q_POINTS\n2\nLine_Direct\n0 0 0\n0.5 0 0 1\n", "Q_POINTS\n2\nLine_Direct\n0 0 0 2147483647\n0.5 0 0 1\n"})
+    {
+        SCOPED_TRACE(q_text);
+        ASSERT_NO_FATAL_FAILURE(write_qfile(q_text));
+        EXPECT_EXIT(qlist.read_from_file(qfile_path, ucell), testing::ExitedWithCode(exit_failure), "");
+    }
+}
+
 TEST_F(QListTest, ReadFromFileMissing)
 {
     qlist.read_from_file(qfile_path, ucell);
@@ -298,5 +444,33 @@ TEST_F(QListTest, ReadFromFileBadHeader)
 {
     read_qfile("not a q-points file\n");
     EXPECT_EQ(qlist.get_nq(), 0);
+}
+
+TEST_F(QListTest, DiscardPartialList)
+{
+    read_qfile("Q_POINTS\n1\nDirect\n0.25 0 0 1\n");
+    ASSERT_EQ(qlist.get_nq(), 1);
+    read_qfile("Q_POINTS\n2\nDirect\n0.5 0 0 1\n0.125 8e-11 0\n");
+    const ModuleBase::Vector3<double> zero_q;
+    EXPECT_EQ(qlist.get_nq(), 0);
+    EXPECT_EQ(qlist.get_q(first_q), zero_q);
+    EXPECT_EQ(qlist.get_nirr(first_q), 0);
+    EXPECT_TRUE(qlist.kvec_d.empty());
+    EXPECT_TRUE(qlist.kvec_c.empty());
+    EXPECT_TRUE(qlist.wk.empty());
+    EXPECT_FALSE(qlist.kd_done);
+    EXPECT_FALSE(qlist.kc_done);
+}
+
+TEST_F(QListTest, MalformedQFile)
+{
+    for (const char *q_text : {"Q_POINTS\ninvalid\nDirect\n0 0 0 1\n", "Q_POINTS\n1\nDirect\n0 0\n",
+             "Q_POINTS\n2\nDirect\n0 0 0\n0.5 0 0 1\n", "Q_POINTS\n1\nCartesian\n0 0 0\n",
+             "Q_POINTS\n0\nGamma\n2097152 2097152 2097152 0 0 0\n"})
+    {
+        SCOPED_TRACE(q_text);
+        read_qfile(q_text);
+        EXPECT_EQ(qlist.get_nq(), 0);
+    }
 }
 } // namespace
