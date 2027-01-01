@@ -8,94 +8,110 @@
 namespace rirs
 {
 /// Cholesky factorization and solves for one local interpolation domain.
-class LocalSolver
+class GramCholesky
 {
     cusolverDnHandle_t handle = nullptr;
-    DeviceBuffer<int> info;
-    Buffer work;
+    CudaBuffer<int> info;
+    Buffer gpu_work;
 #if CUDART_VERSION >= 11000
     cusolverDnParams_t params = nullptr;
-    std::vector<char> host;
+    std::vector<char> host_work;
 
-    void allocate(size_t device_bytes, size_t host_bytes)
+    void alloc_work(size_t device_bytes, size_t host_bytes)
     {
         const size_t elements = device_bytes / sizeof(double) + (device_bytes % sizeof(double) != 0);
-        work.reserve(elements);
-        host.resize(host_bytes);
+        gpu_work.reserve(elements);
+        host_work.resize(host_bytes);
     }
 #endif
 
-    static void check(cusolverStatus_t status, const char* operation)
+    static void check_solver(cusolverStatus_t status, const char* operation)
     {
         if (status != CUSOLVER_STATUS_SUCCESS) throw std::runtime_error(operation);
     }
 
-    void verify(cusolverStatus_t status, const char* operation)
+    void check_info(cusolverStatus_t status, const char* operation)
     {
-        check(status, operation);
+        check_solver(status, operation);
         int code = -1;
-        if (cudaMemcpy(&code, info.data, sizeof(code), cudaMemcpyDeviceToHost) != cudaSuccess || code)
-            throw std::runtime_error(std::string(operation) + ", info=" + std::to_string(code));
+        const cudaError_t copied = cudaMemcpy(&code, info.ptr, sizeof(code), cudaMemcpyDeviceToHost);
+        if (copied != cudaSuccess || code)
+        {
+            const std::string msg = std::string(operation) + ", info=" + std::to_string(code);
+            throw std::runtime_error(msg);
+        }
     }
 
   public:
-    LocalSolver()
+    GramCholesky()
     {
-        info.reserve(1);
-        check(cusolverDnCreate(&handle), "RI-RS cuSOLVER initialization");
+        constexpr size_t info_count = 1;
+        info.reserve(info_count);
+        const cusolverStatus_t created = cusolverDnCreate(&handle);
+        check_solver(created, "RI-RS cuSOLVER initialization");
 #if CUDART_VERSION >= 11000
         const cusolverStatus_t status = cusolverDnCreateParams(&params);
         if (status != CUSOLVER_STATUS_SUCCESS) cusolverDnDestroy(handle);
-        check(status, "RI-RS cuSOLVER parameters");
+        check_solver(status, "RI-RS cuSOLVER parameters");
 #endif
     }
 
-    LocalSolver(const LocalSolver&) = delete;
-    LocalSolver& operator=(const LocalSolver&) = delete;
-    ~LocalSolver()
+    GramCholesky(const GramCholesky&) = delete;
+    GramCholesky& operator=(const GramCholesky&) = delete;
+    ~GramCholesky()
     {
 #if CUDART_VERSION >= 11000
         cusolverDnDestroyParams(params);
 #endif
         cusolverDnDestroy(handle);
     }
-    void factor(cublasFillMode_t triangle, int n, double* a, const char* diagnostic)
+    void factor_gram(cublasFillMode_t triangle, int n, double* gram, const char* diagnostic)
     {
 #if CUDART_VERSION >= 11010
         size_t device_bytes = 0;
         size_t host_bytes = 0;
-        check(cusolverDnXpotrf_bufferSize(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F,
-                                         &device_bytes, &host_bytes), "RI-RS POTRF workspace");
-        allocate(device_bytes, host_bytes);
-        verify(cusolverDnXpotrf(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F,
-                                work.data, device_bytes, host.data(), host_bytes, info.data), diagnostic);
+        const cusolverStatus_t query = cusolverDnXpotrf_bufferSize(handle, params, triangle, n, CUDA_R_64F, gram, n, CUDA_R_64F,
+            &device_bytes, &host_bytes);
+        check_solver(query, "RI-RS POTRF workspace");
+        alloc_work(device_bytes, host_bytes);
+        char* host_ptr = host_work.data();
+        const cusolverStatus_t status = cusolverDnXpotrf(handle, params, triangle, n, CUDA_R_64F, gram, n, CUDA_R_64F,
+            gpu_work.ptr, device_bytes, host_ptr, host_bytes, info.ptr);
+        check_info(status, diagnostic);
 #elif CUDART_VERSION >= 11000
         size_t bytes = 0;
-        check(cusolverDnPotrf_bufferSize(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F, &bytes),
-              "RI-RS POTRF workspace");
-        allocate(bytes, 0);
-        verify(cusolverDnPotrf(handle, params, triangle, n, CUDA_R_64F, a, n, CUDA_R_64F,
-                               work.data, bytes, info.data), diagnostic);
+        const cusolverStatus_t query = cusolverDnPotrf_bufferSize(handle, params, triangle, n, CUDA_R_64F, gram, n, CUDA_R_64F, &bytes);
+        check_solver(query, "RI-RS POTRF workspace");
+        constexpr size_t host_bytes = 0;
+        alloc_work(bytes, host_bytes);
+        const cusolverStatus_t status = cusolverDnPotrf(handle, params, triangle, n, CUDA_R_64F, gram, n, CUDA_R_64F,
+            gpu_work.ptr, bytes, info.ptr);
+        check_info(status, diagnostic);
 #else
         int length = 0;
-        check(cusolverDnDpotrf_bufferSize(handle, triangle, n, a, n, &length), "RI-RS POTRF workspace");
+        const cusolverStatus_t query = cusolverDnDpotrf_bufferSize(handle, triangle, n, gram, n, &length);
+        check_solver(query, "RI-RS POTRF workspace");
         if (length < 0) throw std::overflow_error("RI-RS POTRF requires a newer CUDA toolkit");
-        work.reserve(length);
-        verify(cusolverDnDpotrf(handle, triangle, n, a, n, work.data, length, info.data), diagnostic);
+        gpu_work.reserve(length);
+        const cusolverStatus_t status = cusolverDnDpotrf(handle, triangle, n, gram, n, gpu_work.ptr, length, info.ptr);
+        check_info(status, diagnostic);
 #endif
     }
 
     // Reuse the Cholesky factor for all right-hand sides.
-    void solve(cublasFillMode_t triangle, int n, int columns, double* a, double* rhs)
+    void solve_gram(cublasFillMode_t triangle, int n, int columns, double* gram, double* rhs)
     {
 #if CUDART_VERSION >= 11010
-        verify(cusolverDnXpotrs(handle, params, triangle, n, columns, CUDA_R_64F, a, n,
-                                CUDA_R_64F, rhs, n, info.data), "RI-RS POTRS");
+        const cusolverStatus_t status = cusolverDnXpotrs(handle, params, triangle, n, columns, CUDA_R_64F, gram, n,
+            CUDA_R_64F, rhs, n, info.ptr);
+        check_info(status, "RI-RS POTRS");
 #elif CUDART_VERSION >= 11000
-        verify(cusolverDnPotrs(handle, params, triangle, n, columns, CUDA_R_64F, a, n,
-                               CUDA_R_64F, rhs, n, info.data), "RI-RS POTRS");
+        const cusolverStatus_t status = cusolverDnPotrs(handle, params, triangle, n, columns, CUDA_R_64F, gram, n,
+            CUDA_R_64F, rhs, n, info.ptr);
+        check_info(status, "RI-RS POTRS");
 #else
-        verify(cusolverDnDpotrs(handle, triangle, n, columns, a, n, rhs, n, info.data), "RI-RS POTRS");
+        const cusolverStatus_t status = cusolverDnDpotrs(handle, triangle, n, columns, gram, n, rhs, n, info.ptr);
+        check_info(status, "RI-RS POTRS");
 #endif
     }
 

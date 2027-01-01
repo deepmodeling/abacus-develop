@@ -12,7 +12,7 @@ namespace shell_detail
 /// Sum all BvK images in range. Reduce the negative energy derivative
 /// before the atomics, keeping each image's own lever arm for strain.
 template<bool gradient>
-__global__ void green_pair(RadialGreen g, const double* radial, const ShellNode* s, const ShellNode* t,
+__global__ void green_pair(RadialGreen radial_green, const double* radial, const ShellNode* src_nodes, const ShellNode* dst_nodes,
                             int p, int q, int count, const Separation* images, bool far, double* kernel,
                             double* forces, int left, int right, int stress)
 {
@@ -23,20 +23,20 @@ __global__ void green_pair(RadialGreen g, const double* radial, const ShellNode*
     double sum = 0.;
     for (int n = 0; n < count; ++n)
     {
-        Field f{};
-        const Separation h = images[n];
+        PairField pair_field{};
+        const Separation separation = images[n];
         if (inside)
         {
-            f = screened_field<gradient>(g,radial,s[i],t[j],h,far);
-            sum += h.scale*f.value;
+            pair_field = screened_field<gradient>(radial_green,radial,src_nodes[i],dst_nodes[j],separation,far);
+            sum += separation.scale*pair_field.value;
         }
         if (!gradient) continue;
         const double seed = inside ? -kernel[id] : 0.;
-        const double delta[] = {h.x,h.y,h.z};
-        const double force[] = {f.x,f.y,f.z};
+        const double delta[] = {separation.x,separation.y,separation.z};
+        const double force[] = {pair_field.x,pair_field.y,pair_field.z};
         for (int k = 0; k < 3; ++k)
         {
-            double v = seed*(h.scale*force[k]+f.value*h.slope*delta[k]);
+            double v = seed*(separation.scale*force[k]+pair_field.value*separation.slope*delta[k]);
             for (int offset = warpSize/2; offset; offset /= 2)
                 v += __shfl_down_sync(0xffffffffu,v,offset);
             if (threadIdx.x || !v) continue;

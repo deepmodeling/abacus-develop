@@ -8,13 +8,13 @@ namespace
 using namespace rirs;
 
 // The host and its own image have zero net force but still contribute strain.
-inline void add_image_force(Row& forces, int nat, int a, int b, const Point& separation, const Point& grad)
+inline void add_image_force(RealArray& forces, int nat, int iat, int jat, const Vec3d& separation, const Vec3d& grad)
 {
     const size_t nf = size_t(3) * nat;
     for (int i = 0; i < 3; ++i)
     {
-        forces[size_t(3) * b + i] += grad[i];
-        forces[size_t(3) * a + i] -= grad[i];
+        forces[size_t(3) * jat + i] += grad[i];
+        forces[size_t(3) * iat + i] -= grad[i];
         if (forces.size() > nf)
             for (int j = 0; j < 3; ++j)
                 forces[nf + 3*i + j] += grad[i] * separation[j];
@@ -22,30 +22,30 @@ inline void add_image_force(Row& forces, int nat, int a, int b, const Point& sep
 }
 
 
-// Scratch for one thread. Image 0 owns the integration point. The taper
+// Scratch for one thread. AtomImage 0 owns the integration point. The taper
 // gives all grids the same point-centred set of competitors, even across
 // periodic boundaries. A departing image loses both its own product and
 // its influence on every other product, with zero slope at the boundary.
-class PartitionPoint
+class BeckePoint
 {
-    Row distances;
+    RealArray distances;
     std::vector<size_t> selected;
     std::vector<Switch> taper;
-    Row product;
-    Row grad;
+    RealArray product;
+    RealArray grad;
 
-    struct Pair
+    struct BeckePair
     {
         double inv;
         double strain;
         Switch factor;
     };
 
-    Pair compare(const PartitionSites& sites, size_t i, size_t j) const
+    BeckePair ref_pair(const PartitionSites& sites, size_t i, size_t j) const
     {
-        const size_t a = selected[i];
-        const size_t b = selected[j];
-        const double d = (sites.centers[b] - sites.centers[a]).norm();
+        const size_t iat = selected[i];
+        const size_t jat = selected[j];
+        const double d = (sites.centers[jat] - sites.centers[iat]).norm();
         constexpr double k = 1. / partition_width;
         const double inv = std::sqrt(1./(d*d)+k*k);
         const double mu = (distances[i] - distances[j]) * inv;
@@ -54,7 +54,7 @@ class PartitionPoint
         return {inv, strain, factor};
     }
 
-    double normalized(const PartitionSites& sites, int nat, double weighted, Row* forces)
+    double ref_partition(const PartitionSites& sites, int nat, double weighted, RealArray* forces)
     {
         const size_t n = distances.size();
         product.resize(n);
@@ -68,7 +68,7 @@ class PartitionPoint
             for (size_t j = 0; j < n && p; ++j)
             {
                 if (i == j) continue;
-                const Pair pair = compare(sites, i, j);
+                const BeckePair pair = ref_pair(sites, i, j);
                 p *= becke_factor(taper[j], pair.factor);
             }
             if (!i && !p) return 0.;
@@ -88,7 +88,7 @@ class PartitionPoint
             for (size_t j = 0; j < n; ++j)
             {
                 if (i == j) continue;
-                const Pair pair = compare(sites, i, j);
+                const BeckePair pair = ref_pair(sites, i, j);
                 const double s = pair.factor.value;
                 const double factor = becke_factor(taper[j], pair.factor);
                 const double bar = adj / factor;
@@ -98,18 +98,18 @@ class PartitionPoint
                 grad[i] += c;
                 grad[j] -= c;
                 // Use the full image separation for the virial, including same-owner pairs.
-                const size_t a = selected[i];
-                const size_t b = selected[j];
-                const Point bond = sites.centers[b] - sites.centers[a];
-                const Point force = bond * (pair.strain * c);
-                add_image_force(*forces, nat, sites.owners[a], sites.owners[b], bond, force);
+                const size_t iat = selected[i];
+                const size_t jat = selected[j];
+                const Vec3d bond = sites.centers[jat] - sites.centers[iat];
+                const Vec3d force = bond * (pair.strain * c);
+                add_image_force(*forces, nat, sites.owners[iat], sites.owners[jat], bond, force);
             }
         }
         return own;
     }
 
   public:
-    double weight(const PartitionSites& sites, const Point& q, int nat, double weighted, Row* forces)
+    double ref_weight(const PartitionSites& sites, const Vec3d& q, int nat, double weighted, RealArray* forces)
     {
         if ((q - sites.centers[0]).norm() >= sites.radius) return 0.;
         distances.clear();
@@ -121,15 +121,16 @@ class PartitionPoint
             distances.push_back(d);
             selected.push_back(j);
         }
-        const double part = normalized(sites, nat, weighted, forces);
+        const double part = ref_partition(sites, nat, weighted, forces);
         if (!forces || !part) return part;
         // The point moves with image 0, at fixed Cartesian offset.
         for (size_t i = 1; i < distances.size(); ++i)
         {
-            if (!grad[i] || distances[i] <= 1.e-14) continue;
+            constexpr double dist_tol = 1.e-14;
+            if (!grad[i] || distances[i] <= dist_tol) continue;
             const size_t j = selected[i];
-            const Point bond = sites.centers[j] - sites.centers[0];
-            const Point v = (q - sites.centers[j]) * (grad[i] / distances[i]);
+            const Vec3d bond = sites.centers[j] - sites.centers[0];
+            const Vec3d v = (q - sites.centers[j]) * (grad[i] / distances[i]);
             add_image_force(*forces, nat, sites.owners[0], sites.owners[j], bond, v);
         }
         return part;
@@ -138,30 +139,30 @@ class PartitionPoint
 
 TEST(Partition, DistantSpeciesLeavesLocalWeightsUnchanged)
 {
-    const Radial smooth;
-    Radial steep = smooth;
-    for (double& slope : steep.slopes) slope *= 4.;
-    using Shells = std::vector<std::vector<const Radial*>>;
-    std::vector<Shells> basis(1,Shells(4,{&smooth}));
-    Cell cell;
-    const Geometry local(cell,basis);
+    const TestRadialNao smooth;
+    TestRadialNao steep = smooth;
+    for (double& slope : steep.dpsi_dr) slope *= 4.;
+    using TestNaoShells = std::vector<std::vector<const TestRadialNao*>>;
+    std::vector<TestNaoShells> basis(1,TestNaoShells(4,{&smooth}));
+    TestCell cell;
+    const AtomGeometry local(cell,basis);
     cell.nat = 3;
-    cell.atoms[1].tau[0] = Point(.5,.5,.5);
-    basis.emplace_back(4,std::vector<const Radial*>{&steep});
-    const Geometry combined(cell,basis);
+    cell.atoms[1].tau[0] = Vec3d(.5,.5,.5);
+    basis.emplace_back(4,std::vector<const TestRadialNao*>{&steep});
+    const AtomGeometry combined(cell,basis);
     ASSERT_EQ(local.grid_radius,combined.grid_radius);
     ASSERT_NE(combined.orders[0],combined.orders[1]);
-    const Point origin;
+    const Vec3d origin;
     const PartitionSites pair(local,0,origin);
     const PartitionSites isolated(combined,0,origin);
-    FinePoints before{{.53,.2,.1,1.,0},{.91,.3,.2,1.,1}};
-    FinePoints after = before;
-    partition_weights<TestDevice>(pair,before);
-    partition_weights<TestDevice>(isolated,after);
+    QuadPoints before{{.53,.2,.1,1.,0},{.91,.3,.2,1.,1}};
+    QuadPoints after = before;
+    becke_weights<TestDevice>(pair,before);
+    becke_weights<TestDevice>(isolated,after);
     ASSERT_EQ(2u,before.size());
     ASSERT_EQ(before.size(),after.size());
     for (size_t i = 0; i < before.size(); ++i)
-        EXPECT_EQ(before[i].measure,after[i].measure);
+        EXPECT_EQ(before[i].quad_weight,after[i].quad_weight);
 }
 
 PartitionSites image_sites()
@@ -176,70 +177,73 @@ PartitionSites image_sites()
 TEST(Partition, WeightsAndImageForces)
 {
     const PartitionSites sites = image_sites();
-    const FinePoints input{{.6,.7,.15,1.,0},{1.2,.2,.01,1.,1},{2.98,-1.,0.,1.,2},
+    const QuadPoints input{{.6,.7,.15,1.,0},{1.2,.2,.01,1.,1},{2.98,-1.,0.,1.,2},
                            {-.1,.3,1.78,1.,3},{4.3,0.,0.,1.,4}};
-    FinePoints samples = input;
-    partition_weights<TestDevice>(sites,samples);
-    PartitionPoint reference;
-    Row seed;
-    Row expected(18);
-    for (const ShellPoint& p : input)
+    QuadPoints samples = input;
+    becke_weights<TestDevice>(sites,samples);
+    BeckePoint reference;
+    RealArray seed;
+    RealArray expected(18);
+    constexpr double weight_cut = 1.e-15;
+    constexpr double ref_tol = 5.e-14;
+    for (const QuadPoint& p : input)
     {
-        const Point q(p.x,p.y,p.z);
-        const double w = reference.weight(sites,q,3,0.,nullptr);
-        if (w <= 1.e-15) continue;
+        const Vec3d q(p.x,p.y,p.z);
+        const double w = reference.ref_weight(sites,q,3,0.,nullptr);
+        if (w <= weight_cut) continue;
         ASSERT_LT(seed.size(),samples.size());
         EXPECT_EQ(p.shell,samples[seed.size()].shell);
-        EXPECT_LT(std::abs(samples[seed.size()].measure-w),5.e-14);
+        EXPECT_LT(std::abs(samples[seed.size()].quad_weight-w),ref_tol);
         const double bar = (.35-p.x)*w;
         seed.push_back(bar);
-        reference.weight(sites,q,3,bar,&expected);
+        reference.ref_weight(sites,q,3,bar,&expected);
     }
     ASSERT_EQ(samples.size(),seed.size());
-    TestDevice::Buffer device;
-    device.load(seed);
-    Row actual(18);
-    partition_forces<TestDevice>(sites,samples,device.data,actual,3);
+    TestDevice::Buffer seed_buf;
+    seed_buf.load(seed);
+    RealArray actual(18);
+    becke_forces<TestDevice>(sites,samples,seed_buf.ptr,actual,3);
     for (size_t i = 0; i < actual.size(); ++i)
-        EXPECT_LT(std::abs(actual[i]-expected[i]),5.e-14) << i;
+        EXPECT_LT(std::abs(actual[i]-expected[i]),ref_tol) << i;
 }
 
 // Translate every image of a displaced atom. Strain moves image centres,
 // while a shell point keeps its Cartesian offset from the host.
-double displaced_weight(PartitionSites sites, int component, double step)
+double shifted_weight(PartitionSites sites, int component, double step)
 {
     for (size_t i = 0; i < sites.centers.size(); ++i)
     {
-        Point& p = sites.centers[i];
+        Vec3d& p = sites.centers[i];
         if (component >= 9)
             p[(component-9)/3] += step * p[component%3];
         else if (sites.owners[i] == component/3)
             p[component%3] += step;
     }
-    const Point q = sites.centers[0] + Point(.62,.75,.19);
-    FinePoints points{{q.x,q.y,q.z,1.,0}};
-    partition_weights<TestDevice>(sites,points);
-    return points.at(0).measure;
+    const Vec3d q = sites.centers[0] + Vec3d(.62,.75,.19);
+    QuadPoints points{{q.x,q.y,q.z,1.,0}};
+    becke_weights<TestDevice>(sites,points);
+    return points.at(0).quad_weight;
 }
 
 TEST(Partition, ForceAndStrainFiniteDifferences)
 {
     const PartitionSites sites = image_sites();
-    FinePoints points{{.62,.75,.19,1.,0}};
-    partition_weights<TestDevice>(sites,points);
+    QuadPoints points{{.62,.75,.19,1.,0}};
+    becke_weights<TestDevice>(sites,points);
     ASSERT_EQ(1u,points.size());
-    const Row seed{points[0].measure};
-    TestDevice::Buffer device;
-    device.load(seed);
-    Row analytic(18);
-    partition_forces<TestDevice>(sites,points,device.data,analytic,3);
+    const RealArray seed{points[0].quad_weight};
+    TestDevice::Buffer seed_buf;
+    seed_buf.load(seed);
+    RealArray analytic(18);
+    becke_forces<TestDevice>(sites,points,seed_buf.ptr,analytic,3);
     constexpr double h = 1.e-5;
+    constexpr double deriv_tol = 1.e-8;
     for (int i = 0; i < 18; ++i)
     {
-        const double plus = displaced_weight(sites,i,h);
-        const double minus = displaced_weight(sites,i,-h);
+        const double plus = shifted_weight(sites,i,h);
+        const double minus = shifted_weight(sites,i,-h);
         const double numeric = (minus-plus)/(2.*h);
-        EXPECT_NEAR(analytic[i],numeric,1.e-8) << i;
+        EXPECT_NEAR(analytic[i],numeric,deriv_tol) << i;
     }
 }
 }

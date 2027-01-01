@@ -47,8 +47,8 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     if (exx_nao.rirs_exx && conv_esolver)
     {
         const bool first = exx_nao.rirs_exx->step() == 0;
-        const typename rirs::Exchange<TK>::Density& density = dm.get_dmk_vec();
-        conv_esolver = exx_nao.rirs_exx->advance_exx_loop(density, iter, pelec->f_en.etot, scf_ene_thr);
+        const typename rirs::Exchange<TK>::KSpinDM& density = dm.get_dmk_vec();
+        conv_esolver = exx_nao.rirs_exx->next_exx_cycle(density, iter, pelec->f_en.etot, scf_ene_thr);
         if (!conv_esolver) iter = 0;
         if (first)
         {

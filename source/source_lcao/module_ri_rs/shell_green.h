@@ -27,20 +27,20 @@ struct DomainCharges
     int points;
     typename Device::template Records<ShellNode> offsets;
     const double* z;
-    Row equivalent;
-    struct Slice
+    RealArray equivalent;
+    struct ChargeSlice
     {
         int first;
         int count;
-        Row bar;
-        Row far;
+        RealArray bar;
+        RealArray far;
     };
-    std::vector<Slice> slices;
+    std::vector<ChargeSlice> slices;
 };
 
 /// One sharing centre, with its row injection into the left owner.
 template<class Device>
-struct Panel
+struct ChargePanel
 {
     using Buffer = typename Device::Buffer;
     int atom;
@@ -60,7 +60,7 @@ class ShellGreen : private Device::Blas
 {
     using Buffer = typename Device::Buffer;
     Buffer radial;
-    RadialGreen grid{};
+    RadialGreen radial_green{};
     Buffer images;
     typename Device::Index columns;
     Buffer packed;
@@ -68,7 +68,7 @@ class ShellGreen : private Device::Blas
     Buffer kernel;
     Buffer partial;
     Buffer potential;
-    Buffer workspace;
+    Buffer proj_work;
     Buffer forces;
     int nat;
     bool stress = false;
@@ -84,36 +84,36 @@ class ShellGreen : private Device::Blas
 
   public:
     /// Load the radial harmonic coefficients and allocate the species-independent workspaces.
-    void prepare(const RadialGreen& parameters, const Row& coefficients, int atoms);
+    void prepare(const RadialGreen& parameters, const RealArray& coefficients, int atoms);
     /// Projection of a charge distribution onto a few equivalent Lebedev shells.
     void load(int atom, int n, const double* z, const std::vector<ShellNode>& points,
-              const Row& transform, const std::vector<ShellNode>& equivalent);
-    void clear_projection();
+              const RealArray& transform, const std::vector<ShellNode>& equivalent);
+    void reset_proj();
     /// Free the shell panels before the reverse domain solves.
     void release();
     void seed_forces(bool strain);
-    void pullback(int a, const Row& transform, Row& zbar);
-    void download_forces(Row& gradient);
-    void begin(int n, int total, const Row* seed);
-    void stage(Panel<Device>& panel);
-    void deposit(const Panel<Device>& panel);
-    void start(int d, bool distant, const std::vector<int>& slots);
-    void interact(const Panel<Device>& left, int d, bool distant, const std::vector<Separation>& shifts);
+    void pullback(int domain_q, const RealArray& transform, RealArray& zbar);
+    void download_forces(RealArray& gradient);
+    void begin(int n, int total, const RealArray* seed);
+    void stage(ChargePanel<Device>& panel);
+    void deposit(const ChargePanel<Device>& panel);
+    void begin_pair(int d, bool distant, const std::vector<int>& slots);
+    void interact(const ChargePanel<Device>& left, int d, bool distant, const std::vector<Separation>& shifts);
     void finish(const std::vector<int>& slots);
-    Row read();
+    RealArray read();
 };
 
 template<class Device>
-void ShellGreen<Device>::prepare(const RadialGreen& parameters, const Row& coefficients, int atoms)
+void ShellGreen<Device>::prepare(const RadialGreen& parameters, const RealArray& coefficients, int atoms)
 {
     nat = atoms;
-    grid = parameters;
+    radial_green = parameters;
     radial.load(coefficients);
     fine.resize(nat);
 }
 
 template<class Device>
-void ShellGreen<Device>::clear_projection()
+void ShellGreen<Device>::reset_proj()
 {
     cached = -1;
     target.z.clear();
@@ -121,7 +121,7 @@ void ShellGreen<Device>::clear_projection()
     kernel.clear();
     packed.clear();
     partial.clear();
-    workspace.clear();
+    proj_work.clear();
     potential.clear();
     block.clear();
 }
@@ -129,7 +129,7 @@ void ShellGreen<Device>::clear_projection()
 template<class Device>
 void ShellGreen<Device>::release()
 {
-    clear_projection();
+    reset_proj();
     fine.clear();
     far.offsets.clear();
     radial.clear();
@@ -140,46 +140,51 @@ void ShellGreen<Device>::seed_forces(bool strain)
 {
     cached = -1;
     stress = strain;
-    forces.zero(3*nat+9);
-    for (DomainCharges<Device>& a : fine) a.slices.clear();
+    const size_t nderiv = 3*nat+9;
+    forces.zero(nderiv);
+    for (DomainCharges<Device>& domain_q : fine) domain_q.slices.clear();
 }
 
 template<class Device>
-void ShellGreen<Device>::begin(int n, int total, const Row* seed)
+void ShellGreen<Device>::begin(int n, int total, const RealArray* seed)
 {
     height = n;
     width = total;
+    const size_t tile_elems = size_t(n)*total;
     reverse = seed != nullptr;
     if (reverse)
     {
-        if (seed->size() != size_t(n)*total) throw std::invalid_argument("Invalid paired HSE seed");
+        if (seed->size() != tile_elems) throw std::invalid_argument("Invalid paired HSE seed");
         packed.load(*seed);
     }
-    else packed.zero(size_t(n)*total);
+    else packed.zero(tile_elems);
 }
 
 template<class Device>
-void ShellGreen<Device>::stage(Panel<Device>& panel)
+void ShellGreen<Device>::stage(ChargePanel<Device>& panel)
 {
-    const DomainCharges<Device>& a = fine[panel.atom];
+    const DomainCharges<Device>& domain_q = fine[panel.atom];
     const int m = panel.count;
     for (bool distant : {false,true})
     {
-        const int count = distant ? far.points : a.points;
-        const double* src = distant ? a.equivalent.data() : a.z;
+        const int count = distant ? far.points : domain_q.points;
+        const double* charge_cols = distant ? domain_q.equivalent.data() : domain_q.z;
         Buffer& coefficients = distant ? panel.equivalent : panel.z;
-        Row z(size_t(m)*count);
+        RealArray z(size_t(m)*count);
         for (int i = 0; i < count; ++i)
         {
-            const double* start = src+panel.first+size_t(a.rows)*i;
-            std::copy(start,start+m,z.data()+size_t(m)*i);
+            const double* col_begin = charge_cols+panel.first+size_t(domain_q.rows)*i;
+            double* charge_col = z.data()+size_t(m)*i;
+            std::copy_n(col_begin,m,charge_col);
         }
         coefficients.load(z);
     }
     if (reverse)
     {
-        panel.bar.zero(size_t(m)*a.points);
-        panel.distant.zero(size_t(m)*far.points);
+        const size_t fine_elems = size_t(m)*domain_q.points;
+        const size_t far_elems = size_t(m)*far.points;
+        panel.bar.zero(fine_elems);
+        panel.distant.zero(far_elems);
     }
 }
 

@@ -4,32 +4,32 @@
 
 namespace
 {
-using rirs::Point;
+using rirs::Vec3d;
 
-struct Radial
+struct TestRadialNao
 {
-    double values[6] = {.7,.56,.43,.28,.12,0.};
-    double slopes[6] = {0.,-.14,-.23,-.19,-.12,0.};
+    double psi[6] = {.7,.56,.43,.28,.12,0.};
+    double dpsi_dr[6] = {0.,-.14,-.23,-.19,-.12,0.};
     double getRcut() const { return 2.5; }
     double getDruniform() const { return .5; }
     int getNruniform() const { return 6; }
-    const double* getPsiuniform() const { return values; }
-    const double* getDpsiuniform() const { return slopes; }
+    const double* getPsiuniform() const { return psi; }
+    const double* getDpsiuniform() const { return dpsi_dr; }
 };
 
-struct Cell
+struct TestCell
 {
     double lat0 = 12.;
     ModuleBase::Matrix3 latvec;
     int nat = 2;
     int iat2it[3] = {0,0,1};
     int iat2ia[3] = {0,1,0};
-    struct Species
+    struct TestSpecies
     {
         int nw = 25;
-        Point tau[2] = {{0.,0.,0.},{.125,0.,0.}};
+        Vec3d tau[2] = {{0.,0.,0.},{.125,0.,0.}};
     };
-    Species atoms[2];
+    TestSpecies atoms[2];
 };
 }
 #endif

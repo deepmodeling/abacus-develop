@@ -6,6 +6,7 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <iostream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -21,10 +22,15 @@ class TestParameters
 
 static void expect_rejected(const ModuleIO::Input_Item &item, const Parameter &param, const std::string &message)
 {
-    testing::internal::CaptureStdout();
-    EXPECT_EXIT(item.check_value(item, param), ::testing::ExitedWithCode(1), "");
-    const std::string output = testing::internal::GetCapturedStdout();
-    EXPECT_THAT(output, testing::HasSubstr(message));
+    // WARNING_QUIT writes to stdout. Capture it in the death-test child, including after exec.
+    EXPECT_EXIT(
+        {
+            std::streambuf* diagnostic = std::cerr.rdbuf();
+            std::cout.rdbuf(diagnostic);
+            item.check_value(item, param);
+        },
+        ::testing::ExitedWithCode(1),
+        ::testing::HasSubstr(message));
 }
 
 TEST(DeviceExxInput, SelectionAndValidation)

@@ -8,49 +8,61 @@ namespace rirs
 {
 namespace sparse
 {
-struct RadialOrbital
+constexpr int max_nao_l = 5;
+constexpr int max_nao_ylm = (max_nao_l+1)*(max_nao_l+1);
+constexpr int max_grad_ylm = 3*max_nao_ylm;
+constexpr int rot_components = 9;
+constexpr double grad_origin_tol = 1.e-9; // bohr
+constexpr bool fixed_grid = false;
+constexpr bool rotating_grid = true;
+
+struct RadialNao
 {
     double cutoff;
     double step;
     int l;
-    int start;
+    int radial_offset;
 };
 
 /// One Hermite table per radial orbital, shared by all its magnetic substates.
 template<class Device>
-struct OrbitalBasis
+struct NaoTable
 {
     typename Device::Buffer radial;
-    typename Device::template Records<RadialOrbital> shells;
-    std::vector<int> start{0};
+    typename Device::template Records<RadialNao> shells;
+    std::vector<int> shell_offsets{0};
 
-    template<class Basis>
-    explicit OrbitalBasis(const Basis& basis)
+    template<class NaoShells>
+    explicit NaoTable(const NaoShells& basis)
     {
-        Row table;
-        std::vector<RadialOrbital> descriptors;
-        for (const typename Basis::value_type& species : basis)
+        RealArray table;
+        std::vector<RadialNao> descriptors;
+        for (const typename NaoShells::value_type& species : basis)
         {
-            if (species.size() > 6) throw std::invalid_argument("RI-RS supports NAOs through l=5");
+            if (species.size() > max_nao_l+1) throw std::invalid_argument("RI-RS supports NAOs through l=5");
             for (size_t l = 0; l < species.size(); ++l)
-                for (const typename Basis::value_type::value_type::value_type& orbital : species[l])
+                for (const typename NaoShells::value_type::value_type::value_type& orbital : species[l])
                 {
                     const int offset = dimension(table.size());
-                    descriptors.push_back({orbital->getRcut(),orbital->getDruniform(),int(l),offset});
+                    const RadialNao shell{orbital->getRcut(), orbital->getDruniform(), int(l), offset};
+                    descriptors.push_back(shell);
+                    const double* psi = orbital->getPsiuniform();
+                    const double* dpsi_dr = orbital->getDpsiuniform();
                     for (int i = 0; i < orbital->getNruniform(); ++i)
                     {
-                        table.push_back(orbital->getPsiuniform()[i]);
-                        table.push_back(orbital->getDpsiuniform()[i]);
+                        table.push_back(psi[i]);
+                        table.push_back(dpsi_dr[i]);
                     }
                 }
-            start.push_back(descriptors.size());
+            const int shell_end = dimension(descriptors.size());
+            shell_offsets.push_back(shell_end);
         }
         radial.load(table);
         shells.load(descriptors);
     }
 };
 
-struct OrbitalImage
+struct NaoImage
 {
     double x;
     double y;
@@ -62,78 +74,84 @@ struct OrbitalImage
     int end;
 };
 
-/// One translated cloud, using exactly the same image mask in both sweeps.
+/// One translated quadrature grid, using exactly the same image mask in both sweeps.
 template<class Device>
-class OrbitalGrid
+class NaoGrid
 {
-    const OrbitalBasis<Device>& basis;
-    const FinePoints& points;
-    typename Device::template Records<ShellPoint> cloud;
-    typename Device::template Records<OrbitalImage> centers;
-    std::vector<int> intersecting(const std::vector<OrbitalImage>& candidates);
+    const NaoTable<Device>& basis;
+    const QuadPoints& points;
+    typename Device::template Records<QuadPoint> quad_pts;
+    typename Device::template Records<NaoImage> centers;
+    std::vector<int> find_ao_images(const std::vector<NaoImage>& candidates);
     int images;
-    int rows;
-    OrbitalImage origin;
+    int npts;
+    NaoImage origin;
 
   public:
     std::vector<int> columns;
-    OrbitalGrid(const OrbitalBasis<Device>& orbitals, const FinePoints& samples, const Geometry& g,
-                const Mesh& mesh, const ImageCells& bins, int owner);
-    Row values() const;
-    void forces(const Row& bar, Row& gradient, Row& rotation, int nat, bool rotate) const;
+    NaoGrid(const NaoTable<Device>& orbitals, const QuadPoints& samples, const AtomGeometry& geom,
+                const BvkMesh& mesh, const ImageBins& bins, int owner);
+    RealArray nao_values() const;
+    void nao_forces(const RealArray& bar, RealArray& gradient, RealArray& rotation, int nat, bool rotate_grid) const;
 
     /// XW times the sampled orbitals and a spherical projection, or their transpose.
-    Row project(const Row& xb, int n, const std::vector<ShellNode>& offsets, const Row& angles,
-                const Row* seed, Row& gradient, Row& rotation, double* weights, int nat) const;
+    RealArray project_nao(const RealArray& xb, int n, const std::vector<ShellNode>& offsets, const RealArray& angles,
+                const RealArray* seed, RealArray& gradient, RealArray& rotation, double* weights, int nat) const;
 };
 
 template<class Device>
-OrbitalGrid<Device>::OrbitalGrid(const OrbitalBasis<Device>& orbitals, const FinePoints& samples, const Geometry& g,
-                         const Mesh& mesh, const ImageCells& bins, int owner)
+NaoGrid<Device>::NaoGrid(const NaoTable<Device>& orbitals, const QuadPoints& samples, const AtomGeometry& geom,
+                         const BvkMesh& mesh, const ImageBins& bins, int owner)
     : basis(orbitals), points(samples)
 {
-    rows = dimension(points.size());
-    const Point center = g.centers[g.origins[owner]];
+    npts = dimension(points.size());
+    const Vec3d center = geom.centers[geom.origins[owner]];
     origin = {center.x,center.y,center.z,0.,owner,0,0,0};
-    std::vector<OrbitalImage> candidates;
-    const double reach = 2.*g.grid_radius;
-    for (size_t j : bins.within(g.centers,center,reach))
+    std::vector<NaoImage> candidates;
+    const double reach = 2.*geom.grid_radius;
+    for (size_t j : bins.within(geom.centers,center,reach))
     {
-        const int b = g.images[j].first;
-        const int t = g.type[b];
-        const int cell = mesh.index(g.images[j].second);
-        const int label = cell*g.ao.back()+g.ao[b];
-        const Point s = g.centers[j];
-        candidates.push_back({s.x,s.y,s.z,g.ao_radius[t],b,label,basis.start[t],basis.start[t+1]});
+        const int jat = geom.images[j].first;
+        const int species_id = geom.type[jat];
+        const int cell = mesh.index(geom.images[j].second);
+        const int label = cell*geom.ao.back()+geom.ao[jat];
+        const Vec3d image = geom.centers[j];
+        const NaoImage nao_site{image.x, image.y, image.z, geom.ao_radius[species_id], jat, label,
+                                basis.shell_offsets[species_id], basis.shell_offsets[species_id+1]};
+        candidates.push_back(nao_site);
     }
     const int count = dimension(candidates.size());
-    const std::vector<int> hit = intersecting(candidates);
+    const std::vector<int> hit = find_ao_images(candidates);
     std::map<int,int> widths;
-    std::vector<OrbitalImage> selected;
+    std::vector<NaoImage> selected;
     for (int i = 0; i < count; ++i)
         if (hit[i])
         {
             selected.push_back(candidates[i]);
-            widths[candidates[i].column] = g.width(candidates[i].atom);
+            widths[candidates[i].column] = geom.width(candidates[i].atom);
         }
     for (std::map<int,int>::value_type& block : widths)
     {
         const int width = block.second;
         block.second = dimension(columns.size());
-        for (int i = 0; i < width; ++i) columns.push_back(block.first+i);
+        for (int i = 0; i < width; ++i)
+        {
+            const int ao_index = block.first+i;
+            columns.push_back(ao_index);
+        }
     }
-    for (OrbitalImage& s : selected) s.column = widths.at(s.column);
+    for (NaoImage& image : selected) image.column = widths.at(image.column);
     images = dimension(selected.size());
     centers.load(selected);
 }
 
-inline FinePoints local_points(const Geometry& g, const Points& points, int alpha, int a)
+inline QuadPoints atom_points(const AtomGeometry& geom, const Vec3List& points, int alpha, int iat)
 {
-    FinePoints local;
-    for (int i = alpha*g.ao[a]; i < alpha*g.ao[a+1]; ++i)
+    QuadPoints local;
+    for (int i = alpha*geom.ao[iat]; i < alpha*geom.ao[iat+1]; ++i)
     {
-        const Point& p = points[i];
-        local.push_back({p.x,p.y,p.z,1.,0});
+        const Vec3d& fit_pt = points[i];
+        local.push_back({fit_pt.x,fit_pt.y,fit_pt.z,1.,0});
     }
     return local;
 }

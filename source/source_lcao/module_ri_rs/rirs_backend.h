@@ -7,22 +7,22 @@ namespace rirs
 {
 namespace sparse
 {
-using Orbitals = std::vector<std::vector<std::vector<const Numerical_Orbital_Lm*>>>;
+using NaoBySpecies = std::vector<std::vector<std::vector<const Numerical_Orbital_Lm*>>>;
 
 /// The fitted operator owns its backend for the whole electronic cycle.
-struct FittedExchange
+struct FittedFock
 {
-    virtual ~FittedExchange() = default;
-    virtual Graph& graph() = 0;
-    virtual void bind(const std::vector<int>& positions) = 0;
-    virtual void exchange(double* blocks, size_t count, int spin) = 0;
-    virtual void adjoint(const Geometry& geometry, const Points& points,
-                         const FitParameters& params, Row& gradient) = 0;
+    virtual ~FittedFock() = default;
+    virtual AoGraph& ao_graph() = 0;
+    virtual void bind_dm_offsets(const std::vector<int>& positions) = 0;
+    virtual void build_fock(double* dm_k_buf, size_t count, int spin) = 0;
+    virtual void fock_adjoint(const AtomGeometry& geom, const Vec3List& points,
+                         const FitParams& params, RealArray& gradient) = 0;
 };
 
-std::unique_ptr<FittedExchange> fit_exchange(const std::string& device, const Geometry& geometry,
-                                             const Orbitals& basis, const Points& points,
-                                             const FitParameters& params, bool derivatives);
+std::unique_ptr<FittedFock> fit_fock(const std::string& device, const AtomGeometry& geom,
+                                             const NaoBySpecies& basis, const Vec3List& points,
+                                             const FitParams& params, bool derivatives);
 }
 }
 #endif

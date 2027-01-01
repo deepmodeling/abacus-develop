@@ -19,7 +19,7 @@
 
 namespace rirs
 {
-using Row = std::vector<double>;
+using RealArray = std::vector<double>;
 
 static_assert(sizeof(std::size_t) >= 8, "RI-RS requires 64-bit matrix indexing");
 
@@ -69,45 +69,54 @@ void sum_matrix(T* values, std::size_t count, MPI_Comm comm)
 namespace sparse
 {
 /// Cyclic BvK translations of cell and orbital indices.
-struct Period
+struct BvkPeriod
 {
-    int m;
+    int nao_cell;
     std::array<int,3> shape;
 
-    int combine(int a, int b, int sign) const
+    int combine(int cell_i, int cell_j, int sign) const
     {
-        if (!b) return a;
+        if (!cell_j) return cell_i;
         int stride = 1;
         int cell = 0;
         for (int d = 2; d >= 0; --d)
         {
             const int n = shape[d];
-            cell += stride * ((a % n + n + sign * (b % n)) % n);
-            a /= n;
-            b /= n;
+            cell += stride * ((cell_i % n + n + sign * (cell_j % n)) % n);
+            cell_i /= n;
+            cell_j /= n;
             stride *= n;
         }
         return cell;
     }
 
-    int add(int a, int b) const { return combine(a, b, 1); }
-    int delta(int a, int b) const { return combine(a, b, -1); }
+    int add(int cell_i, int cell_j) const
+    {
+        constexpr int forward = 1;
+        return combine(cell_i,cell_j,forward);
+    }
+    int delta(int cell_i, int cell_j) const
+    {
+        constexpr int backward = -1;
+        return combine(cell_i,cell_j,backward);
+    }
     int shift(int index, int cell) const
     {
-        const int next = add(index / m, cell);
-        return index % m + m * next;
+        const int origin = index / nao_cell;
+        const int next = add(origin, cell);
+        return index % nao_cell + nao_cell * next;
     }
 };
 
 /// Split each atomic shell only at boundaries of the KS block-cyclic distribution.
-struct Shell
+struct AoTile
 {
     int atom;
     int begin;
     int width;
 };
 
-/// Directed pair of shell pieces and the relative cell of the second piece.
+/// Directed pair of shell ao_tiles and the relative cell of the second piece.
 struct AOPair
 {
     int i;
@@ -115,104 +124,111 @@ struct AOPair
     int cell;
 };
 
-/// Map atomic orbitals to contiguous pieces and their KS process-grid owners.
-struct Shells
+/// Map atomic orbitals to contiguous ao_tiles and their KS process-grid owners.
+struct AoTiling
 {
-    Period period;
-    std::vector<Shell> pieces;
+    BvkPeriod period;
+    std::vector<AoTile> ao_tiles;
     std::vector<int> shell;
     std::vector<int> first;
     int nb;
     int nr;
     int nc;
 
-    Shells(const Period& p, const std::vector<int>& ao, int block, int rows, int cols)
-        : period(p), first(ao), nb(block), nr(rows), nc(cols)
+    AoTiling(const BvkPeriod& bvk, const std::vector<int>& ao, int block, int rows, int cols)
+        : period(bvk), first(ao), nb(block), nr(rows), nc(cols)
     {
-        if (ao.front() || ao.back() != p.m || nb <= 0) throw std::invalid_argument("AO block geometry");
+        const bool bad_range = ao.front() || ao.back() != bvk.nao_cell;
+        if (bad_range || nb <= 0) throw std::invalid_argument("AO block geometry");
         for (int atom = 0; atom + 1 < int(ao.size()); ++atom)
             for (int j = ao[atom]; j < ao[atom+1]; )
             {
-                const int width = std::min(ao[atom+1]-j, nb-j%nb);
-                shell.insert(shell.end(), width, pieces.size());
-                pieces.push_back({atom, j, width});
+                const int atom_left = ao[atom+1]-j;
+                const int block_left = nb-j%nb;
+                const int width = std::min(atom_left,block_left);
+                shell.insert(shell.end(), width, ao_tiles.size());
+                ao_tiles.push_back({atom, j, width});
                 j += width;
             }
     }
 
-    int owner(const AOPair& p) const
+    int owner(const AOPair& ao_pair) const
     {
-        return (pieces[p.i].begin/nb % nr)*nc + pieces[p.j].begin/nb % nc;
+        return (ao_tiles[ao_pair.i].begin/nb % nr)*nc + ao_tiles[ao_pair.j].begin/nb % nc;
     }
 
-    int words(const AOPair& p) const { return pieces[p.i].width * pieces[p.j].width; }
+    int tile_elems(const AOPair& ao_pair) const { return ao_tiles[ao_pair.i].width * ao_tiles[ao_pair.j].width; }
 
-    AOPair opposite(const AOPair& p) const
+    AOPair opposite(const AOPair& ao_pair) const
     {
-        const int r = period.delta(0, p.cell);
-        return {p.j, p.i, r};
+        constexpr int home_cell = 0;
+        const int r = period.delta(home_cell, ao_pair.cell);
+        return {ao_pair.j, ao_pair.i, r};
     }
 };
 
 /// Columns of X are complete contiguous shells, possibly shifted and reordered.
 /// For each AO store its shell number in this list, offset and leading dimension.
-struct Support
+struct AoSupport
 {
     std::vector<int> ids;
     std::vector<int> orbitals;
-    Support(const Shells& s, const std::vector<int>& columns)
+    AoSupport(const AoTiling& s, const std::vector<int>& columns)
     {
-        const int m = s.period.m;
+        const int nao_cell = s.period.nao_cell;
         for (size_t j = 0; j < columns.size(); )
         {
             const int col = columns[j];
-            const Shell& part = s.pieces[s.shell[col % m]];
+            const AoTile& ao_tile = s.ao_tiles[s.shell[col % nao_cell]];
             const int slot = ids.size();
             ids.push_back(col);
-            if (part.begin != col % m || j + part.width > columns.size())
+            if (ao_tile.begin != col % nao_cell || j + ao_tile.width > columns.size())
                 throw std::invalid_argument("Incomplete atomic support");
-            for (int i = 0; i < part.width; ++i)
+            for (int i = 0; i < ao_tile.width; ++i)
             {
                 if (columns[j++] != col + i) throw std::invalid_argument("Unordered atomic support");
                 orbitals.push_back(slot);
                 orbitals.push_back(i);
-                orbitals.push_back(part.width);
+                orbitals.push_back(ao_tile.width);
             }
         }
     }
 };
 
 /// Deduplicate sparse blocks, retaining the first insertion order.
-struct Graph
+struct AoGraph
 {
-    const Shells& shells;
+    const AoTiling& shells;
     std::vector<AOPair> pairs;
     std::unordered_map<int,std::unordered_map<size_t,int>> neighbors;
 
-    explicit Graph(const Shells& s) : shells(s) {}
+    explicit AoGraph(const AoTiling& s) : shells(s) {}
 
-    int insert(const AOPair& p)
+    int insert(const AOPair& ao_pair)
     {
-        const size_t key = p.j + shells.pieces.size() * p.cell;
+        const size_t pair_id = ao_pair.j + shells.ao_tiles.size() * ao_pair.cell;
         const int next = pairs.size();
-        const std::pair<std::unordered_map<size_t,int>::iterator,bool> added = neighbors[p.i].emplace(key,next);
-        if (added.second) pairs.push_back(p);
+        const std::pair<std::unordered_map<size_t,int>::iterator,bool> added = neighbors[ao_pair.i].emplace(pair_id,next);
+        if (added.second) pairs.push_back(ao_pair);
         return added.first->second;
     }
 
     /// Return block indices in column-major support order.
-    std::vector<int> connect(const Support& left, const Support& right)
+    std::vector<int> connect(const AoSupport& left, const AoSupport& right)
     {
-        const Period& bvk = shells.period;
-        const int m = bvk.m;
+        const BvkPeriod& bvk = shells.period;
+        const int nao_cell = bvk.nao_cell;
         std::vector<int> indices;
-        indices.reserve(left.ids.size()*right.ids.size());
+        const size_t npairs = left.ids.size()*right.ids.size();
+        indices.reserve(npairs);
         for (int v : right.ids)
             for (int u : left.ids)
             {
-                const int t = bvk.delta(v/m, u/m);
-                const AOPair p{shells.shell[u%m], shells.shell[v%m], t};
-                const int id = insert(p);
+                const int bra_cell = u/nao_cell;
+                const int ket_cell = v/nao_cell;
+                const int t = bvk.delta(ket_cell,bra_cell);
+                const AOPair ao_pair{shells.shell[u%nao_cell], shells.shell[v%nao_cell], t};
+                const int id = insert(ao_pair);
                 indices.push_back(id);
             }
         return indices;

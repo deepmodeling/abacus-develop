@@ -15,9 +15,9 @@ namespace rirs
 {
 namespace sparse
 {
-using Source = std::function<void(const std::vector<AOPair>&, const std::vector<int>&, Row&)>;
+using DmReader = std::function<void(const std::vector<AOPair>&, const std::vector<int>&, RealArray&)>;
 
-// A single channel averages all spin populations for the static metric.
+// A single channel averages all spin populations for the static density metric.
 // With two channels, exchange includes only the matching k points.
 struct SpinChannel
 {
@@ -34,23 +34,24 @@ struct SpinChannel
 
 inline double exchange_scale(double fraction, int nspin)
 {
-    return -2.*fraction/nspin;
+    constexpr double ry_per_ha = 2.;
+    return -ry_per_ha*fraction/nspin;
 }
 
 /// Use the same cartesian phase and spin factor as split_m2D_ktoR_k.
 /// A time-reversal pair has Re[(P + conj(P))/2] = Re(P).
 template<class T>
-struct KDensity
+struct KToRealDM
 {
-    const Shells& shells;
-    const Mesh& mesh;
+    const AoTiling& shells;
+    const BvkMesh& mesh;
     const UnitCell& cell;
     const K_Vectors& kv;
     const Parallel_Blkcyclic& pv;
     const std::vector<std::vector<T>>& dmk;
     const SpinChannel& channel;
 
-    void operator()(const std::vector<AOPair>& pairs, const std::vector<int>& start, Row& density) const
+    void operator()(const std::vector<AOPair>& pairs, const std::vector<int>& dm_offsets, RealArray& density) const
     {
         // Retain one phase row per thread. No k-by-R phase table.
         int bad_owner = 0;
@@ -62,38 +63,42 @@ struct KDensity
 #pragma omp for schedule(static)
             for (size_t n = 0; n < pairs.size(); ++n)
             {
-                const AOPair& p = pairs[n];
-                const Shell& a = shells.pieces[p.i];
-                const Shell& b = shells.pieces[p.j];
-                const int row = pv.irloc(a.begin);
-                const int col = pv.icloc(b.begin);
+                const AOPair& ao_pair = pairs[n];
+                const AoTile& bra_tile = shells.ao_tiles[ao_pair.i];
+                const AoTile& ket_tile = shells.ao_tiles[ao_pair.j];
+                const int row = pv.irloc(bra_tile.begin);
+                const int col = pv.icloc(ket_tile.begin);
                 if (row < 0 || col < 0)
                 {
                     bad_owner = 1;
                     continue;
                 }
                 const int ld = pv.nrloc();
-                double* dst = density.data()+start[n];
-                if (previous != p.cell)
+                double* dm_r = density.data()+dm_offsets[n];
+                if (previous != ao_pair.cell)
                 {
-                    previous = p.cell;
-                    const CellIndex& shift = mesh.cells[p.cell];
-                    const Point image(shift[0],shift[1],shift[2]);
-                    const Point t = image * cell.latvec;
+                    previous = ao_pair.cell;
+                    const CellIndex& shift = mesh.cells[ao_pair.cell];
+                    const Vec3d image(shift[0],shift[1],shift[2]);
+                    const Vec3d t = image * cell.latvec;
                     for (int ik : channel.kpoints)
                     {
                         const Complex phase = -ModuleBase::TWO_PI * ModuleBase::IMAG_UNIT * (kv.kvec_c[ik]*t);
                         phases[ik] = channel.weight*std::exp(phase);
                     }
                 }
-                std::fill_n(dst,a.width*b.width,0.);
+                const int tile_elems = bra_tile.width*ket_tile.width;
+                std::fill_n(dm_r,tile_elems,0.);
                 for (int ik : channel.kpoints)
                 {
-                    const T* src = dmk[ik].data()+row+size_t(ld)*col;
-                    const Complex f = phases[ik];
-                    for (int j = 0; j < b.width; ++j)
-                        for (int i = 0; i < a.width; ++i)
-                            dst[i+a.width*j] += std::real(src[i+ld*j]*f);
+                    const T* dm_k = dmk[ik].data()+row+size_t(ld)*col;
+                    const Complex phase_k = phases[ik];
+                    for (int j = 0; j < ket_tile.width; ++j)
+                        for (int i = 0; i < bra_tile.width; ++i)
+                        {
+                            const Complex dm_phase = dm_k[i+ld*j]*phase_k;
+                            dm_r[i+bra_tile.width*j] += std::real(dm_phase);
+                        }
                 }
             }
         }
@@ -110,37 +115,40 @@ struct KDensity
 };
 
 /// Capture each requested block once at its KS owner, independent of fit order.
-class FrozenBlocks
+class FrozenDM
 {
-    Graph graph;
+    AoGraph ao_graph;
     std::vector<size_t> offsets;
-    Row coefficients;
+    RealArray coefficients;
 
   public:
-    explicit FrozenBlocks(const Shells& shells) : graph(shells) {}
+    explicit FrozenDM(const AoTiling& shells) : ao_graph(shells) {}
 
-    void capture(const std::vector<AOPair>& pairs, const std::vector<int>& start, const Row& density)
+    void freeze_dm(const std::vector<AOPair>& pairs, const std::vector<int>& dm_offsets, const RealArray& density)
     {
         for (size_t j = 0; j < pairs.size(); ++j)
         {
-            const AOPair& p = pairs[j];
-            const int id = graph.insert(p);
+            const AOPair& ao_pair = pairs[j];
+            const int id = ao_graph.insert(ao_pair);
             if (id < int(offsets.size())) continue;
             offsets.push_back(coefficients.size());
-            const double* src = density.data()+start[j];
-            coefficients.insert(coefficients.end(),src,src+graph.shells.words(p));
+            const double* dm_src = density.data()+dm_offsets[j];
+            const double* dm_end = dm_src+ao_graph.shells.tile_elems(ao_pair);
+            coefficients.insert(coefficients.end(),dm_src,dm_end);
         }
     }
 
-    void operator()(const std::vector<AOPair>& pairs, const std::vector<int>& start, Row& density) const
+    void operator()(const std::vector<AOPair>& pairs, const std::vector<int>& dm_offsets, RealArray& density) const
     {
         for (size_t j = 0; j < pairs.size(); ++j)
         {
-            const AOPair& p = pairs[j];
-            const size_t key = p.j + graph.shells.pieces.size()*p.cell;
-            const int id = graph.neighbors.at(p.i).at(key);
-            const int n = graph.shells.words(p);
-            std::copy_n(coefficients.data()+offsets[id],n,density.data()+start[j]);
+            const AOPair& ao_pair = pairs[j];
+            const size_t key = ao_pair.j + ao_graph.shells.ao_tiles.size()*ao_pair.cell;
+            const int id = ao_graph.neighbors.at(ao_pair.i).at(key);
+            const int n = ao_graph.shells.tile_elems(ao_pair);
+            const double* dm_src = coefficients.data()+offsets[id];
+            double* dm_dst = density.data()+dm_offsets[j];
+            std::copy_n(dm_src,n,dm_dst);
         }
     }
 };
@@ -151,48 +159,49 @@ struct FitMetric
 {
     int rows;
     int cols;
-    Row coefficients;
+    RealArray coefficients;
 
     template<class Matrices>
-    Row project(const Samples& s, Matrices& matrices) const
+    RealArray project(const AoSamples& s, Matrices& matrices) const
     {
         return matrices.multiply(s.rows,cols,rows,s.phi,coefficients);
     }
 
     template<class Matrices>
-    Row adjoint(int n, const Row& bar, Matrices& matrices) const
+    RealArray adjoint(int n, const RealArray& bar, Matrices& matrices) const
     {
-        return matrices.multiply(n,rows,cols,bar,coefficients,true);
+        constexpr bool trans_right = true;
+        return matrices.multiply(n,rows,cols,bar,coefficients,trans_right);
     }
 };
 
 /// At setup each rank requests only its current Gram and right-hand-side
 /// supports. Idle ranks still participate in the final, partial batch.
-struct Weights
+struct DmWeights
 {
-    const Shells& shells;
-    const Source& source;
+    const AoTiling& shells;
+    const DmReader& read_dm;
     MPI_Comm comm;
-    double floor;
+    double dm_shift;
     size_t peak = 0;
 
-    Weights(const Shells& s, const Source& src, MPI_Comm world, double eta)
-        : shells(s), source(src), comm(world), floor(eta) {}
+    DmWeights(const AoTiling& s, const DmReader& dm_src, MPI_Comm world, double eta)
+        : shells(s), read_dm(dm_src), comm(world), dm_shift(eta) {}
 
-    FitMetric metric(const Samples& s, const std::vector<int>& columns)
+    FitMetric dm_metric(const AoSamples& s, const std::vector<int>& columns)
     {
-        Graph graph(shells);
-        const Support left(shells,s.columns);
-        const Support right(shells,columns);
-        const std::vector<int> ids = graph.connect(left,right);
-        Requests weights(graph,comm);
-        weights.gather(source);
-        const size_t words = 2*weights.packed.size();
-        peak = std::max(peak,words);
-        const double* data = values(weights.packed);
+        AoGraph ao_graph(shells);
+        const AoSupport left(shells,s.columns);
+        const AoSupport right(shells,columns);
+        const std::vector<int> ids = ao_graph.connect(left,right);
+        DmRequests weights(ao_graph,comm);
+        weights.gather(read_dm);
+        const size_t dm_elems = 2*weights.packed.size();
+        peak = std::max(peak,dm_elems);
+        const double* dm_values = values(weights.packed);
         const int k = dimension(s.columns.size());
         const int width = dimension(columns.size());
-        Row w(size_t(k)*width);
+        RealArray w(size_t(k)*width);
 #pragma omp parallel for schedule(static)
         for (int j = 0; j < width; ++j)
         {
@@ -203,25 +212,26 @@ struct Weights
                 const int row = left.orbitals[3*i];
                 const int id = ids[row+left.ids.size()*col];
                 const int pos = weights.route.position[id]+left.orbitals[3*i+1]+v*left.orbitals[3*i+2];
-                const double diagonal = s.columns[i] == columns[j] ? floor : 0.;
-                w[size_t(j)*k+i] = data[pos]+diagonal;
+                const double diagonal = s.columns[i] == columns[j] ? dm_shift : 0.;
+                w[size_t(j)*k+i] = dm_values[pos]+diagonal;
             }
         }
         return {k,width,std::move(w)};
     }
 
     template<class Matrices>
-    Row weighted(const Samples& s, const std::vector<int>& columns, Matrices& matrices)
+    RealArray weighted(const AoSamples& s, const std::vector<int>& columns, Matrices& matrices)
     {
-        return metric(s,columns).project(s,matrices);
+        const FitMetric weights = dm_metric(s,columns);
+        return weights.project(s,matrices);
     }
 
     /// Participate in both collectives when this rank has no local domain.
     void idle()
     {
-        const Samples empty;
-        metric(empty,empty.columns);
-        metric(empty,empty.columns);
+        const AoSamples empty;
+        dm_metric(empty,empty.columns);
+        dm_metric(empty,empty.columns);
     }
 };
 }

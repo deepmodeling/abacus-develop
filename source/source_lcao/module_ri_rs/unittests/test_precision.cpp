@@ -7,8 +7,11 @@ TEST(Precision, SinglePointCrossing)
     const double lambda = 1.e-12;
     const double cut = 5.5;
     const double step = 1.e-4;
+    constexpr double force_tol = 1.e-7;
+    constexpr double area_tol = 1.e-6;
+    constexpr double slope_tol = 1.e-10;
     // A normalized one-row solve Z=(G+lambda)*s^2/(G*s^2+lambda).
-    for (double g : {1.e-12,1.e-10,1.e-8,1.e-6,1.e-4,1.e-2,1.})
+    for (double gram_diag : {1.e-12,1.e-10,1.e-8,1.e-6,1.e-4,1.e-2,1.})
     {
         double previous = 1.;
         double peak = 0.;
@@ -16,19 +19,19 @@ TEST(Precision, SinglePointCrossing)
         for (int i = -5100; i <= 100; ++i)
         {
             const double r = cut+i*step;
-            const rirs::Switch w = support_window(r,cut);
-            const double square = w.value*w.value;
-            const double denom = g*square+lambda;
+            const rirs::Switch window = support_window(r,cut);
+            const double square = window.value*window.value;
+            const double denom = gram_diag*square+lambda;
             const double energy = 1.-lambda*(1.-square)/denom;
-            const double force = -2.*lambda*(g+lambda)*w.value*w.slope/(denom*denom);
+            const double force = -2.*lambda*(gram_diag+lambda)*window.value*window.slope/(denom*denom);
             ASSERT_LE(energy,previous);
             ASSERT_GE(force,0.);
-            if (i >= -1) EXPECT_LT(force,1.e-7);
+            if (i >= -1) EXPECT_LT(force,force_tol);
             previous = energy;
             peak = std::max(peak,force);
             area += step*force;
         }
-        EXPECT_NEAR(area,1.,1.e-6);
+        EXPECT_NEAR(area,1.,area_tol);
         EXPECT_LT(peak,23.);
         EXPECT_EQ(0.,previous);
     }
@@ -37,16 +40,17 @@ TEST(Precision, SinglePointCrossing)
         constexpr double h = 1./16384.;
         double (*s)(double) = [](double x) { return support_window(x,5.5).value; };
         const double fd = (s(r-2*h)-8*s(r-h)+8*s(r+h)-s(r+2*h))/(12*h);
-        EXPECT_NEAR(fd,support_window(r,cut).slope,1.e-10);
+        const double slope = support_window(r,cut).slope;
+        EXPECT_NEAR(fd,slope,slope_tol);
     }
 }
 
 TEST(Precision, ShellsAndPhysicalRange)
 {
-    using rirs::sparse::StaticOptions;
-    const StaticOptions fast("fast",.11,0);
-    const StaticOptions normal("normal",.11,128);
-    const StaticOptions tight("tight",.11,16);
+    using rirs::sparse::FitOptions;
+    const FitOptions fast("fast",.11,0);
+    const FitOptions normal("normal",.11,128);
+    const FitOptions tight("tight",.11,16);
     EXPECT_GT(fast.radial_step,normal.radial_step);
     EXPECT_GT(normal.radial_step,tight.radial_step);
     EXPECT_LT(fast.angular,normal.angular);
@@ -71,17 +75,17 @@ TEST(Precision, ShellsAndPhysicalRange)
     EXPECT_LT(transition.value,1.);
     EXPECT_LT(transition.slope,0.);
     EXPECT_EQ(0.,normal.pair_window(5.40,reach).value);
-    EXPECT_LT(rirs::sparse::interaction_radius(.2),normal.radius);
-    EXPECT_THROW(StaticOptions("unknown",.11,128),std::invalid_argument);
+    EXPECT_LT(rirs::sparse::screen_radius(.2),normal.radius);
+    EXPECT_THROW(FitOptions("unknown",.11,128),std::invalid_argument);
 }
 
 TEST(Precision, AngularResolutionFollowsPhysicalRadius)
 {
-    using rirs::sparse::StaticOptions;
+    using rirs::sparse::FitOptions;
     for (const char* preset : {"fast", "normal", "tight"})
     {
-        const StaticOptions options(preset, .11, 128);
-        const StaticOptions screened(preset, .2, 0);
+        const FitOptions options(preset, .11, 128);
+        const FitOptions screened(preset, .2, 0);
         int order = options.shell_order(0.,0);
         int points = options.shell_points(0.);
         EXPECT_EQ(4, order);
@@ -102,8 +106,8 @@ TEST(Precision, AngularResolutionFollowsPhysicalRadius)
         EXPECT_EQ(options.angular, points);
         EXPECT_EQ(options.multipoles, options.shell_order(1.8,0));
     }
-    const StaticOptions normal("normal", .11, 128);
-    const StaticOptions tight("tight", .11, 128);
+    const FitOptions normal("normal", .11, 128);
+    const FitOptions tight("tight", .11, 128);
     EXPECT_EQ(5, normal.shell_order(1.,0));
     EXPECT_EQ(302, normal.shell_points(1.));
     EXPECT_EQ(974, normal.shell_points(1.8));

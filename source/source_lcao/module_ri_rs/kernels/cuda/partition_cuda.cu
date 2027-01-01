@@ -7,8 +7,8 @@ namespace rirs
 {
 namespace
 {
-using namespace partition_detail;
-struct AtomicSum
+using namespace becke_detail;
+struct ForceAtomicAdd
 {
     __device__ void operator()(double* out, double value) const { atomicAdd(out,value); }
 };
@@ -17,34 +17,35 @@ constexpr int warps = 4;
 constexpr unsigned mask = 0xffffffffu;
 
 /// One warp per point, with a bounded scratch slab shared across launches.
-__global__ void partition(int n, ShellPoint* points, int m, const Site* sites, double radius,
-                          Competitor* scratch, const double* seed, double* forces, int stress)
+__global__ void becke_kernel(int n, QuadPoint* points, int m, const BeckeSite* sites, double radius,
+                          BeckeTerm* scratch, const double* seed, double* forces, int stress)
 {
-    const int p = blockIdx.x*warps+threadIdx.y;
-    if (p >= n) return;
+    const int ipt = blockIdx.x*warps+threadIdx.y;
+    if (ipt >= n) return;
     const int lane = threadIdx.x;
-    Competitor* list = scratch+size_t(p)*m;
-    const ShellPoint q = points[p];
-    const Site origin = sites[0];
-    const double own = distance(q.x-origin.x,q.y-origin.y,q.z-origin.z);
+    BeckeTerm* terms = scratch+size_t(ipt)*m;
+    const QuadPoint quad_pt = points[ipt];
+    const BeckeSite origin = sites[0];
+    const double own = site_distance(quad_pt,origin);
     if (own >= radius)
     {
-        if (!lane) points[p].shell = -1;
+        if (!lane) points[ipt].shell = dropped_shell;
         return;
     }
     int count = 0;
-    for (int start = 0; start < m; start += warpSize)
+    for (int first_site = 0; first_site < m; first_site += warpSize)
     {
-        const int j = start+lane;
-        const Site s = j < m ? sites[j] : origin;
-        const double r = distance(q.x-s.x,q.y-s.y,q.z-s.z);
+        const int j = first_site+lane;
+        const BeckeSite site = j < m ? sites[j] : origin;
+        const double r = site_distance(quad_pt,site);
         const bool keep = j < m && r < radius;
         const unsigned active = __ballot_sync(mask,keep);
         if (keep)
         {
-            const int pos = count+__popc(active & ((1u<<lane)-1));
+            const unsigned prior_lanes = active & ((1u<<lane)-1);
+            const int pos = count+__popc(prior_lanes);
             const Switch fade = partition_taper(r,radius);
-            list[pos] = {r,fade,0.,j};
+            terms[pos] = {r,fade,0.,j};
         }
         count += __popc(active);
     }
@@ -52,86 +53,97 @@ __global__ void partition(int n, ShellPoint* points, int m, const Site* sites, d
     double total = 0.;
     for (int i = lane; i < count; i += warpSize)
     {
-        const Competitor a = list[i];
-        const Site s = sites[a.id];
-        double product = a.taper.value;
+        const BeckeTerm term_i = terms[i];
+        const BeckeSite site = sites[term_i.id];
+        double product = term_i.taper.value;
         for (int j = 0; j < count && product; ++j)
         {
             if (i == j) continue;
-            const Competitor b = list[j];
-            const double inv = inverse_bond(s,sites[b.id]);
-            product *= compare(a,b,inv).value;
+            const BeckeTerm term_j = terms[j];
+            const double inv = inverse_bond(site,sites[term_j.id]);
+            product *= pair_factor(term_i,term_j,inv).value;
         }
-        list[i].product = product;
+        terms[i].product = product;
         total += product;
     }
     for (int d = warpSize/2; d; d /= 2) total += __shfl_xor_sync(mask,total,d);
     __syncwarp();
-    const double w = list[0].product ? list[0].product/total : 0.;
+    const double w = terms[0].product ? terms[0].product/total : 0.;
     if (seed)
     {
-        if (w)
-            for (int i = lane+1; i < count; i += warpSize)
-                pullback(i,count,list,sites,q,total,seed[p],forces,stress,AtomicSum());
+        if (!w) return;
+        const ForceAtomicAdd add_force;
+        for (int i = lane+1; i < count; i += warpSize)
+            becke_adjoint(i,count,terms,sites,quad_pt,total,seed[ipt],forces,stress,add_force);
     }
     else if (!lane)
     {
-        if (w <= 1.e-15) points[p].shell = -1;
-        else points[p].measure *= w;
+        if (w <= min_becke_w) points[ipt].shell = dropped_shell;
+        else points[ipt].quad_weight *= w;
     }
 }
 
-void launch(const PartitionSites& sites, ShellPoint* points, int n, const double* seed, double* forces, int stress)
+void run_becke(const PartitionSites& sites, QuadPoint* points, int n, const double* seed, double* forces, int stress)
 {
-    const std::vector<Site> centers = pack_sites(sites);
+    const std::vector<BeckeSite> centers = pack_sites(sites);
     Buffer atoms;
     Buffer slab;
-    const Site* device = upload_records(atoms,centers);
+    const BeckeSite* device = upload_records(atoms,centers);
     const int m = dimension(centers.size());
-    constexpr int bytes = 16<<20;
-    const int capacity = std::max(1,int(bytes/(sizeof(Competitor)*m)));
+    constexpr int scratch_bytes = 16<<20;
+    constexpr int min_points = 1;
+    const int slab_points = scratch_bytes/(sizeof(BeckeTerm)*m);
+    const int capacity = std::max(min_points,slab_points);
     const int tile = std::min(n,capacity);
-    slab.reserve(size_t(tile)*m*sizeof(Competitor)/sizeof(double));
-    Competitor* scratch = reinterpret_cast<Competitor*>(slab.data);
-    const dim3 threads(32,warps);
+    const size_t slab_elems = size_t(tile)*m*sizeof(BeckeTerm)/sizeof(double);
+    slab.reserve(slab_elems);
+    BeckeTerm* scratch = reinterpret_cast<BeckeTerm*>(slab.ptr);
+    constexpr int warp_width = 32;
+    const dim3 threads(warp_width,warps);
     for (int first = 0; first < n; first += tile)
     {
-        const int length = std::min(tile,n-first);
+        const int remaining = n-first;
+        const int length = std::min(tile,remaining);
         const double* bar = seed ? seed+first : nullptr;
-        partition<<<(length+warps-1)/warps,threads>>>(length,points+first,m,device,sites.radius,
-                                                       scratch,bar,forces,stress);
+        const int groups = (length+warps-1)/warps;
+        QuadPoint* point_band = points+first;
+        becke_kernel<<<groups,threads>>>(length,point_band,m,device,sites.radius,scratch,bar,forces,stress);
     }
-    distributed::check(cudaGetLastError(),"RI-RS partition");
+    const cudaError_t status = cudaGetLastError();
+    distributed::check(status,"RI-RS partition");
 }
 
-struct Discard
+struct DropPoint
 {
-    __host__ __device__ bool operator()(const ShellPoint& q) const { return q.shell < 0; }
+    __host__ __device__ bool operator()(const QuadPoint& quad_pt) const { return quad_pt.shell < 0; }
 };
 }
 
 template<>
-void partition_weights<Cuda>(const PartitionSites& sites, FinePoints& points)
+void becke_weights<Cuda>(const PartitionSites& sites, QuadPoints& points)
 {
     Buffer buffer;
-    ShellPoint* cloud = upload_records(buffer,points);
+    QuadPoint* cloud = upload_records(buffer,points);
     const int n = dimension(points.size());
-    launch(sites,cloud,n,nullptr,nullptr,0);
-    ShellPoint* end = thrust::remove_if(thrust::device,cloud,cloud+n,Discard());
-    points.resize(end-cloud);
+    run_becke(sites,cloud,n,nullptr,nullptr,no_virial);
+    QuadPoint* end = cloud+n;
+    const DropPoint drop;
+    QuadPoint* kept = thrust::remove_if(thrust::device,cloud,end,drop);
+    const size_t npoints = kept-cloud;
+    points.resize(npoints);
     distributed::download(points.data(),cloud,points.size());
 }
 
 template<>
-void partition_forces<Cuda>(const PartitionSites& sites, const FinePoints& points, const double* seed, Row& forces, int nat)
+void becke_forces<Cuda>(const PartitionSites& sites, const QuadPoints& points, const double* seed, RealArray& forces, int nat)
 {
     Buffer buffer;
     Buffer gradient;
     gradient.load(forces);
-    ShellPoint* cloud = upload_records(buffer,points);
+    QuadPoint* cloud = upload_records(buffer,points);
     const int n = dimension(points.size());
     const int stress = forces.size() > size_t(3*nat) ? 3*nat : 0;
-    launch(sites,cloud,n,seed,gradient.data,stress);
-    distributed::download(forces.data(),gradient.data,forces.size());
+    run_becke(sites,cloud,n,seed,gradient.ptr,stress);
+    distributed::download(forces.data(),gradient.ptr,forces.size());
 }
 }

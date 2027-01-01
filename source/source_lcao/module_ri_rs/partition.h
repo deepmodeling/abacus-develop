@@ -18,8 +18,10 @@ __host__ __device__
 /// Fade the partition at the edge of atomic support.
 inline Switch partition_taper(double distance, double radius)
 {
-    const double inv = 8. / radius;
-    const double x = distance * inv - 7.;
+    constexpr double taper_scale = 8.;
+    constexpr double taper_shift = 7.;
+    const double inv = taper_scale / radius;
+    const double x = distance * inv - taper_shift;
     Switch taper = smooth_switch(x, SwitchKind::ssf);
     taper.slope *= inv;
     return taper;
@@ -37,41 +39,42 @@ inline double becke_factor(const Switch& taper, const Switch& pair)
 /// Collect the images that compete for a central quadrature weight.
 struct PartitionSites
 {
-    Points centers;
+    Vec3List centers;
     std::vector<int> owners;
     double radius;
     PartitionSites() = default;
-    PartitionSites(const Geometry& g, int a, const Point& center)
-        : radius(g.grid_radius)
+    PartitionSites(const AtomGeometry& geom, int iat, const Vec3d& center)
+        : radius(geom.grid_radius)
     {
         centers.push_back(center);
-        owners.push_back(a);
+        owners.push_back(iat);
+        constexpr double site_dist_tol = 1.e-8; // bohr
         const double reach = 2 * radius;
-        for (size_t j = 0; j < g.images.size(); ++j)
+        for (size_t j = 0; j < geom.images.size(); ++j)
         {
-            const double d = (g.centers[j] - center).norm();
-            if (d <= 1.e-8 || d >= reach) continue;
-            centers.push_back(g.centers[j]);
-            owners.push_back(g.images[j].first);
+            const double d = (geom.centers[j] - center).norm();
+            if (d <= site_dist_tol || d >= reach) continue;
+            centers.push_back(geom.centers[j]);
+            owners.push_back(geom.images[j].first);
         }
     }
 };
 
-/// Compaction preserves shell order. The forward pass includes the partition in the measure.
-struct ShellPoint
+/// Compaction preserves shell order. The forward pass includes the partition in the quadrature weight.
+struct QuadPoint
 {
     double x;
     double y;
     double z;
-    double measure;
+    double quad_weight;
     int shell;
 };
 
-using FinePoints = std::vector<ShellPoint>;
+using QuadPoints = std::vector<QuadPoint>;
 template<class Device>
-void partition_weights(const PartitionSites& sites, FinePoints& points);
+void becke_weights(const PartitionSites& sites, QuadPoints& points);
 template<class Device>
-void partition_forces(const PartitionSites& sites, const FinePoints& points, const double* seed, Row& forces, int nat);
+void becke_forces(const PartitionSites& sites, const QuadPoints& points, const double* seed, RealArray& forces, int nat);
 
 }
 #endif

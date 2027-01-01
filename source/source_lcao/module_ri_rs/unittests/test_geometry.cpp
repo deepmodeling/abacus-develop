@@ -20,8 +20,6 @@ inline ModuleBase::Matrix3 polar_frame(const ModuleBase::Matrix3& deformation)
     throw std::invalid_argument("Singular lattice deformation in static HSE");
 }
 
-
-
 TEST(Geometry, PolarFrameRemovesStretch)
 {
     const ModuleBase::Matrix3 rotation(0.,1.,0.,-1.,0.,0.,0.,0.,1.);
@@ -31,7 +29,8 @@ TEST(Geometry, PolarFrameRemovesStretch)
     const ModuleBase::Matrix3 error = q-rotation;
     const ModuleBase::Matrix3 gram = error*error.Transpose();
     const double norm2 = gram.e11+gram.e22+gram.e33;
-    EXPECT_LT(norm2,1.e-26);
+    constexpr double norm_sq_tol = 1.e-26;
+    EXPECT_LT(norm2,norm_sq_tol);
 }
 
 TEST(Geometry, PolarShearDerivative)
@@ -40,34 +39,38 @@ TEST(Geometry, PolarShearDerivative)
     const ModuleBase::Matrix3 plus(1.,h,0.,0.,1.,0.,0.,0.,1.);
     const ModuleBase::Matrix3 minus(1.,-h,0.,0.,1.,0.,0.,0.,1.);
     const ModuleBase::Matrix3 dq = (polar_frame(plus)-polar_frame(minus))*(.5/h);
-    const rirs::Row moment{0.,2.,0.,-3.,0.,0.,0.,0.,0.};
-    const double xy = rirs::spin_derivative(moment,0,1);
-    const double yx = rirs::spin_derivative(moment,1,0);
-    EXPECT_NEAR(xy,2.*dq.e12-3.*dq.e21,1.e-9);
+    const rirs::RealArray moment{0.,2.,0.,-3.,0.,0.,0.,0.,0.};
+    constexpr int x = 0;
+    constexpr int y = 1;
+    constexpr double shear_tol = 1.e-9;
+    const double xy = rirs::rot_deriv(moment,x,y);
+    const double yx = rirs::rot_deriv(moment,y,x);
+    const double fd_shear = 2.*dq.e12-3.*dq.e21;
+    EXPECT_NEAR(xy,fd_shear,shear_tol);
     EXPECT_DOUBLE_EQ(xy,-yx);
 }
 
 TEST(Geometry, ProductAngularBandwidth)
 {
-    struct Radial
+    struct TestRadialNao
     {
-        double values[3] = {0.,1.,0.};
-        double slopes[3] = {0.,1.,0.};
+        double psi[3] = {0.,1.,0.};
+        double dpsi_dr[3] = {0.,1.,0.};
         double getRcut() const { return 2.; }
         double getDruniform() const { return 1.; }
         int getNruniform() const { return 3; }
-        const double* getPsiuniform() const { return values; }
-        const double* getDpsiuniform() const { return slopes; }
+        const double* getPsiuniform() const { return psi; }
+        const double* getDpsiuniform() const { return dpsi_dr; }
     };
-    Radial orbital;
-    std::vector<std::vector<const Radial*>> basis(1,{&orbital});
+    TestRadialNao orbital;
+    std::vector<std::vector<const TestRadialNao*>> basis(1,{&orbital});
     double radius = 0.;
     EXPECT_EQ(0,rirs::angular_order(basis,radius));
     basis.resize(3,{&orbital});
     EXPECT_EQ(6,rirs::angular_order(basis,radius));
     basis.resize(4,{&orbital});
     EXPECT_EQ(9,rirs::angular_order(basis,radius));
-    orbital.slopes[1] = 1.e12;
+    orbital.dpsi_dr[1] = 1.e12;
     EXPECT_EQ(11,rirs::angular_order(basis,radius));
     EXPECT_EQ(2.,radius);
 }

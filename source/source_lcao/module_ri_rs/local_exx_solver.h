@@ -8,43 +8,48 @@ namespace rirs
 {
 namespace sparse
 {
-inline void scale_rows(Row& rhs, const Row& scale, int n, int p)
+inline void scale_rows(RealArray& rhs, const RealArray& scale, int n, int nrhs)
 {
-#pragma omp parallel for schedule(static) if (size_t(n)*p > 65536)
-    for (int j = 0; j < p; ++j)
+    constexpr size_t min_omp_elems = 65536;
+    const size_t rhs_elems = size_t(n) * nrhs;
+#pragma omp parallel for schedule(static) if (rhs_elems > min_omp_elems)
+    for (int j = 0; j < nrhs; ++j)
         for (int i = 0; i < n; ++i)
             rhs[i+size_t(n)*j] *= scale[i];
 }
 
 template<class Device>
-Row solve_cached(Row gram, Row moment, const Row& scale, int p, double ridge, Row& factor)
+RealArray fit_gram(RealArray gram, RealArray fit_rhs, const RealArray& scale, int nrhs, double ridge, RealArray& factor)
 {
     const int n = dimension(scale.size());
-    if (!(ridge > 0.) || gram.size() != size_t(n) * n || moment.size() != size_t(n) * p)
-        throw std::invalid_argument("Invalid local Gram dimensions or ridge");
+    if (!(ridge > 0.)) throw std::invalid_argument("Invalid local Gram ridge");
+    const bool gram_shape = gram.size() == size_t(n) * n;
+    const bool rhs_shape = fit_rhs.size() == size_t(n) * nrhs;
+    if (!gram_shape || !rhs_shape) throw std::invalid_argument("Invalid local Gram dimensions");
     // D_s (X W X^T)^2 D_s + lambda I, with an elementwise square.
-#pragma omp parallel for schedule(static) if (n > 256)
+    constexpr int min_omp_rows = 256;
+#pragma omp parallel for schedule(static) if (n > min_omp_rows)
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i)
         {
-            double& v = gram[i+size_t(n)*j];
-            v = v*v*(scale[i]*scale[j]);
+            double& overlap = gram[i+size_t(n)*j];
+            overlap = overlap*overlap*(scale[i]*scale[j]);
         }
     for (int i = 0; i < n; ++i) gram[size_t(i) * (n + 1)] += ridge;
-    scale_rows(moment,scale,n,p);
-    Device::factorize(gram,moment,n,p);
+    scale_rows(fit_rhs,scale,n,nrhs);
+    Device::factor_gram(gram,fit_rhs,n,nrhs);
     factor.swap(gram);
-    scale_rows(moment,scale,n,p);
-    return moment;
+    scale_rows(fit_rhs,scale,n,nrhs);
+    return fit_rhs;
 }
 
 template<class Device>
-Row solve_reverse(const Row& factor, Row zbar, const Row& scale, int p)
+RealArray gram_adjoint(const RealArray& factor, RealArray zbar, const RealArray& scale, int nrhs)
 {
     const int n = dimension(scale.size());
-    scale_rows(zbar,scale,n,p);
-    Device::solve(factor,zbar,n,p);
-    scale_rows(zbar,scale,n,p);
+    scale_rows(zbar,scale,n,nrhs);
+    Device::solve_gram(factor,zbar,n,nrhs);
+    scale_rows(zbar,scale,n,nrhs);
     return zbar;
 }
 

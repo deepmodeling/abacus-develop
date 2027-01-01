@@ -7,7 +7,7 @@ namespace rirs
 {
 namespace sparse
 {
-using Site = std::pair<int, int>;
+using ImageSite = std::pair<int, int>;
 /// Contiguous range in the domain and its original point-owner row labels.
 struct Selection
 {
@@ -17,111 +17,111 @@ struct Selection
 
 /// A domain is attached to an integration centre. Its point owners may be
 /// translated neighbours. The reverse map is in the point owner's frame.
-struct SharedSupport
+struct FitDomains
 {
-    struct Boundary
+    struct WindowEdge
     {
         int row;
         int atom;
-        Window window;
+        PairWindow window;
     };
-    using Owners = std::map<Site, Selection>;
+    using Owners = std::map<ImageSite, Selection>;
     std::vector<Owners> domain;
-    std::vector<std::vector<Site>> source;
-    std::vector<Row> scales;
-    std::vector<std::vector<Boundary>> boundary;
+    std::vector<std::vector<ImageSite>> row_origins;
+    std::vector<RealArray> scales;
+    std::vector<std::vector<WindowEdge>> boundary;
 
-    SharedSupport(const Geometry& g, const Mesh& mesh, const ImageCells& images, const Points& points,
-                  int alpha, const StaticOptions& options)
+    FitDomains(const AtomGeometry& geom, const BvkMesh& mesh, const ImageBins& images, const Vec3List& points,
+                  int alpha, const FitOptions& options)
     {
-        const int nat = dimension(g.type.size());
+        const int nat = dimension(geom.type.size());
         domain.resize(nat);
-        source.resize(nat);
+        row_origins.resize(nat);
         scales.resize(nat);
         boundary.resize(nat);
-        for (int a = 0; a < nat; ++a)
+        for (int iat = 0; iat < nat; ++iat)
         {
-            const Point origin = g.centers[g.origins[a]];
-            const double r0 = g.ao_radius[g.type[a]];
+            const Vec3d origin = geom.centers[geom.origins[iat]];
+            const double r0 = geom.ao_radius[geom.type[iat]];
             const double cut = options.share_fraction*r0;
-            const int ta = g.type[a];
-            const double radius = options.pair_cutoff(r0,g.grid_radius,g.orders[ta]);
-            std::map<Site,std::map<int,Window>> candidates;
-            for (size_t id : images.within(g.centers, origin, radius))
+            const int ta = geom.type[iat];
+            const double radius = options.pair_cutoff(r0,geom.grid_radius,geom.orders[ta]);
+            std::map<ImageSite,std::map<int,PairWindow>> candidates;
+            for (size_t id : images.within(geom.centers, origin, radius))
             {
-                const int b = g.images[id].first;
-                const int tb = g.type[b];
-                const int extra = std::min(g.orders[ta],g.orders[tb]);
-                const double reach = options.pair_cutoff(r0,g.ao_radius[tb],extra);
-                const Point bond = g.centers[id]-origin;
+                const int jat = geom.images[id].first;
+                const int tb = geom.type[jat];
+                const int extra = std::min(geom.orders[ta],geom.orders[tb]);
+                const double reach = options.pair_cutoff(r0,geom.ao_radius[tb],extra);
+                const Vec3d bond = geom.centers[id]-origin;
                 const double distance = bond.norm();
                 const Switch pair = options.pair_window(distance,reach);
                 if (!pair.value) continue;
-                const int t = mesh.index(g.images[id].second);
-                std::map<int,Window>& rows = candidates[{b,t}];
-                for (int j = 0; j < alpha*g.width(b); ++j)
+                const int t = mesh.index(geom.images[id].second);
+                std::map<int,PairWindow>& rows = candidates[{jat,t}];
+                for (int j = 0; j < alpha*geom.width(jat); ++j)
                 {
-                    if (id == g.origins[a])
+                    if (id == geom.origins[iat])
                     {
-                        rows[j].merge(1.,Point(),bond);
+                        rows[j].merge(1.,Vec3d(),bond);
                         continue;
                     }
-                    const Point offset = points[alpha*g.ao[b]+j]-g.centers[g.origins[b]];
-                    if (offset.norm() >= g.ao_radius[g.type[b]]) continue;
-                    const Point delta = bond+offset;
+                    const Vec3d offset = points[alpha*geom.ao[jat]+j]-geom.centers[geom.origins[jat]];
+                    if (offset.norm() >= geom.ao_radius[geom.type[jat]]) continue;
+                    const Vec3d delta = bond+offset;
                     const double r = delta.norm();
                     const Switch point = support_window(r,cut);
                     if (!point.value) continue;
-                    Point force;
+                    Vec3d force;
                     if (point.slope) force -= delta*(pair.value*point.slope/r);
                     if (pair.slope) force -= bond*(point.value*pair.slope/distance);
                     const double value = pair.value*point.value;
                     rows[j].merge(value,force,bond);
                 }
             }
-            for (const std::pair<const Site,std::map<int,Window>>& owner : candidates)
+            for (const std::pair<const ImageSite,std::map<int,PairWindow>>& owner : candidates)
             {
                 if (owner.second.empty()) continue;
-                Selection& subset = domain[a][owner.first];
-                subset.begin = dimension(scales[a].size());
-                for (const std::pair<const int,Window>& row : owner.second)
+                Selection& subset = domain[iat][owner.first];
+                subset.begin = dimension(scales[iat].size());
+                for (const std::pair<const int,PairWindow>& row : owner.second)
                 {
                     subset.rows.push_back(row.first);
                     if (row.second.weight != 1.)
                     {
-                        const int i = dimension(scales[a].size());
-                        boundary[a].push_back({i,owner.first.first,row.second});
+                        const int i = dimension(scales[iat].size());
+                        boundary[iat].push_back({i,owner.first.first,row.second});
                     }
-                    scales[a].push_back(row.second.weight);
+                    scales[iat].push_back(row.second.weight);
                 }
                 const int r = mesh.opposite(owner.first.second);
-                source[owner.first.first].push_back({a,r});
+                row_origins[owner.first.first].push_back({iat,r});
             }
         }
     }
 
     // The support and the partition use the same rotating point frame.
-    void pullback(int a, const Row& z, const Row& dy, double ridge, Row& forces) const
+    void pullback(int iat, const RealArray& z, const RealArray& dy, double ridge, RealArray& forces) const
     {
-        const int n = dimension(scales[a].size());
+        const int n = dimension(scales[iat].size());
         const int nat = dimension(domain.size());
-        for (const Boundary& b : boundary[a])
+        for (const WindowEdge& jat : boundary[iat])
         {
-            const double ds = scale_adjoint(z,dy,b.row,n,b.window.weight,ridge);
-            b.window.pullback(nat,a,b.atom,ds,forces);
+            const double ds = scale_adjoint(z,dy,jat.row,n,jat.window.weight,ridge);
+            jat.window.pullback(nat,iat,jat.atom,ds,forces);
         }
     }
 
     /// Gather translated owner samples using a single column per cyclic AO.
     template<class Device>
-    Samples samples(int a, const SparseGrid<Device>& sites, const Period& bvk) const
+    AoSamples samples(int iat, const FockGrid<Device>& sites, const BvkPeriod& bvk) const
     {
-        Samples basis;
-        basis.rows = dimension(scales[a].size());
+        AoSamples basis;
+        basis.rows = dimension(scales[iat].size());
         std::unordered_map<int,int> slots;
-        for (const Owners::value_type& entry : domain[a])
+        for (const Owners::value_type& entry : domain[iat])
         {
-            const Samples& s = sites.site(entry.first.first);
+            const AoSamples& s = sites.site(entry.first.first);
             for (int v : s.columns)
             {
                 const int col = bvk.shift(v, entry.first.second);
@@ -131,9 +131,9 @@ struct SharedSupport
             }
         }
         basis.phi.resize(basis.rows * basis.columns.size());
-        for (const Owners::value_type& entry : domain[a])
+        for (const Owners::value_type& entry : domain[iat])
         {
-            const Samples& s = sites.site(entry.first.first);
+            const AoSamples& s = sites.site(entry.first.first);
             const Selection& subset = entry.second;
             for (size_t j = 0; j < s.columns.size(); ++j)
             {
@@ -148,70 +148,70 @@ struct SharedSupport
 
     /// Pull the shared sample adjoint back into the translated owner rows.
     template<class Device>
-    void unshare(int c, const SparseGrid<Device>& sites, const Period& bvk, const Samples& fit, const Row& bar,
-                 std::vector<Row>& adjoints) const
+    void scatter_dphi(int c, const FockGrid<Device>& sites, const BvkPeriod& bvk, const AoSamples& fit, const RealArray& bar,
+                 std::vector<RealArray>& adjoints) const
     {
         std::unordered_map<int,int> slots;
         for (size_t j = 0; j < fit.columns.size(); ++j) slots[fit.columns[j]] = j;
         for (const Owners::value_type& entry : domain[c])
         {
-            const int a = entry.first.first;
-            const Samples& s = sites.site(a);
+            const int iat = entry.first.first;
+            const AoSamples& s = sites.site(iat);
             const Selection& subset = entry.second;
-            Row& adjoint = adjoints[a];
+            RealArray& adjoint = adjoints[iat];
             adjoint.resize(s.phi.size());
             for (size_t j = 0; j < s.columns.size(); ++j)
             {
                 const int col = bvk.shift(s.columns[j], entry.first.second);
-                const double* src = bar.data() + subset.begin + size_t(slots.at(col))*fit.rows;
-                for (int i : subset.rows) adjoint[i+s.rows*j] += *src++;
+                const double* dphi_col = bar.data() + subset.begin + size_t(slots.at(col))*fit.rows;
+                for (int i : subset.rows) adjoint[i+s.rows*j] += *dphi_col++;
             }
         }
     }
 
     /// The forward and reverse passes use identical periodic masks and slot indices.
     template<class Device>
-    Row project(int a, const std::vector<Pair>& neighbors, const Mesh& mesh, const SparseGrid<Device>& sites,
-                AtomicGrid<Device>& grid, const Row* seed) const
+    RealArray project(int iat, const std::vector<ImagePair>& neighbors, const BvkMesh& mesh, const FockGrid<Device>& sites,
+                AtomQuadrature<Device>& atom_quad, const RealArray* seed) const
     {
-        const int n = sites.site(a).rows;
-        std::deque<Panel<Device>> left;
-        for (const Site& src : source[a])
+        const int n = sites.site(iat).rows;
+        std::deque<ChargePanel<Device>> left;
+        for (const ImageSite& left_owner : row_origins[iat])
         {
-            const int c = src.first;
-            const int r = mesh.opposite(src.second);
-            const Selection& subset = domain[c].at({a,r});
+            const int c = left_owner.first;
+            const int r = mesh.opposite(left_owner.second);
+            const Selection& subset = domain[c].at({iat,r});
             left.emplace_back();
-            Panel<Device>& panel = left.back();
+            ChargePanel<Device>& panel = left.back();
             panel.atom = c;
-            panel.shift = src.second;
+            panel.shift = left_owner.second;
             panel.first = subset.begin;
             panel.count = dimension(subset.rows.size());
             panel.rows.load(subset.rows);
         }
-        std::map<Site, int> locations;
-        std::set<Site> targets;
+        std::map<ImageSite, int> locations;
+        std::set<ImageSite> targets;
         int width = 0;
-        for (const Pair& pair : neighbors)
+        for (const ImagePair& pair : neighbors)
         {
             locations[{pair.atom,pair.cell}] = width;
             width += sites.site(pair.atom).rows;
-            for (const Site& src : source[pair.atom])
+            for (const ImageSite& left_owner : row_origins[pair.atom])
             {
-                const int t = mesh.difference(mesh.cells[pair.cell],mesh.cells[mesh.opposite(src.second)]);
-                targets.insert({src.first,t});
+                const int t = mesh.difference(mesh.cells[pair.cell],mesh.cells[mesh.opposite(left_owner.second)]);
+                targets.insert({left_owner.first,t});
             }
         }
-        grid.green.begin(n,width,seed);
-        for (Panel<Device>& panel : left) grid.green.stage(panel);
-        for (const Site& dst : targets)
+        atom_quad.green.begin(n,width,seed);
+        for (ChargePanel<Device>& panel : left) atom_quad.green.stage(panel);
+        for (const ImageSite& right_owner : targets)
         {
-            const int d = dst.first;
+            const int d = right_owner.first;
             std::vector<int> columns(scales[d].size(), -1);
             for (const Owners::value_type& entry : domain[d])
             {
-                const int t = mesh.difference(mesh.cells[dst.second],mesh.cells[mesh.opposite(entry.first.second)]);
-                const std::map<Site,int>::const_iterator pos = locations.find({entry.first.first,t});
+                const int t = mesh.difference(mesh.cells[right_owner.second],mesh.cells[mesh.opposite(entry.first.second)]);
+                const std::map<ImageSite,int>::const_iterator pos = locations.find({entry.first.first,t});
                 if (pos == locations.end()) continue;
                 int j = entry.second.begin;
                 for (int i : entry.second.rows) columns[j++] = pos->second + i;
@@ -219,20 +219,20 @@ struct SharedSupport
             for (bool far : {false,true})
             {
                 bool started = false;
-                for (const Panel<Device>& panel : left)
+                for (const ChargePanel<Device>& panel : left)
                 {
-                    const int r = mesh.difference(mesh.cells[dst.second],mesh.cells[panel.shift]);
-                    const std::vector<Separation> images = grid.images(panel.atom,d,r,far);
+                    const int r = mesh.difference(mesh.cells[right_owner.second],mesh.cells[panel.shift]);
+                    const std::vector<Separation> images = atom_quad.images(panel.atom,d,r,far);
                     if (images.empty()) continue;
-                    if (!started) grid.green.start(d,far,columns);
+                    if (!started) atom_quad.green.begin_pair(d,far,columns);
                     started = true;
-                    grid.green.interact(panel,d,far,images);
+                    atom_quad.green.interact(panel,d,far,images);
                 }
-                if (started) grid.green.finish(columns);
+                if (started) atom_quad.green.finish(columns);
             }
         }
-        if (!seed) return grid.green.read();
-        for (const Panel<Device>& panel : left) grid.green.deposit(panel);
+        if (!seed) return atom_quad.green.read();
+        for (const ChargePanel<Device>& panel : left) atom_quad.green.deposit(panel);
         return {};
     }
 };

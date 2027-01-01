@@ -136,7 +136,7 @@ void cal_exx_fs(const UnitCell& ucell,
 #ifdef __MPI
     if (exx_nao.rirs_exx)
     {
-        exx_nao.rirs_exx->compute_force_stress(parts.force_exx, sparts.stress_exx);
+        exx_nao.rirs_exx->exx_derivatives(parts.force_exx, sparts.stress_exx);
         return;
     }
 #endif

@@ -11,14 +11,15 @@ using namespace sparse;
 namespace
 {
 // Preserve ABACUS's (l, zeta, m) ordering without copying radial tables.
-Orbitals atomic_basis(int types, const LCAO_Orbitals& orbitals)
+NaoBySpecies atomic_basis(int types, const LCAO_Orbitals& orbitals)
 {
-    Orbitals basis(types);
+    NaoBySpecies basis(types);
     for (int t = 0; t < types; ++t)
     {
         const Numerical_Orbital& phi = orbitals.Phi[t];
-        basis[t].resize(phi.getLmax()+1);
-        for (int l = 0; l <= phi.getLmax(); ++l)
+        const int nl = phi.getLmax()+1;
+        basis[t].resize(nl);
+        for (int l = 0; l < nl; ++l)
             for (int n = 0; n < phi.getNchi(l); ++n)
                 basis[t][l].push_back(&phi.PhiLN(l,n));
     }
@@ -51,94 +52,106 @@ CellIndex periods(const K_Vectors& kv)
     CellIndex dims{1,1,1};
     if (kv.get_is_mp())
         for (int i = 0; i < 3; ++i) dims[i] = kv.nmp[i];
-    constexpr double tolerance = 1.e-9;
+    constexpr double mesh_tol = 1.e-9;
     for (int k = 0; k < kv.get_nks(); ++k)
         for (int i = 0; i < 3; ++i)
         {
             const double scaled = kv.kvec_d[k][i] * dims[i];
-            if (std::abs(scaled-std::round(scaled)) > tolerance)
+            const double residual = scaled-std::round(scaled);
+            if (std::abs(residual) > mesh_tol)
                 ModuleBase::WARNING_QUIT("RI-RS", "Use a Gamma-centred mesh or exx_method libri.");
         }
     return dims;
 }
 
-double phase_factor(double, double fraction, double angle)
+double phase_factor(double, double exx_frac, double angle)
 {
-    return fraction * std::cos(angle);
+    return exx_frac * std::cos(angle);
 }
 
-Complex phase_factor(Complex, double fraction, double angle)
+Complex phase_factor(Complex, double exx_frac, double angle)
 {
-    return std::polar(fraction, angle);
+    return std::polar(exx_frac, angle);
 }
 }
 
 template<class T>
-struct Exchange<T>::Model
+struct Exchange<T>::ExxState
 {
     const UnitCell& cell;
     const K_Vectors& kv;
     const Parallel_Blkcyclic& pv;
     const Input_para& input;
-    double fraction;
+    double exx_frac;
     double omega;
     int rank;
     int ranks;
     MPI_Comm comm;
-    Orbitals basis;
-    Points points;
-    std::unique_ptr<StaticOptions> options;
-    std::unique_ptr<Geometry> geometry;
-    std::unique_ptr<Mesh> mesh;
-    std::unique_ptr<Shells> shells;
-    std::unique_ptr<SharedSupport> support;
-    std::unique_ptr<FittedExchange> grid;
-    std::unique_ptr<AOExchange> blocks;
-    std::unique_ptr<FrozenBlocks> frozen;
-    Row projected[2];
+    NaoBySpecies basis;
+    Vec3List fit_points;
+    std::unique_ptr<FitOptions> fit_opts;
+    std::unique_ptr<AtomGeometry> geom;
+    std::unique_ptr<BvkMesh> bvk;
+    std::unique_ptr<AoTiling> ao_tiling;
+    std::unique_ptr<FitDomains> domains;
+    std::unique_ptr<FittedFock> fit_op;
+    std::unique_ptr<AoFockRoute> dk_route;
+    std::unique_ptr<FrozenDM> frozen_dm;
+    RealArray k_spin_r[2];
 
-    Model(const UnitCell& ucell, const K_Vectors& kpoints, const LCAO_Orbitals& orbitals,
+    ExxState(const UnitCell& ucell, const K_Vectors& kpoints, const LCAO_Orbitals& orbitals,
           const Parallel_Blkcyclic& distribution, const Input_para& inp)
         : cell(ucell), kv(kpoints), pv(distribution), input(inp)
     {
         const CellIndex dims = periods(kv);
-        mesh.reset(new Mesh(dims));
-        rank = pv.irproc()*pv.ncproc()+pv.icproc();
-        ranks = pv.nrproc()*pv.ncproc();
+        bvk.reset(new BvkMesh(dims));
+        const int nprow = pv.nrproc();
+        const int npcol = pv.ncproc();
+        rank = pv.irproc()*npcol+pv.icproc();
+        ranks = nprow*npcol;
         comm = pv.comm();
-        fraction = std::stod(inp.exx_erfc_alpha.front());
+        exx_frac = std::stod(inp.exx_erfc_alpha.front());
         omega = std::stod(inp.exx_erfc_omega.front());
-        options.reset(new StaticOptions(inp.exx_rirs_precision, omega, inp.exx_rirs_gpu_cache_mb));
+        fit_opts.reset(new FitOptions(inp.exx_rirs_precision, omega, inp.exx_rirs_gpu_cache_mb));
         basis = atomic_basis(cell.ntype,orbitals);
-        geometry.reset(new Geometry(cell,basis));
-        const Geometry& g = *geometry;
+        geom.reset(new AtomGeometry(cell,basis));
+        const AtomGeometry& sites = *geom;
         const int alpha = inp.exx_rirs_alpha;
-        points = interpolate(g,basis,alpha,rank,ranks,comm);
-        const Period period = sparse::periods(*mesh,g.ao.back());
+        fit_points = fit_sites(sites,basis,alpha,rank,ranks,comm);
+        const int nao_cell = sites.ao.back();
+        const BvkPeriod period = sparse::periods(*bvk,nao_cell);
         // A block boundary splits an AO shell only if it changes the KS owner.
         const int nb = pv.nb();
-        const bool split = nb < period.m && pv.owner_processor(0,0) != pv.owner_processor(nb,nb);
-        const int block = split ? nb : period.m;
-        shells.reset(new Shells(period,g.ao,block,pv.nrproc(),pv.ncproc()));
-        const ImageCells images(g.centers,g.grid_radius);
-        support.reset(new SharedSupport(g,*mesh,images,points,alpha,*options));
-        if (inp.cal_force || inp.cal_stress) frozen.reset(new FrozenBlocks(*shells));
+        int tile_width = nao_cell;
+        if (nb < nao_cell)
+        {
+            constexpr int first_ao = 0;
+            const int first_owner = pv.owner_processor(first_ao,first_ao);
+            if (first_owner != pv.owner_processor(nb,nb)) tile_width = nb;
+        }
+        ao_tiling.reset(new AoTiling(period,sites.ao,tile_width,nprow,npcol));
+        const ImageBins images(sites.centers,sites.grid_radius);
+        domains.reset(new FitDomains(sites,*bvk,images,fit_points,alpha,*fit_opts));
+        if (inp.cal_force || inp.cal_stress) frozen_dm.reset(new FrozenDM(*ao_tiling));
     }
 
     // Freeze the converged semilocal density only on the local fit supports.
-    void fit(const Source& source)
+    void fit_dm_metric(const DmReader& read_dm)
     {
-        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-        const Source metric = [&](const std::vector<AOPair>& pairs, const std::vector<int>& start, Row& d) {
-            source(pairs,start,d);
-            if (frozen) frozen->capture(pairs,start,d);
+        const std::chrono::steady_clock::time_point t_begin = std::chrono::steady_clock::now();
+        const DmReader freeze_metric = [this,&read_dm](const std::vector<AOPair>& pairs,
+                                                       const std::vector<int>& dm_offsets, RealArray& dm_r) {
+            read_dm(pairs,dm_offsets,dm_r);
+            if (frozen_dm) frozen_dm->freeze_dm(pairs,dm_offsets,dm_r);
         };
-        const FitParameters params{*mesh,input.exx_rirs_alpha,rank,ranks,comm,*shells,metric,*support,*options,omega};
-        const bool derivatives = bool(frozen);
-        grid = fit_exchange(input.device,*geometry,basis,points,params,derivatives);
-        blocks.reset(new AOExchange(grid->graph(),rank,comm));
-        grid->bind(blocks->offsets());
-        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+        const FitParams params{*bvk,input.exx_rirs_alpha,rank,ranks,comm,*ao_tiling,freeze_metric,*domains,*fit_opts,omega};
+        const bool derivatives = bool(frozen_dm);
+        fit_op = fit_fock(input.device,*geom,basis,fit_points,params,derivatives);
+        const AoGraph& graph = fit_op->ao_graph();
+        dk_route.reset(new AoFockRoute(graph,rank,comm));
+        const std::vector<int>& dm_offsets = dk_route->offsets();
+        fit_op->bind_dm_offsets(dm_offsets);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - t_begin;
         if (!rank) std::printf("RI-RS setup %.9f s\n", elapsed.count());
     }
 };
@@ -148,7 +161,7 @@ Exchange<T>::Exchange(const UnitCell& cell, const K_Vectors& kv, const LCAO_Orbi
                       const Parallel_Blkcyclic& distribution, const Input_para& input)
 try
 {
-    model.reset(new Model(cell,kv,orbitals,distribution,input));
+    state.reset(new ExxState(cell,kv,orbitals,distribution,input));
 }
 catch (const std::exception& error)
 {
@@ -160,32 +173,36 @@ template<class T>
 Exchange<T>::~Exchange() = default;
 
 template<class T>
-void Exchange<T>::compute_exx(const Density& density)
+void Exchange<T>::compute_exx(const KSpinDM& dmk)
 try
 {
-    Model& m = *model;
-    const int nk = m.kv.get_nks();
-    if (!m.grid)
+    ExxState& exx = *state;
+    const int nk = exx.kv.get_nks();
+    if (!exx.fit_op)
     {
-        const SpinChannel average(m.kv.isk,nk,1,0);
-        const KDensity<T> metric{*m.shells,*m.mesh,m.cell,m.kv,m.pv,density,average};
-        m.fit(metric);
+        constexpr int all_spins = 1;
+        constexpr int first_spin = 0;
+        const SpinChannel average(exx.kv.isk,nk,all_spins,first_spin);
+        const KToRealDM<T> avg_dm{*exx.ao_tiling,*exx.bvk,exx.cell,exx.kv,exx.pv,dmk,average};
+        exx.fit_dm_metric(avg_dm);
     }
-    const int nspin = m.input.nspin;
+    const int nspin = exx.input.nspin;
     double trace = 0.;
     for (int spin = 0; spin < nspin; ++spin)
     {
-        const SpinChannel channel(m.kv.isk,nk,nspin,spin);
-        const KDensity<T> source{*m.shells,*m.mesh,m.cell,m.kv,m.pv,density,channel};
-        m.blocks->gather(source);
-        double* buffer = m.blocks->buffer();
-        const size_t count = m.blocks->count();
-        m.grid->exchange(buffer,count,spin);
-        trace += m.blocks->scatter([&](const std::vector<AOPair>&, const std::vector<int>&, const Row& k) {
-            m.projected[spin] = k;
+        const SpinChannel channel(exx.kv.isk,nk,nspin,spin);
+        const KToRealDM<T> read_dm{*exx.ao_tiling,*exx.bvk,exx.cell,exx.kv,exx.pv,dmk,channel};
+        exx.dk_route->gather(read_dm);
+        double* dm_k_buf = exx.dk_route->dm_k_buf();
+        const size_t count = exx.dk_route->count();
+        exx.fit_op->build_fock(dm_k_buf,count,spin);
+        trace += exx.dk_route->scatter([&exx,spin](const std::vector<AOPair>&, const std::vector<int>&,
+                                                   const RealArray& fock_r) {
+            exx.k_spin_r[spin] = fock_r;
         });
     }
-    exchange_energy = exchange_scale(m.fraction,nspin)*trace;
+    // The screened Coulomb trace is in Ha. ABACUS accumulates energy in Ry.
+    exx_energy_ry = exchange_scale(exx.exx_frac,nspin)*trace;
 }
 catch (const std::exception& error)
 {
@@ -196,89 +213,94 @@ catch (const std::exception& error)
 template<class T>
 void Exchange<T>::add_hk(int ik, T* hk) const
 {
-    const Model& m = *model;
-    if (!m.blocks) return;
-    const std::vector<AOPair>& pairs = m.blocks->pairs();
-    const int spin = m.kv.isk[ik];
-    const std::vector<int>& offsets = m.blocks->start();
-    const int ld = m.pv.nrloc();
-    std::vector<T> phases(m.mesh->count);
-    for (int r = 0; r < m.mesh->count; ++r)
+    const ExxState& exx = *state;
+    if (!exx.dk_route) return;
+    const std::vector<AOPair>& pairs = exx.dk_route->pairs();
+    const int spin = exx.kv.isk[ik];
+    const std::vector<int>& offsets = exx.dk_route->dm_offsets();
+    const int ld = exx.pv.nrloc();
+    std::vector<T> phases(exx.bvk->count);
+    const T phase_type{};
+    for (int r = 0; r < exx.bvk->count; ++r)
     {
-        const CellIndex& shift = m.mesh->cells[r];
-        const Point image(shift[0],shift[1],shift[2]);
-        const double angle = ModuleBase::TWO_PI*(m.kv.kvec_d[ik]*image);
-        phases[r] = phase_factor(T(), m.fraction, angle);
+        const CellIndex& shift = exx.bvk->cells[r];
+        const Vec3d image(shift[0],shift[1],shift[2]);
+        const double angle = ModuleBase::TWO_PI*(exx.kv.kvec_d[ik]*image);
+        phases[r] = phase_factor(phase_type, exx.exx_frac, angle);
     }
     for (size_t n = 0; n < pairs.size(); ++n)
     {
-        const AOPair& p = pairs[n];
-        const Shell& a = m.shells->pieces[p.i];
-        const Shell& b = m.shells->pieces[p.j];
-        const int row = m.pv.irloc(a.begin);
-        const int col = m.pv.icloc(b.begin);
-        const double* tile = m.projected[spin].data()+offsets[n];
-        for (int j = 0; j < b.width; ++j)
-            for (int i = 0; i < a.width; ++i)
-                hk[row+i+size_t(ld)*(col+j)] += phases[p.cell]*tile[i+a.width*j];
+        const AOPair& ao_pair = pairs[n];
+        const AoTile& bra_tile = exx.ao_tiling->ao_tiles[ao_pair.i];
+        const AoTile& ket_tile = exx.ao_tiling->ao_tiles[ao_pair.j];
+        const int row = exx.pv.irloc(bra_tile.begin);
+        const int col = exx.pv.icloc(ket_tile.begin);
+        const double* tile = exx.k_spin_r[spin].data()+offsets[n];
+        for (int j = 0; j < ket_tile.width; ++j)
+            for (int i = 0; i < bra_tile.width; ++i)
+                hk[row+i+size_t(ld)*(col+j)] += phases[ao_pair.cell]*tile[i+bra_tile.width*j];
     }
 }
 
 template<class T>
-void Exchange<T>::iter_init(const Density& density)
+void Exchange<T>::iter_init(const KSpinDM& dmk)
 {
-    if (outer && !model->input.exx_separate_loop) compute_exx(density);
+    if (exx_cycle && !state->input.exx_separate_loop) compute_exx(dmk);
 }
 
 template<class T>
-bool Exchange<T>::advance_exx_loop(const Density& density, int iter, double energy, double threshold)
+bool Exchange<T>::next_exx_cycle(const KSpinDM& dmk, int iter, double energy, double scf_thr_ev)
 {
-    const Input_para& inp = model->input;
-    if (outer)
+    const Input_para& inp = state->input;
+    if (exx_cycle)
     {
-        const double delta = std::abs(energy-previous_energy)*ModuleBase::Ry_to_eV;
-        if (!inp.exx_separate_loop || iter == 1 || delta < threshold || outer == inp.exx_hybrid_step)
-            return true;
+        if (!inp.exx_separate_loop) return true;
+        if (iter == 1) return true;
+        const double delta_ry = energy-prev_etot_ry;
+        const double delta_ev = std::abs(delta_ry)*ModuleBase::Ry_to_eV;
+        if (delta_ev < scf_thr_ev) return true;
+        if (exx_cycle == inp.exx_hybrid_step) return true;
     }
-    else XC_Functional::set_xc_type(model->cell.atoms[0].ncpp.xc_func);
-    if (inp.exx_separate_loop) compute_exx(density);
-    previous_energy = energy;
-    ++outer;
+    else XC_Functional::set_xc_type(state->cell.atoms[0].ncpp.xc_func);
+    if (inp.exx_separate_loop) compute_exx(dmk);
+    prev_etot_ry = energy;
+    ++exx_cycle;
     return false;
 }
 
 template<class T>
-void Exchange<T>::compute_force_stress(ModuleBase::matrix& force, ModuleBase::matrix& stress)
+void Exchange<T>::exx_derivatives(ModuleBase::matrix& force, ModuleBase::matrix& stress)
 try
 {
-    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    Model& m = *model;
-    if (!m.grid || !m.frozen)
+    const std::chrono::steady_clock::time_point t_begin = std::chrono::steady_clock::now();
+    ExxState& exx = *state;
+    if (!exx.fit_op || !exx.frozen_dm)
     {
         ModuleBase::WARNING_QUIT("RI-RS", "No fitted exchange for forces or stress. "
                                          "Converge the initial semilocal SCF first or increase scf_nmax.");
     }
-    const Source metric = std::ref(*m.frozen);
-    const FitParameters params{*m.mesh,m.input.exx_rirs_alpha,m.rank,m.ranks,m.comm,*m.shells,
-                               metric,*m.support,*m.options,m.omega};
-    const int nat = m.cell.nat;
+    const DmReader frozen_src = std::ref(*exx.frozen_dm);
+    const FitParams params{*exx.bvk,exx.input.exx_rirs_alpha,exx.rank,exx.ranks,exx.comm,*exx.ao_tiling,
+                               frozen_src,*exx.domains,*exx.fit_opts,exx.omega};
+    const int nat = exx.cell.nat;
     const int dofs = 3*nat;
-    const size_t count = dofs + (m.input.cal_stress ? 9 : 0);
-    Row gradient(count);
-    m.grid->adjoint(*m.geometry,m.points,params,gradient);
-    const double scale = exchange_scale(m.fraction,m.input.nspin);
+    const size_t count = dofs + (exx.input.cal_stress ? 9 : 0);
+    RealArray gradient(count);
+    exx.fit_op->fock_adjoint(*exx.geom,exx.fit_points,params,gradient);
+    const double scale = exchange_scale(exx.exx_frac,exx.input.nspin);
+    // Positions in Bohr give forces in Ry/Bohr after the Ha-to-Ry scaling.
     force.create(nat,3);
     for (int i = 0; i < dofs; ++i) force.c[i] = scale*gradient[i];
-    if (m.input.cal_stress)
+    if (exx.input.cal_stress)
     {
-        // Match the upper-triangular strain convention of the LCAO Pulay terms.
+        // Upper-triangular strain derivatives divided by volume give Ry/Bohr^3.
         stress.create(3,3);
         for (int i = 0; i < 3; ++i)
             for (int j = i; j < 3; ++j)
-                stress(i,j) = stress(j,i) = scale*gradient[dofs+3*i+j]/m.cell.omega;
+                stress(i,j) = stress(j,i) = scale*gradient[dofs+3*i+j]/exx.cell.omega;
     }
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
-    if (!m.rank) std::printf("RI-RS adjoint %.9f s\n", elapsed.count());
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - t_begin;
+    if (!exx.rank) std::printf("RI-RS adjoint %.9f s\n", elapsed.count());
 }
 catch (const std::exception& error)
 {

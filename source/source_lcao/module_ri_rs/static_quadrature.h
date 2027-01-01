@@ -12,64 +12,67 @@ namespace sparse
 /// Rigid atom grids with local, overlapping partition weights. All radii, angular
 /// rules and equivalent point offsets are fixed in the material frame.
 template<class Device>
-struct AtomicGrid
+struct AtomQuadrature
 {
-    Geometry geometry;
-    const Mesh& mesh;
-    OrbitalBasis<Device> orbitals;
-    std::vector<FinePoints> points;
-    std::vector<Row> angles;
+    static constexpr double transition = 1.; // Far-field transition width in bohr.
+    AtomGeometry geometry;
+    const BvkMesh& mesh;
+    NaoTable<Device> orbitals;
+    std::vector<QuadPoints> points;
+    std::vector<RealArray> angles;
     std::vector<std::vector<ShellNode>> offsets;
-    std::vector<Row> factor;
-    std::vector<Row> z;
+    std::vector<RealArray> factor;
+    std::vector<RealArray> z;
     std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> shared;
     ShellGreen<Device> green;
-    EquivalentShells equivalent;
+    EquivShells equivalent;
     double inner;
     double cutoff;
     ModuleBase::Matrix3 dual;
 
-    template<class Basis>
-    AtomicGrid(const Geometry& g, const Mesh& cells, const Basis& basis, const StaticOptions& options, double omega,
+    template<class NaoShells>
+    AtomQuadrature(const AtomGeometry& geom, const BvkMesh& cells, const NaoShells& basis, const FitOptions& options, double omega,
                int rank, int ranks, MPI_Comm comm)
-        : geometry(g), mesh(cells), orbitals(basis), equivalent(options.far_order,options.boundary)
+        : geometry(geom), mesh(cells), orbitals(basis), equivalent(options.far_order,options.boundary)
     {
-        if (!(g.grid_radius > 0.) || !(omega > 0.)) throw std::invalid_argument("Invalid radial HSE range");
-        constexpr double transition = 1.;
+        if (!(geom.grid_radius > 0.) || !(omega > 0.)) throw std::invalid_argument("Invalid radial HSE range");
         inner = options.boundary;
         // Within each retained block, converge the Green function sum over periodic
         // images. Two grid points can be up to two support radii closer than their centres.
         constexpr double screened_tail = 4.4;
-        cutoff = screened_tail/omega+2.*g.grid_radius;
-        dual = g.lattice.Inverse().Transpose();
+        cutoff = screened_tail/omega+2.*geom.grid_radius;
+        dual = geom.lattice.Inverse().Transpose();
         const double step = options.radial_step;
-        const int nr = std::ceil(g.grid_radius/step);
-        constexpr double interpolation_step = .02;
-        const int samples = 2+int((inner+transition+g.grid_radius)/interpolation_step);
+        const double radial_bins = geom.grid_radius/step;
+        const int nr = std::ceil(radial_bins);
+        constexpr double green_step = .02;
+        const int samples = 2+int((inner+transition+geom.grid_radius)/green_step);
         if (!(options.gamma > omega)) throw std::invalid_argument("HSE split needs gamma > omega");
-        const int highest = *std::max_element(g.orders.begin(),g.orders.end());
+        const int highest = *std::max_element(geom.orders.begin(),geom.orders.end());
         const int limit = options.shell_limit(highest);
-        const RadialGreen radial{nr,limit,samples,step,interpolation_step,omega,options.gamma};
-        const int atoms = dimension(g.type.size());
-        const Row coefficients = radial_coefficients(radial);
+        const double two_inv_sqrtpi = erf_prefactor();
+        const RadialGreen radial{nr,limit,samples,step,green_step,omega,options.gamma,two_inv_sqrtpi};
+        const int atoms = dimension(geom.type.size());
+        const RealArray coefficients = radial_coeffs(radial);
         green.prepare(radial,coefficients,atoms);
         points.resize(atoms);
         angles.resize(atoms);
         offsets.resize(atoms);
         factor.resize(atoms);
         z.resize(atoms);
-        const Row occupancy = sample_shells(options,nr,rank,ranks,comm);
+        const RealArray occupancy = sample_shells(options,nr,rank,ranks,comm);
         place_charges(radial,options,occupancy);
-        if (!rank) report(radial,occupancy);
+        if (!rank) log_atom_grid(radial,occupancy);
     }
 
-    Row sample_shells(const StaticOptions& options, int nr, int rank, int ranks, MPI_Comm comm)
+    RealArray sample_shells(const FitOptions& options, int nr, int rank, int ranks, MPI_Comm comm)
     {
-        const Geometry& g = geometry;
-        const int atoms = dimension(g.type.size());
+        const AtomGeometry& geom = geometry;
+        const int atoms = dimension(geom.type.size());
         const double step = options.radial_step;
-        Row occupancy(size_t(nr+1)*atoms);
-        FinePoints cloud;
+        const size_t total = size_t(nr+1)*atoms;
+        RealArray occupancy(total);
+        QuadPoints cloud;
         // All species share the same atom-centred shell template.
         for (int i = 0; rank < atoms && i < nr; ++i)
         {
@@ -79,27 +82,27 @@ struct AtomicGrid
             sphere.generate_grid_points();
             for (int j = 0; j < count; ++j)
             {
-                const Point v = r*sphere.get_grid_coor()[j];
+                const Vec3d v = r*sphere.get_grid_coor()[j];
                 const double measure = step*r*r*sphere.get_weight()[j];
                 cloud.push_back({v.x,v.y,v.z,measure,i});
             }
         }
-        for (int a = rank; a < atoms; a += ranks)
+        for (int iat = rank; iat < atoms; iat += ranks)
         {
-            const Point origin = g.centers[g.origins[a]];
-            points[a] = cloud;
-            for (ShellPoint& p : points[a])
+            const Vec3d origin = geom.centers[geom.origins[iat]];
+            points[iat] = cloud;
+            for (QuadPoint& p : points[iat])
             {
                 p.x += origin.x;
                 p.y += origin.y;
                 p.z += origin.z;
             }
-            const PartitionSites sites(g,a,origin);
-            partition_weights<Device>(sites,points[a]);
-            for (const ShellPoint& p : points[a])
+            const PartitionSites sites(geom,iat,origin);
+            becke_weights<Device>(sites,points[iat]);
+            for (const QuadPoint& p : points[iat])
             {
-                occupancy[a*(nr+1)+p.shell] += 1.;
-                occupancy[a*(nr+1)+nr] += p.measure;
+                occupancy[iat*(nr+1)+p.shell] += 1.;
+                occupancy[iat*(nr+1)+nr] += p.quad_weight;
             }
         }
         if (ranks > 1) sum_matrix(occupancy.data(),occupancy.size(),comm);
@@ -107,39 +110,41 @@ struct AtomicGrid
     }
 
     /// Place charge nodes only on shells with surviving quadrature points.
-    void place_charges(const RadialGreen& radial, const StaticOptions& options, const Row& occupancy)
+    void place_charges(const RadialGreen& radial, const FitOptions& options, const RealArray& occupancy)
     {
         const int atoms = dimension(offsets.size());
         const int nr = radial.shells;
-        for (int a = 0; a < atoms; ++a)
+        for (int iat = 0; iat < atoms; ++iat)
         {
             for (int i = 0; i < nr; ++i)
             {
-                if (!occupancy[a*(nr+1)+i]) continue;
+                if (!occupancy[iat*(nr+1)+i]) continue;
                 const double r = (i+.5)*radial.step;
-                const int species = geometry.type[a];
+                const int species = geometry.type[iat];
                 const int order = options.shell_order(r,geometry.orders[species]);
-                const int count = lebedev_points_for_order(order);
+                const int count = lebedev_size(order);
                 ModuleBase::Lebedev_laikov_grid sphere(count);
                 sphere.generate_grid_points();
                 for (int j = 0; j < count; ++j)
                 {
-                    const Point v = r*sphere.get_grid_coor()[j];
-                    offsets[a].push_back({v.x,v.y,v.z,i,order});
-                    if (!points[a].empty()) angles[a].push_back(sphere.get_weight()[j]/(4.*M_PI));
+                    const Vec3d v = r*sphere.get_grid_coor()[j];
+                    offsets[iat].push_back({v.x,v.y,v.z,i,order});
+                    if (points[iat].empty()) continue;
+                    const double solid_angle = sphere.get_weight()[j]/ModuleBase::FOUR_PI;
+                    angles[iat].push_back(solid_angle);
                 }
             }
         }
     }
 
-    void report(const RadialGreen& g, const Row& occupancy) const
+    void log_atom_grid(const RadialGreen& radial_grid, const RealArray& occupancy) const
     {
         size_t projected = 0;
         for (const std::vector<ShellNode>& cloud : offsets) projected += cloud.size();
         size_t sites = 0;
         size_t peak = 0;
         double volume = 0.;
-        const int n = g.shells;
+        const int n = radial_grid.shells;
         for (size_t first = 0; first < occupancy.size(); first += n+1)
         {
             size_t count = 0;
@@ -149,25 +154,25 @@ struct AtomicGrid
             volume += occupancy[first+n];
         }
         std::printf("ATOMIC_GRID points=%zu peak=%zu projected=%zu equivalent=%zu volume=%.10g dr=%.6g lmax=%d gamma=%.8g\n",
-                    sites,peak,projected,equivalent.nodes.size(),volume,g.step,g.order,g.gamma);
+                    sites,peak,projected,equivalent.nodes.size(),volume,radial_grid.step,radial_grid.order,radial_grid.gamma);
     }
 
     /// Sum the physical images of a cyclic label. The SSF range split and
     /// outer taper are both differentiated with respect to the full bond.
     std::vector<Separation> images(int c, int d, int t, bool far) const
     {
-        const Geometry& g = geometry;
-        const Point delta = g.centers[g.origins[d]]-g.centers[g.origins[c]];
-        const Point f = delta*dual.Transpose();
+        const AtomGeometry& geom = geometry;
+        const Vec3d delta = geom.centers[geom.origins[d]]-geom.centers[geom.origins[c]];
+        const Vec3d f = delta*dual.Transpose();
         const CellIndex& cell = mesh.cells[t];
         const CellIndex& period = mesh.period;
-        constexpr double transition = 1.;
-        const double range = far ? cutoff : inner+transition;
+        const double outer = inner+transition;
+        const double range = far ? cutoff : outer;
         CellIndex lo;
         CellIndex hi;
         for (int i = 0; i < 3; ++i)
         {
-            Point axis;
+            Vec3d axis;
             axis[i] = 1.;
             const double half = range*(axis*dual).norm();
             lo[i] = std::ceil((-half-f[i]-cell[i])/period[i]);
@@ -178,11 +183,15 @@ struct AtomicGrid
             for (int j = lo[1]; j <= hi[1]; ++j)
                 for (int k = lo[2]; k <= hi[2]; ++k)
                 {
-                    const Point n(i*period[0]+cell[0],j*period[1]+cell[1],k*period[2]+cell[2]);
-                    const Point v = delta+n*g.lattice;
+                    const int ix = i*period[0]+cell[0];
+                    const int iy = j*period[1]+cell[1];
+                    const int iz = k*period[2]+cell[2];
+                    const Vec3d n(ix,iy,iz);
+                    const Vec3d v = delta+n*geom.lattice;
                     const double r = v.norm();
-                    if (r >= range || (far && r <= inner)) continue;
-                    const Switch s = cutoff_window(r,inner+transition,transition);
+                    if (r >= range) continue;
+                    if (far && r <= inner) continue;
+                    const Switch s = cutoff_window(r,outer,transition);
                     const Switch tail = cutoff_window(r,cutoff,transition);
                     const double value = far ? (1.-s.value)*tail.value : s.value;
                     const double slope = far ? (1.-s.value)*tail.slope-s.slope*tail.value : s.slope;
@@ -192,51 +201,75 @@ struct AtomicGrid
         return list;
     }
 
-    Row fit(const ImageCells& bins, const Samples& s, int a, Weights& weights,
-            const Row& scale, double ridge, typename Device::Matrices& matrices)
+    RealArray fit(const ImageBins& bins, const AoSamples& s, int iat, DmWeights& weights,
+            const RealArray& scale, double ridge, typename Device::Matrices& matrices)
     {
-        const OrbitalGrid<Device> fine(orbitals,points[a],geometry,mesh,bins,a);
-        const Row xw = weights.weighted(s,fine.columns,matrices);
+        const NaoGrid<Device> fine(orbitals,points[iat],geometry,mesh,bins,iat);
+        const RealArray xw = weights.weighted(s,fine.columns,matrices);
         matrices.clear();
-        Row unused;
-        Row harmonics = fine.project(xw,s.rows,offsets[a],angles[a],nullptr,unused,unused,nullptr,0);
-        const Row local = weights.weighted(s, s.columns, matrices);
+        RealArray unused;
+        constexpr int no_forces = 0;
+        constexpr bool trans_right = true;
+        RealArray harmonics = fine.project_nao(xw,s.rows,offsets[iat],angles[iat],nullptr,unused,unused,nullptr,no_forces);
+        const RealArray local = weights.weighted(s, s.columns, matrices);
         const int width = dimension(s.columns.size());
-        Row kernel = matrices.multiply(s.rows, s.rows, width, local, s.phi, true);
-        const int p = dimension(offsets[a].size());
+        RealArray kernel = matrices.multiply(s.rows, s.rows, width, local, s.phi, trans_right);
+        const int p = dimension(offsets[iat].size());
         matrices.clear();
-        return solve_cached<Device>(std::move(kernel),std::move(harmonics),scale,p,ridge,factor[a]);
+        return fit_gram<Device>(std::move(kernel),std::move(harmonics),scale,p,ridge,factor[iat]);
     }
+
+    struct ShareCharges
+    {
+        std::vector<RealArray>& coeffs;
+        const std::vector<size_t>& starts;
+        int rank;
+        int ranks;
+        MPI_Comm comm;
+
+        void operator()(double* ptr, int local, int size) const
+        {
+            for (size_t iat = 0; iat < coeffs.size(); ++iat)
+            {
+                RealArray& charge = coeffs[iat];
+                if (ranks > size)
+                {
+                    const size_t count = starts[iat+1] - starts[iat];
+                    charge.resize(count);
+                    double* values = charge.data();
+                    sum_matrix(values, count, comm);
+                }
+                if (!ptr) continue;
+                const bool owns_fit = iat % ranks == size_t(rank);
+                const bool copy_here = ranks == size ? owns_fit : iat % size == size_t(local);
+                double* shared_z = ptr + starts[iat];
+                if (copy_here) std::copy(charge.begin(), charge.end(), shared_z);
+                if (!owns_fit) RealArray().swap(charge);
+            }
+        }
+    };
 
     /// On a single node each owner publishes its disjoint fit directly.
     /// Across nodes the same communicator assembles one complete copy per node.
-    void publish(const std::vector<Row>& scales, int rank, int ranks, MPI_Comm comm)
+    void publish(const std::vector<RealArray>& scales, int rank, int ranks, MPI_Comm comm)
     {
         std::vector<size_t> begin{0};
-        for (size_t a = 0; a < z.size(); ++a)
-            begin.push_back(begin.back()+scales[a].size()*offsets[a].size());
-        const Parallel_Common::SharedMemoryContext context(comm);
-        shared = context.build_parallel(begin.back(),z.size(),[&](double* ptr, int local, int size) {
-            for (size_t a = 0; a < z.size(); ++a)
-            {
-                const size_t count = begin[a+1]-begin[a];
-                if (ranks > size)
-                {
-                    z[a].resize(count);
-                    sum_matrix(z[a].data(),count,comm);
-                }
-                if (!ptr) continue;
-                const bool owner = ranks == size ? a%ranks == size_t(rank) : a%size == size_t(local);
-                if (owner) std::copy(z[a].begin(),z[a].end(),ptr+begin[a]);
-                if (a%ranks != size_t(rank)) Row().swap(z[a]);
-            }
-        });
-        for (size_t a = 0; a < z.size(); ++a)
+        for (size_t iat = 0; iat < z.size(); ++iat)
         {
-            const int n = dimension(scales[a].size());
-            const Row transform = equivalent.projection(offsets[a]);
-            const double* solution = shared ? shared->data()+begin[a] : z[a].data();
-            green.load(a,n,solution,offsets[a],transform,equivalent.nodes);
+            const size_t next = begin.back()+scales[iat].size()*offsets[iat].size();
+            begin.push_back(next);
+        }
+        const Parallel_Common::SharedMemoryContext context(comm);
+        const ShareCharges share_z{z,begin,rank,ranks,comm};
+        const size_t entries = begin.back();
+        const size_t nat = z.size();
+        shared = context.build_parallel(entries,nat,share_z);
+        for (size_t iat = 0; iat < z.size(); ++iat)
+        {
+            const int n = dimension(scales[iat].size());
+            const RealArray transform = equivalent.projection(offsets[iat]);
+            const double* solution = shared ? shared->data()+begin[iat] : z[iat].data();
+            green.load(iat,n,solution,offsets[iat],transform,equivalent.nodes);
         }
     }
 };

@@ -7,21 +7,21 @@ namespace rirs
 namespace sparse
 {
 /// Accumulate one term in the total derivative.
-inline void accumulate(Row& to, const Row& from)
+inline void accumulate(RealArray& to, const RealArray& from)
 {
     for (size_t i = 0; i < to.size(); ++i) to[i] += from[i];
 }
 
 /// Component derivatives and the moments used by the polar-frame pullback.
-struct Contributions
+struct ExxDerivs
 {
-    Row interpolation;
-    Row quadrature;
-    Row partition;
-    Row cutoff;
-    Row green;
-    Row rotation;
-    explicit Contributions(size_t n)
+    RealArray interpolation;
+    RealArray quadrature;
+    RealArray partition;
+    RealArray cutoff;
+    RealArray green;
+    RealArray rotation;
+    explicit ExxDerivs(size_t n)
     {
         interpolation.resize(n);
         quadrature.resize(n);
@@ -34,158 +34,160 @@ struct Contributions
 
 /// Differentiate one shared weighted least-squares fit at fixed row identities.
 template<class Device>
-inline void reverse_domain(AtomicGrid<Device>& u, const Geometry& g, const Mesh& mesh,
-                    const ImageCells& bins, const Samples& s, int a, Weights& weights,
-                    const Row& dharmonics, Row& xbar, Contributions& f, typename Device::Matrices& matrices)
+inline void fit_adjoint(AtomQuadrature<Device>& atom_quad, const AtomGeometry& geom, const BvkMesh& mesh,
+                    const ImageBins& bins, const AoSamples& s, int iat, DmWeights& weights,
+                    const RealArray& dharmonics, RealArray& xbar, ExxDerivs& derivs, typename Device::Matrices& matrices)
 {
     const int n = s.rows;
     const int k = s.columns.size();
-    const int nat = g.type.size();
-    const Point center = g.centers[g.origins[a]];
-    const OrbitalGrid<Device> y(u.orbitals,u.points[a],g,mesh,bins,a);
-    const int q = dimension(u.offsets[a].size());
-    const FitMetric metric = weights.metric(s,y.columns);
-    const Row xb = metric.project(s,matrices);
+    const int nat = geom.type.size();
+    const Vec3d center = geom.centers[geom.origins[iat]];
+    const NaoGrid<Device> nao_grid(atom_quad.orbitals,atom_quad.points[iat],geom,mesh,bins,iat);
+    const int q = dimension(atom_quad.offsets[iat].size());
+    const FitMetric dm_metric = weights.dm_metric(s,nao_grid.columns);
+    const RealArray xb = dm_metric.project(s,matrices);
     matrices.clear();
     typename Device::Buffer dw;
-    dw.zero(u.points[a].size());
-    const Row bar = y.project(xb,n,u.offsets[a],u.angles[a],&dharmonics,f.quadrature,f.rotation,dw.data,nat);
-    const PartitionSites sites(g,a,center);
-    partition_forces<Device>(sites,u.points[a],dw.data,f.partition,nat);
-    const Row dxb = metric.adjoint(n, bar, matrices);
+    dw.zero(atom_quad.points[iat].size());
+    const RealArray bar = nao_grid.project_nao(xb,n,atom_quad.offsets[iat],atom_quad.angles[iat],
+                                               &dharmonics,derivs.quadrature,derivs.rotation,dw.ptr,nat);
+    const PartitionSites sites(geom,iat,center);
+    becke_forces<Device>(sites,atom_quad.points[iat],dw.ptr,derivs.partition,nat);
+    const RealArray dxb = dm_metric.adjoint(n, bar, matrices);
     accumulate(xbar, dxb);
     // H=XWX^T, G=H^2+ridge (elementwise). dH = -2 H * sym(dB Z^T).
-    const Row xw = weights.weighted(s, s.columns, matrices);
-    const Row h = matrices.multiply(n, n, k, xw, s.phi, true);
-    const Row gram = matrices.multiply(n, n, q, dharmonics, u.z[a], true);
-    Row dh(h.size());
+    const RealArray xw = weights.weighted(s, s.columns, matrices);
+    constexpr bool trans_right = true;
+    const RealArray h = matrices.multiply(n, n, k, xw, s.phi, trans_right);
+    const RealArray gram = matrices.multiply(n, n, q, dharmonics, atom_quad.z[iat], trans_right);
+    RealArray dh(h.size());
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i)
             dh[i+n*j] = -h[i+n*j]*(gram[i+n*j]+gram[j+n*i]);
-    const Row dx = matrices.multiply(n, k, n, dh, xw);
+    const RealArray dx = matrices.multiply(n, k, n, dh, xw);
     for (size_t i = 0; i < xbar.size(); ++i) xbar[i] += 2.*dx[i];
 }
 
 /// Stream P_AD and its pullbacks one point owner at a time.
 template<class Device>
-inline void reverse_projection(const Geometry& g, const SharedSupport& support, AtomicGrid<Device>& u,
-                               const FitParameters& params, SparseGrid<Device>& grid, Contributions& f,
-                               std::vector<Row>& xbar, std::vector<Row>& zbar)
+inline void proj_adjoint(const AtomGeometry& geom, const FitDomains& support, AtomQuadrature<Device>& atom_quad,
+                               const FitParams& params, FockGrid<Device>& fock_grid, ExxDerivs& derivs,
+                               std::vector<RealArray>& xbar, std::vector<RealArray>& zbar)
 {
-    const int nat = g.type.size();
+    const int nat = geom.type.size();
     const double radius = params.options.radius;
     const double width = params.options.taper;
-    const Neighbors pairs(g, params.mesh, radius);
-    const bool strain = f.green.size() > size_t(3*nat);
-    u.green.seed_forces(strain);
-    for (int a = params.rank; a < nat; a += params.size)
+    const BvkNeighbors pairs(geom, params.mesh, radius);
+    const bool strain = derivs.green.size() > size_t(3*nat);
+    atom_quad.green.seed_forces(strain);
+    for (int iat = params.rank; iat < nat; iat += params.size)
     {
-        const Point center = g.centers[g.origins[a]];
-        const std::vector<Pair> edges = pairs.near(center, radius);
-        const std::vector<Window> windows = pairs.windows(center, edges, radius, width);
-        Row dot(edges.size());
-        std::vector<Row> blocks(edges.size());
-        grid.reverse_star(a, xbar[a], blocks, dot);
-        Row vbar;
+        const Vec3d center = geom.centers[geom.origins[iat]];
+        const std::vector<ImagePair> edges = pairs.near(center, radius);
+        const std::vector<PairWindow> windows = pairs.windows(center, edges, radius, width);
+        RealArray dot(edges.size());
+        std::vector<RealArray> pair_adj(edges.size());
+        fock_grid.star_adjoint(iat, xbar[iat], pair_adj, dot);
+        RealArray vbar;
         for (size_t j = 0; j < edges.size(); ++j)
         {
-            const Window& window = windows[j];
+            const PairWindow& window = windows[j];
             if (window.weight > 0. && window.weight < 1.)
             {
                 const double ds = dot[j]/window.weight;
-                window.pullback(nat,a,edges[j].atom,ds,f.cutoff);
+                window.pullback(nat,iat,edges[j].atom,ds,derivs.cutoff);
             }
             const double scale = window.weight;
-            for (double x : blocks[j]) vbar.push_back(x*scale);
+            for (double x : pair_adj[j]) vbar.push_back(x*scale);
         }
-        support.project(a, edges, params.mesh, grid, u, &vbar);
+        support.project(iat, edges, params.mesh, fock_grid, atom_quad, &vbar);
     }
-    u.green.download_forces(f.green);
-    for (int a = 0; a < nat; ++a)
+    atom_quad.green.download_forces(derivs.green);
+    for (int iat = 0; iat < nat; ++iat)
     {
-        const Row transform = u.equivalent.projection(u.offsets[a]);
-        u.green.pullback(a,transform,zbar[a]);
-        if (params.size > 1) sum_matrix(zbar[a].data(),zbar[a].size(),params.comm);
-        if (a%params.size != params.rank)
+        const RealArray transform = atom_quad.equivalent.projection(atom_quad.offsets[iat]);
+        atom_quad.green.pullback(iat,transform,zbar[iat]);
+        if (params.size > 1) sum_matrix(zbar[iat].data(),zbar[iat].size(),params.comm);
+        if (iat%params.size != params.rank)
         {
-            Row().swap(u.z[a]);
-            Row().swap(zbar[a]);
+            RealArray().swap(atom_quad.z[iat]);
+            RealArray().swap(zbar[iat]);
         }
     }
-    u.green.release();
-    u.shared.reset();
+    atom_quad.green.release();
+    atom_quad.shared.reset();
 }
 
-/// Rotate the sampling grids and the fixed fit metric. The lab-frame
+/// Rotate the sampling grids and the fixed density metric. The lab-frame
 /// density torque cancels against the other LCAO terms in the total stress.
 template<class Device>
-inline void static_adjoint(const Geometry& g, const Points& points, SparseGrid<Device>& grid,
-                    AtomicGrid<Device>& u, const FitParameters& params, Row& forces)
+inline void grid_adjoint(const AtomGeometry& geom, const Vec3List& points, FockGrid<Device>& fock_grid,
+                    AtomQuadrature<Device>& atom_quad, const FitParams& params, RealArray& forces)
 {
-    const Mesh& mesh = params.mesh;
+    const BvkMesh& mesh = params.mesh;
     const int alpha = params.alpha;
     const int rank = params.rank;
     const int size = params.size;
     const MPI_Comm comm = params.comm;
-    const int nat = g.type.size();
+    const int nat = geom.type.size();
     const double floor = params.options.floor;
-    Weights weights(params.shells, params.source, comm, floor);
-    const Period& bvk = params.shells.period;
-    const ImageCells bins(g.centers, g.grid_radius);
-    const SharedSupport& support = params.support;
+    DmWeights weights(params.shells, params.read_dm, comm, floor);
+    const BvkPeriod& bvk = params.shells.period;
+    const ImageBins bins(geom.centers, geom.grid_radius);
+    const FitDomains& support = params.support;
     const bool strain = forces.size() > size_t(3*nat);
-    Contributions f(forces.size());
+    ExxDerivs derivs(forces.size());
     typename Device::Matrices matrices;
-    std::vector<Row> xbar(nat);
-    std::vector<Row> zbar(nat);
-    reverse_projection(g, support, u, params, grid, f, xbar, zbar);
-    for (int a = rank; a < nat; a += size)
+    std::vector<RealArray> xbar(nat);
+    std::vector<RealArray> zbar(nat);
+    proj_adjoint(geom, support, atom_quad, params, fock_grid, derivs, xbar, zbar);
+    for (int iat = rank; iat < nat; iat += size)
     {
-        const FinePoints local = local_points(g,points,alpha,a);
-        const OrbitalGrid<Device> samples(u.orbitals,local,g,mesh,bins,a);
-        samples.forces(xbar[a],f.interpolation,f.rotation,nat,false);
-        Row().swap(xbar[a]);
+        const QuadPoints local = atom_points(geom,points,alpha,iat);
+        const NaoGrid<Device> samples(atom_quad.orbitals,local,geom,mesh,bins,iat);
+        samples.nao_forces(xbar[iat],derivs.interpolation,derivs.rotation,nat,fixed_grid);
+        RealArray().swap(xbar[iat]);
     }
     for (int batch = 0; batch < nat; batch += size)
     {
-        const int a = batch+rank;
-        if (a >= nat)
+        const int iat = batch+rank;
+        if (iat >= nat)
         {
             weights.idle();
             continue;
         }
-        const Samples s = support.samples(a, grid, bvk);
-        Row bar(s.phi.size());
-        const int q = dimension(u.offsets[a].size());
-        const Row dy = solve_reverse<Device>(u.factor[a],std::move(zbar[a]),support.scales[a],q);
-        support.pullback(a,u.z[a],dy,params.options.ridge,f.partition);
-        reverse_domain(u,g,mesh,bins,s,a,weights,dy,bar,f,matrices);
-        Row().swap(u.z[a]);
+        const AoSamples s = support.samples(iat, fock_grid, bvk);
+        RealArray bar(s.phi.size());
+        const int q = dimension(atom_quad.offsets[iat].size());
+        const RealArray dy = gram_adjoint<Device>(atom_quad.factor[iat],std::move(zbar[iat]),support.scales[iat],q);
+        support.pullback(iat,atom_quad.z[iat],dy,params.options.ridge,derivs.partition);
+        fit_adjoint(atom_quad,geom,mesh,bins,s,iat,weights,dy,bar,derivs,matrices);
+        RealArray().swap(atom_quad.z[iat]);
         matrices.clear();
-        support.unshare(a,grid,bvk,s,bar,xbar);
+        support.scatter_dphi(iat,fock_grid,bvk,s,bar,xbar);
     }
-    for (int a = 0; a < nat; ++a)
+    for (int iat = 0; iat < nat; ++iat)
     {
-        if (xbar[a].empty()) continue;
-        const FinePoints local = local_points(g,points,alpha,a);
-        const OrbitalGrid<Device> samples(u.orbitals,local,g,mesh,bins,a);
-        samples.forces(xbar[a],f.interpolation,f.rotation,nat,true);
+        if (xbar[iat].empty()) continue;
+        const QuadPoints local = atom_points(geom,points,alpha,iat);
+        const NaoGrid<Device> samples(atom_quad.orbitals,local,geom,mesh,bins,iat);
+        samples.nao_forces(xbar[iat],derivs.interpolation,derivs.rotation,nat,rotating_grid);
     }
-    Row* terms[] = {&f.interpolation,&f.quadrature,&f.partition,&f.cutoff,&f.green};
-    for (Row* term : terms) accumulate(forces,*term);
+    RealArray* terms[] = {&derivs.interpolation,&derivs.quadrature,&derivs.partition,&derivs.cutoff,&derivs.green};
+    for (RealArray* term : terms) accumulate(forces,*term);
     sum_matrix(forces.data(),forces.size(),comm);
     if (strain)
     {
         // Green, partition and support terms depend only on relative vectors
         // and shell offsets. Their offset torque cancels the centre torque.
         for (int k = 0; k < 9; ++k)
-            f.rotation[k] -= f.green[3*nat+k]+f.partition[3*nat+k];
-        sum_matrix(f.rotation.data(),9,comm);
+            derivs.rotation[k] -= derivs.green[3*nat+k]+derivs.partition[3*nat+k];
+        sum_matrix(derivs.rotation.data(),9,comm);
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
             {
                 const int k = 3*nat+3*i+j;
-                forces[k] += spin_derivative(f.rotation,i,j);
+                forces[k] += rot_deriv(derivs.rotation,i,j);
             }
     }
 }

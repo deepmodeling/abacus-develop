@@ -4,7 +4,7 @@
 
 namespace
 {
-using rirs::Row;
+using rirs::RealArray;
 using namespace rirs::sparse;
 
 TEST(SparseDensity, AverageAndInterleavedSpinChannels)
@@ -26,25 +26,25 @@ TEST(SparseDensity, AverageAndInterleavedSpinChannels)
 
 TEST(SparseDensity, RectangularFitUsesOnlyFrozenForwardBlocks)
 {
-    const Period bvk{3,{1,1,3}};
-    const Shells shells(bvk,{0,2,3},2,1,1);
-    FrozenBlocks frozen(shells);
+    const BvkPeriod bvk{3,{1,1,3}};
+    const AoTiling shells(bvk,{0,2,3},2,1,1);
+    FrozenDM frozen(shells);
     // The quadrature AO in the next cell is absent from the interpolation support.
-    frozen.capture({{0,1,1}},{0},{2.,3.});
-    const Source source = std::cref(frozen);
-    Weights weights(shells,source,MPI_COMM_SELF,0.);
-    Samples sites;
+    frozen.freeze_dm({{0,1,1}},{0},{2.,3.});
+    const DmReader read_dm = std::cref(frozen);
+    DmWeights weights(shells,read_dm,MPI_COMM_SELF,0.);
+    AoSamples sites;
     sites.rows = 2;
     sites.columns = {0,1};
     sites.phi = {1.,-3.,4.,5.};
-    const FitMetric metric = weights.metric(sites,{5});
-    TestDevice::Matrices gpu;
-    const Row projected = metric.project(sites,gpu);
-    const Row seed{-2.,7.};
-    const Row gradient = metric.adjoint(sites.rows,seed,gpu);
-    const Row expected_projection{14.,9.};
-    const Row expected_gradient{-4.,14.,-6.,21.};
-    EXPECT_EQ(expected_projection,projected);
-    EXPECT_EQ(expected_gradient,gradient);
+    const FitMetric dm_metric = weights.dm_metric(sites,{5});
+    TestDevice::Matrices matrices;
+    const RealArray projected = dm_metric.project(sites,matrices);
+    const RealArray seed{-2.,7.};
+    const RealArray gradient = dm_metric.adjoint(sites.rows,seed,matrices);
+    const RealArray ref_projection{14.,9.};
+    const RealArray ref_grad{-4.,14.,-6.,21.};
+    EXPECT_EQ(ref_projection,projected);
+    EXPECT_EQ(ref_grad,gradient);
 }
 }

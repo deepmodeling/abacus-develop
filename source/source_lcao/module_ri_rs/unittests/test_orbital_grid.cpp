@@ -10,9 +10,9 @@ namespace
 using namespace rirs;
 using namespace rirs::sparse;
 
-// Contract either values or their Cartesian derivatives with the AO columns.
-template<class Basis>
-void evaluate(const Basis& basis, Point delta, double* out, int stride, Point* gradient)
+// Contract either orbital values or their Cartesian derivatives with the AO columns.
+template<class NaoShells>
+void ref_nao(const NaoShells& basis, Vec3d delta, double* out, int stride, Vec3d* gradient)
 {
     const double r = delta.norm();
     const int nl = basis.size();
@@ -31,7 +31,7 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride, Point* g
     else ModuleBase::YlmReal::Ylm_Real(harmonics, 1, &delta, y);
 
     for (int l = 0; l < nl; ++l)
-        for (const Radial* orbital : basis[l])
+        for (const TestRadialNao* orbital : basis[l])
         {
             double f = 0.;
             double df = 0.;
@@ -40,17 +40,17 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride, Point* g
                 const double h = orbital->getDruniform();
                 const int j = r / h;
                 const double t = r / h - j;
-                const double* a = orbital->getPsiuniform() + j;
-                const double* d = orbital->getDpsiuniform() + j;
-                f = (1-t)*(1-t)*((1+2*t)*a[0]+h*t*d[0]) + t*t*((3-2*t)*a[1]+h*(t-1)*d[1]);
-                df = 6*t*(1-t)*(a[1]-a[0])/h + (1-t)*(1-3*t)*d[0] + t*(3*t-2)*d[1];
+                const double* psi = orbital->getPsiuniform() + j;
+                const double* dpsi = orbital->getDpsiuniform() + j;
+                f = (1-t)*(1-t)*((1+2*t)*psi[0]+h*t*dpsi[0]) + t*t*((3-2*t)*psi[1]+h*(t-1)*dpsi[1]);
+                df = 6*t*(1-t)*(psi[1]-psi[0])/h + (1-t)*(1-3*t)*dpsi[0] + t*(3*t-2)*dpsi[1];
             }
             for (int k = 0; k < 2*l+1; ++k)
             {
                 const int j = l*l + k;
                 if (gradient)
                 {
-                    const Point angular(dx(j, 0), dy(j, 0), dz(j, 0));
+                    const Vec3d angular(dx(j, 0), dy(j, 0), dz(j, 0));
                     const double radial = r > 0. ? df * y(j, 0) / r : 0.;
                     *gradient += (f * angular + radial * delta) * (*out);
                 }
@@ -63,87 +63,95 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride, Point* g
 
 TEST(OrbitalGrid, RadialGradientsSetLocalOrder)
 {
-    const Radial smooth;
-    Radial steep = smooth;
-    for (double& slope : steep.slopes) slope *= 4.;
-    using Species = std::vector<std::vector<const Radial*>>;
-    const Species first{{&smooth},{&smooth},{&smooth},{&smooth}};
-    const Species second{{&steep},{&steep},{&steep},{&steep}};
-    const std::vector<Species> basis{first,second};
-    const Cell cell;
-    const Geometry g(cell,basis);
-    EXPECT_EQ(g.ao_radius[0],g.ao_radius[1]);
-    EXPECT_EQ(g.orders[0],0);
-    EXPECT_GT(g.orders[1],g.orders[0]);
+    const TestRadialNao smooth;
+    TestRadialNao steep = smooth;
+    for (double& slope : steep.dpsi_dr) slope *= 4.;
+    using TestSpecies = std::vector<std::vector<const TestRadialNao*>>;
+    const TestSpecies first{{&smooth},{&smooth},{&smooth},{&smooth}};
+    const TestSpecies second{{&steep},{&steep},{&steep},{&steep}};
+    const std::vector<TestSpecies> basis{first,second};
+    const TestCell cell;
+    const AtomGeometry geom(cell,basis);
+    EXPECT_EQ(geom.ao_radius[0],geom.ao_radius[1]);
+    EXPECT_EQ(geom.orders[0],0);
+    EXPECT_GT(geom.orders[1],geom.orders[0]);
 }
 
 TEST(OrbitalGrid, ThroughGAndCartesianPullback)
 {
-    const Radial f;
-    const std::vector<std::vector<std::vector<const Radial*>>> basis(1,{{&f},{&f},{&f},{&f},{&f}});
-    const OrbitalBasis<TestDevice> device(basis);
-    const Cell cell;
-    const Geometry g(cell,basis);
-    const ImageCells bins(g.centers,g.grid_radius);
-    const Mesh mesh({1,1,1});
-    for (const Point& x : Points{{.2,.3,-.75},{.8,0.,-.15},{1.7,.25,.55},{2.2,.1,.4}})
+    const TestRadialNao f;
+    const std::vector<std::vector<std::vector<const TestRadialNao*>>> basis(1,{{&f},{&f},{&f},{&f},{&f}});
+    const NaoTable<TestDevice> nao_table(basis);
+    const TestCell cell;
+    const AtomGeometry geom(cell,basis);
+    const ImageBins bins(geom.centers,geom.grid_radius);
+    const BvkMesh mesh({1,1,1});
+    constexpr double nao_tol = 1.e-13;
+    constexpr int nao_per_atom = 25;
+    constexpr int stride = 1;
+    const int nao = cell.nat*nao_per_atom;
+    for (const Vec3d& x : Vec3List{{.2,.3,-.75},{.8,0.,-.15},{1.7,.25,.55},{2.2,.1,.4}})
     {
-        const FinePoints points{{x.x,x.y,x.z,1.,0}};
-        const OrbitalGrid<TestDevice> grid(device,points,g,mesh,bins,0);
-        const Row phi = grid.values();
-        ASSERT_EQ(50u,phi.size());
-        Row bar(50);
-        for (int i = 0; i < 25; ++i)
+        const QuadPoints points{{x.x,x.y,x.z,1.,0}};
+        const NaoGrid<TestDevice> nao_grid(nao_table,points,geom,mesh,bins,0);
+        const RealArray phi = nao_grid.nao_values();
+        ASSERT_EQ(size_t(nao),phi.size());
+        RealArray bar(nao);
+        for (int i = 0; i < nao_per_atom; ++i)
         {
-            Row expected(50);
-            const Point delta = x-g.centers[g.origins[1]];
-            evaluate(basis[0],delta,expected.data()+25,1,nullptr);
-            EXPECT_LT(std::abs(expected[25+i]-phi[25+i]),1.e-13);
-            bar[25+i] = 1.;
-            Point grad;
-            evaluate(basis[0],delta,bar.data()+25,1,&grad);
-            Row force(15);
-            Row moment(9);
-            grid.forces(bar,force,moment,2,false);
-            for (int d = 0; d < 3; ++d)
+            RealArray expected(nao);
+            const Vec3d delta = x-geom.centers[geom.origins[1]];
+            double* ref_column = expected.data()+nao_per_atom;
+            ref_nao(basis[0],delta,ref_column,stride,nullptr);
+            EXPECT_LT(std::abs(expected[nao_per_atom+i]-phi[nao_per_atom+i]),nao_tol);
+            bar[nao_per_atom+i] = 1.;
+            Vec3d grad;
+            double* seed_column = bar.data()+nao_per_atom;
+            ref_nao(basis[0],delta,seed_column,stride,&grad);
+            RealArray force(15);
+            RealArray moment(9);
+            nao_grid.nao_forces(bar,force,moment,cell.nat,fixed_grid);
+            for (int axis = 0; axis < 3; ++axis)
             {
-                EXPECT_LT(std::abs(force[3+d]-grad[d]),1.e-13);
-                EXPECT_LT(std::abs(force[d]+grad[d]),1.e-13);
-                EXPECT_LT(std::abs(force[6+3*d]-1.5*grad[d]),1.e-13);
+                EXPECT_LT(std::abs(force[3+axis]-grad[axis]),nao_tol);
+                EXPECT_LT(std::abs(force[axis]+grad[axis]),nao_tol);
+                EXPECT_LT(std::abs(force[6+3*axis]-1.5*grad[axis]),nao_tol);
                 for (int j = 0; j < 3; ++j)
-                    EXPECT_LT(std::abs(moment[3*d+j]+x[j]*grad[d]),1.e-13);
+                    EXPECT_LT(std::abs(moment[3*axis+j]+x[j]*grad[axis]),nao_tol);
             }
-            bar[25+i] = 0.;
+            bar[nao_per_atom+i] = 0.;
         }
     }
 }
 
 TEST(OrbitalGrid, AngularProjectionAdjoint)
 {
-    const Radial f;
-    const std::vector<std::vector<std::vector<const Radial*>>> basis(1,{{&f},{&f},{&f},{&f},{&f}});
-    const OrbitalBasis<TestDevice> device(basis);
-    const Cell cell;
-    const Geometry g(cell,basis);
-    const ImageCells bins(g.centers,g.grid_radius);
-    const Mesh mesh({1,1,1});
-    const FinePoints points{{.5,0.,0.,.3,0},{0.,.5,0.,.7,0},{0.,0.,1.,.6,1}};
+    const TestRadialNao f;
+    const std::vector<std::vector<std::vector<const TestRadialNao*>>> basis(1,{{&f},{&f},{&f},{&f},{&f}});
+    const NaoTable<TestDevice> nao_table(basis);
+    const TestCell cell;
+    const AtomGeometry geom(cell,basis);
+    const ImageBins bins(geom.centers,geom.grid_radius);
+    const BvkMesh mesh({1,1,1});
+    const QuadPoints points{{.5,0.,0.,.3,0},{0.,.5,0.,.7,0},{0.,0.,1.,.6,1}};
     const std::vector<ShellNode> offsets{{0.,.5,0.,0,1},{-.5,0.,0.,0,1},{0.,0.,1.,1,2}};
-    const Row angles{.25,.75,1.};
-    const Row seed{.1,.2,-.5,.3,.4,-.2};
-    const OrbitalGrid<TestDevice> grid(device,points,g,mesh,bins,0);
-    Row x(2*grid.columns.size());
-    Row direction(x.size());
+    const RealArray angles{.25,.75,1.};
+    const RealArray seed{.1,.2,-.5,.3,.4,-.2};
+    const NaoGrid<TestDevice> nao_grid(nao_table,points,geom,mesh,bins,0);
+    constexpr int nfit = 2;
+    const size_t nx = nfit*nao_grid.columns.size();
+    RealArray x(nx);
+    RealArray direction(x.size());
     for (size_t i = 0; i < x.size(); ++i)
     {
         x[i] = std::sin(.2*i);
         direction[i] = std::cos(.1*i);
     }
-    Row gradient(15);
-    Row rotation(9);
+    RealArray gradient(15);
+    RealArray rotation(9);
     TestDevice::Buffer weights;
     weights.zero(points.size());
-    const Row dx = grid.project(x,2,offsets,angles,&seed,gradient,rotation,weights.data,2);
+    const RealArray dx = nao_grid.project_nao(x,nfit,offsets,angles,&seed,gradient,rotation,weights.ptr,cell.nat);
     ASSERT_EQ(dx.size(),x.size());
     const double derivative = std::inner_product(dx.begin(),dx.end(),direction.begin(),0.);
     // A centred difference is exact for a quadratic projected density.
@@ -151,13 +159,14 @@ TEST(OrbitalGrid, AngularProjectionAdjoint)
     double difference = 0.;
     for (double sign : {-1.,1.})
     {
-        Row shifted = x;
+        RealArray shifted = x;
         for (size_t i = 0; i < x.size(); ++i) shifted[i] += sign*step*direction[i];
-        const Row projected = grid.project(shifted,2,offsets,angles,nullptr,gradient,rotation,nullptr,2);
+        const RealArray projected = nao_grid.project_nao(shifted,nfit,offsets,angles,nullptr,gradient,rotation,nullptr,cell.nat);
         ASSERT_EQ(projected.size(),seed.size());
         difference += sign*std::inner_product(projected.begin(),projected.end(),seed.begin(),0.);
     }
     const double expected = difference/(2.*step);
-    EXPECT_NEAR(expected,derivative,1.e-12);
+    constexpr double proj_tol = 1.e-12;
+    EXPECT_NEAR(expected,derivative,proj_tol);
 }
 }

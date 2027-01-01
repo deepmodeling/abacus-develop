@@ -33,26 +33,36 @@ inline int thread()
 
 // RI-RS stores contiguous columns, whereas BlasConnector::gemm takes rows.
 // Each worker owns a contiguous set of output columns, even for B^T.
-inline void gemm(char ta, char tb, int m, int n, int k, double alpha, const double* a,
-                 const double* b, double beta, double* c)
+inline void gemm(char ta, char tb, int m, int n, int k, double alpha, const double* lhs,
+                 const double* rhs_cols, double beta, double* product)
 {
     const int lda = ta == 'T' ? k : m;
     const int ldb = tb == 'T' ? n : k;
     const int stride = tb == 'T' ? 1 : k;
-    const int blocks = size_t(m)*n*k >= 262144 && n >= 32 ? std::min(threads(),n/16) : 1;
-    if (blocks == 1)
+    constexpr size_t min_omp_ops = 262144;
+    constexpr int min_omp_cols = 32;
+    constexpr int cols_per_task = 16;
+    const size_t mult_count = size_t(m) * n * k;
+    int col_batches = 1;
+    if (mult_count >= min_omp_ops && n >= min_omp_cols)
     {
-        BlasConnector::gemm(tb,ta,n,m,k,alpha,b,ldb,a,lda,beta,c,m);
+        const int max_threads = threads();
+        const int col_tasks = n / cols_per_task;
+        col_batches = std::min(max_threads, col_tasks);
+    }
+    if (col_batches == 1)
+    {
+        BlasConnector::gemm(tb,ta,n,m,k,alpha,rhs_cols,ldb,lhs,lda,beta,product,m);
         return;
     }
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < blocks; ++i)
+    for (int i = 0; i < col_batches; ++i)
     {
-        const size_t first = size_t(n)*i/blocks;
-        const int count = size_t(n)*(i+1)/blocks-first;
-        const double* rhs = b+first*stride;
-        double* out = c+first*m;
-        BlasConnector::gemm(tb,ta,count,m,k,alpha,rhs,ldb,a,lda,beta,out,m);
+        const size_t first = size_t(n)*i/col_batches;
+        const int count = size_t(n)*(i+1)/col_batches-first;
+        const double* rhs = rhs_cols+first*stride;
+        double* out = product+first*m;
+        BlasConnector::gemm(tb,ta,count,m,k,alpha,rhs,ldb,lhs,lda,beta,out,m);
     }
 }
 
@@ -60,21 +70,22 @@ template<class T>
 struct HostBuffer
 {
     std::vector<T> storage;
-    T* data = nullptr;
+    T* ptr = nullptr;
     void clear()
     {
         std::vector<T>().swap(storage);
-        data = nullptr;
+        ptr = nullptr;
     }
     void load(const std::vector<T>& values)
     {
         storage = values;
-        data = storage.data();
+        ptr = storage.data();
     }
     void zero(size_t count)
     {
-        storage.assign(count,T());
-        data = storage.data();
+        const T zero_value{};
+        storage.assign(count, zero_value);
+        ptr = storage.data();
     }
 };
 
@@ -82,17 +93,25 @@ class Matrices
 {
   public:
     void clear() {}
-    Row multiply(int m, int n, int k, const Row& left, const Row& right)
+    RealArray multiply(int m, int n, int k, const RealArray& left, const RealArray& right)
     {
-        return multiply(m,n,k,left,right,false);
+        constexpr bool trans_right = false;
+        return multiply(m, n, k, left, right, trans_right);
     }
-    Row multiply(int m, int n, int k, const Row& left, const Row& right, bool transpose)
+    RealArray multiply(int m, int n, int k, const RealArray& left, const RealArray& right, bool trans_right)
     {
         if (left.size()!=size_t(m)*k || right.size()!=size_t(n)*k)
             throw std::invalid_argument("RI-RS GEMM shape");
-        Row out(size_t(m)*n);
-        const char op = transpose ? 'T' : 'N';
-        if (m && n && k) gemm('N',op,m,n,k,1.,left.data(),right.data(),0.,out.data());
+        const size_t out_elems = size_t(m) * n;
+        RealArray out(out_elems);
+        if (out.empty() || !k) return out;
+        const char op = trans_right ? 'T' : 'N';
+        constexpr double one = 1.;
+        constexpr double overwrite = 0.;
+        const double* lhs_ptr = left.data();
+        const double* rhs_ptr = right.data();
+        double* prod_ptr = out.data();
+        gemm('N', op, m, n, k, one, lhs_ptr, rhs_ptr, overwrite, prod_ptr);
         return out;
     }
 };
@@ -107,8 +126,8 @@ struct CPU
     struct Blas {};
     static constexpr bool streaming = false;
     static int padded(int k) { return k; }
-    static void factorize(Row& gram, Row& moment, int n, int p);
-    static void solve(const Row& factor, Row& rhs, int n, int p);
+    static void factor_gram(RealArray& gram, RealArray& fit_rhs, int n, int nrhs);
+    static void solve_gram(const RealArray& factor, RealArray& rhs, int n, int nrhs);
 };
 }
 #endif

@@ -70,12 +70,13 @@ inline Switch support_window(double r, double cutoff, double width)
 
 inline Switch support_window(double r, double cutoff)
 {
-    const double width = cutoff/11.;
+    constexpr double taper_parts = 11.;
+    const double width = cutoff/taper_parts;
     return support_window(r,cutoff,width);
 }
 
 /// Radial and angular resolution and fractions of the orbital support.
-struct Resolution
+struct GridRule
 {
     double radial_step;
     int multipoles;
@@ -85,11 +86,11 @@ struct Resolution
     double share_fraction;
 };
 
-constexpr Resolution normal_resolution = {.225, 8, 974, 110, .33, .82};
+constexpr GridRule normal_rule = {.225, 8, 974, 110, .33, .82};
 constexpr int max_multipoles = 11;
 
 /// Products of two harmonics through order L require a Lebedev rule exact through 2L.
-inline int lebedev_points_for_order(int order)
+inline int lebedev_size(int order)
 {
     static constexpr int points[] = {6,6,14,26,38,50,74,86,110,146,170,194};
     static_assert(sizeof(points) / sizeof(int) == max_multipoles + 1, "Missing shell quadrature rule");
@@ -98,21 +99,23 @@ inline int lebedev_points_for_order(int order)
 
 /// Screen atom pairs before building interaction blocks. Use the first whole
 /// bohr where the squared screened kernel is at or below tolerance.
-inline double interaction_radius(double omega)
+inline double screen_radius(double omega)
 {
-    constexpr double squared_tolerance = 1.e-6;
+    constexpr double kernel_sq_tol = 1.e-6;
     constexpr double taper_width = 1.;
+    constexpr double radius_step = 1.; // bohr
     double radius = taper_width;
     while (true)
     {
-        const double kernel = std::erfc(omega * radius) / radius;
-        if (kernel*kernel <= squared_tolerance) return radius;
-        radius += 1.;
+        const double wr = omega * radius;
+        const double kernel = std::erfc(wr) / radius;
+        if (kernel*kernel <= kernel_sq_tol) return radius;
+        radius += radius_step;
     }
 }
 
 /// Numerical controls fixed for one geometry and shared by both SCF schedules.
-struct StaticOptions : Resolution
+struct FitOptions : GridRule
 {
     double radius;
     const double taper = 1.;
@@ -127,12 +130,12 @@ struct StaticOptions : Resolution
     // The pair window starts at the nominal support. Its transition spans
     // two percent of that support, independent of the point taper.
     static constexpr double pair_transition = .02;
-    double pair_cutoff(double a, double b, int extra) const
+    double pair_cutoff(double radius_i, double radius_j, int extra) const
     {
         // Span both partition transitions and one radial interval per
         // shared additional mode. A tighter preset can only extend it.
-        const double extent = 2.*partition_width+normal_resolution.radial_step*extra;
-        const double nominal = domain_fraction*(a+b);
+        const double extent = 2.*partition_width+normal_rule.radial_step*extra;
+        const double nominal = domain_fraction*(radius_i+radius_j);
         const double support = std::max(nominal,extent);
         return (1.+pair_transition)*support;
     }
@@ -153,8 +156,10 @@ struct StaticOptions : Resolution
 
     int shell_order(double r, int extra) const
     {
-        const int order = std::ceil(r/radial_step);
-        const int sampled = std::max(4,order);
+        constexpr int min_shell_l = 4;
+        const double radial_bins = r/radial_step;
+        const int order = std::ceil(radial_bins);
+        const int sampled = std::max(min_shell_l,order);
         const int limit = shell_limit(extra);
         return std::min(limit,sampled);
     }
@@ -173,18 +178,20 @@ struct StaticOptions : Resolution
         return angular;
     }
 
-    StaticOptions(const std::string& preset, double omega, size_t cache) : cache_mb(cache)
+    FitOptions(const std::string& preset, double omega, size_t cache) : cache_mb(cache)
     {
-        constexpr Resolution fast   = {.235, 7,  770, 110, .33, .70};
-        constexpr Resolution tight  = {.215, 9, 1454, 110, .39, .84};
-        Resolution& rule = *this;
+        constexpr GridRule fast   = {.235, 7,  770, 110, .33, .70};
+        constexpr GridRule tight  = {.215, 9, 1454, 110, .39, .84};
+        GridRule& rule = *this;
         if (preset == "fast") rule = fast;
-        else if (preset == "normal") rule = normal_resolution;
+        else if (preset == "normal") rule = normal_rule;
         else if (preset == "tight") rule = tight;
         else throw std::invalid_argument("Unknown RI-RS precision");
-        radius = interaction_radius(omega);
+        radius = screen_radius(omega);
         constexpr double min_split = .7;
-        gamma = std::max(min_split, 2.*omega);
+        constexpr double split_ratio = 2.;
+        const double split = split_ratio*omega;
+        gamma = std::max(min_split, split);
     }
 };
 }

@@ -5,90 +5,99 @@ namespace rirs
 {
 namespace
 {
-using namespace partition_detail;
-struct LocalSum
+using namespace becke_detail;
+constexpr int point_chunk = 128;
+struct LocalForceAdd
 {
     void operator()(double* out, double value) const { *out += value; }
 };
 
-double weight(const ShellPoint& q, const std::vector<Site>& sites, double radius,
-              std::vector<Competitor>& list, double seed, double* forces, int stress)
+double becke_weight(const QuadPoint& quad_pt, const std::vector<BeckeSite>& sites, double radius,
+              std::vector<BeckeTerm>& terms, double seed, double* forces, int stress)
 {
-    const Site& origin = sites.front();
-    const double own = distance(q.x-origin.x,q.y-origin.y,q.z-origin.z);
+    const BeckeSite& origin = sites.front();
+    const double own = site_distance(quad_pt,origin);
     if (own >= radius) return 0.;
-    list.clear();
+    terms.clear();
     for (int j = 0; j < int(sites.size()); ++j)
     {
-        const Site& s = sites[j];
-        const double r = distance(q.x-s.x,q.y-s.y,q.z-s.z);
+        const BeckeSite& site = sites[j];
+        const double r = site_distance(quad_pt,site);
         if (r >= radius) continue;
         const Switch fade = partition_taper(r,radius);
-        list.push_back({r,fade,0.,j});
+        terms.push_back({r,fade,0.,j});
     }
-    const int count = list.size();
+    const int count = terms.size();
     double total = 0.;
-    for (Competitor& a : list)
+    for (BeckeTerm& term_i : terms)
     {
-        a.product = a.taper.value;
-        for (const Competitor& b : list)
+        term_i.product = term_i.taper.value;
+        for (const BeckeTerm& term_j : terms)
         {
-            if (a.id == b.id) continue;
-            const double inv = inverse_bond(sites[a.id],sites[b.id]);
-            a.product *= compare(a,b,inv).value;
-            if (!a.product) break;
+            if (term_i.id == term_j.id) continue;
+            const double inv = inverse_bond(sites[term_i.id],sites[term_j.id]);
+            term_i.product *= pair_factor(term_i,term_j,inv).value;
+            if (!term_i.product) break;
         }
-        total += a.product;
+        total += term_i.product;
     }
-    if (!list.front().product) return 0.;
+    if (!terms.front().product) return 0.;
     if (forces && seed)
+    {
+        const LocalForceAdd add_force;
+        const BeckeTerm* terms_ptr = terms.data();
+        const BeckeSite* sites_ptr = sites.data();
         for (int i = 1; i < count; ++i)
-            pullback(i,count,list.data(),sites.data(),q,total,seed,forces,stress,LocalSum());
-    return list.front().product/total;
+            becke_adjoint(i,count,terms_ptr,sites_ptr,quad_pt,total,seed,forces,stress,add_force);
+    }
+    return terms.front().product/total;
 }
 }
 
 template<>
-void partition_weights<CPU>(const PartitionSites& sites, FinePoints& points)
+void becke_weights<CPU>(const PartitionSites& sites, QuadPoints& points)
 {
-    const std::vector<Site> centers = pack_sites(sites);
+    const std::vector<BeckeSite> centers = pack_sites(sites);
     const int n = dimension(points.size());
 #pragma omp parallel
     {
-        std::vector<Competitor> list;
-        list.reserve(centers.size());
-#pragma omp for schedule(dynamic,128)
+        std::vector<BeckeTerm> terms;
+        terms.reserve(centers.size());
+#pragma omp for schedule(dynamic,point_chunk)
         for (int i = 0; i < n; ++i)
         {
-            ShellPoint& q = points[i];
-            const double w = weight(q,centers,sites.radius,list,0.,nullptr,0);
-            if (w <= 1.e-15) q.shell = -1;
-            else q.measure *= w;
+            QuadPoint& quad_pt = points[i];
+            constexpr double no_seed = 0.;
+            const double w = becke_weight(quad_pt,centers,sites.radius,terms,no_seed,nullptr,no_virial);
+            if (w <= min_becke_w) quad_pt.shell = dropped_shell;
+            else quad_pt.quad_weight *= w;
         }
     }
-    const FinePoints::iterator end = std::remove_if(points.begin(),points.end(),
-                                                    [](const ShellPoint& p) { return p.shell < 0; });
+    const QuadPoints::iterator end = std::remove_if(points.begin(),points.end(),
+                                                    [](const QuadPoint& p) { return p.shell < 0; });
     points.erase(end,points.end());
 }
 
 template<>
-void partition_forces<CPU>(const PartitionSites& sites, const FinePoints& points,
-                           const double* seed, Row& forces, int nat)
+void becke_forces<CPU>(const PartitionSites& sites, const QuadPoints& points,
+                           const double* seed, RealArray& forces, int nat)
 {
-    const std::vector<Site> centers = pack_sites(sites);
+    const std::vector<BeckeSite> centers = pack_sites(sites);
     const int n = dimension(points.size());
     const int stress = forces.size() > size_t(3*nat) ? 3*nat : 0;
-    std::vector<Row> gradients(cpu::threads(),Row(forces.size()));
+    const int workers = cpu::threads();
+    const RealArray zero_force(forces.size());
+    std::vector<RealArray> gradients(workers,zero_force);
 #pragma omp parallel
     {
-        std::vector<Competitor> list;
-        list.reserve(centers.size());
-        Row& local = gradients[cpu::thread()];
-#pragma omp for schedule(static,128)
+        std::vector<BeckeTerm> terms;
+        terms.reserve(centers.size());
+        RealArray& local = gradients[cpu::thread()];
+#pragma omp for schedule(static,point_chunk)
         for (int i = 0; i < n; ++i)
-            weight(points[i],centers,sites.radius,list,seed[i],local.data(),stress);
+            becke_weight(points[i],centers,sites.radius,terms,seed[i],local.data(),stress);
     }
-    for (const Row& local : gradients)
+    for (const RealArray& local : gradients)
         for (size_t i = 0; i < forces.size(); ++i) forces[i] += local[i];
 }
 }

@@ -174,7 +174,7 @@ class HamiltLCAO : public Hamilt<TK>
 
   private:
 #ifdef __MPI
-    Exx_NAO<TK>* exchange = nullptr;
+    Exx_NAO<TK>* exx_nao = nullptr;
 #endif
 
     const BasisFlattenedIndexing& basis_;
