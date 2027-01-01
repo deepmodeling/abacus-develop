@@ -87,13 +87,14 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
     // solve the TDA eigenproblem (or read its states back under `lr_solver = spectrum`)
     const std::vector<std::vector<double>> nac_residuals = this->lr_.solve(this->pelec->ekb.c, istep);
 
-    if (this->ks_ && this->inp_->cal_force && !this->lr_.relax.target.active())
+    const bool relaxing = this->lr_.relax.target.active();
+    if (this->ks_ && this->inp_->cal_force && !relaxing)
     {
         // Cache the KS force shared by all single-point excited states.
         this->ks_->cal_force(ucell, this->lr_.relax.force_gs);
     }
 
-    if (this->lr_.relax.target.active())
+    if (relaxing)
     {
         // Follow the same diabatic state before evaluating its gradient.
         this->lr_.follow_target(this->pelec->ekb, this->ofs_running_);
@@ -101,15 +102,6 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         // LR supplies only the excitation contribution to the force.
         this->ks_->cal_force(ucell, this->lr_.relax.force_gs);
         this->lr_.relax.lr_force = this->lr_.cal_lr_force(this->pelec->ekb, this->ofs_running_);
-#ifdef __EXX
-        // Drop LR's references to the current geometry before KS rebuilds its RI tensors.
-        // An independently initialized LR engine reuses its radial tables across steps.
-        if (this->exx_lri && !this->exx_owned_)
-        {
-            this->exx_lri->finish_cuda_pool();
-            this->exx_lri.reset();
-        }
-#endif
 
         // Report both contributions to the minimized energy E_gs + Omega at each ionic step.
         const double omega = this->lr_.relax.target.omega(this->pelec->ekb.c, this->lr_.dim.nstates);
@@ -130,6 +122,14 @@ void ModuleESolver::ESolver_LR<T, TR>::runner(BaseCell &basecell, const int iste
         this->lr_.run_nac(this->pelec->ekb, nac_residuals, geometry_index);
     }
 
+#ifdef __EXX
+    // Forces and NACVs both need the shared RI tensors until the end of this ionic step.
+    if (relaxing && this->exx_lri && !this->exx_owned_)
+    {
+        this->exx_lri->finish_cuda_pool();
+        this->exx_lri.reset();
+    }
+#endif
     ModuleBase::timer::end("ESolver_LR", "runner");
 }
 
