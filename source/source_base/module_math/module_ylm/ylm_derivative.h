@@ -79,12 +79,18 @@ void gradients(
             const Real y = m == 1 ? Real(0) : c.down * p[j - 1];
             const Real zc = m < l ? c.axial * p[j] : Real(0);
             const Real zs = m < l ? c.axial * p[j + 1] : Real(0);
-            store_grad<Axis, Angular>(l, base + j, 0, a + x, v, u, inv, stride, pitch, out);
-            store_grad<Axis, Angular>(l, base + j + 1, 0, b + y, v, u, inv, stride, pitch, out);
-            store_grad<Axis, Angular>(l, base + j, 1, b - y, v, u, inv, stride, pitch, out);
-            store_grad<Axis, Angular>(l, base + j + 1, 1, x - a, v, u, inv, stride, pitch, out);
-            store_grad<Axis, Angular>(l, base + j, 2, zc, v, u, inv, stride, pitch, out);
-            store_grad<Axis, Angular>(l, base + j + 1, 2, zs, v, u, inv, stride, pitch, out);
+            const int lm_cos = base + j;
+            const int lm_sin = lm_cos + 1;
+            const Real dx_cos = a + x;
+            const Real dx_sin = b + y;
+            const Real dy_cos = b - y;
+            const Real dy_sin = x - a;
+            store_grad<Axis, Angular>(l, lm_cos, 0, dx_cos, v, u, inv, stride, pitch, out);
+            store_grad<Axis, Angular>(l, lm_sin, 0, dx_sin, v, u, inv, stride, pitch, out);
+            store_grad<Axis, Angular>(l, lm_cos, 1, dy_cos, v, u, inv, stride, pitch, out);
+            store_grad<Axis, Angular>(l, lm_sin, 1, dy_sin, v, u, inv, stride, pitch, out);
+            store_grad<Axis, Angular>(l, lm_cos, 2, zc, v, u, inv, stride, pitch, out);
+            store_grad<Axis, Angular>(l, lm_sin, 2, zs, v, u, inv, stride, pitch, out);
         }
     }
 }

@@ -8,13 +8,16 @@ namespace harmonics
 {
 //! Evaluate through the requested shell, reusing intermediates before rounding the output.
 template <typename Real, bool Angular, int L, typename Output>
-ABACUS_HARMONIC_HD void low_values(
-    int requested,
-    Real x,
-    Real y,
-    Real z,
-    std::size_t stride,
-    Output *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void low_values(
+        int requested,
+        Real x,
+        Real y,
+        Real z,
+        std::size_t stride,
+        Output *out)
 {
     const int limit = L < 0 ? requested : L;
     const Real v0 = Real(0.28209479177387814);

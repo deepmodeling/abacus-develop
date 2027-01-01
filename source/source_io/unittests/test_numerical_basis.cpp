@@ -5,6 +5,8 @@
 
 #include "gtest/gtest.h"
 
+#include <cmath>
+
 using namespace NumericalBasis;
 using ModuleBase::Sphbes;
 
@@ -62,6 +64,27 @@ TEST_F(NumericalBasisTest, indexgen)
         }
     }
 }
+
+namespace
+{
+// For s through f, the [111] displacement is invariant under permutations of x, y and z.
+bool zero_along_111(
+    int l1,
+    int m1,
+    int l2,
+    int m2)
+{
+    // The m=+2 orbitals are odd under x <-> y, while m=0 and m=-2 are even.
+    if ((m1 == 2 && (m2 == 0 || m2 == -2)) || (m2 == 2 && (m1 == 0 || m1 == -2)))
+    {
+        return true;
+    }
+    // The cyclic sum of 3z^2-r^2 vanishes. Both s and f_xyz are invariant under the cycle.
+    const bool symmetric1 = l1 == 0 || (l1 == 3 && m1 == -2);
+    const bool symmetric2 = l2 == 0 || (l2 == 3 && m2 == -2);
+    return (l1 == 2 && m1 == 0 && symmetric2) || (l2 == 2 && m2 == 0 && symmetric1);
+}
+} // namespace
 
 TEST_F(NumericalBasisTest, cal_overlap_Sq)
 {
@@ -143,11 +166,22 @@ TEST_F(NumericalBasisTest, cal_overlap_Sq)
 
                     if (a1 != a2 && a1 != 2 && a2 != 2)
                     {
-                        // overlap between atom-0 and atom-1 orbitals should be non-zero
-                        EXPECT_NE(S(i, j, q1, q2).real(), 0);
+                        const double s = S(i, j, q1, q2).real();
+                        const double t = T(i, j, q1, q2).real();
+                        constexpr double tol = 1e-12;
+                        if (zero_along_111(l1, m1, l2, m2))
+                        {
+                            EXPECT_NEAR(s, 0.0, tol);
+                            EXPECT_NEAR(t, 0.0, tol);
+                        }
+                        else
+                        {
+                            EXPECT_GT(std::abs(s), tol);
+                            EXPECT_GT(std::abs(t), tol);
+                        }
+                        EXPECT_NEAR(s, S(j, i, q2, q1).real(), tol);
+                        EXPECT_NEAR(t, T(j, i, q2, q1).real(), tol);
                         EXPECT_EQ(S(i, j, q1, q2).imag(), 0);
-
-                        EXPECT_NE(T(i, j, q1, q2).real(), 0);
                         EXPECT_EQ(T(i, j, q1, q2).imag(), 0);
                     }
                 }

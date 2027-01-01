@@ -402,6 +402,53 @@ TEST_F(TwoCenterIntegratorTest, NonzeroMagneticChannelsThroughFG)
     }
 }
 
+TEST_F(TwoCenterIntegratorTest, HessianAtCoincidentCenters)
+{
+    constexpr double dr = 0.01;
+    constexpr double cutoff = 10.0;
+    constexpr int nr = 1001;
+    orb.build(4, 1, 5.0, 0.4, dr);
+    ModuleBase::SphericalBesselTransformer sbt;
+    orb.set_transformer(sbt);
+    orb.set_uniform_grid(true, nr, cutoff, 'i', true);
+    S_intor.tabulate(orb, orb, 'S', nr, cutoff);
+    T_intor.tabulate(orb, orb, 'T', nr, cutoff);
+
+    using Position = ModuleBase::Vector3<double>;
+    constexpr double step = 1e-6;
+    const Position offsets[] = {{0, 0, 0}, {1e-11, 0, 0}, {0, 1e-10, 0}, {0, 0, 1e-9}, {0.2, -0.1, 0.3}};
+    for (TwoCenterIntegrator *integral : {&S_intor, &T_intor})
+    {
+        for (int l = 0; l <= 4; ++l)
+        {
+            for (int m = -l; m <= l; ++m)
+            {
+                for (const Position &r : offsets)
+                {
+                    double h[9] = {};
+                    integral->calculate(0, l, 0, m, 0, l, 0, m, r, nullptr, nullptr, h);
+                    for (int j = 0; j < 3; ++j)
+                    {
+                        Position plus = r;
+                        Position minus = r;
+                        plus[j] += step;
+                        minus[j] -= step;
+                        double gp[3] = {};
+                        double gm[3] = {};
+                        integral->calculate(0, l, 0, m, 0, l, 0, m, plus, nullptr, gp);
+                        integral->calculate(0, l, 0, m, 0, l, 0, m, minus, nullptr, gm);
+                        for (int i = 0; i < 3; ++i)
+                        {
+                            const double fd = (gp[i] - gm[i]) / (2 * step);
+                            EXPECT_NEAR(h[3 * i + j], fd, 1e-7) << "l=" << l << " m=" << m << " i=" << i << " j=" << j;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
 

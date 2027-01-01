@@ -55,8 +55,8 @@ void TwoCenterIntegrator::calculate(const int itype1,
         return;
     }
 
-    // unit vector along R
-    ModuleBase::Vector3<double> uR = (R == 0.0 ? ModuleBase::Vector3<double>(0., 0., 1.) : vR / R);
+    // The radial gradient vanishes at coincident centers.
+    const ModuleBase::Vector3<double> uR = R == 0.0 ? ModuleBase::Vector3<double>(0., 0., 0.) : vR / R;
 
     // generate all necessary real (solid) spherical harmonics
     const int lmax = l1 + l2;
@@ -90,6 +90,9 @@ void TwoCenterIntegrator::calculate(const int itype1,
         // look up S/R^l, (d/dR)(S/R^l), and (d²/dR²)(S/R^l) from the radial table
         table_.lookup(itype1, l1, izeta1, itype2, l2, izeta2, l, R, S_by_Rl, d_S_by_Rl, d2_S_by_Rl);
 
+        // F'(R)/R tends to F''(0) since the radial spline is clamped to F'(0) = 0.
+        const double transverse = hess_out ? (R == 0.0 ? *d2_S_by_Rl : *d_S_by_Rl / R) : 0.0;
+
         for (int m = -l; m <= l; ++m)
         {
             double G = RealGauntTable::instance()(l1, l2, l, m1, m2, m);
@@ -119,22 +122,13 @@ void TwoCenterIntegrator::calculate(const int itype1,
                 {
                     for (int beta = 0; beta < 3; ++beta)
                     {
-                        int idx = alpha * 3 + beta;
-
-                        // Product rule: d²(f*g)/dα dβ = f''*g + f'*g'_α + f'*g'_β + f*g''
-                        double term1 = (*d2_S_by_Rl) * uR[alpha] * uR[beta] * Rl_Y[lm_idx];
-
-                        // Derivative of unit vector: du_α/dR_β = (δ_αβ - u_α*u_β)/R
-                        double du_dR = (alpha == beta ? 1.0 : 0.0) - uR[alpha] * uR[beta];
-                        if (R > 1e-10) du_dR /= R;
-                        else du_dR = 0.0;
-
-                        double term2 = (*d_S_by_Rl) * (du_dR * Rl_Y[lm_idx]
-                                                      + uR[alpha] * grad_Rl_Y[lm_idx*3 + beta]
-                                                      + uR[beta] * grad_Rl_Y[lm_idx*3 + alpha]);
-                        double term3 = (*S_by_Rl) * H_full[idx];
-
-                        hess_out[idx] += sign * G * (term1 + term2 + term3);
+                        const int idx = alpha * 3 + beta;
+                        const double radial =
+                            (alpha == beta ? transverse : 0.0) + (*d2_S_by_Rl - transverse) * uR[alpha] * uR[beta];
+                        const double mixed =
+                            uR[alpha] * grad_Rl_Y[lm_idx * 3 + beta] + uR[beta] * grad_Rl_Y[lm_idx * 3 + alpha];
+                        hess_out[idx] +=
+                            sign * G * (radial * Rl_Y[lm_idx] + *d_S_by_Rl * mixed + *S_by_Rl * H_full[idx]);
                     }
                 }
             }

@@ -14,7 +14,10 @@ namespace harmonics
 //! At the pole its magnitude relative to the diagonal is bounded by
 //! sqrt((2l+1)/(2m+1) * binomial(l+m,2m)).
 template <typename Real>
-ABACUS_HARMONIC_HD constexpr int unscaled_limit()
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    constexpr int unscaled_limit()
 {
     return (sizeof(Real) == sizeof(float) ? FLT_MAX_EXP : DBL_MAX_EXP) / 2;
 }
@@ -30,7 +33,10 @@ struct ScaledPair
 
 //! Keep enough headroom for multiplying a diagonal by a column before restoring their exponents.
 template <typename Real>
-ABACUS_HARMONIC_HD void balance(ScaledPair<Real> &pair)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void balance(ScaledPair<Real> &pair)
 {
     using std::fabs;
     using std::frexp;
@@ -50,7 +56,10 @@ ABACUS_HARMONIC_HD void balance(ScaledPair<Real> &pair)
 
 //! Multiply by a_m (x+i y), retaining the exponent even very close to a pole.
 template <bool Scaled, typename Real>
-ABACUS_HARMONIC_HD void next_diagonal(ScaledPair<Real> &diag, const ScaledPair<Real> &xy, Real a)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void next_diagonal(ScaledPair<Real> &diag, const ScaledPair<Real> &xy, Real a)
 {
     const Real re = a * (xy.x * diag.x - xy.y * diag.y);
     diag.y = a * (xy.y * diag.x + xy.x * diag.y);
@@ -64,11 +73,14 @@ ABACUS_HARMONIC_HD void next_diagonal(ScaledPair<Real> &diag, const ScaledPair<R
 
 //! Advance both column states in the same units.
 template <bool Scaled, typename Real>
-ABACUS_HARMONIC_HD void next_column(
-    ScaledPair<Real> &col,
-    Factors<Real> c,
-    Real z,
-    Real r2)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void next_column(
+        ScaledPair<Real> &col,
+        Factors<Real> c,
+        Real z,
+        Real r2)
 {
     const Real next = c.a * z * col.x - c.b * r2 * col.y;
     col.y = col.x;
@@ -81,7 +93,10 @@ ABACUS_HARMONIC_HD void next_column(
 
 //! A power-of-two coordinate change multiplies each solid shell by 2^(l e).
 template <bool Angular, typename Real>
-ABACUS_HARMONIC_HD int scaled_point(const Real *q, double *p)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    int scaled_point(const Real *q, double *p)
 {
     using std::fabs;
     using std::frexp;
@@ -105,12 +120,15 @@ ABACUS_HARMONIC_HD int scaled_point(const Real *q, double *p)
 
 //! High-degree full shells, with one exponent per point and per recurrence.
 template <bool Angular, typename Real, typename Output>
-ABACUS_HARMONIC_HD void scaled_values(
-    int limit,
-    const Real *q,
-    const Factors<double> *table,
-    std::size_t stride,
-    Output *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void scaled_values(
+        int limit,
+        const Real *q,
+        const Factors<double> *table,
+        std::size_t stride,
+        Output *out)
 {
     using std::ldexp;
     double p[3] = {};

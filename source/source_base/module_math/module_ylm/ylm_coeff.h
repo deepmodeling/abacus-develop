@@ -7,12 +7,6 @@
 #include <cstddef>
 #include <vector>
 
-#if defined(__CUDACC__) || defined(__HIPCC__)
-#define ABACUS_HARMONIC_HD __host__ __device__
-#else
-#define ABACUS_HARMONIC_HD
-#endif
-
 namespace ModuleBase
 {
 namespace harmonics
@@ -29,7 +23,10 @@ struct Factors
 
 //! The diagonal includes the real-basis factor sqrt(2) at l = 1.
 template <typename Real>
-ABACUS_HARMONIC_HD Factors<Real> factors(int l, int m)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    Factors<Real> factors(int l, int m)
 {
     using std::sqrt;
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)

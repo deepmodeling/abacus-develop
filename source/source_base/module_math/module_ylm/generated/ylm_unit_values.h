@@ -8,13 +8,16 @@ namespace harmonics
 {
 //! Real angular batch values on a unit direction.
 template <int L, typename Output>
-ABACUS_HARMONIC_HD void angular_batch(
-    int limit,
-    double x,
-    double y,
-    double z,
-    std::size_t stride,
-    Output *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void angular_batch(
+        int limit,
+        double x,
+        double y,
+        double z,
+        std::size_t stride,
+        Output *out)
 {
     const double p0_0 = 1.0;
     out[0 * stride] = static_cast<Output>(0.28209479177387814 * p0_0);

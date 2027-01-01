@@ -1,3 +1,4 @@
+#include "source_base/module_math/module_ylm/unittests/ylm_pole.h"
 #include "source_base/module_math/module_ylm/ylm.h"
 #include "source_base/module_math/module_ylm/ylm_channel.h"
 
@@ -72,7 +73,9 @@ void check_channels(
     evaluate<Real, Order, Angular>(count, x, y, z, normalized, out.data());
 
     // Use the CPU all-channel recurrence and its sparse Cartesian lowering operators.
-    std::vector<double> v(count), g(3 * count), h(6 * count);
+    std::vector<double> v(count);
+    std::vector<double> g(3 * count);
+    std::vector<double> h(6 * count);
     const double q[3] = {x, y, z};
     if (Angular)
     {
@@ -131,6 +134,32 @@ TEST(SphericalHarmonicsCuda, FloatChannels)
     check_orders<float, true>();
     check_orders<float, false>();
 }
+
+__global__ void pole_kernel(
+    int l,
+    int lm,
+    float x,
+    float *out)
+{
+    ylm_ref::pole_channels(l, lm, x, out);
+}
+
+void evaluate_pole(
+    int l,
+    int lm,
+    float x,
+    float *out)
+{
+    constexpr std::size_t bytes = ylm_ref::pole_size * sizeof(float);
+    float *device = nullptr;
+    ASSERT_EQ(cudaMalloc(&device, bytes), cudaSuccess);
+    pole_kernel<<<1, 1>>>(l, lm, x, device);
+    EXPECT_EQ(cudaGetLastError(), cudaSuccess);
+    EXPECT_EQ(cudaMemcpy(out, device, bytes, cudaMemcpyDeviceToHost), cudaSuccess);
+    EXPECT_EQ(cudaFree(device), cudaSuccess);
+}
+
+TEST(SphericalHarmonicsCuda, NearPoleFloat) { ylm_ref::check_pole_channels(evaluate_pole); }
 
 TEST(SphericalHarmonicsCuda, ProjectorDirections)
 {

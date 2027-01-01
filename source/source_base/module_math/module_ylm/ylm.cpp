@@ -2,10 +2,9 @@
 #include "source_base/module_math/module_ylm/ylm_angular.h"
 #include "source_base/module_math/module_ylm/ylm_derivative.h"
 #include "source_base/module_math/module_ylm/ylm_recurrence.h"
+#include "source_base/tool_quit.h"
 
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <stdexcept>
 
 namespace ModuleBase
@@ -14,16 +13,11 @@ static_assert(harmonics::low_lmax == 6, "Update the explicit degree dispatch whe
 
 namespace
 {
-[[noreturn]] void invalid_input(const char *message)
-{
-    std::fputs(message, stderr);
-    std::abort();
-}
 void check_degree(int lmax)
 {
     if (lmax < 0)
     {
-        invalid_input("Ylm requires a nonnegative degree.\n");
+        WARNING_QUIT("Ylm", "Expected a nonnegative degree.");
     }
 }
 
@@ -84,7 +78,10 @@ template void Ylm::harmonic_values<false>(
     double,
     std::vector<double> &);
 
-void Ylm::invalid_gradient() { invalid_input("Ylm requires a nonnegative degree and value and gradient outputs.\n"); }
+void Ylm::invalid_gradient()
+{
+    WARNING_QUIT("Ylm::grad_rl_sph_harm", "Expected a nonnegative degree and value and gradient outputs.");
+}
 
 void Ylm::grad_solid(
     int lmax,
@@ -129,7 +126,7 @@ void Ylm::solid_harmonics(
     check_degree(lmax);
     if (!values || !grad || !hess)
     {
-        invalid_input("Ylm::solid_harmonics requires value, gradient and Hessian outputs.\n");
+        WARNING_QUIT("Ylm::solid_harmonics", "Missing value, gradient or Hessian output.");
     }
     const double q[3] = {x, y, z};
     harmonics::all<double, 2, false>(lmax, q, 1.0, values, grad, hess);
@@ -193,7 +190,7 @@ void angular_derivatives(
     check_degree(lmax);
     if (!values || !grad || (Order == 2 && !hess))
     {
-        invalid_input("Missing angular harmonic output.\n");
+        WARNING_QUIT("Ylm", "Missing angular harmonic output.");
     }
     if (x == 0.0 && y == 0.0 && z == 0.0)
     {

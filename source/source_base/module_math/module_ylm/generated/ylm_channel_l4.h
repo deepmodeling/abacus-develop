@@ -8,7 +8,10 @@ namespace harmonics
 {
 //! Selected solid harmonic and requested Cartesian derivatives for shell 4.
 template <typename Real, int Order>
-ABACUS_HARMONIC_HD void channel_4(int lm, const Real *q, Real *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void channel_4(int lm, const Real *q, Real *out)
 {
     const Real x = q[0];
     const Real y = q[1];

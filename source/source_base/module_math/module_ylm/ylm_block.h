@@ -108,13 +108,14 @@ void block_grad(
         }
         for (int l = 1; l <= limit; ++l)
         {
-            const double *p = v + (l - 1) * (l - 1) * block_width;
+            const std::size_t prev = l - 1;
+            const double *p = v + prev * prev * block_width;
             for (int i = 0; i <= 2 * l; ++i)
             {
                 const LowerRow<double> row = lower_row(l, i, d, table);
                 const double *hi = p + row.first * block_width;
                 const double *lo = p + row.second * block_width;
-                const int lm = l * l + i;
+                const std::size_t lm = std::size_t(l) * l + i;
                 for (int j = 0; j < block_width; ++j)
                 {
                     const double dr = row.a * hi[j] + row.b * lo[j];

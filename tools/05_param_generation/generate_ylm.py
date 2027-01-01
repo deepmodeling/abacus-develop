@@ -161,7 +161,10 @@ def cpp(expr):
 def values(formulas):
     yield """//! Evaluate through the requested shell, reusing intermediates before rounding the output.
 template <typename Real, bool Angular, int L, typename Output>
-ABACUS_HARMONIC_HD void low_values(int requested, Real x, Real y, Real z, std::size_t stride, Output *out) {
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+void low_values(int requested, Real x, Real y, Real z, std::size_t stride, Output *out) {
 const int limit=L<0?requested:L;"""
     for l in range(LIMIT+1):
         if l == 2:
@@ -178,7 +181,10 @@ def angular_batch():
     """Factor the azimuth out of each pair and normalize the Legendre polynomial at output."""
     yield """//! Real angular batch values on a unit direction.
 template<int L,typename Output>
-ABACUS_HARMONIC_HD void angular_batch(int limit,double x,double y,double z,std::size_t stride,Output* out) {"""
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+void angular_batch(int limit,double x,double y,double z,std::size_t stride,Output* out) {"""
     exact = {}
     for l in range(LIMIT+1):
         if l == 1:
@@ -255,7 +261,10 @@ void grad_{l}(const Real *v, const Real *u, Real inv, std::size_t stride, std::s
 def channels(refs, l, suffix, indices):
     yield f"""//! Selected solid harmonic and requested Cartesian derivatives for shell {l}.
 template <typename Real, int Order>
-ABACUS_HARMONIC_HD void channel_{l}{suffix}(int lm,const Real *q,Real *out) {{
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+void channel_{l}{suffix}(int lm,const Real *q,Real *out) {{
 const Real x=q[0];
 const Real y=q[1];
 const Real z=q[2];

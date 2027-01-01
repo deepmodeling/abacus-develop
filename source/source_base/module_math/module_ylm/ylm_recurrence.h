@@ -67,12 +67,15 @@ void shells(int limit, const Real *q, Real *v)
 
 //! Angular batches share the radial recurrence between +m and -m.
 template <typename Output>
-ABACUS_HARMONIC_HD void batch_high(
-    int limit,
-    const double *u,
-    const Factors<double> *table,
-    std::size_t stride,
-    Output *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void batch_high(
+        int limit,
+        const double *u,
+        const Factors<double> *table,
+        std::size_t stride,
+        Output *out)
 {
     if (limit > unscaled_limit<double>())
     {
@@ -112,12 +115,15 @@ ABACUS_HARMONIC_HD void batch_high(
 }
 
 template <int L, typename Output>
-ABACUS_HARMONIC_HD void values(
-    int limit,
-    const double *q,
-    const Factors<double> *table,
-    std::size_t stride,
-    Output *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void values(
+        int limit,
+        const double *q,
+        const Factors<double> *table,
+        std::size_t stride,
+        Output *out)
 {
     double u[3] = {};
     batch_direction(q, u);

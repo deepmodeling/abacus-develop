@@ -12,7 +12,10 @@ namespace harmonics
 {
 //! Return the unit direction and the radius of q scaled by 2^(-exponent).
 template <typename Real>
-ABACUS_HARMONIC_HD Real direction(const Real *q, Real *u, int *exponent)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    Real direction(const Real *q, Real *u, int *exponent)
 {
     using std::fabs;
     using std::frexp;
@@ -48,11 +51,14 @@ ABACUS_HARMONIC_HD Real direction(const Real *q, Real *u, int *exponent)
 
 //! Angular gradients and Hessians are homogeneous of degrees -1 and -2.
 template <typename Real, int Order>
-ABACUS_HARMONIC_HD void rescale_derivatives(
-    int exponent,
-    int count,
-    Real *grad,
-    Real *hess)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void rescale_derivatives(
+        int exponent,
+        int count,
+        Real *grad,
+        Real *hess)
 {
     using std::ldexp;
     for (int i = 0; i < 3 * count; ++i)
@@ -70,7 +76,10 @@ ABACUS_HARMONIC_HD void rescale_derivatives(
 
 //! Packed derivatives are value, x, y, z, xx, xy, xz, yy, yz, zz.
 template <int Order>
-ABACUS_HARMONIC_HD constexpr int width()
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    constexpr int width()
 {
     static_assert(Order >= 0 && Order <= 2, "Unsupported harmonic derivative order");
     return Order == 2 ? 10 : (Order == 1 ? 4 : 1);
@@ -78,11 +87,14 @@ ABACUS_HARMONIC_HD constexpr int width()
 
 //! Convert derivatives of R at the unit direction to Cartesian derivatives of Y.
 template <typename Real, int Order>
-ABACUS_HARMONIC_HD void angular(
-    int l,
-    const Real *u,
-    Real radius,
-    Real *f)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void angular(
+        int l,
+        const Real *u,
+        Real radius,
+        Real *f)
 {
     if (Order == 2)
     {
@@ -144,7 +156,10 @@ void store_grad(
 }
 
 //! The batch convention at zero momentum is the positive y direction.
-ABACUS_HARMONIC_HD inline void batch_direction(const double *q, double *u)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline void batch_direction(const double *q, double *u)
 {
     if (q[0] != 0 || q[1] != 0 || q[2] != 0)
     {

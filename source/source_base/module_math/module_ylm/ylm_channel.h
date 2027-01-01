@@ -14,6 +14,7 @@
 #include "source_base/module_math/module_ylm/ylm_angular.h"
 #include "source_base/module_math/module_ylm/ylm_coeff.h"
 #include "source_base/module_math/module_ylm/ylm_scale.h"
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 
@@ -33,13 +34,16 @@ struct Pair
 
 //! Evaluate the complex columns m-Order,...,m+Order, sharing the diagonal powers.
 template <typename Real, int Order, bool Scaled>
-ABACUS_HARMONIC_HD void neighbors(
-    int l,
-    int m,
-    const Real *q,
-    Real r2,
-    int degree_exp,
-    Pair<Real> (*f)[5])
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void neighbors(
+        int l,
+        int m,
+        const Real *q,
+        Real r2,
+        int degree_exp,
+        Pair<Real> (*f)[5])
 {
     using std::ldexp;
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
@@ -185,12 +189,15 @@ __device__ void device_column(
 
 //! Apply the Cartesian ladder operators to the last three complex shells.
 template <typename Real, int Order>
-ABACUS_HARMONIC_HD void combine(
-    int l,
-    int m,
-    bool sine,
-    const Pair<Real> (*f)[5],
-    Real *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void combine(
+        int l,
+        int m,
+        bool sine,
+        const Pair<Real> (*f)[5],
+        Real *out)
 {
     using std::sqrt;
     const Real scale = m == 0 ? Real(1) : Real(1.4142135623730951);
@@ -230,12 +237,15 @@ ABACUS_HARMONIC_HD void combine(
 
 //! In the complex basis, dx +/- i dy changes m by +/- 1 and dz preserves m.
 template <typename Real, int Order>
-ABACUS_HARMONIC_HD void high_channel(
-    int l,
-    int lm,
-    const Real *q,
-    Real r2,
-    Real *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void high_channel(
+        int l,
+        int lm,
+        const Real *q,
+        Real r2,
+        Real *out)
 {
     using std::sqrt;
     const int i = lm - l * l;
@@ -303,12 +313,15 @@ ABACUS_HARMONIC_HD void high_channel(
 
 //! Combine neighboring shells after restoring the exponent for each degree.
 template <typename Real, int Order, bool Angular>
-ABACUS_HARMONIC_HD void scaled_channel(
-    int l,
-    int lm,
-    const Real *q,
-    Real radius,
-    Real *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void scaled_channel(
+        int l,
+        int lm,
+        const Real *q,
+        Real radius,
+        Real *out)
 {
     double p[3] = {};
     const int e = scaled_point<Angular>(q, p);
@@ -330,14 +343,38 @@ ABACUS_HARMONIC_HD void scaled_channel(
     }
 }
 
+//! The diagonal contains (x + i y)^m. A tiny diagonal can vanish before the column grows.
+template <typename Real, int Order>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    bool scale_diagonal(int l, int lm, const Real *q)
+{
+    using std::fabs;
+    using std::frexp;
+    const Real x = fabs(q[0]);
+    const Real y = fabs(q[1]);
+    const Real xy = x > y ? x : y;
+    const int m = (lm - l * l + 1) / 2;
+    const int last = m + Order < l ? m + Order : l;
+    int exponent = 0;
+    frexp(xy, &exponent);
+    // For xy > 0, xy >= 2^(exponent-1). At the pole frexp returns exponent 0.
+    constexpr int min_exp = sizeof(Real) == sizeof(float) ? FLT_MIN_EXP : DBL_MIN_EXP;
+    return last * (exponent - 1) <= min_exp + 1;
+}
+
 //! q is a unit direction for angular derivatives and a Cartesian point otherwise.
 template <typename Real, int Order, bool Angular>
-ABACUS_HARMONIC_HD void at_point(
-    int l,
-    int lm,
-    const Real *q,
-    Real radius,
-    Real *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void at_point(
+        int l,
+        int lm,
+        const Real *q,
+        Real radius,
+        Real *out)
 {
     switch (l)
     {
@@ -369,7 +406,7 @@ ABACUS_HARMONIC_HD void at_point(
         }
         break;
     default:
-        if (l > unscaled_limit<Real>())
+        if (l > unscaled_limit<Real>() || scale_diagonal<Real, Order>(l, lm, q))
         {
             return scaled_channel<Real, Order, Angular>(l, lm, q, radius, out);
         }
@@ -390,16 +427,21 @@ ABACUS_HARMONIC_HD void at_point(
 }
 
 template <typename Real, int Order, bool Angular>
-ABACUS_HARMONIC_HD void channel(
-    int l,
-    int lm,
-    const Real *point,
-    Real *out)
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void channel(
+        int l,
+        int lm,
+        const Real *point,
+        Real *out)
 {
     // In float the direction error is amplified by l^2 in the angular Hessian.
     if (Angular && sizeof(Real) == sizeof(float) && l > low_lmax && (Order == 2 || l > unscaled_limit<Real>()))
     {
-        const double x = point[0], y = point[1], z = point[2];
+        const double x = point[0];
+        const double y = point[1];
+        const double z = point[2];
         const double r = sqrt(x * x + y * y + z * z);
         const double u[3] = {x / r, y / r, z / r};
         double f[width<Order>()] = {};

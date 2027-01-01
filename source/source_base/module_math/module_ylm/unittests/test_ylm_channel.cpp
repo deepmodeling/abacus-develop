@@ -1,3 +1,4 @@
+#include "source_base/module_math/module_ylm/unittests/ylm_pole.h"
 #include "source_base/module_math/module_ylm/ylm.h"
 #include "source_base/module_math/module_ylm/ylm_channel.h"
 
@@ -39,7 +40,8 @@ TEST(SolidHarmonics, ExtremeSingleChannel)
     for (double x : {4e-309, 6e-155, 1e155, 1.5e308})
     {
         const double p[3] = {x, 0, 0};
-        double grad[4] = {}, hess[10] = {};
+        double grad[4] = {};
+        double hess[10] = {};
         sh::channel<double, 1, true>(1, 1, p, grad);
         EXPECT_DOUBLE_EQ(grad[3], c / x);
         if (x >= 6e-155)
@@ -89,7 +91,9 @@ void check_scaled(
     const Real p[3] = {x, 0, 1};
     const int lm = l * l + 2 * m - 1;
     const double tol = sizeof(Real) == sizeof(float) ? 2e-6 : 2e-10;
-    Real v[1] = {}, g[4] = {}, h[10] = {};
+    Real v[1] = {};
+    Real g[4] = {};
+    Real h[10] = {};
     sh::channel<Real, 0, true>(l, lm, p, v);
     sh::channel<Real, 1, true>(l, lm, p, g);
     sh::channel<Real, 2, true>(l, lm, p, h);
@@ -104,6 +108,8 @@ void check_scaled(
     EXPECT_EQ(h[0], 0);
     EXPECT_NEAR(h[2], m * value / x, tol * std::abs(m * value / x));
 }
+
+TEST(SolidHarmonics, NearPoleFloat) { ylm_ref::check_pole_channels(ylm_ref::pole_channels); }
 
 TEST(SolidHarmonics, HighDegreeScaling)
 {
@@ -121,7 +127,9 @@ TEST(SolidHarmonics, HighDegreeOrders)
     {
         for (int lm : {l * l, l * l + 1, l * l + 2, l * l + l - 1, l * l + l})
         {
-            double v[1] = {}, g[4] = {}, h[10] = {};
+            double v[1] = {};
+            double g[4] = {};
+            double h[10] = {};
             sh::channel<double, 0, false>(l, lm, p, v);
             sh::channel<double, 1, false>(l, lm, p, g);
             sh::channel<double, 2, false>(l, lm, p, h);

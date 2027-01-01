@@ -57,18 +57,18 @@ TEST(YlmDeathTest, InvalidInputs)
     std::vector<std::vector<double>> h;
     double g[12] = {};
     double hess[24] = {};
-    EXPECT_DEATH(Ylm::sph_harm(-1, 0, 0, 1, v), "degree");
-    EXPECT_DEATH(Ylm::rl_sph_harm(-1, 0, 0, 1, v), "degree");
-    EXPECT_DEATH(Ylm::grad_rl_sph_harm(-1, 0, 0, 1, v.data(), g), "degree");
-    EXPECT_DEATH(Ylm::hes_rl_sph_harm(-1, 0, 0, 1, h), "degree");
-    EXPECT_DEATH(Ylm::grad_sph_harm(-1, 0, 0, 1, v.data(), g), "degree");
-    EXPECT_DEATH(Ylm::grad_rl_sph_harm(0, 0, 0, 1, nullptr, g), "output");
-    EXPECT_DEATH(Ylm::grad_rl_sph_harm(1, 0, 0, 1, v.data(), nullptr), "output");
-    EXPECT_DEATH(Ylm::hes_sph_harm(1, 0, 0, 1, v.data(), g, nullptr), "output");
-    EXPECT_DEATH(Ylm::solid_harmonics(-1, 0, 0, 1, v.data(), g, hess), "degree");
-    EXPECT_DEATH(Ylm::solid_harmonics(1, 0, 0, 1, nullptr, g, hess), "output");
-    EXPECT_DEATH(Ylm::solid_harmonics(1, 0, 0, 1, v.data(), nullptr, hess), "output");
-    EXPECT_DEATH(Ylm::solid_harmonics(1, 0, 0, 1, v.data(), g, nullptr), "output");
+    EXPECT_EXIT(Ylm::sph_harm(-1, 0, 0, 1, v), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::rl_sph_harm(-1, 0, 0, 1, v), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::grad_rl_sph_harm(-1, 0, 0, 1, v.data(), g), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::hes_rl_sph_harm(-1, 0, 0, 1, h), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::grad_sph_harm(-1, 0, 0, 1, v.data(), g), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::grad_rl_sph_harm(0, 0, 0, 1, nullptr, g), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::grad_rl_sph_harm(1, 0, 0, 1, v.data(), nullptr), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::hes_sph_harm(1, 0, 0, 1, v.data(), g, nullptr), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::solid_harmonics(-1, 0, 0, 1, v.data(), g, hess), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::solid_harmonics(1, 0, 0, 1, nullptr, g, hess), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::solid_harmonics(1, 0, 0, 1, v.data(), nullptr, hess), ::testing::ExitedWithCode(1), "");
+    EXPECT_EXIT(Ylm::solid_harmonics(1, 0, 0, 1, v.data(), g, nullptr), ::testing::ExitedWithCode(1), "");
     EXPECT_THROW(Ylm::grad_sph_harm(1, 0, 0, 0, v.data(), g), std::domain_error);
 }
 
