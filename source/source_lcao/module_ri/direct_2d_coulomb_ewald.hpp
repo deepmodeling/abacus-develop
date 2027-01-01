@@ -173,8 +173,6 @@ Direct2dCoulomb::MethodMetadata Ewald_Vq<Tdata>::output_direct_2d_coulomb(
     metadata.ecut_ry = ecut_ry;
     metadata.kz_order = kz_order;
     metadata.gamma_order = gamma_order;
-    metadata.nq = nq;
-    metadata.naux = basis.size();
     return metadata;
 }
 

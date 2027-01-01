@@ -59,12 +59,12 @@ double interpolate_radial(const RadialTable& radial, const double k_bohr)
 {
     if (radial.l < 0 || radial.dk <= 0.0 || radial.values == nullptr || radial.size < 4)
     {
-        throw std::invalid_argument("Direct G-sum Coulomb received an invalid auxiliary radial table.");
+        throw std::invalid_argument("Direct mixed-Fourier Coulomb received an invalid auxiliary radial table.");
     }
     const double last_supported = radial.dk * static_cast<double>(radial.size - 4);
     if (k_bohr < -1.0e-14 || k_bohr > last_supported + 1.0e-12)
     {
-        throw std::out_of_range("Direct G-sum cutoff exceeds the auxiliary reciprocal radial table.");
+        throw std::out_of_range("out_librpa_2d_direct_ecut exceeds the auxiliary reciprocal radial table; lower the cutoff or use a finer auxiliary radial mesh.");
     }
     const double position = std::max(0.0, k_bohr) / radial.dk;
     const std::size_t iq = static_cast<std::size_t>(position);
@@ -119,7 +119,7 @@ std::vector<double> real_spherical_harmonics(const int lmax,
 {
     if (lmax < 0 || lmax > 30)
     {
-        throw std::invalid_argument("Direct G-sum Coulomb supports auxiliary angular momentum 0 <= l <= 30.");
+        throw std::invalid_argument("Direct mixed-Fourier Coulomb supports auxiliary angular momentum 0 <= l <= 30.");
     }
     const double radius = vector.norm();
     if (radius <= 1.0e-14)
@@ -155,7 +155,7 @@ ModuleBase::Vector3<double> cartesian_to_direct(
 {
     if (std::abs(reciprocal.Det()) <= 1.0e-14)
     {
-        throw std::invalid_argument("Direct G-sum Coulomb received a singular reciprocal lattice.");
+        throw std::invalid_argument("Direct mixed-Fourier Coulomb received a singular reciprocal lattice.");
     }
     return cartesian * reciprocal.Inverse();
 }
@@ -233,7 +233,7 @@ std::vector<ReciprocalLine2D> enumerate_reciprocal_lines(
     std::array<int, 2> upper{};
     for (int axis = 0; axis < 2; ++axis)
     {
-        const double direct_bound = cart_radius * column_norm(inverse, axis);
+        const double direct_bound = cart_radius * detail::column_norm(inverse, axis);
         lower[static_cast<std::size_t>(axis)]
             = static_cast<int>(std::ceil(-direct_bound - q_direct[axis] - 1.0e-12));
         upper[static_cast<std::size_t>(axis)]
@@ -370,7 +370,7 @@ std::vector<InPlaneQuadraturePoint> gamma_plane_quadrature(
     {
         throw std::runtime_error("Direct mixed-2D Gamma quadrature produced an invalid scale.");
     }
-    for (MixedFourierPoint& point : result)
+    for (InPlaneQuadraturePoint& point : result)
     {
         point.q_parallel_cart = point.q_parallel_cart * scale;
         point.q_bohr *= scale;

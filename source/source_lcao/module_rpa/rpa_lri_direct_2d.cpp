@@ -1,5 +1,7 @@
+#include "exx_lri.h"
 #include "rpa_lri.h"
 #include "rpa_lri_detail.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "exx_abfs_ctor_orbs.h"
 
 #include "source_lcao/module_ri/direct_2d_coulomb.h"
@@ -7,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -22,16 +25,31 @@ struct DirectBlock
     std::int64_t offset = 0;
 };
 
-std::vector<DirectBlock> make_blocks(const std::vector<int>& atom_naux)
+std::vector<DirectBlock> make_blocks(const std::vector<int>& atom_naux, const int rank, const int nproc)
 {
+    if (nproc <= 0 || rank < 0 || rank >= nproc)
+    {
+        throw std::runtime_error("Direct mixed-Fourier Coulomb output received invalid MPI rank metadata.");
+    }
     std::vector<DirectBlock> blocks;
     const std::size_t natoms = atom_naux.size();
     for (std::size_t I = 0; I < natoms; ++I)
     {
         for (std::size_t J = I; J < natoms; ++J)
         {
+            const std::size_t pair_index = RpaLriDetail::coulomb_atom_pair_index(I, J, natoms);
+            // LibRPA assembles one dense matrix from the reader-v1 files of all
+            // ranks and rejects a pair block that appears in more than one file.
+            if (static_cast<int>(pair_index % static_cast<std::size_t>(nproc)) != rank)
+            {
+                continue;
+            }
+            if (pair_index > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
+            {
+                throw std::runtime_error("Direct mixed-Fourier Coulomb atom-pair index exceeds int32 range.");
+            }
             DirectBlock block;
-            block.pair_index = static_cast<int>(RpaLriDetail::coulomb_atom_pair_index(I, J, natoms));
+            block.pair_index = static_cast<std::int32_t>(pair_index);
             block.I = static_cast<int>(I);
             block.J = static_cast<int>(J);
             blocks.push_back(block);
@@ -43,11 +61,13 @@ std::vector<DirectBlock> make_blocks(const std::vector<int>& atom_naux)
     return blocks;
 }
 
-/// Write the dense direct matrix in exactly the reader-v1 Coulomb layout used
-/// by RPA_LRI::out_coulomb_k_v1, so both methods produce interchangeable files.
+/// Write the rank's share of the dense direct matrix in exactly the reader-v1
+/// Coulomb layout used by RPA_LRI::out_coulomb_k_v1, so both methods produce
+/// interchangeable files. Every upper-triangular atom pair is owned by one rank.
 void write_direct_v1(const Direct2dCoulomb::QResult& q_result,
                      const std::string& outdir,
-                     const int rank)
+                     const int rank,
+                     const int nproc)
 {
     const Direct2dCoulomb::DenseMatrix& matrix = q_result.result.matrix;
     const std::vector<int>& atom_naux = q_result.atom_naux;
@@ -56,7 +76,7 @@ void write_direct_v1(const Direct2dCoulomb::QResult& q_result,
     {
         throw std::runtime_error("Direct mixed-Fourier Coulomb matrix size is inconsistent with the auxiliary basis.");
     }
-    std::vector<DirectBlock> blocks = make_blocks(atom_naux);
+    std::vector<DirectBlock> blocks = make_blocks(atom_naux, rank, nproc);
     const std::int64_t nblocks = static_cast<std::int64_t>(blocks.size());
     const std::int64_t header_size
         = static_cast<std::int64_t>(6 * sizeof(std::int32_t))
@@ -137,13 +157,14 @@ void write_direct_v1(const Direct2dCoulomb::QResult& q_result,
 
 void write_direct_method(const Direct2dCoulomb::MethodMetadata& metadata, const std::string& outdir)
 {
+    const std::string text = Direct2dCoulomb::format_method_metadata(metadata);
     const std::string filename = outdir + "librpa_2d_coulomb_method.txt";
     std::ofstream ofs(filename.c_str(), std::ios::out | std::ios::trunc);
     if (!ofs.good())
     {
         throw std::runtime_error("Failed to open " + filename);
     }
-    ofs << Direct2dCoulomb::format_method_metadata(metadata);
+    ofs << text;
     ofs.close();
     if (!ofs.good())
     {
@@ -187,14 +208,15 @@ void RPA_LRI<T, Tdata>::output_direct_2d_coulomb_v1(const UnitCell& ucell,
                                                   : p_kv->get_nks();
     const std::string outdir = this->runtime.input.rpa_outdir;
     const int rank = this->runtime.rank;
+    const int nproc = this->runtime.nproc;
     const Direct2dCoulomb::MethodMetadata metadata = ewald_object->second.evq.output_direct_2d_coulomb(
         ucell,
         this->runtime.input.out_librpa_2d_direct_ecut,
         this->runtime.input.out_librpa_2d_direct_kz_order,
         8,
         nq,
-        [&outdir, rank](const Direct2dCoulomb::QResult& q_result) {
-            write_direct_v1(q_result, outdir, rank);
+        [&outdir, rank, nproc](const Direct2dCoulomb::QResult& q_result) {
+            write_direct_v1(q_result, outdir, rank, nproc);
         });
     if (rank == 0)
     {

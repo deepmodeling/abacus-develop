@@ -92,9 +92,6 @@ struct MethodMetadata
     double ecut_ry = 0.0;
     int kz_order = 0;
     int gamma_order = 8;
-    int nq = 0;
-    std::size_t naux = 0;
-    std::string source_revision;
 };
 
 /// One dense Coulomb matrix, handed to the reader-v1 writer by the RI layer.

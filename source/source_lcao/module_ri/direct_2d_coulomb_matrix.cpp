@@ -1,6 +1,7 @@
 #include "direct_2d_coulomb_detail.h"
 
 #include "source_base/constants.h"
+#include "source_base/module_external/lapack_connector.h"
 
 #include <algorithm>
 #include <chrono>
@@ -21,14 +22,14 @@ std::vector<std::complex<double>> fourier_coefficients(
 {
     if (!std::isfinite(omega) || omega <= 0.0)
     {
-        throw std::invalid_argument("Direct G-sum Coulomb requires a positive cell volume.");
+        throw std::invalid_argument("Direct mixed-Fourier Coulomb requires a positive cell volume.");
     }
     int lmax = 0;
     for (const BasisFunction& function: basis)
     {
         if (function.radial.l < 0 || function.m < 0 || function.m > 2 * function.radial.l)
         {
-            throw std::invalid_argument("Direct G-sum Coulomb received an invalid auxiliary angular index.");
+            throw std::invalid_argument("Direct mixed-Fourier Coulomb received an invalid auxiliary angular index.");
         }
         lmax = std::max(lmax, function.radial.l);
     }
@@ -41,7 +42,7 @@ std::vector<std::complex<double>> fourier_coefficients(
     }
     else
     {
-        harmonics = real_spherical_harmonics(lmax, point.q_plus_g_cart);
+        harmonics = detail::real_spherical_harmonics(lmax, point.q_plus_g_cart);
     }
 
     const double normalization = std::sqrt(std::pow(ModuleBase::TWO_PI, 3) / omega);
@@ -53,11 +54,11 @@ std::vector<std::complex<double>> fourier_coefficients(
         {
             continue;
         }
-        const double radial_value = interpolate_radial(function.radial, point.k_bohr);
+        const double radial_value = detail::interpolate_radial(function.radial, point.k_bohr);
         const std::size_t lm = static_cast<std::size_t>(function.radial.l * function.radial.l + function.m);
         const double phase_arg = -ModuleBase::TWO_PI * (point.q_plus_g_cart * function.tau);
         const std::complex<double> center_phase(std::cos(phase_arg), std::sin(phase_arg));
-        coefficients[i] = normalization * minus_i_to_power(function.radial.l) * harmonics[lm]
+        coefficients[i] = normalization * detail::minus_i_to_power(function.radial.l) * harmonics[lm]
                           * radial_value * center_phase;
     }
     return coefficients;
@@ -159,7 +160,7 @@ std::vector<std::size_t> atom_global_indices(
     {
         if (type < 0 || static_cast<std::size_t>(type) >= type_traversal_to_local.size())
         {
-            throw std::invalid_argument("Direct G-sum Coulomb received an invalid atom type.");
+            throw std::invalid_argument("Direct mixed-Fourier Coulomb received an invalid atom type.");
         }
         const std::vector<std::size_t>& permutation = type_traversal_to_local[static_cast<std::size_t>(type)];
         std::vector<bool> seen(permutation.size(), false);
@@ -168,7 +169,7 @@ std::vector<std::size_t> atom_global_indices(
             if (local >= permutation.size() || seen[local])
             {
                 throw std::invalid_argument(
-                    "Direct G-sum Coulomb type-local auxiliary ordering is not bijective.");
+                    "Direct mixed-Fourier Coulomb type-local auxiliary ordering is not bijective.");
             }
             seen[local] = true;
             result.push_back(offset + local);
@@ -200,7 +201,7 @@ void write_metadata(const Result& result, const Metadata& metadata, const std::s
            << "  \"elapsed_seconds\": " << result.elapsed_seconds << ",\n"
            << "  \"mpi_owner\": " << metadata.mpi_owner << ",\n"
            << "  \"mpi_size\": " << metadata.mpi_size << ",\n"
-           << "  \"build_version\": \"" << json_escape(metadata.build_version) << "\"\n"
+           << "  \"build_version\": \"" << detail::json_escape(metadata.build_version) << "\"\n"
            << "}\n";
     if (!stream.good())
     {
@@ -211,8 +212,7 @@ std::string format_method_metadata(const MethodMetadata& metadata)
 {
     if (metadata.method.empty() || !std::isfinite(metadata.ecut_ry)
         || metadata.ecut_ry <= 0.0 || metadata.kz_order <= 0
-        || metadata.gamma_order <= 0 || metadata.gamma_order % 2 != 0
-        || metadata.nq <= 0 || metadata.naux == 0 || metadata.source_revision.empty())
+        || metadata.gamma_order <= 0 || metadata.gamma_order % 2 != 0)
     {
         throw std::invalid_argument("invalid direct strict-2D Coulomb method metadata");
     }
@@ -223,9 +223,8 @@ std::string format_method_metadata(const MethodMetadata& metadata)
            << std::setprecision(17)
            << "ecut_ry = " << metadata.ecut_ry << '\n'
            << "kz_order = " << metadata.kz_order << '\n'
-           << "gamma_order = " << metadata.gamma_order << '\n'
-           << "nq = " << metadata.nq << '\n'
-           << "naux = " << metadata.naux << '\n'
-           << "source_revision = " << metadata.source_revision << '\n';
+           << "gamma_order = " << metadata.gamma_order << '\n';
+    return output.str();
+}
 
 } // namespace Direct2dCoulomb
