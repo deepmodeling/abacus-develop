@@ -139,7 +139,7 @@ class DFPT_PW::Impl
     std::vector<ModeOpImage> orbit_ops_;
     std::vector<int> orbit_ixyz2ipw_;
     bool orbit_ready_ = false;
-    void run_q0_post(int q_idx);
+    ResponseResult run_q0_post(int q_idx);
 
     /// Project the q=0 response tensors (epsilon_inf, Born charges) onto
     /// the crystal point-group form after compute_born and before the ASR
@@ -147,7 +147,7 @@ class DFPT_PW::Impl
     /// dielec/symmatrix parity). No-op under nosym: the raw tensors stay
     /// visible as the audit channel for cross-code comparisons.
     void symmetrize_q0_tensors();
-    void run_assemble(int q_idx, const QResponsePlan *kq_orbits);
+    ResponseResult run_assemble(int q_idx, const QResponsePlan *kq_orbits);
 
     // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
     ResponseResult require_q_converged(int q_idx) const;
