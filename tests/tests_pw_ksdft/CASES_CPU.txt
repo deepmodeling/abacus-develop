@@ -29,6 +29,9 @@ scf_kspacing3_fd
 scf_init_chg_mismatch
 scf_out_band_dos_mem_saver
 scf_out_band_dos_wf
+pw_pdos_direct
+pw_pdos_direct_npy
+pw_pdos_direct_dftu
 scf_init_wfc_binary
 scf_in_wf_spin4
 relax_bfgs
@@ -130,3 +133,5 @@ scf_u_occ_ramp
 scf_band_warn
 scf_ppcg_si
 scf_ppcg_uspp_fe_20bands
+pw_pdos_mulliken
+pw_pdos_lowdin

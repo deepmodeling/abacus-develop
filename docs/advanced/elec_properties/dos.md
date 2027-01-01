@@ -87,6 +87,15 @@ The `dos` column is a raw per-bin histogram, while `dos_smear` is the physically
 
 ## PDOS
 
+PW and LCAO support Direct, Mulliken and symmetric Löwdin projections.
+See [PDOS methods and their shared implementation](pw_pdos.md) for definitions,
+QE references, limitations and runnable cases. Use `out_dos 3/4` for Direct,
+`5/6` for Mulliken, or `7/8` for Löwdin; odd modes write text and even modes
+write NumPy. Modes `1/2` preserve LCAO Mulliken and PW total-DOS-only behavior.
+All methods use identical file names and schemas. Direct sums may exceed TDOS;
+Mulliken weights can be negative. Compare the same projection definition when
+comparing PW and LCAO amplitudes.
+
 Along with the DOS files, we also produce the projected density of states (PDOS) in files named pdoss{spin}.txt; with `out_app_flag = 2` a one-based `g{geom}` index is inserted, e.g., pdoss1g1.txt.
 
 The PDOS file uses a plain-text format. Each row corresponds to one energy point and one atom. Columns: energy(eV), atom (1-based), species, then pdos values ordered as s(1), p(3), d(5), f(7), etc. Zeta components are summed, and values below 1e-6 are zeroed out.
@@ -105,9 +114,12 @@ For nspin=2, two files are written (pdoss1* and pdoss2*), one per spin channel. 
 
 ### NumPy output
 
-For a single-point LCAO KSDFT SCF or NSCF calculation, set `out_dos 2`
-to write both total and projected DOS as NumPy arrays. Use `out_dos 1`
-for text output or `out_dos 0` (the default) to disable DOS output.
+For a single-point PW or LCAO KSDFT SCF or NSCF calculation, set `out_dos 2`
+to write total DOS as a NumPy array, together with Mulliken PDOS for LCAO.
+Modes `4`, `6` and `8` write Direct, Mulliken and Löwdin PDOS respectively,
+with TDOS, for either basis in the same NumPy schema.
+Use `out_dos 1` for legacy text output, `3/5/7` for explicit projection text,
+or `out_dos 0` (the default) to disable DOS output.
 Older releases used `out_dos 2` to request text PDOS.
 
 Total DOS is in `dos.npy`, with one record per energy point. The shared

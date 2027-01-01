@@ -1,8 +1,7 @@
 #include "write_dos_lcao.h"
 #include "cal_dos.h"
-#include "cal_pdos_gamma.h"
-#include "cal_pdos_multik.h"
-#include "dos_npy_header.h"
+#include "cal_pdos_lcao.h"
+#include "write_dos.h"
 #include "write_pdos_text.h"
 #include "source_base/global_variable.h"
 #include "source_base/parallel_common.h"
@@ -11,48 +10,10 @@
 
 #include <exception>
 #include <fstream>
-#include <sstream>
 
 namespace ModuleIO
 {
 
-namespace
-{
-void write_dos_npy(const std::string& path, const std::vector<DosSpectrum>& spectra)
-{
-    const std::size_t npoints = spectra.front().size();
-    const std::size_t spins = spectra.size();
-    const std::string field_type = "','=f8',(" + std::to_string(spins) + ",))";
-    std::string fields = "('energy_eV','=f8')";
-    for (const char* name : {"dos", "dos_int", "dos_smear", "dos_smear_int"})
-    {
-        fields += std::string(",('") + name + field_type;
-    }
-
-    std::ofstream out;
-    const std::ios_base::iostate exception_mask = std::ios::badbit | std::ios::failbit;
-    out.exceptions(exception_mask);
-    out.open(path, std::ios::binary | std::ios::trunc);
-    write_dos_npy_header(out, fields, npoints);
-    // One shared energy, followed by all spin channels of each quantity.
-    const std::size_t record_width = 1 + 4 * spins;
-    std::vector<double> record(record_width);
-    const std::size_t bytes = record.size() * sizeof(double);
-    for (std::size_t n = 0; n < npoints; ++n)
-    {
-        record[0] = spectra.front()[n][0];
-        for (std::size_t field = 0; field < 4; ++field)
-        {
-            for (std::size_t is = 0; is < spins; ++is)
-            {
-                record[1 + field * spins + is] = spectra[is][n][1 + field];
-            }
-        }
-        out.write(reinterpret_cast<const char*>(record.data()), bytes);
-    }
-    out.close();
-}
-}
 
 template <typename T>
 void write_dos_lcao(
@@ -105,55 +66,10 @@ void write_dos_lcao(
             dos_emin_ev,
             two_fermi);
 
-    std::vector<DosSpectrum> total_dos;
-    if (out_dos == 2)
-    {
-        total_dos.resize(nspin0);
-    }
-    for (int is = 0; is < nspin0; ++is)
-    {
-        std::stringstream ss;
-        DosSpectrum* spectrum = nullptr;
-        if (out_dos == 2)
-        {
-            spectrum = &total_dos[is];
-        }
-        else
-        {
-            ss << global_out_dir << "doss" << is + 1;
-            if (istep >= 0 && out_app_flag == 2) { ss << "g" << istep + 1; }
-            ss << ".txt";
-        }
-        const bool calculated = ModuleIO::cal_dos(is,
-                ss.str(),
-                dos_edelta_ev,
-                emax,
-                emin,
-                bcoeff,
-                kv.get_nks(),
-                kv.get_nkstot(),
-                kv.wk,
-                kv.isk,
-                nbands,
-                ekb,
-                wg,
-                istep,
-                out_app_flag,
-                precision,
-                bndpar,
-                kv.para_k.kpar,
-                spectrum);
-
-        if (out_dos == 2 && !calculated)
-        {
-            ModuleBase::WARNING_QUIT("write_dos_lcao", "Cannot calculate total DOS for dos.npy");
-        }
-        if (out_dos != 2 && GlobalV::MY_RANK == 0)
-        {
-            ModuleIO::write_notice(ofs_running, "DOS", is, nspin, ss.str());
-        }
-    }
-
+    const DosOutput dos = decode_dos_output(out_dos, "lcao");
+    write_dos_spectra(kv, ekb, wg, nbands, nspin, emin, emax,
+                      dos_edelta_ev, bcoeff, dos.format, istep, out_app_flag,
+                      precision, bndpar, global_out_dir, GlobalV::MY_RANK, ofs_running);
 
     // out_dos >= 1: always compute PDOS alongside DOS (LCAO only)
     const std::vector<ModuleBase::matrix> pdos = cal_pdos(psi,
@@ -168,38 +84,30 @@ void write_dos_lcao(
             dos_edelta_ev,
             bcoeff,
             nlocal,
-            nspin);
+            nspin,
+            dos.method);
 
     std::string error;
     if (GlobalV::MY_RANK == 0)
     {
-        if (out_dos == 2)
+        try
         {
-            std::string path = global_out_dir + "dos.npy";
-            try
+            if (dos.format == 2)
             {
-                write_dos_npy(path, total_dos);
-                ModuleIO::write_notice(ofs_running, "DOS", path);
-                path = global_out_dir + "pdos.npy";
+                const std::string path = global_out_dir + "pdos.npy";
                 write_pdos_npy(ucell, pdos, nspin, emin, dos_edelta_ev, path);
                 ModuleIO::write_notice(ofs_running, "PDOS", path);
             }
-            catch (const std::exception& e)
+            else
             {
-                error = path + ": " + e.what();
+                write_pdos_text(ucell, pdos.data(), nspin, nlocal, pdos.front().nc,
+                                emin, dos_edelta_ev, global_out_dir, istep, out_app_flag, precision, ofs_running);
             }
         }
-        else
-        {
-            write_pdos_text(ucell, pdos.data(), nspin, nlocal, pdos.front().nc,
-                            emin, dos_edelta_ev, global_out_dir, istep, out_app_flag, precision, ofs_running);
-        }
+        catch (const std::exception& e) { error = e.what(); }
     }
-    if (out_dos == 2)
-    {
-        Parallel_Common::bcast_string(error);
-        if (!error.empty()) { ModuleBase::WARNING_QUIT("write_dos_lcao", error); }
-    }
+    Parallel_Common::bcast_string(error);
+    if (!error.empty()) { ModuleBase::WARNING_QUIT("write_dos_lcao", error); }
 
     ofs_running << " #DOS CALCULATION ENDS#" << std::endl;
 

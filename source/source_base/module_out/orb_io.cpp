@@ -1,120 +1,155 @@
 #include "orb_io.h"
-#include "source_base/tool_quit.h"
-#ifdef __MPI
 #include "source_base/parallel_common.h"
-#endif
+#include "source_base/tool_quit.h"
 
-void ModuleIO::read_abacus_orb(std::ifstream& ifs,
-                               std::string& elem,
-                               double& ecut,
-                               int& nr,
-                               double& dr,
-                               std::vector<int>& nzeta,
-                               std::vector<std::vector<double>>& radials,
-                               const int rank)
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace
 {
-    nr = 0; // number of grid points
-    dr = 0; // grid spacing
-    int lmax = 0, nchi = 0; // number of radial functions
-    std::vector<std::vector<int>> radial_map_; // build a map from [l][izeta] to 1-d array index
-    std::string tmp;
-    // first read the header
-    if (rank == 0)
+// Parse the complete file before any data broadcast. A failed extraction must
+// never leave zero-filled radial data or an unchecked index in the output.
+void read_orbital_data(std::ifstream& in, std::string& elem, double& ecut,
+                       int& nr, double& dr, std::vector<int>& nzeta,
+                       std::vector<std::vector<double>>& radials)
+{
+    if (!in.is_open()) { throw std::runtime_error("Cannot open orbital file."); }
+    elem.clear();
+    ecut = 0.0;
+    nr = 0;
+    dr = 0.0;
+    nzeta.clear();
+    radials.clear();
+    std::string token;
+    bool have_cutoff = false;
+    bool have_grid = false;
+    while (in >> token)
     {
-        if (!ifs.is_open())
+        if (token == "Element")
         {
-            ModuleBase::WARNING_QUIT("AtomicRadials::read_abacus_orb", "Couldn't open orbital file.");
+            if (!(in >> elem)) { throw std::runtime_error("Missing orbital element."); }
         }
-        while (ifs >> tmp)
+        else if (token == "Cutoff(Ry)")
         {
-            if (tmp == "Element")
+            if (!(in >> ecut) || !std::isfinite(ecut) || ecut <= 0.0)
             {
-                ifs >> elem;
+                throw std::runtime_error("Invalid orbital energy cutoff.");
             }
-            else if (tmp == "Cutoff(Ry)")
+            have_cutoff = true;
+        }
+        else if (token == "Lmax")
+        {
+            int lmax = -1;
+            if (!(in >> lmax) || lmax < 0 || lmax == std::numeric_limits<int>::max() || !nzeta.empty())
             {
-                ifs >> ecut;
+                throw std::runtime_error("Invalid or duplicate orbital Lmax.");
             }
-            else if (tmp == "Lmax")
+            nzeta.resize(lmax + 1);
+            for (int l = 0; l <= lmax; ++l)
             {
-                ifs >> lmax;
-                nzeta.resize(lmax + 1);
-                for (int l = 0; l <= lmax; ++l)
+                std::string of;
+                std::string label;
+                if (!(in >> token >> of >> label >> nzeta[l]) || token != "Number" || of != "of" || nzeta[l] < 0)
                 {
-                    ifs >> tmp >> tmp >> tmp >> nzeta[l];
+                    throw std::runtime_error("Invalid orbital count for l=" + std::to_string(l));
                 }
             }
-            else if (tmp == "Mesh")
-            {
-                ifs >> nr;
-                continue;
-            }
-            else if (tmp == "dr")
-            {
-                ifs >> dr;
-                break;
-            }
         }
-        radial_map_.resize(lmax + 1);
-        for (int l = 0; l <= lmax; ++l)
+        else if (token == "Mesh")
         {
-            radial_map_[l].resize(nzeta[l]);
+            if (!(in >> nr) || nr < 2) { throw std::runtime_error("Invalid orbital radial mesh."); }
         }
-        int ichi = 0;
-        for (int l = 0; l <= lmax; ++l)
+        else if (token == "dr")
         {
-            for (int iz = 0; iz < nzeta[l]; ++iz)
+            if (!(in >> dr) || !std::isfinite(dr) || dr <= 0.0)
             {
-                radial_map_[l][iz] = ichi++; // return the value of ichi, then increment
+                throw std::runtime_error("Invalid orbital radial spacing.");
             }
+            have_grid = true;
+            break;
         }
-        nchi = ichi; // total number of radial functions
-        radials.resize(nchi);
-        std::for_each(radials.begin(), radials.end(), [nr](std::vector<double>& v) { v.resize(nr); });
     }
+    if (elem.empty() || !have_cutoff || !have_grid || nr < 2 || nzeta.empty())
+    {
+        throw std::runtime_error("Incomplete orbital header.");
+    }
+    std::vector<int> offsets(nzeta.size());
+    int nchi = 0;
+    for (std::size_t l = 0; l < nzeta.size(); ++l)
+    {
+        offsets[l] = nchi;
+        if (nzeta[l] > std::numeric_limits<int>::max() - nchi)
+        {
+            throw std::runtime_error("Orbital count overflows the supported index range.");
+        }
+        nchi += nzeta[l];
+    }
+    if (nchi == 0) { throw std::runtime_error("No radial orbitals in orbital file."); }
+    radials.resize(nchi);
+    for (int block = 0; block < nchi; ++block)
+    {
+        std::string angular;
+        std::string radial_label;
+        int type = -1;
+        int l = -1;
+        int zeta = -1;
+        if (!(in >> token >> angular >> radial_label >> type >> l >> zeta)
+            || token != "Type" || angular != "L" || radial_label != "N")
+        {
+            throw std::runtime_error("Missing or malformed orbital block " + std::to_string(block));
+        }
+        const std::string channel = "l=" + std::to_string(l) + ", zeta=" + std::to_string(zeta);
+        if (l < 0 || l >= static_cast<int>(nzeta.size()) || zeta < 0 || zeta >= nzeta[l])
+        {
+            throw std::runtime_error("Invalid orbital index: " + channel);
+        }
+        std::vector<double>& radial = radials[offsets[l] + zeta];
+        if (!radial.empty()) { throw std::runtime_error("Duplicate orbital block: " + channel); }
+        radial.resize(nr);
+        for (int ir = 0; ir < nr; ++ir)
+        {
+            if (!(in >> radial[ir]) || !std::isfinite(radial[ir]))
+            {
+                throw std::runtime_error("Missing or invalid radial value: " + channel + ", ir=" + std::to_string(ir));
+            }
+        }
+    }
+}
+} // namespace
 
-    // broadcast the header information
-#ifdef __MPI
+void ModuleIO::read_abacus_orb(std::ifstream& ifs, std::string& elem, double& ecut,
+                               int& nr, double& dr, std::vector<int>& nzeta,
+                               std::vector<std::vector<double>>& radials, const int rank)
+{
+    std::string error;
+    if (rank == 0)
+    {
+        try { read_orbital_data(ifs, elem, ecut, nr, dr, nzeta, radials); }
+        catch (const std::exception& e) { error = e.what(); }
+    }
+    // All ranks take the same error path before entering data broadcasts.
+    Parallel_Common::bcast_string(error);
+    if (!error.empty()) { ModuleBase::WARNING_QUIT("read_abacus_orb", error); }
+    int shells = nzeta.size();
+    int nchi = radials.size();
     Parallel_Common::bcast_string(elem);
     Parallel_Common::bcast_double(ecut);
-    Parallel_Common::bcast_int(lmax);
-    Parallel_Common::bcast_int(nchi);
     Parallel_Common::bcast_int(nr);
     Parallel_Common::bcast_double(dr);
-#endif
-
-    // then adjust the size of the vectors
+    Parallel_Common::bcast_int(shells);
+    Parallel_Common::bcast_int(nchi);
     if (rank != 0)
     {
-        nzeta.resize(lmax + 1);
+        nzeta.resize(shells);
         radials.resize(nchi);
-        std::for_each(radials.begin(), radials.end(), [nr](std::vector<double>& v) { v.resize(nr); });
+        for (std::vector<double>& radial : radials) { radial.resize(nr); }
     }
-    // broadcast the number of zeta functions for each angular momentum
-#ifdef __MPI
-    Parallel_Common::bcast_int(nzeta.data(), lmax + 1);
-#endif
-
-    // read the radial functions by rank0
-    int ichi = 0;
-    for (int i = 0; i != nchi; ++i)
+    Parallel_Common::bcast_int(nzeta.data(), shells);
+    for (std::vector<double>& radial : radials)
     {
-        if (rank == 0)
-        {
-            int l, izeta;
-            ifs >> tmp >> tmp >> tmp;
-            ifs >> tmp >> l >> izeta;
-            ichi = radial_map_[l][izeta];
-            for (int ir = 0; ir != nr; ++ir)
-            {
-                ifs >> radials[ichi][ir];
-            }
-        }
-    // broadcast the radial functions
-#ifdef __MPI
-        Parallel_Common::bcast_int(ichi); // let other ranks know where to store the radial function
-        Parallel_Common::bcast_double(radials[ichi].data(), nr);
-#endif
+        Parallel_Common::bcast_double(radial.data(), nr);
     }
 }
 

@@ -1,6 +1,7 @@
 #ifndef DOS_H
 #define DOS_H
 
+#include "dos_energy_grid.h"
 #include <array>
 #include <vector>
 #include "source_base/matrix.h"
@@ -12,7 +13,8 @@ namespace ModuleIO
     // Per-energy rows in text column order for one spin channel.
     using DosSpectrum = std::vector<std::array<double, 5>>;
 
-    void prepare_dos(std::ofstream& ofs_running,
+    /// Prepare/log the range once and return the validated grid for DOS and PDOS.
+    DosEnergyGrid prepare_dos(std::ofstream& ofs_running,
             const elecstate::Efermi &energy_fermi,
             const ModuleBase::matrix& ekb,
             const int nks,

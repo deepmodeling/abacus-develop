@@ -73,6 +73,14 @@ run_basic_props() {
     record_compare_result "$props_result_file" "CompareOnsiteOccupations_pass" onsite_occupations.ref OUT.autotest/onsite_occupations.out 5
   fi
 
+  # Optional full occupation matrices: retain atom/spin labels and every matrix
+  # element; omit step metadata and runtime-dependent provenance comments.
+  if [ -f onsite_matrix.ref ]; then
+    awk '!/^#/' OUT.autotest/occ_mat.txt > OUT.autotest/onsite_matrix.out
+    record_compare_result "$props_result_file" "CompareOnsiteMatrix_pass" \
+      onsite_matrix.ref OUT.autotest/onsite_matrix.out 5
+  fi
+
   # Opt-in collinear magnetic-state check. Comparing both moments distinguishes
   # compensated AFM from NM; the reference tolerance is 1e-3 mu_B per cell.
   if [ "$nspin" = "2" ] && [ -f magnetism.ref ]; then
@@ -240,14 +248,40 @@ run_basic_props() {
   #-------------------------------
   # DOS information
   #-------------------------------
-  if ! test -z "$has_dos" && [ $has_dos == 1 ]; then
-    total_dos=$(cat OUT.autotest/dos*.txt | awk 'END {print}' | awk '{print $3}')
+  local dos_dir=OUT.autotest
+  if [ "$out_app_flag" = 2 ]; then dos_dir+=/DOS; fi
+  if [[ "$has_dos" =~ ^(1|3|5|7)$ ]]; then
+    local dos_files=("$dos_dir"/doss*.txt)
+    if [ "$esolver_type" = sdft ]; then dos_files=("$dos_dir"/dos*_sdft.txt); fi
+    local dos_file
+    for dos_file in "${dos_files[@]}"; do
+      if [ ! -f "$dos_file" ] || [ ! -r "$dos_file" ] || [ ! -s "$dos_file" ]; then
+        echo "Error: Missing, unreadable or empty DOS file: $dos_file" >&2
+        return 1
+      fi
+      if ! total_dos=$(awk 'END {
+          if (NF < 3 || $3 !~ /^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$/) exit 1
+          print $3
+        }' "$dos_file"); then
+        echo "Error: Cannot read final DOS value from $dos_file" >&2
+        return 1
+      fi
+    done
     echo "totaldosref $total_dos" >> $props_result_file
-  elif [ "$has_dos" = 2 ]; then
-    local dos_dir=OUT.autotest
-    if [ "$out_app_flag" = 2 ]; then dos_dir+=/DOS; fi
+  elif [[ "$has_dos" =~ ^(2|4|6|8)$ ]]; then
     python3 "$PROPS_TOOLS_DIR/check_dos_npy.py" "$dos_dir" "${nspin:-1}" dos.ref >> "$props_result_file" || return 1
   fi
+
+  # Optional native PDOS references apply to either basis and retain atom labels.
+  local pdos_dir=OUT.autotest
+  if [ "$out_app_flag" = 2 ]; then pdos_dir+=/DOS; fi
+  local pdos_ref
+  for pdos_ref in pdoss*.txt.ref; do
+    [ -f "$pdos_ref" ] || continue
+    local pdos_file=${pdos_ref%.ref}
+    record_compare_result "$props_result_file" "ComparePdos_${pdos_file%.txt}_pass" \
+      "$pdos_ref" "$pdos_dir/$pdos_file" 5
+  done
 
   #-------------------------------
   # Onsager coefficiency

@@ -1,0 +1,3 @@
+PW Direct spin-2 NumPy output. The generic DOS NumPy validator checks the
+native schemas, signed m labels, both spin channels and selected TDOS/PDOS
+values against the preserved prototype spin-resolved text spectra.

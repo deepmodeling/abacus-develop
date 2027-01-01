@@ -66,3 +66,9 @@ if(ENABLE_GOOGLEBENCH)
     LIBS parameter
     SOURCES test_perf_sphbes.cpp ../math_sphbes.cpp)
 endif()
+
+# Use the production BLAS/device closure, including CUDA connector dependencies.
+addtest(
+  TARGET MODULE_BASE_orbital_projection
+  LIBS parameter base device
+  SOURCES test_orbital_projection.cpp)

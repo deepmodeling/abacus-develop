@@ -14,25 +14,24 @@
 #include <locale>
 #include <map>
 #include <sstream>
+#include <set>
 #include <stdexcept>
 
 namespace
 {
 // Each (l, real-harmonic column) contains the zeta sum in spin-major order.
 using PdosBlock = std::map<std::pair<int, int>, std::vector<double>>;
-PdosBlock atom_pdos(const UnitCell& cell, int iat, const ModuleBase::matrix* pdos,
+PdosBlock atom_pdos(const ModuleIO::PdosAtom& atom, const ModuleBase::matrix* pdos,
                                         int spins, bool spinor)
 {
-    const Atom& atom = cell.atoms[cell.iat2it[iat]];
     const int ne = pdos[0].nc;
-    const int first = cell.get_iat2iwt()[iat];
     const int npol = spinor ? 2 : 1;
     PdosBlock block;
-    for (int iw = 0; iw < atom.nw; ++iw)
+    for (int iw = 0; iw < static_cast<int>(atom.channels.size()); ++iw)
     {
-        std::vector<double>& channel = block[{atom.iw2l[iw], atom.iw2m[iw]}];
+        std::vector<double>& channel = block[atom.channels[iw]];
         if (channel.empty()) { channel.resize(static_cast<size_t>(spins) * ne); }
-        const int row = first + npol * iw;
+        const int row = atom.first + npol * iw;
         for (int is = 0; is < spins; ++is)
         {
             double* values = channel.data() + static_cast<size_t>(is) * ne;
@@ -54,13 +53,12 @@ PdosBlock atom_pdos(const UnitCell& cell, int iat, const ModuleBase::matrix* pdo
 }
 
 void ModuleIO::write_pdos_text(
-        const UnitCell& ucell,
+        const std::vector<PdosAtom>& atoms,
         const ModuleBase::matrix* pdos,
         const int nspin,
-        const int nlocal,
         const int npoints,
-        const double& emin,
-        const double& dos_edelta_ev,
+        const double emin,
+        const double dos_edelta_ev,
         const std::string& out_dir,
         const int istep,
         const int out_app_flag,
@@ -98,6 +96,7 @@ void ModuleIO::write_pdos_text(
             mode |= std::ios::app;
         }
         std::ofstream ofs(ss.str().c_str(), mode);
+        if (!ofs) { throw std::runtime_error("Cannot open PDOS file: " + ss.str()); }
 
         // iw2m stores m as 0..2l, mapping to physical m values:
         // 0->0, 1->+1, 2->-1, 3->+2, 4->-2, 5->+3, 6->-3
@@ -106,12 +105,11 @@ void ModuleIO::write_pdos_text(
         ofs << "# npoints: " << npoints << std::endl;
         ofs << "# energy(eV)  atom  species  pdos(1/eV), columns: s(m=0) p(m=0,+1,-1) d(m=0,+1,-1,+2,-2) f(m=0,+1,-1,+2,-2,+3,-3)" << std::endl;
 
-        for (int iat = 0; iat < ucell.nat; ++iat)
+        for (int iat = 0; iat < static_cast<int>(atoms.size()); ++iat)
         {
-            const int it = ucell.iat2it[iat];
             const bool spinor = nspin == 4;
             const ModuleBase::matrix* spin_pdos = pdos + is;
-            const PdosBlock channels = atom_pdos(ucell, iat, spin_pdos, 1, spinor);
+            const PdosBlock channels = atom_pdos(atoms[iat], spin_pdos, 1, spinor);
 
             for (int n = 0; n < npoints; ++n)
             {
@@ -119,7 +117,7 @@ void ModuleIO::write_pdos_text(
 
                 ofs << std::setw(12) << std::fixed << std::setprecision(precision) << en
                     << "  " << std::setw(3) << iat + 1
-                    << "  " << std::setw(4) << ucell.atoms[it].label;
+                    << "  " << std::setw(4) << atoms[iat].species;
 
                 for (const PdosBlock::value_type& channel : channels)
                 {
@@ -130,25 +128,23 @@ void ModuleIO::write_pdos_text(
         }
 
         ofs.close();
+        if (!ofs) { throw std::runtime_error("Cannot write PDOS file: " + ss.str()); }
 
         ModuleIO::write_notice(ofs_running, "PDOS", is, nspin, ss.str());
     }
 }
 
-void ModuleIO::write_pdos_npy(const UnitCell& cell, const std::vector<ModuleBase::matrix>& pdos,
+void ModuleIO::write_pdos_npy(const std::vector<PdosAtom>& atoms, const std::vector<ModuleBase::matrix>& pdos,
                            int nspin, double emin, double de, const std::string& path)
 {
     const int ne = pdos.front().nc;
     size_t width = 1;
     size_t count = 0;
-    for (int it = 0; it < cell.ntype; ++it)
+    for (const PdosAtom& atom : atoms)
     {
-        const Atom& atom = cell.atoms[it];
-        width = std::max(width, atom.label.size());
-        for (int l = 0; l <= atom.nwl; ++l)
-        {
-            if (atom.l_nchi[l] > 0) { count += static_cast<size_t>(atom.na) * (2 * l + 1); }
-        }
+        width = std::max(width, atom.species.size());
+        const std::set<std::pair<int, int>> channels(atom.channels.begin(), atom.channels.end());
+        count += channels.size();
     }
     width = (width + 7) / 8 * 8;
     std::ostringstream fields;
@@ -167,11 +163,11 @@ void ModuleIO::write_pdos_npy(const UnitCell& cell, const std::vector<ModuleBase
     write_dos_npy_header(out, fields.str(), count);
     const double grid[] = {emin, de};
     const bool spinor = nspin == 4;
-    for (int iat = 0; iat < cell.nat; ++iat)
+    for (int iat = 0; iat < static_cast<int>(atoms.size()); ++iat)
     {
-        std::string label = cell.atoms[cell.iat2it[iat]].label;
+        std::string label = atoms[iat].species;
         label.resize(width, '\0');
-        const PdosBlock channels = atom_pdos(cell, iat, pdos.data(), pdos.size(), spinor);
+        const PdosBlock channels = atom_pdos(atoms[iat], pdos.data(), pdos.size(), spinor);
         for (const PdosBlock::value_type& channel : channels)
         {
             const int col = channel.first.second;
@@ -185,4 +181,40 @@ void ModuleIO::write_pdos_npy(const UnitCell& cell, const std::vector<ModuleBase
         }
     }
     out.close();
+}
+
+namespace
+{
+std::vector<ModuleIO::PdosAtom> lcao_pdos_atoms(const UnitCell& cell)
+{
+    std::vector<ModuleIO::PdosAtom> atoms(cell.nat);
+    for (int iat = 0; iat < cell.nat; ++iat)
+    {
+        const Atom& atom = cell.atoms[cell.iat2it[iat]];
+        atoms[iat].species = atom.label;
+        atoms[iat].first = cell.get_iat2iwt()[iat];
+        for (int iw = 0; iw < atom.nw; ++iw)
+        {
+            atoms[iat].channels.emplace_back(atom.iw2l[iw], atom.iw2m[iw]);
+        }
+    }
+    return atoms;
+}
+}
+
+void ModuleIO::write_pdos_text(const UnitCell& cell, const ModuleBase::matrix* pdos,
+                             int nspin, int nlocal, int npoints, const double& emin,
+                             const double& de, const std::string& out_dir, int istep,
+                             int out_app_flag, int precision, std::ofstream& log)
+{
+    const std::vector<PdosAtom> atoms = lcao_pdos_atoms(cell);
+    write_pdos_text(atoms, pdos, nspin, npoints, emin, de, out_dir,
+                    istep, out_app_flag, precision, log);
+}
+
+void ModuleIO::write_pdos_npy(const UnitCell& cell, const std::vector<ModuleBase::matrix>& pdos,
+                            int nspin, double emin, double de, const std::string& path)
+{
+    const std::vector<PdosAtom> atoms = lcao_pdos_atoms(cell);
+    write_pdos_npy(atoms, pdos, nspin, emin, de, path);
 }

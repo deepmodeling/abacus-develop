@@ -46,6 +46,8 @@ void print_mag_table(
  * @param nproj_it Number of projectors for this type
  */
 void print_proj_status(int it, int nproj_it);
+/// Log the absolute orbital path on the reading rank.
+void print_proj_orbital(const std::string& path);
 
 } // namespace print
 } // namespace projectors

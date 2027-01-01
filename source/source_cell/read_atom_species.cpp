@@ -110,7 +110,7 @@ bool read_atom_species(std::ifstream& ifa,
 
     if((basis_type == "lcao")
       ||(basis_type == "lcao_in_pw")
-      ||((basis_type == "pw")&&(init_wfc.substr(0, 3) == "nao"))
+      ||(basis_type == "pw") // Optional orbitals also serve PW postprocessing.
       || onsite_radius > 0.0)
     {
         if( ModuleBase::GlobalFunc::SCAN_LINE_BEGIN(ifa, "NUMERICAL_ORBITAL") )

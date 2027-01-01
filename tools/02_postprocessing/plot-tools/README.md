@@ -159,3 +159,15 @@ Then, the following command will output parsed partial DOS to directory `PDOS_FI
 abacus-plot -d -o
 ```
 
+
+### PW Direct PDOS
+
+PW `out_dos 3` (text) and `out_dos 4` (NumPy) use the same readers and
+selectors as LCAO PDOS. Set `pdosfile` to `OUT.autotest/pdoss1.txt` or
+`OUT.autotest/pdos.npy`, then run `abacus-plot -d -p -f config.json`.
+For example, `"species": {"Si": [0, 1, 2]}` selects s/p/d shells;
+`"atom_index": {"1": [2]}` selects atom 1's d shell. Spin down is mirrored
+only for display. The aggregate "Sum of PDOS" curve is computed from the
+projected channels; for overlapping Direct projectors it can exceed TDOS.
+To plot actual TDOS use `abacus-plot -d` with `tdosfile` pointing to `dos.npy`
+or the per-spin TDOS text files.

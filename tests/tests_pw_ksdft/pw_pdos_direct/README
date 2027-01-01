@@ -1,0 +1,3 @@
+PW Direct NAO PDOS, full k mesh, norm-conserving Si.
+Checks energy, state count and every native text PDOS channel. Reference values
+come from independently summing the preserved prototype zeta-resolved spectra.

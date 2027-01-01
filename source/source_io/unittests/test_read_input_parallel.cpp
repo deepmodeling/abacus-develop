@@ -884,7 +884,7 @@ TEST_F(InputParaTest, OutDosNpy)
     EXPECT_EXIT(output.check_value(output, param), testing::ExitedWithCode(1), "");
     set("esolver_type", "ksdft");
     set("basis_type", "pw");
-    EXPECT_EXIT(output.check_value(output, param), testing::ExitedWithCode(1), "");
+    EXPECT_NO_THROW(output.check_value(output, param));
     set("out_dos", "1");
     output.check_value(output, param);
 }

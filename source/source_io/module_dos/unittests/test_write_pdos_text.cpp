@@ -2,6 +2,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <stdexcept>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -277,4 +278,62 @@ TEST_F(WritePdosTextTest, Mode2PerStepFile)
     remove("./pdoss1g4.txt");
     log.close();
     remove("test_write_pdos_text.log");
+}
+
+// PW supplies orbital labels directly; LCAO adapts its UnitCell metadata.
+// Both entry points must produce byte-identical NPY and identical data rows.
+TEST_F(WritePdosTextTest, BasisIndependentLayoutMatchesLcaoForAllSpins)
+{
+    const std::string directory = testing::TempDir();
+    const std::string cell_path = directory + "lcao_pdos.npy";
+    const std::string layout_path = directory + "pw_pdos.npy";
+    std::vector<ModuleIO::PdosAtom> atoms(1);
+    atoms[0].species = "Si";
+    atoms[0].first = 0;
+    atoms[0].channels = {{0, 0}, {1, 0}, {1, 1}, {1, 2}};
+    for (const int nspin : {1, 2, 4})
+    {
+        const int spins = nspin == 2 ? 2 : 1;
+        const int rows = nspin == 4 ? 8 : 4;
+        std::vector<ModuleBase::matrix> pdos(spins);
+        for (int is = 0; is < spins; ++is)
+        {
+            pdos[is].create(rows, 2);
+            for (int iw = 0; iw < rows; ++iw)
+            {
+                pdos[is](iw, 0) = 100.0 * is + iw + 0.125;
+                pdos[is](iw, 1) = -pdos[is](iw, 0); // preserve negative Mulliken values
+            }
+        }
+        ModuleIO::write_pdos_npy(*ucell, pdos, nspin, -1.0, 0.5, cell_path);
+        ModuleIO::write_pdos_npy(atoms, pdos, nspin, -1.0, 0.5, layout_path);
+        EXPECT_EQ(read_file(cell_path), read_file(layout_path));
+        ModuleIO::write_pdos_text(*ucell, pdos.data(), nspin, rows, 2,
+                                 -1.0, 0.5, directory, -1, 0, 8, log);
+        const std::string original = read_file(directory + "pdoss1.txt");
+        ModuleIO::write_pdos_text(atoms, pdos.data(), nspin, 2,
+                                 -1.0, 0.5, directory, -1, 0, 8, log);
+        const std::string common = read_file(directory + "pdoss1.txt");
+        EXPECT_EQ(original.substr(original.find("# npoints")),
+                  common.substr(common.find("# npoints")));
+    }
+    std::remove(cell_path.c_str());
+    std::remove(layout_path.c_str());
+    const std::string spin1 = directory + "pdoss1.txt";
+    const std::string spin2 = directory + "pdoss2.txt";
+    std::remove(spin1.c_str());
+    std::remove(spin2.c_str());
+}
+
+TEST_F(WritePdosTextTest, ReportsTextOutputFailure)
+{
+    const std::string path = testing::TempDir() + "pdos_non_directory";
+    std::ofstream file(path);
+    file << "This file cannot be used as an output directory";
+    file.close();
+    ModuleBase::matrix pdos(4, 1);
+    const std::string directory = path + "/";
+    EXPECT_THROW(ModuleIO::write_pdos_text(*ucell, &pdos, 1, 4, 1,
+                    0.0, 0.5, directory, -1, 0, 6, log), std::runtime_error);
+    std::remove(path.c_str());
 }

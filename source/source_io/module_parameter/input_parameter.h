@@ -6,7 +6,6 @@
 #include <cmath>
 #include <string>
 #include <vector>
-
 // It stores all input parameters both defined in INPUT file and not defined in
 // INPUT file
 struct Input_para

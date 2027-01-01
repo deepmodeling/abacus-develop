@@ -179,6 +179,7 @@ OBJS_BASE=assoc_laguerre.o\
     math_ylmreal.o\
     math_bspline.o\
     math_chebyshev.o\
+    orbital_projection.o\
     math_ylm_op.o\
     math_kernel_op.o\
     math_kernel_op_vec.o\
@@ -455,6 +456,8 @@ OBJS_HAMILT=hamilt_pw.o\
     op_pw_vel.o\
     op_pw_proj.o\
     radial_proj.o\
+    project_pdos.o\
+    nao_pdos.o\
     exx_helper.o\
     vec_mul_cx_op.o\
     exx_cal_energy_op.o\
@@ -809,13 +812,17 @@ OBJS_IO=module_parameter/input_conv.o\
     module_bessel/bessel_basis.o\
     module_output/cal_test.o\
     module_dos/write_dos_pw.o\
+    module_dos/write_pdos_pw.o\
     module_energy/write_bands.o\
     module_energy/td_eij_io.o\
     module_ctrl/ctrl_output_td_pw.o\
     module_output/td_conserv_io.o\
+    module_dos/write_dos.o\
+    module_dos/cal_pdos.o\
     module_dos/cal_dos.o\
-    module_dos/cal_pdos_gamma.o\
-    module_dos/cal_pdos_multik.o\
+    module_dos/dos_energy_grid.o\
+    module_dos/cal_pdos_lcao.o\
+    module_dos/project_pdos_lcao.o\
     module_dos/write_pdos_text.o\
     module_dos/cal_ldos.o\
     module_bessel/numerical_descriptor.o\

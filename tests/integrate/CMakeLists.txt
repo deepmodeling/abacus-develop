@@ -10,6 +10,12 @@ if(Python3_Interpreter_FOUND)
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/integrate)
 
   add_test(
+    NAME dos_npy_validator_test
+    COMMAND ${Python3_EXECUTABLE} -m unittest discover -s validation_tools -p
+            test_check_dos_npy.py
+    WORKING_DIRECTORY ${ABACUS_TEST_DIR}/integrate)
+
+  add_test(
     NAME catch_properties_test
     COMMAND ${BASH} validation_tools/test_catch_properties.sh
     WORKING_DIRECTORY ${ABACUS_TEST_DIR}/integrate)
