@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <functional>
 
 namespace ModuleESolver
 {
@@ -187,9 +188,16 @@ void ESolver_SDFT_PW<T, Device>::hamilt2rho_single(
         this->inp_->lobpcg_locking, this->inp_->diag_subspace,
         this->inp_->nb2d, PARAM.globalv.ks_run, PARAM.globalv.all_ks_run, this->inp_->bndpar);
 
+    const std::function<void(hsolver::HSOperator<T, Device>&, int)> initialize_k =
+        [this](hsolver::HSOperator<T, Device>& op, int ik) {
+            const int end_k = ik + 1;
+            static_cast<psi::PSIPrepare<T, Device>*>(this->stp.p_psi_init)->initialize_psi(
+                this->stp.psi_cpu, this->stp.template get_psi_t<T, Device>(), op, ik, end_k);
+        };
     sto_hsolver_pw_obj.solve(
         ucell, static_cast<hamilt::Hamilt<T, Device> *>(this->p_hamilt), *this->stp.template get_psi_t<T, Device>(),
-        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, GlobalV::ofs_running, skip_charge);
+        this->stp.psi_cpu[0], this->pelec, this->pw_wfc, this->stowf, istep, iter, GlobalV::ofs_running, skip_charge,
+        initialize_k);
 
     // set_diagethr need it
     this->esolver_KS_ne = sto_hsolver_pw_obj.stoiter.KS_ne;

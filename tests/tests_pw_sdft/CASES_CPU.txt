@@ -25,3 +25,4 @@ scf_small_cell
 scf_out_wfc
 relax_out_wfc
 scf_out_wfc_sdft
+nscf_stoall_mem_saver

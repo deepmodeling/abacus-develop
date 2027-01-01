@@ -26,7 +26,9 @@ void ReadInput::item_sys_dev()
         item.type = "Integer";
         item.description = R"(Save memory when performing nscf calculations.
 * 0: no memory saving techniques are used.
-* 1: a memory saving technique will be used for many k point calculations.
+* 1: a memory saving technique will be used for many k point calculations. In SDFT/MDFT, the KS wave functions are initialized and solved one k point at a time; stochastic projections and eigenvalues are retained.
+  KS orbitals are retained at every k point instead when needed for conductivity, forces, stress,
+  KS wave-function output, Wannier90, Berry phase or onsite/spin projections.
 
 Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; setting it to 1 is an input error rather than being reset to 0.)";
         item.default_value = "0";

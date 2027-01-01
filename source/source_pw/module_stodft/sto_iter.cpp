@@ -85,6 +85,8 @@ void Stochastic_Iter<T, Device>::orthog(const int& ik, psi::Psi<T, Device>& psi,
     // orthogonal part
     if (nbands > 0)
     {
+        psi.fix_k(ik);
+        const T* ks = psi.get_pointer();
         const int nchipk = stowf.nchip[ik];
         const int npw = psi.get_current_ngk();
         const int npwx = psi.get_nbasis();
@@ -106,7 +108,7 @@ void Stochastic_Iter<T, Device>::orthog(const int& ik, psi::Psi<T, Device>& psi,
 #else
             pmmcn.set_dimension(nbands_l, npwx, nchipk, npwx, npw, nbands, 2);
 #endif
-            pmmcn.multiply(1.0, &psi(ik, 0, 0), wfgout, 0.0, sum);
+            pmmcn.multiply(1.0, ks, wfgout, 0.0, sum);
 
             // psi -= psi * sum
             hsolver::PLinearTransform<T, Device> pltrans;
@@ -115,7 +117,7 @@ void Stochastic_Iter<T, Device>::orthog(const int& ik, psi::Psi<T, Device>& psi,
 #else
             pltrans.set_dimension(npw, nbands_l, nchipk, npwx, true);
 #endif
-            pltrans.act(-1.0, &psi(ik, 0, 0), sum, 1.0, wfgout);
+            pltrans.act(-1.0, ks, sum, 1.0, wfgout);
         }
         else
         {
@@ -126,7 +128,7 @@ void Stochastic_Iter<T, Device>::orthog(const int& ik, psi::Psi<T, Device>& psi,
                                              nchipk,
                                              npw,
                                              &ModuleBase::ONE,
-                                             &psi(ik, 0, 0),
+                                             ks,
                                              npwx,
                                              wfgout,
                                              npwx,
@@ -142,7 +144,7 @@ void Stochastic_Iter<T, Device>::orthog(const int& ik, psi::Psi<T, Device>& psi,
                                              nchipk,
                                              nbands,
                                              &ModuleBase::NEG_ONE,
-                                             &psi(ik, 0, 0),
+                                             ks,
                                              npwx,
                                              sum,
                                              nbands,
