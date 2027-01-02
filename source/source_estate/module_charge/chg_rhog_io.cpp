@@ -370,19 +370,18 @@ bool read_rhog_impl(
 
         if (nspin_in == 2 && nspin == 4 && is == 1)
         {
+            // Collinear file stores (up, down); noncollinear uses (up + down, 0, 0, up - down).
             for (int ig = 0; ig < pw_rhod->npw; ++ig)
             {
-                rhog[3][ig] = rhog[1][ig];
+                const std::complex<double> up = rhog[0][ig];
+                rhog[0][ig] = up + rhog[1][ig];
+                rhog[3][ig] = up - rhog[1][ig];
             }
             std::fill(rhog[1], rhog[1] + pw_rhod->npw, std::complex<double>(0.0, 0.0));
             std::fill(rhog[2], rhog[2] + pw_rhod->npw, std::complex<double>(0.0, 0.0));
         }
     }
-
-    if (pw_world.rank() == 0)
-    {
-        ifs.close();
-    }
+    if (pw_world.rank() == 0) { ifs.close(); }
     return true;
 }
 

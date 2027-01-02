@@ -862,13 +862,13 @@ TEST_F(ReadRhogTest, ReadRhogNspin2To4SpecialPath)
 
     for (int ig = 0; ig < rhopw.npw; ++ig)
     {
-        EXPECT_NEAR(rhog_read_data[0][ig].real(), 10.0 + ig, 1e-10);
+        EXPECT_NEAR(rhog_read_data[0][ig].real(), 30.0 + 2.0 * ig, 1e-10);
         EXPECT_NEAR(rhog_read_data[0][ig].imag(), 0.0, 1e-10);
         EXPECT_NEAR(rhog_read_data[1][ig].real(), 0.0, 1e-10);
         EXPECT_NEAR(rhog_read_data[1][ig].imag(), 0.0, 1e-10);
         EXPECT_NEAR(rhog_read_data[2][ig].real(), 0.0, 1e-10);
         EXPECT_NEAR(rhog_read_data[2][ig].imag(), 0.0, 1e-10);
-        EXPECT_NEAR(rhog_read_data[3][ig].real(), 20.0 + ig, 1e-10);
+        EXPECT_NEAR(rhog_read_data[3][ig].real(), -10.0, 1e-10);
         EXPECT_NEAR(rhog_read_data[3][ig].imag(), 0.0, 1e-10);
     }
 
