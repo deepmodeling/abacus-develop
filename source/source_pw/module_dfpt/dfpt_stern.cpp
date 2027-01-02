@@ -1,6 +1,9 @@
 #include "dfpt_stern.h"
 
+#include "dfpt_overlap.h"
+
 #include "source_base/module_external/blas_connector.h"
+#include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
@@ -14,44 +17,20 @@ namespace ModuleDFPT
 
 DFPT_Stern::DFPT_Stern() {}
 
+DFPT_Stern::DFPT_Stern(const ModulePW::PW_Basis &wfc) { pw_ = pw_world(wfc); }
+
 DFPT_Stern::~DFPT_Stern() {}
 
 namespace
 {
 
-double real_vdot(const std::vector<std::complex<double>> &a, const std::vector<std::complex<double>> &b)
+bool local_finite(const std::vector<std::complex<double>> &psi_g)
 {
-    ModuleBase::TITLE("DFPT_Stern", "real_vdot");
-    ModuleBase::timer::start("DFPT_Stern", "real_vdot");
-    // Re <a|b> = Re sum_i conj(a_i) b_i (the CG scalar products of a
-    // Hermitian operator are real up to roundoff)
-    double s = 0.0;
-    for (size_t i = 0; i < a.size(); ++i)
+    for (const std::complex<double> &psi : psi_g)
     {
-        s += a[i].real() * b[i].real() + a[i].imag() * b[i].imag();
-    }
-    ModuleBase::timer::end("DFPT_Stern", "real_vdot");
-    return s;
-}
-
-// Keep the ordinary dot product on its normal scale. A zero or subnormal
-// square may have lost a significant part of the norm before the square root.
-double vector_norm(const std::vector<std::complex<double>> &field_g, double norm2)
-{
-    if (norm2 >= std::numeric_limits<double>::min())
-    {
-        return std::sqrt(norm2);
-    }
-    const int npw = static_cast<int>(field_g.size());
-    const int unit_stride = 1;
-    return BlasConnector::nrm2(npw, field_g.data(), unit_stride);
-}
-
-bool finite_vector(const std::vector<std::complex<double>> &values)
-{
-    for (const std::complex<double> &value : values)
-    {
-        if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
+        const double psi_re = psi.real();
+        const double psi_im = psi.imag();
+        if (!std::isfinite(psi_re) || !std::isfinite(psi_im))
         {
             return false;
         }
@@ -59,7 +38,68 @@ bool finite_vector(const std::vector<std::complex<double>> &values)
     return true;
 }
 
+// Local contribution to the real inner product used by Hermitian CG.
+double real_vdot(const std::vector<std::complex<double>> &bra_g, const std::vector<std::complex<double>> &ket_g)
+{
+    ModuleBase::TITLE("DFPT_Stern", "real_vdot");
+    ModuleBase::timer::start("DFPT_Stern", "real_vdot");
+    double dot = 0.0;
+    for (size_t ig = 0; ig < bra_g.size(); ++ig)
+    {
+        dot += bra_g[ig].real() * ket_g[ig].real() + bra_g[ig].imag() * ket_g[ig].imag();
+    }
+    ModuleBase::timer::end("DFPT_Stern", "real_vdot");
+    return dot;
+}
+
 } // namespace
+
+bool DFPT_Stern::finite_step(
+    const std::vector<std::complex<double>> &residual_g, const std::vector<std::complex<double>> &dpsi,
+    double &rnorm2) const
+{
+    // An overflowing solution can still have a finite recursive residual.
+    // Check both in one reduction before deciding whether to iterate.
+    const double local_r2 = real_vdot(residual_g, residual_g);
+    const double bad_dpsi = local_finite(dpsi) ? 0.0 : 1.0;
+    const int pair_size = 2;
+    double r2_and_fail[] = {local_r2, bad_dpsi};
+    if (pw_)
+    {
+        Parallel::reduce_all(r2_and_fail, pair_size, *pw_);
+    }
+    rnorm2 = r2_and_fail[0];
+    return std::isfinite(rnorm2) && r2_and_fail[1] == 0.0;
+}
+
+// The squared norm is already pool-wide. Every rank takes the same
+// path, including empty shards when the dot product lost its scale.
+double DFPT_Stern::vector_norm(const std::vector<std::complex<double>> &field_g, double norm2) const
+{
+    if (!(norm2 < std::numeric_limits<double>::min()))
+    {
+        return std::sqrt(norm2);
+    }
+    const int npw_local = static_cast<int>(field_g.size());
+    const int unit_stride = 1;
+    const double local_norm = npw_local == 0 ? 0.0 : BlasConnector::nrm2(npw_local, field_g.data(), unit_stride);
+    double scale = local_norm;
+    if (pw_)
+    {
+        Parallel::reduce_max(scale, *pw_);
+    }
+    if (scale == 0.0)
+    {
+        return scale;
+    }
+    const double ratio = local_norm / scale;
+    double scaled_sq = ratio * ratio;
+    if (pw_)
+    {
+        Parallel::reduce_all(scaled_sq, *pw_);
+    }
+    return scale * std::sqrt(scaled_sq);
+}
 
 void DFPT_Stern::apply_pv(
     const std::vector<std::vector<std::complex<double>>> &occ_kq, const std::vector<std::complex<double>> &x,
@@ -77,14 +117,16 @@ void DFPT_Stern::apply_pv(
         for (size_t m = 0; m < occ_kq.size(); ++m)
         {
             const std::vector<std::complex<double>> &u = occ_kq[m];
-            std::complex<double> c(0.0, 0.0);
+            std::complex<double> overlap{};
             for (size_t i = 0; i < u.size(); ++i)
             {
-                c += std::conj(u[i]) * px[i];
+                overlap += std::conj(u[i]) * px[i];
             }
+            const int coefficient = 1;
+            sum_overlaps(&overlap, coefficient, pw_.get());
             for (size_t i = 0; i < u.size(); ++i)
             {
-                px[i] -= c * u[i];
+                px[i] -= overlap * u[i];
             }
         }
     }
@@ -197,31 +239,53 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
     Result result{Status::InvalidInput, 0, max_iter, conv_thr, false, std::numeric_limits<double>::infinity()};
     dpsi.clear();
     const int n = aop.dimension();
-    if (n <= 0 || b.size() != static_cast<size_t>(n) || max_iter <= 0 || !std::isfinite(conv_thr) || conv_thr <= 0.0)
+    // Different G counts are expected. Occupied state counts and stopping
+    // controls must agree before the first projection on every shard.
+    const bool occ_fits = occ_kq.size() <= std::numeric_limits<int>::max();
+    const int nocc = occ_fits ? static_cast<int>(occ_kq.size()) : -1;
+    const double tol = std::isfinite(conv_thr) ? conv_thr : 0.0;
+    int max_npw = n;
+    int max_occ = nocc;
+    int cg_limit = max_iter;
+    double cg_tol = tol;
+    if (pw_)
+    {
+        Parallel::reduce_max(max_npw, *pw_);
+        Parallel::reduce_max(max_occ, *pw_);
+        Parallel::reduce_max(cg_limit, *pw_);
+        Parallel::reduce_max(cg_tol, *pw_);
+    }
+    const bool rhs_ok = n >= 0 && b.size() == static_cast<size_t>(n);
+    const bool limit_ok = max_iter > 0 && max_iter == cg_limit;
+    const bool tol_ok = tol > 0.0 && tol == cg_tol;
+    const bool occ_ok = occ_fits && nocc == max_occ;
+    bool basis_ok = max_npw > 0 && occ_ok;
+    bool nonfinite = !local_finite(b);
+    for (const std::vector<std::complex<double>> &occ_g : occ_kq)
+    {
+        basis_ok = basis_ok && occ_g.size() == b.size();
+        nonfinite = nonfinite || !local_finite(occ_g);
+    }
+    const bool bad_shape = !basis_ok || !rhs_ok;
+    const bool cg_ok = limit_ok && tol_ok;
+    const bool invalid = bad_shape || !cg_ok;
+    if (any_pw_failure(invalid, pw_.get()))
     {
         return result;
-    }
-    for (const std::vector<std::complex<double>> &u : occ_kq)
-    {
-        if (u.size() != b.size())
-        {
-            return result;
-        }
-        if (!finite_vector(u))
-        {
-            result.status = Status::NonFinite;
-            return result;
-        }
     }
     result.status = Status::NonFinite;
-    if (!finite_vector(b))
+    if (any_pw_failure(nonfinite, pw_.get()))
     {
         return result;
     }
-    dpsi.assign(n, std::complex<double>(0.0, 0.0));
+    dpsi.resize(n);
     std::vector<std::complex<double>> pb(n);
     apply_pv(occ_kq, b, pb);
     double rnorm2 = real_vdot(pb, pb);
+    if (pw_)
+    {
+        Parallel::reduce_all(rnorm2, *pw_);
+    }
     const double bnorm = vector_norm(pb, rnorm2);
     if (!std::isfinite(bnorm))
     {
@@ -252,6 +316,10 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
         aop.apply(p_ptr, ap_ptr);
         apply_pv(occ_kq, ap, pap);
         double pAp = real_vdot(p, pap);
+        if (pw_)
+        {
+            Parallel::reduce_all(pAp, *pw_);
+        }
         if (!std::isfinite(pAp))
         {
             return result;
@@ -263,6 +331,10 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
             aop.apply(p_ptr, ap_ptr);
             apply_pv(occ_kq, ap, pap);
             pAp = real_vdot(p, pap);
+            if (pw_)
+            {
+                Parallel::reduce_all(pAp, *pw_);
+            }
             if (!std::isfinite(pAp))
             {
                 return result;
@@ -281,12 +353,8 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
                 dpsi[i] += alpha * p[i];
                 r[i] -= alpha * pap[i];
             }
-            const double rnew2 = real_vdot(r, r);
-            if (!std::isfinite(rnew2))
-            {
-                return result;
-            }
-            if (!finite_vector(dpsi))
+            double rnew2 = 0.0;
+            if (!finite_step(r, dpsi, rnew2))
             {
                 return result;
             }
@@ -321,14 +389,13 @@ DFPT_Stern::Result DFPT_Stern::solve_impl(
         {
             r[i] = pb[i] - pap[i];
         }
-        rnorm2 = real_vdot(r, r);
-        const double true_norm = vector_norm(r, rnorm2);
-        const double rel_true_res = true_norm / bnorm;
-        if (!std::isfinite(rel_true_res))
+        if (!finite_step(r, dpsi, rnorm2))
         {
             return result;
         }
-        if (!finite_vector(dpsi))
+        const double true_norm = vector_norm(r, rnorm2);
+        const double rel_true_res = true_norm / bnorm;
+        if (!std::isfinite(rel_true_res))
         {
             return result;
         }

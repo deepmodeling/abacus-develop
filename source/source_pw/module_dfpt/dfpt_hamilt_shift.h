@@ -3,9 +3,11 @@
 
 #include "dfpt_kq_basis.h"
 #include "dfpt_stern.h"
+#include "source_base/module_parallel/para_world.h"
 #include "source_base/vector3.h"
 
 #include <complex>
+#include <memory>
 #include <vector>
 
 namespace ModulePW
@@ -65,8 +67,8 @@ class DFPT_HamiltShift : public DFPT_Stern::LinearOperator
 
     void apply(const std::complex<double> *x, std::complex<double> *y) const override;
 
-    /// debug: <x|T + Vnl|x> without the veff convolution (design-phase
-    /// validation diagnostics)
+    /// Local contribution to <x|T + Vnl|x>, excluding the local potential.
+    /// Sum once over the wavefunction pool to obtain the energy in Ry.
     double debug_t_vnl(const std::vector<std::complex<double>> &x) const;
 
     /// debug: <x|V|x> through the ground-state wfc-basis k-indexed FFT
@@ -77,6 +79,7 @@ class DFPT_HamiltShift : public DFPT_Stern::LinearOperator
     const UnitCell *ucell_ = nullptr;
     ModulePW::PW_Basis *pw_rho_ = nullptr;
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;
+    std::unique_ptr<Parallel::ParaWorld> pw_;
     const DFPT_Pert *pert_ = nullptr;
     std::vector<double> veff_r_;
     double tpiba2_ = 0.0;

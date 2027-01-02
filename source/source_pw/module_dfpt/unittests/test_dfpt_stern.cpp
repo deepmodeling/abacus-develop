@@ -90,17 +90,15 @@ double relative_error(const std::vector<std::complex<double>> &psi, const std::v
     return std::sqrt(rel_err2);
 }
 
-// Assemble diagonal and rotated test Hamiltonians in the same dense form.
 class DenseOperator : public DFPT_Stern::LinearOperator
 {
   public:
     DenseOperator(const std::vector<double> &diag, double eps) : eps_(no_shift)
     {
-        const size_t n = diag.size();
-        h_.resize(n);
-        for (size_t i = 0; i < n; ++i)
+        const int n = static_cast<int>(diag.size());
+        h_ = unit_basis(n, n);
+        for (int i = 0; i < n; ++i)
         {
-            h_[i].resize(n);
             h_[i][i] = diag[i] - eps;
         }
     }
@@ -373,8 +371,8 @@ TEST_F(DFPTSternStatus, SuccessOnFinalAllowedIteration)
     EXPECT_EQ(cg.status, DFPT_Stern::Status::Converged);
     EXPECT_EQ(cg.iterations, one_step);
     EXPECT_DOUBLE_EQ(cg.residual, 0.0);
-    const std::vector<std::complex<double>> exact{0.5, 1.0};
-    EXPECT_EQ(dpsi, exact);
+    const std::vector<std::complex<double>> exact_dpsi{0.5, 1.0};
+    EXPECT_EQ(dpsi, exact_dpsi);
 }
 
 TEST_F(DFPTSternStatus, IterationLimitReportsTrueResidual)
@@ -385,12 +383,18 @@ TEST_F(DFPTSternStatus, IterationLimitReportsTrueResidual)
     EXPECT_TRUE(cg.residual_available);
     EXPECT_NEAR(cg.residual, 0.6, 1e-14);
     // For diag(1, 4) and b = (1, 1), the first CG step gives x = (2/5, 2/5).
-    ASSERT_EQ(dpsi.size(), rhs.size());
-    for (const std::complex<double> &dpsi_i : dpsi)
-    {
-        const std::complex<double> delta = dpsi_i - 0.4;
-        EXPECT_LT(std::abs(delta), 1e-15);
-    }
+    const std::vector<std::complex<double>> exact_dpsi{0.4, 0.4};
+    EXPECT_EQ(dpsi, exact_dpsi);
+}
+
+TEST_F(DFPTSternStatus, RejectsOverflowBeforeTheNextStep)
+{
+    // The first step has finite residual but 30 * alpha exceeds the range of double.
+    const DenseOperator tiny_diag({1e-307, 2e-307}, no_shift);
+    const std::vector<std::complex<double>> drive{30.0, 10.0};
+    const DFPT_Stern::Result cg = solver.solve_report(tiny_diag, no_occ, drive, two_steps, tight_tol, dpsi);
+    EXPECT_EQ(cg.status, DFPT_Stern::Status::NonFinite);
+    EXPECT_EQ(cg.iterations, one_step);
 }
 
 TEST_F(DFPTSternStatus, HomogeneousProjectionIsLegitimateZeroStepSuccess)
@@ -468,13 +472,9 @@ TEST_F(DFPTSternStatus, AdapterCannotLoseFailureStatus)
 TEST_F(DFPTSternStatus, SquaredNormUnderflowIsNotHomogeneousSuccess)
 {
     const std::vector<std::complex<double>> tiny_rhs{1e-200, 0.0};
-    const DFPT_Stern::Result cg = solver.solve_report(diag12, no_occ, tiny_rhs, one_step, loose_tol, dpsi);
-    EXPECT_EQ(cg.status, DFPT_Stern::Status::Breakdown);
-    EXPECT_DOUBLE_EQ(cg.residual, 1.0);
-}
-
-TEST_F(DFPTSternStatus, CertifiesTinyResiduals)
-{
+    const DFPT_Stern::Result projected = solver.solve_report(diag12, no_occ, tiny_rhs, one_step, loose_tol, dpsi);
+    EXPECT_EQ(projected.status, DFPT_Stern::Status::Breakdown);
+    EXPECT_DOUBLE_EQ(projected.residual, 1.0);
     // x=b after step one. The squared residual (scale*delta)^2 rounds to zero or one subnormal ulp.
     const double delta = std::ldexp(1.0, -32);
     const double tiny = std::ldexp(1.0, -508);

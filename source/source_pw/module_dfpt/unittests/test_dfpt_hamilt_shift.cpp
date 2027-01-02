@@ -5,6 +5,7 @@
 #include "source_basis/module_pw/pw_basis_k_big.h"
 #include "source_cell/unitcell.h"
 #include "source_pw/module_dfpt/dfpt_hamilt_shift.h"
+#include "source_pw/module_dfpt/dfpt_stern.h"
 
 #include <gtest/gtest.h>
 
@@ -196,6 +197,42 @@ bool failed_in_pool(const ModuleBase::CommunicationDomain &pool)
     return pool.max(failed) != 0;
 }
 
+// In this Gamma sphere, the five |G|^2 shells contain 1, 6, 12, 8 and 6 modes.
+// With zero potential and a -1 Ry shift the eigenvalues are 1, 2, 3, 4 and 5 Ry.
+void check_cg_step(const UnitCell &cell, ModulePW::PW_Basis &rho, ModulePW::PW_Basis_K &wfc)
+{
+    using ModuleDFPT::DFPT_Stern;
+    const std::vector<double> zero_v(rho.nrxx);
+    ModuleDFPT::DFPT_HamiltShift op(cell, &rho, &wfc, zero_v, nullptr);
+    const int ik = 0;
+    const double shift_ry = -1.0;
+    op.set_context(gamma, ik);
+    op.set_shift(shift_ry);
+    const int one_step = 1;
+    const std::complex<double> drive(1.0, -0.5);
+    const std::vector<std::complex<double>> rhs(op.dimension(), drive);
+    const std::vector<std::vector<std::complex<double>>> no_occ;
+    const DFPT_Stern solver(wfc);
+    std::vector<std::complex<double>> dpsi;
+    const DFPT_Stern::Result cg = solver.solve_report(op, no_occ, rhs, one_step, tolerance, dpsi);
+
+    // The first step length is the inverse of the mean eigenvalue over all G.
+    const double modes = 33.0;
+    const double sum_e = 111.0;
+    const double sum_e2 = 411.0;
+    const double alpha = modes / sum_e;
+    const double rel_r2 = alpha * alpha * sum_e2 / modes - 1.0;
+    const double rel_residual = std::sqrt(rel_r2);
+    const std::complex<double> step = alpha * drive;
+    const std::vector<std::complex<double>> expected(rhs.size(), step);
+    EXPECT_EQ(cg.status, DFPT_Stern::Status::IterationLimit);
+    EXPECT_EQ(cg.iterations, one_step);
+    EXPECT_TRUE(cg.residual_available);
+    EXPECT_NEAR(cg.residual, rel_residual, tolerance);
+    ASSERT_EQ(dpsi.size(), expected.size());
+    check_field(dpsi, expected);
+}
+
 void check_pw_slabs(int nz, int nk, int block_z)
 {
     ModuleBase::CommunicationDomain pool;
@@ -286,6 +323,7 @@ void check_pw_slabs(int nz, int nk, int block_z)
     }
     UnitCell empty;
     empty.tpiba2 = 1.0;
+    check_cg_step(empty, rho, wfc);
     ModuleDFPT::DFPT_HamiltShift op(empty, &rho, &wfc, potential, nullptr);
     for (int ik = 0; ik < nk; ++ik)
     {

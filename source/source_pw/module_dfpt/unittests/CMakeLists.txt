@@ -75,6 +75,7 @@ if(ENABLE_MPI)
   set(dfpt_mpi_main ../../../source_base/test/mpi_test_main.cpp)
   dfpt_test_objects(dfpt_ut_serial_data ${data_sources} test_dfpt_mocks.cpp)
   dfpt_test_objects(dfpt_ut_serial_kq ../dfpt_kq_basis.cpp)
+  dfpt_test_objects(dfpt_ut_serial_overlap ../dfpt_overlap.cpp)
   dfpt_test_objects(dfpt_ut_config_data ${data_sources} ../dfpt_validation.cpp
                     test_dfpt_stru_fixture.cpp)
   set_property(
@@ -86,6 +87,7 @@ if(ENABLE_MPI)
   set(config_data dfpt_ut_config_data)
 
   # Only one executable per ABI needs these remaining sources.
+  set(serial_overlap dfpt_ut_serial_overlap)
   set(serial_driver_libs dfpt_ut_validation)
   set(serial_driver_sources ${driver_sources} ../dfpt_stern.cpp)
   set(config_driver_sources
@@ -105,6 +107,7 @@ else()
   set(serial_data dfpt_ut_data dfpt_ut_config_mocks dfpt_ut_fixture)
   set(serial_basis ${serial_data} dfpt_ut_config_kq)
   set(config_data dfpt_ut_data dfpt_ut_validation dfpt_ut_stru_fixture)
+  set(serial_overlap dfpt_ut_config_overlap)
   set(serial_driver_libs dfpt_ut_driver dfpt_ut_validation dfpt_ut_config_stern)
   set(config_driver_libs dfpt_ut_driver ${serial_kernels})
 endif()
@@ -119,7 +122,7 @@ addtest(
 
 addtest(
   TARGET MODULE_DFPT_pert_serial
-  LIBS dfpt_ut_pert ${serial_basis} ${fft_libs}
+  LIBS dfpt_ut_pert ${serial_overlap} ${serial_basis} ${fft_libs}
   SOURCES test_dfpt_pert.cpp test_dfpt_pert_vkb.cpp test_dfpt_pert_nl.cpp)
 
 addtest(
@@ -129,7 +132,12 @@ addtest(
 
 addtest(
   TARGET MODULE_DFPT_phon_serial
-  LIBS dfpt_ut_phon dfpt_ut_validation dfpt_ut_rho dfpt_ut_pert ${serial_basis}
+  LIBS dfpt_ut_phon
+       dfpt_ut_validation
+       dfpt_ut_rho
+       dfpt_ut_pert
+       ${serial_overlap}
+       ${serial_basis}
        ${fft_libs}
   SOURCES test_dfpt_phon_ewald.cpp test_dfpt_nscf.cpp test_dfpt_phon_elec.cpp
           test_dfpt_phon_asr.cpp test_dfpt_phon_asr_tensor.cpp
@@ -137,7 +145,7 @@ addtest(
 
 addtest(
   TARGET MODULE_DFPT_q0_serial
-  LIBS dfpt_ut_q0 dfpt_ut_pert ${serial_basis} ${fft_libs}
+  LIBS dfpt_ut_q0 dfpt_ut_pert ${serial_overlap} ${serial_basis} ${fft_libs}
   SOURCES test_dfpt_q0.cpp test_dfpt_q0_pos.cpp)
 
 addtest(
@@ -160,8 +168,8 @@ endif()
 
 addtest(
   TARGET MODULE_DFPT_response_serial
-  LIBS ${serial_driver_libs} ${serial_kernels} ${serial_basis} ${core_libs}
-       planewave_serial
+  LIBS ${serial_driver_libs} ${serial_kernels} ${serial_overlap} ${serial_basis}
+       ${core_libs} planewave_serial
   SOURCES test_dfpt_response_fixture.cpp test_dfpt_pw.cpp
           test_dfpt_pw_solve.cpp test_dfpt_pw_mesh.cpp test_dfpt_pw_q0.cpp
           ${serial_driver_sources})
@@ -196,12 +204,17 @@ addtest(
 addtest(
   TARGET MODULE_DFPT_stern_test
   KEEP_FEATURE_DEFINITIONS __MPI
-  LIBS dfpt_ut_config_stern ${config_libs}
+  LIBS dfpt_ut_config_stern dfpt_ut_config_overlap ${config_libs}
   SOURCES test_dfpt_stern.cpp)
 
 addtest(
   TARGET MODULE_DFPT_pw_run_test
   KEEP_FEATURE_DEFINITIONS __MPI
-  LIBS ${config_driver_libs} ${config_data} dfpt_ut_config_kq
-       dfpt_ut_config_stern ${config_libs} planewave
+  LIBS ${config_driver_libs}
+       ${config_data}
+       dfpt_ut_config_kq
+       dfpt_ut_config_stern
+       dfpt_ut_config_overlap
+       ${config_libs}
+       planewave
   SOURCES test_dfpt_pw_run.cpp ${config_driver_sources})
