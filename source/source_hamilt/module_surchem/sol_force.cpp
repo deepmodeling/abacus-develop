@@ -82,12 +82,12 @@ void surchem::force_cor_two(
     std::complex<double> *Vel_g = new std::complex<double>[rho_basis->npw];
     ModuleBase::GlobalFunc::ZEROS(Vcav_g, rho_basis->npw);
     ModuleBase::GlobalFunc::ZEROS(Vel_g, rho_basis->npw);
-    for (int is = 0; is < nspin; is++)
+    // Vcav is a spin-independent scalar potential replicated across both spin
+    // channels for nspin == 2 (and stored in channel 0 for nspin == 1, 4).
+    static_cast<void>(nspin);
+    for (int ir = 0; ir < rho_basis->nrxx; ir++)
     {
-        for (int ir = 0; ir < rho_basis->nrxx; ir++)
-        {
-            Vcav_sum[ir] += this->Vcav(is, ir);
-        }
+        Vcav_sum[ir] = this->Vcav(0, ir);
     }
 
     rho_basis->real2recip(Vcav_sum, Vcav_g);
