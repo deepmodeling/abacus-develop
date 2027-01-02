@@ -133,6 +133,13 @@ void cal_exx_fs(const UnitCell& ucell,
                 LCAOForceParts& parts,
                 LCAOStressParts& sparts)
 {
+#ifdef __MPI
+    if (exx_nao.rirs_exx)
+    {
+        exx_nao.rirs_exx->exx_derivatives(parts.force_exx, sparts.stress_exx);
+        return;
+    }
+#endif
 #ifdef __EXX
     bool cal_exx = exx_info.info_global.cal_exx;
     bool real_number = exx_info.info_ri.real_number;

@@ -44,6 +44,22 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
     const bool inner_converged = conv_esolver;
     int exx_outer_step = -1;
 #endif
+#ifdef __MPI
+    if (exx_nao.rirs_exx && conv_esolver)
+    {
+        const bool first = exx_nao.rirs_exx->step() == 0;
+        const typename rirs::Exchange<TK>::KSpinDM& density = dm.get_dmk_vec();
+        const rirs::ExxStep step = exx_nao.rirs_exx->next_exx_cycle(density, iter, pelec->f_en.etot, scf_ene_thr);
+        conv_esolver = step == rirs::ExxStep::Converged;
+        exx_limit_reached = step == rirs::ExxStep::Limit;
+        if (step == rirs::ExxStep::Repeat) iter = 0;
+        if (first)
+        {
+            if (!inp.exx_separate_loop) p_chgmix->close_kerker_gg0();
+            pelec->cal_converged();
+        }
+    }
+#endif
 #ifdef __EXX
     bool cal_exx = exx_info.info_global.cal_exx;
     bool real_number = exx_info.info_ri.real_number;

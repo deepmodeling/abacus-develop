@@ -1,3 +1,4 @@
+scf_hse_rirs_cpu
 scf_hse_gamma
 scf_hse_dmk_gamma
 scf_hse_spin2_gamma

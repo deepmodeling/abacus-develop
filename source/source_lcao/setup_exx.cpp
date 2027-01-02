@@ -1,7 +1,9 @@
 #include "source_lcao/setup_exx.h"
 
-#ifdef __EXX
+#include "source_base/tool_quit.h"
+#include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_hamilt/module_xc/xc_functional.h"
+#ifdef __EXX
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
 
@@ -74,6 +76,30 @@ void Exx_NAO<TK>::before_runner(
         const Input_para& inp,
         Exx_Info& exx_info)
 {
+#ifdef __MPI
+    if (inp.exx_method == "rirs")
+    {
+        // INPUT cannot resolve the default functional until the pseudopotentials are read.
+        const std::string& xc_name = ucell.atoms[0].ncpp.xc_func;
+        if (!rirs_screened(xc_name))
+        {
+            ModuleBase::WARNING_QUIT("RI-RS",
+                                     "Select a screened hybrid such as dft_functional hse or use exx_method libri.");
+        }
+        if (inp.dft_functional == "default" && !is_hse06(xc_name))
+        {
+            ModuleBase::WARNING_QUIT("RI-RS", "Set dft_functional cwp22 explicitly to use its exchange parameters.");
+        }
+        const std::string& fraction = inp.exx_erfc_alpha.front();
+        const std::string& omega = inp.exx_erfc_omega.front();
+        const double exx_frac = std::stod(fraction);
+        const double omega_invbohr = std::stod(omega);
+        XC_Functional::set_hybrid_alpha(exx_frac);
+        XC_Functional::set_hse_omega(omega_invbohr);
+        XC_Functional::set_xc_first_loop(ucell);
+        return;
+    }
+#endif
 #ifdef __EXX
     const bool use_gpu = inp.device_exx == "gpu";
     if (this->exd)
@@ -163,6 +189,16 @@ void Exx_NAO<TK>::before_scf(
         const Input_para& inp,
         Exx_Info& exx_info)
 {
+#ifdef __MPI
+    if (inp.exx_method == "rirs")
+    {
+        rirs_exx.reset();
+        XC_Functional::set_xc_first_loop(ucell);
+        const Parallel_Blkcyclic& distribution = pv.para_2d();
+        rirs_exx.reset(new rirs::Exchange<TK>(ucell, kv, orb, distribution, inp));
+        return;
+    }
+#endif
 #ifdef __EXX
 #ifdef __CUDA
     const bool use_gpu_tables = inp.device == "gpu";

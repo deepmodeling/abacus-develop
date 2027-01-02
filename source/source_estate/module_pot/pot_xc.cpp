@@ -17,6 +17,8 @@ void PotXC::cal_v_eff(const Charge*const chg, const UnitCell*const ucell, Module
     ModuleBase::timer::start("PotXC", "cal_veff");
     const int nrxx_current = chg->nrxx;
     const int nspin = chg->nspin;
+    const double hybrid_alpha = XC_Functional::get_hybrid_alpha();
+    const double hse_omega = XC_Functional::get_hse_omega();
     
     //----------------------------------------------------------
     //  calculate the exchange-correlation potential
@@ -25,12 +27,6 @@ void PotXC::cal_v_eff(const Charge*const chg, const UnitCell*const ucell, Module
     if (XC_Functional::get_ked_flag())
     {
 #ifdef __LIBXC
-        const double hybrid_alpha = XC_Functional::get_hybrid_alpha();
-#ifdef __EXX
-        const double hse_omega = XC_Functional::get_hse_omega();
-#else
-        const double hse_omega = 0.0;
-#endif
         const std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> etxc_vtxc_v
             = XC_Functional_Libxc::v_xc_meta(XC_Functional::get_func_id(), nrxx_current, ucell->omega, ucell->tpiba, chg,
                                              nspin, hybrid_alpha, hse_omega);
@@ -45,12 +41,6 @@ void PotXC::cal_v_eff(const Charge*const chg, const UnitCell*const ucell, Module
     }
     else
     {
-        const double hybrid_alpha = XC_Functional::get_hybrid_alpha();
-#ifdef __EXX
-        const double hse_omega = XC_Functional::get_hse_omega();
-#else
-        const double hse_omega = 0.0;
-#endif
         const std::tuple<double, double, ModuleBase::matrix> etxc_vtxc_v
             = XC_Functional::v_xc(nrxx_current, chg, ucell,
                                   nspin,

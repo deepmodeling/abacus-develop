@@ -99,11 +99,12 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell &basecell, const Input
     validate_librpa_v1_kpoints(inp, this->kv);
 #endif
 
-    // 2) init full Exx_Info for LCAO (includes info_ri, info_opt_abfs, info_lip)
-    init_exx_info(this->exx_info_, inp);
-
-    // 3) init EXX NAO - must be after init_exx_info
-    this->exx_nao.init(ucell, this->exx_info_);
+    // 2-3) Only LibRI needs the auxiliary basis and its integral configuration.
+    if (inp.exx_method == "libri")
+    {
+        init_exx_info(this->exx_info_, inp);
+        this->exx_nao.init(ucell, this->exx_info_);
+    }
 
     // 4) initialize the electronic state before init_basis
     if (this->pelec == nullptr)
@@ -416,6 +417,12 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
     if (istep == 0 && this->inp_->init_wfc == "file")
     {
         int exx_two_level_step = 0;
+#ifdef __MPI
+        if (this->exx_nao.rirs_exx)
+        {
+            exx_two_level_step = this->exx_nao.rirs_exx->step();
+        }
+#endif
 #ifdef __EXX
         if (exx_info_.info_global.cal_exx)
         {
@@ -440,9 +447,15 @@ void ESolver_KS_LCAO<TK, TR>::iter_init(UnitCell &ucell, const int istep, const 
             ucell, this->pelec, this->dmat, this->psi, this->chr, this->pv, iter, exx_two_level_step, init_dm_cfg);
     }
 
-#ifdef __EXX
     // calculate exact-exchange
-    if (this->inp_->calculation != "nscf")
+#ifdef __MPI
+    if (this->exx_nao.rirs_exx)
+    {
+        this->exx_nao.rirs_exx->iter_init(this->dmat.dm->get_dmk_vec());
+    }
+#endif
+#ifdef __EXX
+    if (this->inp_->exx_method == "libri" && this->inp_->calculation != "nscf")
     {
         if (exx_info_.info_ri.real_number)
         {
@@ -535,8 +548,14 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(
     }
 
     // 4) EXX
+#ifdef __MPI
+    if (this->exx_nao.rirs_exx)
+    {
+        this->pelec->f_en.exx = this->exx_nao.rirs_exx->energy();
+    }
+#endif
 #ifdef __EXX
-    if (this->inp_->calculation != "nscf")
+    if (this->inp_->exx_method == "libri" && this->inp_->calculation != "nscf")
     {
         if (exx_info_.info_ri.real_number)
         {

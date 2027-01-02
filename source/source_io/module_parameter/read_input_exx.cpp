@@ -1,18 +1,150 @@
 #include "read_input.h"
 #include "read_input_tool.h"
-#include "source_base/constants.h"
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
-#include <iomanip>
-#include <limits>
+#include <cmath>
+#include <sstream>
+
 namespace ModuleIO
 {
+static ExxFunctionalDefaults exx_defaults(const Input_para& inp)
+{
+    std::string xc = inp.dft_functional;
+    if (inp.exx_method == "rirs")
+    {
+        xc = rirs_xc_name(xc);
+        // The pseudopotential functional is checked once the cell is available.
+        if (xc == "default") xc = "hse";
+    }
+    return exx_functional_defaults(xc, inp.basis_type);
+}
+
+static void reject_rirs(const std::string& reason)
+{
+    const std::string message = "RI-RS " + reason + ". Use exx_method libri for other configurations.";
+    ModuleBase::WARNING_QUIT("ReadInput", message);
+}
+
+static double exx_number(const std::string& token)
+{
+    std::istringstream term(token);
+    double value;
+    if (!(term >> value) || !term.eof()) reject_rirs("requires numeric exchange parameters");
+    if (!std::isfinite(value)) reject_rirs("requires finite exchange parameters");
+    return value;
+}
+
+static void check_rirs(const Input_para& inp, int kpar_lcao)
+{
+    if (inp.exx_method != "rirs") return;
+
+    // Calculation model
+    const bool lcao_ks = inp.basis_type == "lcao" && inp.esolver_type == "ksdft";
+    if (!lcao_ks) reject_rirs("requires LCAO Kohn-Sham DFT");
+    const bool relax = inp.calculation == "relax" || inp.calculation == "cell-relax";
+    if (!relax && inp.calculation != "scf") reject_rirs("requires scf, relax or cell-relax");
+    if (inp.nspin != 1 && inp.nspin != 2) reject_rirs("requires nspin=1 or 2");
+
+    // Parallel execution
+    const bool one_pool = inp.kpar == 1 && kpar_lcao == 1;
+    if (!one_pool) reject_rirs("requires kpar=1");
+    if (inp.bndpar != 1) reject_rirs("requires bndpar=1");
+
+    // Unsupported output and restart modes
+    if (inp.out_hsr[0]) reject_rirs("does not support out_hsr");
+    if (inp.out_mat_xc[0] || inp.out_mat_xc2[0]) reject_rirs("does not support out_mat_xc or out_mat_xc2");
+    if (inp.out_eband) reject_rirs("does not support out_eband");
+    if (inp.init_exx == "file") reject_rirs("does not support init_exx file");
+    if (inp.out_mat_exx[0] || inp.out_mat_exxk[0]) reject_rirs("does not support out_mat_exx or out_mat_exxk");
+    if (inp.out_ri_cv || inp.out_unshrinked_v) reject_rirs("does not support out_ri_cv or out_unshrinked_v");
+
+    // Screened hybrid parameters
+    if (inp.dft_functional != "default")
+    {
+        if (!rirs_screened(inp.dft_functional)) reject_rirs("requires a screened hybrid dft_functional such as hse");
+    }
+    for (const std::string& fraction : inp.exx_fock_alpha)
+        if (exx_number(fraction) != 0.) reject_rirs("requires zero unscreened exchange");
+    const bool one_erfc_term = inp.exx_erfc_alpha.size() == 1 && inp.exx_erfc_omega.size() == 1;
+    if (!one_erfc_term) reject_rirs("requires one screened exchange term");
+    const std::string& fraction = inp.exx_erfc_alpha.front();
+    const std::string& omega = inp.exx_erfc_omega.front();
+    if (exx_number(fraction) <= 0.) reject_rirs("requires positive exx_erfc_alpha");
+    if (exx_number(omega) <= 0.) reject_rirs("requires positive exx_erfc_omega");
+#ifndef __MPI
+    reject_rirs("requires an MPI build");
+#elif !defined(__CUDA)
+    if (inp.device != "cpu") reject_rirs("on device gpu requires CUDA and MPI. Use device cpu instead");
+#endif
+}
+
 void ReadInput::item_exx()
 {
     // NOTE: The order of add_item() calls below determines the parameter order
     // in the generated documentation (docs/advanced/input_files/input-main.md).
     // Please preserve this ordering when adding new parameters.
     // EXX
+    {
+        Input_Item item("exx_method");
+        item.annotation = "LCAO exact exchange engine";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "String";
+        item.description = "Select LibRI or atom-centred real-space resolution of the identity (rirs). RI-RS requires a "
+                           "screened hybrid, MPI, nspin=1 or 2, kpar=1, bndpar=1 and a Gamma-centred mesh. The default "
+                           "symmetry 0 retains time reversal. Use device cpu or device gpu (requires CUDA). Both "
+                           "exx_separate_loop schedules are supported.";
+        item.default_value = "libri";
+        item.unit = "";
+        item.set_availability("");
+        read_sync_string(input.exx_method);
+        item.domain.set_choices({"libri", "rirs"});
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            check_rirs(para.inp, para.sys.kpar_lcao);
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_rirs_alpha");
+        item.annotation = "local interpolation points per atomic orbital";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Integer";
+        item.description = "Positive interpolation point multiplier. Typical values are 12, 16, 20 and 24. Increase it to "
+                           "check convergence of forces.";
+        item.default_value = "16";
+        item.unit = "";
+        item.set_availability("exx_method==rirs");
+        read_sync_int(input.exx_rirs_alpha);
+        item.domain.set_rule("value>0");
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_rirs_precision");
+        item.annotation = "atomic quadrature and fitting support";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "String";
+        item.description = "Choose fast for exploratory calculations, normal for routine use or tight for denser shells and "
+                           "a larger fitting neighbourhood.";
+        item.default_value = "normal";
+        item.unit = "";
+        item.set_availability("exx_method==rirs");
+        read_sync_string(input.exx_rirs_precision);
+        item.domain.set_choices({"fast", "normal", "tight"});
+        this->add_item(item);
+    }
+    {
+        Input_Item item("exx_rirs_gpu_cache_mb");
+        item.annotation = "GPU memory budget for resident interaction blocks";
+        item.category = "Exact Exchange (LCAO)";
+        item.type = "Integer";
+        item.description = "Blocks beyond the budget are streamed from the host. Zero keeps all blocks on the GPU. This "
+                           "setting does not limit other workspaces and is ignored on the CPU.";
+        item.default_value = "128";
+        item.unit = "MiB";
+        item.set_availability("exx_method==rirs");
+        read_sync_int(input.exx_rirs_gpu_cache_mb);
+        item.domain.set_rule("value>=0");
+        this->add_item(item);
+    }
     {
         Input_Item item("exx_fock_alpha");
         item.annotation = "fraction of Fock exchange 1/r in hybrid functionals";
@@ -29,8 +161,7 @@ void ReadInput::item_exx()
         {
             if (para.input.exx_fock_alpha.size() == 1 && para.input.exx_fock_alpha[0] == "default")
             {
-                const ExxFunctionalDefaults defaults =
-                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                const ExxFunctionalDefaults defaults = exx_defaults(para.inp);
                 para.input.exx_fock_alpha = defaults.fock_alpha;
             }
         };
@@ -70,8 +201,7 @@ void ReadInput::item_exx()
         {
             if (para.input.exx_erfc_alpha.size() == 1 && para.input.exx_erfc_alpha[0] == "default")
             {
-                const ExxFunctionalDefaults defaults =
-                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                const ExxFunctionalDefaults defaults = exx_defaults(para.inp);
                 para.input.exx_erfc_alpha = defaults.erfc_alpha;
             }
         };
@@ -94,8 +224,7 @@ void ReadInput::item_exx()
         {
             if (para.input.exx_erfc_omega.size() == 1 && para.input.exx_erfc_omega[0] == "default")
             {
-                const ExxFunctionalDefaults defaults =
-                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                const ExxFunctionalDefaults defaults = exx_defaults(para.inp);
                 para.input.exx_erfc_omega = defaults.erfc_omega;
             }
         };
@@ -301,8 +430,7 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
         {
             if (para.input.exx_singularity_correction == "default")
             {
-                const ExxFunctionalDefaults defaults =
-                    exx_functional_defaults(para.input.dft_functional, para.input.basis_type);
+                const ExxFunctionalDefaults defaults = exx_defaults(para.inp);
                 para.input.exx_singularity_correction = defaults.singularity_correction;
             }
         };

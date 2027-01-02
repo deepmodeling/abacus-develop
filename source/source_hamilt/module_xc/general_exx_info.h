@@ -41,11 +41,39 @@ inline const std::map<std::string, ExxFunctionalDefaults> &exx_functional_defaul
     return defaults;
 }
 
-inline ExxFunctionalDefaults exx_functional_defaults(const std::string &functional, const std::string &basis_type)
+inline std::string exx_name_lower(const std::string &functional)
 {
     std::string name = functional;
     std::transform(
         name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name;
+}
+
+/// Accept the Libxc names for the same short-range HSE06 operator.
+inline bool is_hse06(const std::string &functional)
+{
+    const std::string name = exx_name_lower(functional);
+    if (name == "hse")
+    {
+        return true;
+    }
+    return name == "hyb_gga_xc_hse06" || name == "xc_hyb_gga_xc_hse06";
+}
+
+inline std::string rirs_xc_name(const std::string &functional)
+{
+    return is_hse06(functional) ? "hse" : exx_name_lower(functional);
+}
+
+inline bool rirs_screened(const std::string &functional)
+{
+    const std::string name = rirs_xc_name(functional);
+    return name == "hse" || name == "cwp22";
+}
+
+inline ExxFunctionalDefaults exx_functional_defaults(const std::string &functional, const std::string &basis_type)
+{
+    const std::string name = exx_name_lower(functional);
     const std::map<std::string, ExxFunctionalDefaults> &table = exx_functional_default_table();
     const std::map<std::string, ExxFunctionalDefaults>::const_iterator found = table.find(name);
     if (found == table.end())

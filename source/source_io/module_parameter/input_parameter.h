@@ -674,6 +674,10 @@ struct Input_para
     // =================   #Parameters (15.exx)  =================
     //  exx, Peize Lin add 2018-06-20
     // ==========================================================
+    std::string exx_method = "libri";         ///< LCAO exchange engine
+    int exx_rirs_alpha = 16;                  ///< interpolation points per AO
+    std::string exx_rirs_precision = "normal"; ///< atomic quadrature and fit support
+    int exx_rirs_gpu_cache_mb = 128;          ///< resident interaction blocks in MiB per GPU
     std::vector<std::string> exx_fock_alpha = {"default"};  ///< fraction of Fock exchange 1/r in hybrid functionals
     std::vector<std::string> exx_fock_lambda = {"default"}; ///< used to compensate for divergence points at G=0 in the
                                                             ///< evaluation of Fock exchange using lcao_in_pw method

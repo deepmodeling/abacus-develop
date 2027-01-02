@@ -125,6 +125,9 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
     this->V_delta_R = bundle.v_delta_R;
 #endif
 
+#ifdef __MPI
+    if (inp.exx_method == "rirs") this->exx_nao = &exx_nao;
+#endif
 #ifdef __EXX
     if (exx_info.info_global.cal_exx)
     {
@@ -243,6 +246,13 @@ void HamiltLCAO<TK, TR>::updateHk(const int ik)
         this->getOperatorLCAO()->set_current_spin(this->kv->isk[ik]);
     }
     this->getOperator()->init(ik);
+#ifdef __MPI
+    if (this->exx_nao)
+    {
+        TK* hk = this->getHk();
+        this->exx_nao->rirs_exx->add_hk(ik, hk);
+    }
+#endif
     this->synchronize_spin_storage();
     ModuleBase::timer::end("HamiltLCAO", "updateHk");
 }

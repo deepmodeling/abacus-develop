@@ -173,6 +173,9 @@ class HamiltLCAO : public Hamilt<TK>
     void matrix(MatrixBlock<TK>& hk_in, MatrixBlock<TK>& sk_in) override;
 
   private:
+#ifdef __MPI
+    Exx_NAO<TK>* exx_nao = nullptr;
+#endif
 
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& layout_;

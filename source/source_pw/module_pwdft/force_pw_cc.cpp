@@ -58,11 +58,7 @@ void Forces<FPTYPE, Device>::cal_force_cc(
     ModuleBase::matrix v(nspin, rho_basis->nrxx);
 
     const double hybrid_alpha = XC_Functional::get_hybrid_alpha();
-#ifdef __EXX
     const double hse_omega = XC_Functional::get_hse_omega();
-#else
-    const double hse_omega = 0.0;
-#endif
     if (XC_Functional::get_ked_flag())
     {
 #ifdef __LIBXC

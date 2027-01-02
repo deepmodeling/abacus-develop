@@ -9,6 +9,10 @@
 #include "source_estate/module_charge/chg_mix.h" // use charge mixing
 #include "source_hamilt/module_xc/exx_info.h" // for Exx_Info
 
+#ifdef __MPI
+#include "module_ri_rs/exchange.h"
+#endif
+
 // for EXX
 #ifdef __EXX
 // Exx_LRI_Interface forward declaration, full definition in exx_lri_interface.h (moved to .cpp)
@@ -23,6 +27,10 @@ class Exx_NAO
 
     Exx_NAO();
     ~Exx_NAO();
+
+#ifdef __MPI
+    std::unique_ptr<rirs::Exchange<TK>> rirs_exx;
+#endif
 
 #ifdef __EXX
     std::shared_ptr<Exx_LRI_Interface<TK, double>> exd = nullptr;
