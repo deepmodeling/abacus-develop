@@ -46,6 +46,7 @@ list(
   setup_estate_pw.cpp
   elecstate_pw.cpp
   uspp_density.cpp
+  uspp_response.cpp
   elecstate_pw_sdft.cpp
   elecstate_pw_cal_tau.cpp
   setup_pwrho.cpp

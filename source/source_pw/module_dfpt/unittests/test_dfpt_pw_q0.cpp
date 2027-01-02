@@ -33,8 +33,10 @@ TEST_F(DFPTResponseTest, ElectricFieldRejectsAnUnqualifiedInnerSolve)
 TEST_F(DFPTResponseTest, ElectricFieldRejectsOuterBudgetExhaustion)
 {
     ASSERT_TRUE(impl().solve_pos_resp(0).ok);
-    driver_.set_max_iter(1);
-    const DFPT_PW::ResponseResult result = impl().solve_efield_resp(0);
+    const int one_step = 1;
+    const int gamma_q = 0;
+    data().set_max_iter(one_step);
+    const DFPT_PW::ResponseResult result = impl().solve_efield_resp(gamma_q);
     expect_failure(result, "stage=efield q_index=0");
     EXPECT_TRUE(data().get_dpsi_efield(0).empty());
 }

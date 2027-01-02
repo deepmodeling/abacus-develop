@@ -28,6 +28,14 @@ class CompareFileTest(unittest.TestCase):
                 check=False,
             )
 
+    def test_group_sign_is_shared_across_rows_and_columns(self):
+        reference = "a 0 0 0\na 1 2 -3\na 2 4 5\nb 1 6 7\n"
+        options = ["-group-sign", "3", "-tol", "1e-5"]
+        flipped = "a 0 1e-7 0\na 1 -2 3\na 2 -4 -5\nb 1 6 7\n"
+        self.assertEqual(self.run_compare(reference, flipped, options).returncode, 0)
+        for changed in (reference.replace("4 5", "-4 -5"), reference.replace("2 -3", "2 3")):
+            self.assertEqual(self.run_compare(reference, changed, options).returncode, 1)
+
     def test_equal_files_with_comments_and_blank_lines_pass(self):
         result = self.run_compare("# heading\n\nvalue 1.0\n", "  # heading  \n   \nvalue 1.0\n")
 

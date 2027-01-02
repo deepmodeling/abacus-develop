@@ -1,4 +1,5 @@
 #include "dfpt_rho.h"
+#include "dfpt_validation.h"
 
 #include "dfpt_kq_basis.h"
 #include "source_base/constants.h"
@@ -63,12 +64,6 @@ void DFPT_Rho::init(const Config &cfg, double core_ggecut)
     ModuleBase::timer::end("DFPT_Rho", "init");
 }
 
-bool DFPT_Rho::is_gamma_q_(const ModuleBase::Vector3<double> &q)
-{
-    const double gamma_tol = 1.0e-10; ///< empirical parameter: fractional-q tolerance for the Gamma test
-    return std::abs(q.x) < gamma_tol && std::abs(q.y) < gamma_tol && std::abs(q.z) < gamma_tol;
-}
-
 void DFPT_Rho::add_band_(
     int ik,
     int ib,
@@ -124,7 +119,7 @@ void DFPT_Rho::make_drho_r_(
     std::vector<std::complex<double>> a_clean(pw_rho_->nrxx);
     pw_rho_->recip2real(drho_g.data(), a_clean.data());
     drho_r.resize(pw_rho_->nrxx);
-    if (is_gamma_q_(q_frac))
+    if (is_gamma_q(q_frac))
     {
         for (int ir = 0; ir < pw_rho_->nrxx; ++ir)
         {
@@ -150,35 +145,25 @@ void DFPT_Rho::make_drho_r_(
     }
 }
 
-void DFPT_Rho::zero_neg_q_(const ModuleBase::Vector3<double> &q_cart, std::vector<std::complex<double>> &drho_g) const
+void DFPT_Rho::zero_neg_q_(const ModuleBase::Vector3<double> &q_frac, std::vector<std::complex<double>> &drho_g) const
 {
     // charge conservation: the Delta = -q harmonic (G+q = 0 component of the
     // response density) must vanish whenever -q falls on a reciprocal
     // lattice vector; for a generic q inside the cell this never triggers
-    const ModuleBase::Vector3<double> mq_cart(-q_cart.x, -q_cart.y, -q_cart.z);
-    const ModuleBase::Vector3<double> mfrac = mq_cart * recip_matrix_.Inverse();
-    const double mr[3] = {std::round(mfrac.x), std::round(mfrac.y), std::round(mfrac.z)};
-    const double gvec_match_tol = 1.0e-6; ///< empirical parameter: folded -q reciprocal-vector match tolerance
-    if (std::abs(mfrac.x - mr[0]) < gvec_match_tol && std::abs(mfrac.y - mr[1]) < gvec_match_tol &&
-        std::abs(mfrac.z - mr[2]) < gvec_match_tol)
+    const double minus_q_hkl[3] = {-std::round(q_frac.x), -std::round(q_frac.y), -std::round(q_frac.z)};
+    const ModuleBase::Vector3<double> nearest_g(minus_q_hkl[0], minus_q_hkl[1], minus_q_hkl[2]);
+    const ModuleBase::Vector3<double> q_residual = q_frac + nearest_g;
+    if (!is_gamma_q(q_residual))
     {
-        // locate the rho-grid G equal to -q through its FFT cell
-        const int cix = (static_cast<int>(mr[0]) % pw_rho_->nx + pw_rho_->nx) % pw_rho_->nx;
-        const int ciy = (static_cast<int>(mr[1]) % pw_rho_->ny + pw_rho_->ny) % pw_rho_->ny;
-        const int ciz = (static_cast<int>(mr[2]) % pw_rho_->nz + pw_rho_->nz) % pw_rho_->nz;
-        for (int ig = 0; ig < pw_rho_->npw; ++ig)
+        return;
+    }
+    for (int ig = 0; ig < pw_rho_->npw; ++ig)
+    {
+        const ModuleBase::Vector3<double> gq_frac = pw_rho_->gdirect[ig] + q_frac;
+        if (is_gamma_q(gq_frac))
         {
-            const int isz = pw_rho_->ig2isz[ig];
-            const int iz = isz % pw_rho_->nz;
-            const int is = isz / pw_rho_->nz;
-            const int ixy = pw_rho_->is2fftixy[is];
-            const int ix = ixy / pw_rho_->fftny;
-            const int iy = ixy % pw_rho_->fftny;
-            if (ix == cix && iy == ciy && iz == ciz)
-            {
-                drho_g[ig] = std::complex<double>(0.0, 0.0);
-                break;
-            }
+            drho_g[ig] = std::complex<double>(0.0, 0.0);
+            break;
         }
     }
 }
@@ -231,7 +216,7 @@ void DFPT_Rho::compute_drho(
     // one-sided sticks whose -G falls outside it. Away from q = 0 the +q
     // harmonic of the response is exactly the one-sided object and no
     // completion applies.
-    if (is_gamma_q_(q_frac))
+    if (is_gamma_q(q_frac))
     {
         for (int ir = 0; ir < pw_rho_->nrxx; ++ir)
         {
@@ -244,7 +229,7 @@ void DFPT_Rho::compute_drho(
     pw_rho_->real2recip(a_r.data(), drho_g.data());
 
     // charge conservation: zero the Delta = -q harmonic
-    zero_neg_q_(q_cart, drho_g);
+    zero_neg_q_(q_frac, drho_g);
     data.set_drho_g(q_idx, 0, drho_g);
 
     // real-space manifest density
@@ -359,41 +344,41 @@ void DFPT_Rho::cal_docc(
     ModuleBase::timer::end("DFPT_Rho", "cal_docc");
 }
 
-void DFPT_Rho::v_hartree_q(
-    const ModuleBase::Vector3<double> &q_cart, const std::vector<std::complex<double>> &drho_g,
+void DFPT_Rho::v_hartree_frac(
+    const ModuleBase::Vector3<double> &q_frac, const std::vector<std::complex<double>> &drho_g,
     std::vector<std::complex<double>> &dv_ha_g) const
 {
-    ModuleBase::TITLE("DFPT_Rho", "v_hartree_q");
-    ModuleBase::timer::start("DFPT_Rho", "v_hartree_q");
+    ModuleBase::TITLE("DFPT_Rho", "v_hartree_frac");
+    ModuleBase::timer::start("DFPT_Rho", "v_hartree_frac");
     if (pw_rho_ == nullptr)
     {
         dv_ha_g.clear();
-        ModuleBase::timer::end("DFPT_Rho", "v_hartree_q");
+        ModuleBase::timer::end("DFPT_Rho", "v_hartree_frac");
         return;
     }
     const int npw = pw_rho_->npw;
     if (static_cast<int>(drho_g.size()) != npw)
     {
         dv_ha_g.clear();
-        ModuleBase::timer::end("DFPT_Rho", "v_hartree_q");
+        ModuleBase::timer::end("DFPT_Rho", "v_hartree_frac");
         return;
     }
+    const ModuleBase::Vector3<double> q_cart = q_frac * pw_rho_->G;
     dv_ha_g.assign(npw, std::complex<double>(0.0, 0.0));
-    const double w2_floor = 1.0e-12; ///< empirical parameter: |G+q|^2 zero-shell guard (1/lat0^2, Coulomb skip)
     for (int ig = 0; ig < npw; ++ig)
     {
-        const ModuleBase::Vector3<double> w = pw_rho_->gcar[ig] + q_cart;
-        const double w2_lat0 = w * w; // 1/lat0^2 units, like pw_rho_->gg
-        // skip |G+q| = 0 (ig = -q): the q-shifted G=0 harmonic of the
-        // Hartree kernel (v_hartree skips ig_gge0 the same way)
-        if (w2_lat0 < w2_floor)
+        // A Cartesian round trip can move a finite harmonic across the strict Gamma boundary.
+        const ModuleBase::Vector3<double> gq_frac = pw_rho_->gdirect[ig] + q_frac;
+        if (is_gamma_q(gq_frac))
         {
             continue;
         }
+        const ModuleBase::Vector3<double> w = shifted_g_cart(gq_frac, pw_rho_->gcar[ig], q_cart, pw_rho_->G);
+        const double w2_lat0 = w * w;
         const double fac = ModuleBase::e2 * ModuleBase::FOUR_PI / (pw_rho_->tpiba2 * w2_lat0);
         dv_ha_g[ig] = fac * drho_g[ig];
     }
-    ModuleBase::timer::end("DFPT_Rho", "v_hartree_q");
+    ModuleBase::timer::end("DFPT_Rho", "v_hartree_frac");
 }
 
 } // namespace ModuleDFPT

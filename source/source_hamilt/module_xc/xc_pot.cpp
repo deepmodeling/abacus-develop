@@ -16,6 +16,7 @@
 #include "source_hamilt/module_xc/exx_info.h"
 #endif
 #endif
+#include "source_hamilt/module_vdw/nonlocal_xc.h"
 
 // [etxc, vtxc, v] = XC_Functional::v_xc(...)
 std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
@@ -211,6 +212,7 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
 #endif
     etxc *= ucell->omega / chr->rhopw->nxyz;
     vtxc *= ucell->omega / chr->rhopw->nxyz;
+    vdw::add_rvv10(runtime_parameters, *chr, etxc, vtxc, v);
 
     ModuleBase::timer::end("XC_Functional", "v_xc");
     return std::make_tuple(etxc, vtxc, std::move(v));

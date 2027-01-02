@@ -208,20 +208,20 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
     const bool broyden = mix_type_ == "v_sc_broyden" || mix_type_ == "rho_broyden";
     const int stride = potential_mixing ? nrxx : npw;
     const int size = nmodes * stride;
-    const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
+    const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
+    const ModuleBase::Vector3<double> q_cart = q_frac * ucell_->G;
     // Each SCF vector holds either drho(G) or the screened potential dv(r).
     std::vector<Complex> scf_seed(size);
     std::vector<Complex> scf_response(size);
     std::vector<double> weights(size, 1.0);
     if (mix_type_ == "rho_kerker")
     {
-        for (int mode = 0; mode < nmodes; ++mode)
+        for (int ig = 0; ig < npw; ++ig)
         {
-            for (int ig = 0; ig < npw; ++ig)
+            const double weight = rho_.kerker_weight(ig, q_frac, q_cart);
+            for (int mode = 0; mode < nmodes; ++mode)
             {
-                const ModuleBase::Vector3<double> wave = pw_rho_->gcar[ig] + q_cart;
-                const double g2 = gamma_orbit ? pw_rho_->gcar[ig].norm2() : wave.norm2();
-                weights[mode * stride + ig] = g2 == 0.0 ? 0.0 : g2 / (g2 + kerker_a2_);
+                weights[mode * stride + ig] = weight;
             }
         }
     }
@@ -232,8 +232,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
         const int element_size = sizeof(Complex);
         mixer.init_mixing_data(history, size, element_size);
     }
+    const int outer_max = data_.get_max_iter();
+    const double outer_thr = data_.get_conv_thr();
     double residual = std::numeric_limits<double>::max();
-    for (int iter = 0; iter < max_iter_; ++iter)
+    for (int iter = 0; iter < outer_max; ++iter)
     {
         std::vector<std::vector<Complex>> drho_g(nmodes);
         for (int mode = 0; mode < nmodes; ++mode)
@@ -307,7 +309,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
         trace << "DFPT " << (electric_field ? "efield" : "displacement") << " orbit iter=" << iter + 1
               << " residual=" << std::scientific << std::setprecision(6) << residual << std::endl;
         std::cout << trace.str();
-        if (residual < conv_thr_)
+        if (outer_converged(residual, outer_thr))
         {
             return {true, residual, {}};
         }
@@ -317,8 +319,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
     const char *stage = electric_field ? "efield" : "displacement";
     std::ostringstream message;
     message << "DFPT response failure: stage=" << stage << " q_index=" << q_idx
-            << " joint response did not converge within dfpt_max_iter=" << max_iter_ << " residual=" << residual
-            << " threshold=" << conv_thr_;
+            << " joint response did not converge within dfpt_max_iter=" << outer_max << " residual=" << residual
+            << " threshold=" << outer_thr;
     const std::string reason = message.str();
     return ResponseResult::failure(reason);
 }

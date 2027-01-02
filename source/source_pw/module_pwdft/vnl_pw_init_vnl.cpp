@@ -1,285 +1,251 @@
-#include "source_base/clebsch_gordan_coeff.h"
-#include "source_base/global_function.h"
-#include "source_base/global_variable.h"
-#include "source_base/module_math/math_ylmreal.h"
-#include "source_base/parallel_reduce.h"
-#include "source_base/timer.h"
-#include "source_io/module_parameter/parameter.h"
 #include "vnl_pw.h"
 
+#include "source_base/clebsch_gordan_coeff.h"
+#include "source_base/constants.h"
+#include "source_base/global_function.h"
+#include "source_base/global_variable.h"
+#include "source_base/timer.h"
+#include "source_base/tool_quit.h"
+#include "source_io/module_parameter/parameter.h"
+#include "vnl_pw_qrad.h"
+
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <vector>
 
-/**
- * @file vnl_pw_init_vnl.cpp
- * @brief Non-local pseudopotential init_vnl: build D terms, qq coefficients
- *        and the beta-function interpolation table.
- *
- * Responsibilities:
- * - set up nhtol/nhtolm/nhtoj/indv index tables
- * - initialize dvan / dvan_so (KB / USPP, with or without SOC)
- * - compute Clebsch-Gordan coefficients and qrad table for USPP
- * - compute qq_nt / qq_so (G=0 Q components) and broadcast via MPI
- * - fill tab interpolation table for beta projectors
- * - stage double/float data to device memory when GPU is enabled
- */
+namespace
+{
+// A radial beta channel owns a contiguous shell of 2l+1 real harmonics.
+// The local magnetic index is the offset within that shell.
+struct BetaShell
+{
+    int beta;
+    int first;
+    int l;
+    double j;
+};
+
+std::vector<BetaShell> index_shells(pseudopot_cell_vnl &vnl, const int type, const Atom_pseudo &pp)
+{
+    std::vector<BetaShell> shells;
+    int first = 0;
+    for (int beta = 0; beta < pp.nbeta; ++beta)
+    {
+        const int l = pp.lll[beta];
+        const BetaShell shell = {beta, first, l, pp.jjj[beta]};
+        shells.push_back(shell);
+        for (int offset = 0; offset <= 2 * l; ++offset)
+        {
+            const int channel = first + offset;
+            vnl.indv(type, channel) = beta;
+            vnl.nhtol(type, channel) = l;
+            vnl.nhtolm(type, channel) = l * l + offset;
+            vnl.nhtoj(type, channel) = shell.j;
+        }
+        first += 2 * l + 1;
+    }
+    return shells;
+}
+
+void spin_orbit_block(
+    ModuleBase::ComplexArray &bare,
+    Soc &soc,
+    const int type,
+    const BetaShell &a,
+    const BetaShell &b,
+    const double coupling)
+{
+    const double delta_j = a.j - b.j;
+    if (std::abs(delta_j) >= 1e-7)
+    {
+        return;
+    }
+    for (int block = 0; block < 4; ++block)
+    {
+        const int spin = block / 2;
+        const int other = block % 2;
+        for (int ma = 0; ma <= 2 * a.l; ++ma)
+        {
+            const int i = a.first + ma;
+            for (int mb = 0; mb <= 2 * b.l; ++mb)
+            {
+                const int j = b.first + mb;
+                soc.set_fcoef(a.l, b.l, spin, other, ma, mb, a.j, b.j, type, i, j);
+                std::complex<double> &rotation = soc.fcoef(type, spin, other, i, j);
+                bare(block, type, i, j) = coupling * rotation;
+                // The rotation itself acts within one radial shell. D can
+                // couple distinct radial functions with the same l and j.
+                if (a.beta != b.beta)
+                {
+                    rotation = 0.0;
+                }
+            }
+        }
+    }
+}
+
+void build_bare_blocks(
+    pseudopot_cell_vnl &vnl,
+    Soc &soc,
+    const int type,
+    const Atom_pseudo &pp,
+    const bool spinor)
+{
+    const std::vector<BetaShell> shells = index_shells(vnl, type, pp);
+    for (const BetaShell &a : shells)
+    {
+        for (const BetaShell &b : shells)
+        {
+            if (a.l != b.l)
+            {
+                continue;
+            }
+            const double coupling = pp.dion(a.beta, b.beta);
+            if (spinor && pp.has_so)
+            {
+                spin_orbit_block(vnl.dvan_so, soc, type, a, b, coupling);
+                continue;
+            }
+
+            // A scalar radial operator is the identity on the angular
+            // subspace, and on both spin components in a spinor basis.
+            for (int m = 0; m <= 2 * a.l; ++m)
+            {
+                const int i = a.first + m;
+                const int j = b.first + m;
+                if (spinor)
+                {
+                    vnl.dvan_so(0, type, i, j) = coupling;
+                    vnl.dvan_so(3, type, i, j) = coupling;
+                }
+                else
+                {
+                    vnl.dvan(type, i, j) = coupling;
+                }
+            }
+        }
+    }
+}
+
+// Orthogonality leaves only the monopole at zero momentum. The radial
+// transform includes 4*pi/Omega, while the overlap is a cell integral.
+// Every rank owns these tables, independently of the FFT partition.
+void build_overlap(
+    pseudopot_cell_vnl &vnl,
+    const UnitCell &cell,
+    const bool spinor,
+    const Fcoef &rotation)
+{
+    const double volume_factor = cell.omega / ModuleBase::FOUR_PI;
+    vnl.qq_nt.zero_out();
+    vnl.qq_so.zero_out();
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        const Atom_pseudo &pp = cell.atoms[type].ncpp;
+        if (!pp.tvanp || pp.nqlc == 0)
+        {
+            continue;
+        }
+        for (int i = 0; i < pp.nh; ++i)
+        {
+            const int beta = vnl.indv(type, i);
+            for (int j = 0; j < pp.nh; ++j)
+            {
+                if (vnl.nhtolm(type, i) != vnl.nhtolm(type, j))
+                {
+                    continue;
+                }
+                const int other = vnl.indv(type, j);
+                const int pair = pw::uspp::radial_pair(beta, other);
+                const double integral = volume_factor * vnl.qrad(type, 0, pair, 0);
+                vnl.qq_nt(type, i, j) = integral;
+                if (!spinor)
+                {
+                    continue;
+                }
+                if (!pp.has_so)
+                {
+                    vnl.qq_so(type, 0, i, j) = integral;
+                    vnl.qq_so(type, 3, i, j) = integral;
+                    continue;
+                }
+                for (int block = 0; block < 4; ++block)
+                {
+                    const int left = block / 2;
+                    const int right = block % 2;
+                    for (int row = 0; row < pp.nh; ++row)
+                    {
+                        for (int col = 0; col < pp.nh; ++col)
+                        {
+                            const std::complex<double> up =
+                                rotation(type, left, 0, row, i) * rotation(type, 0, right, j, col);
+                            const std::complex<double> down =
+                                rotation(type, left, 1, row, i) * rotation(type, 1, right, j, col);
+                            vnl.qq_so(type, block, row, col) += integral * (up + down);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+} // namespace
 
 void pseudopot_cell_vnl::init_vnl(UnitCell &cell, const ModulePW::PW_Basis *rho_basis)
 {
     ModuleBase::TITLE("pseudopot_cell_vnl", "init_vnl");
     ModuleBase::timer::start("ppcell_vnl", "init_vnl");
 
-    this->table_dq_ = PARAM.globalv.dq;
-    if (!std::isfinite(this->table_dq_) || this->table_dq_ <= 0.0)
+    static_cast<void>(rho_basis); // The G=0 overlap comes directly from the radial table.
+    table_dq_ = PARAM.globalv.dq;
+    if (!std::isfinite(table_dq_) || table_dq_ <= 0.0)
     {
         ModuleBase::WARNING_QUIT("init_vnl", "Radial projector table spacing must be finite and positive.");
     }
-    ++this->table_version_;
-    this->omega_old = cell.omega;
-
-    // from init_us_1
-    //    a) For each non vanderbilt pseudopotential it computes the D and
-    //       the betar in the same form of the Vanderbilt pseudopotential.
-    //    b) It computes the indices indv which establish the correspondence
-    //       nh <-> beta in the atom
-    //    c) It computes the indices nhtol which establish the correspondence
-    //       nh <-> angular momentum of the beta function
-    //    d) It computes the indices nhtolm which establish the correspondence
-    //       nh <-> combined (l,m) index for the beta function.
-
-    // the following prevents an out-of-bound error: upf(nt)%nqlc=2*lmax+1
-    // but in some versions of the PP files lmax is not set to the maximum
-    // l of the beta functions but includes the l of the local potential
-    for (int it = 0; it < cell.ntype; it++)
+    ++table_version_;
+    omega_old = cell.omega;
+    const bool spinor = PARAM.inp.lspinorb;
+    if (spinor && nhm > 0)
     {
-        if (cell.atoms[it].ncpp.tvanp)
+        soc.fcoef.create(cell.ntype, nhm, nhm);
+        soc.rot_ylm(lmaxkb);
+    }
+
+    dvan.zero_out();
+    dvan_so.zero_out();
+    bool has_augmentation = false;
+    std::vector<int> next(cell.ntype);
+    int offset = 0;
+    for (int type = 0; type < cell.ntype; ++type)
+    {
+        Atom_pseudo &pp = cell.atoms[type].ncpp;
+        next[type] = offset;
+        offset += pp.nh * cell.atoms[type].na;
+        build_bare_blocks(*this, soc, type, pp, spinor);
+        if (pp.tvanp && pp.nbeta > 0)
         {
-            cell.atoms[it].ncpp.nqlc = std::min(cell.atoms[it].ncpp.nqlc, lmaxq);
-            if (cell.atoms[it].ncpp.nqlc < 0)
-            {
-                cell.atoms[it].ncpp.nqlc = 0;
-            }
+            // A local-only channel can increase the file's declared lmax.
+            const int available = std::min(pp.nqlc, lmaxq);
+            pp.nqlc = std::max(0, available);
+            has_augmentation = true;
         }
     }
 
-    // In the spin-orbit case we need the unitary matrix u which rotates the
-    // real spherical harmonics and yields the complex ones.
-    if (PARAM.inp.lspinorb)
+    indv_ijkb0.resize(cell.nat);
+    for (int atom = 0; atom < cell.nat; ++atom)
     {
-        soc.fcoef.create(cell.ntype, this->nhm, this->nhm);
-        soc.rot_ylm(this->lmaxkb);
+        const int type = cell.iat2it[atom];
+        indv_ijkb0[atom] = next[type];
+        next[type] += cell.atoms[type].ncpp.nh;
     }
-
-    // For each pseudopotential we initialize the indices nhtol, nhtolm,
-    // nhtoj, indv, and if the pseudopotential is of KB type we initialize
-    // the atomic D terms
-    this->dvan.zero_out();
-    this->dvan_so.zero_out(); // added by zhengdy-soc
-    this->indv_ijkb0.assign(cell.nat, 0);
-    int ijkb0 = 0;
-    for (int it = 0; it < cell.ntype; it++)
+    if (has_augmentation)
     {
-        int BetaIndex = 0;
-        const int Nprojectors = cell.atoms[it].ncpp.nh;
-        for (int ib = 0; ib < cell.atoms[it].ncpp.nbeta; ib++)
-        {
-            const int l = cell.atoms[it].ncpp.lll[ib];
-            const double j = cell.atoms[it].ncpp.jjj[ib];
-            for (int m = 0; m < 2 * l + 1; m++)
-            {
-                this->nhtol(it, BetaIndex) = l;
-                this->nhtolm(it, BetaIndex) = l * l + m;
-                this->nhtoj(it, BetaIndex) = j;
-                this->indv(it, BetaIndex) = ib;
-                ++BetaIndex;
-            }
-        }
-
-        // ijkb0 points to the first beta "in the solid" for atom ia
-        // i.e. ijkb0,.. ijkb0+nh(ityp(ia))-1 are the nh beta functions of
-        // atom ia in the global list of beta functions (ijkb0=0 for ia=0)
-        for (int ia = 0; ia < cell.nat; ia++)
-        {
-            if (it == cell.iat2it[ia])
-            {
-                this->indv_ijkb0[ia] = ijkb0;
-                ijkb0 += Nprojectors;
-            }
-        }
-
-        // From now on the only difference between KB and US pseudopotentials
-        // is in the presence of the q and Q functions.
-        // Here we initialize the D of the solid
-        if (cell.atoms[it].ncpp.has_so)
-        {
-            for (int ip = 0; ip < Nprojectors; ip++)
-            {
-                const int l1 = this->nhtol(it, ip);
-                const double j1 = this->nhtoj(it, ip);
-                const int m1 = this->nhtolm(it, ip) - l1 * l1;
-                // const int v1 = static_cast<int>( indv(it, ip ) );
-                for (int ip2 = 0; ip2 < Nprojectors; ip2++)
-                {
-                    const int l2 = this->nhtol(it, ip2);
-                    const double j2 = this->nhtoj(it, ip2);
-                    const int m2 = this->nhtolm(it, ip2) - l2 * l2;
-                    // const int v2 = static_cast<int>( indv(it, ip2 ) );
-                    if (l1 == l2 && fabs(j1 - j2) < 1e-7)
-                    {
-                        for (int is1 = 0; is1 < 2; is1++)
-                        {
-                            for (int is2 = 0; is2 < 2; is2++)
-                            {
-                                soc.set_fcoef(l1, l2, is1, is2, m1, m2, j1, j2, it, ip, ip2);
-                            }
-                        }
-                    }
-                }
-            }
-            //
-            //   and calculate the bare coefficients
-            //
-            for (int ip = 0; ip < Nprojectors; ++ip)
-            {
-                const int ir = static_cast<int>(indv(it, ip));
-                for (int ip2 = 0; ip2 < Nprojectors; ++ip2)
-                {
-                    const int is = static_cast<int>(indv(it, ip2));
-                    int ijs = 0;
-                    for (int is1 = 0; is1 < 2; ++is1)
-                    {
-                        for (int is2 = 0; is2 < 2; ++is2)
-                        {
-                            this->dvan_so(ijs, it, ip, ip2) =
-                                cell.atoms[it].ncpp.dion(ir, is) * soc.fcoef(it, is1, is2, ip, ip2);
-                            ++ijs;
-                            if (ir != is)
-                            {
-                                soc.fcoef(it, is1, is2, ip, ip2) = std::complex<double>(0.0, 0.0);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        else
-        {
-            for (int ip = 0; ip < Nprojectors; ip++)
-            {
-                for (int ip2 = 0; ip2 < Nprojectors; ip2++)
-                {
-                    if (this->nhtol(it, ip) == nhtol(it, ip2) && this->nhtolm(it, ip) == nhtolm(it, ip2))
-                    {
-                        const int ir = static_cast<int>(indv(it, ip));
-                        const int is = static_cast<int>(indv(it, ip2));
-                        if (PARAM.inp.lspinorb)
-                        {
-                            this->dvan_so(0, it, ip, ip2) = cell.atoms[it].ncpp.dion(ir, is);
-                            this->dvan_so(3, it, ip, ip2) = cell.atoms[it].ncpp.dion(ir, is);
-                        }
-                        else
-                        {
-                            this->dvan(it, ip, ip2) = cell.atoms[it].ncpp.dion(ir, is);
-                        }
-                    }
-                }
-            }
-        }
+        const int channels = lmaxkb + 1;
+        ModuleBase::Clebsch_Gordan::clebsch_gordan(channels, ap, lpx, lpl);
+        compute_qrad(cell);
+        build_overlap(*this, cell, spinor, soc.fcoef);
     }
-
-    // e) It computes the coefficients c_{LM}^{nm} which relates the
-    //    spherical harmonics in the Q expansion
-    // f) It computes the interpolation table "qrad" for Q(G)
-    // g) It computes the qq terms which define the S matrix.
-
-    // compute Clebsch-Gordan coefficients
-    if (PARAM.globalv.use_uspp)
-    {
-        ModuleBase::Clebsch_Gordan::clebsch_gordan(lmaxkb + 1, ap, lpx, lpl);
-    }
-
-    // here for the US types we compute the Fourier transform of the Q functions.
-    if (lmaxq > 0)
-    {
-        this->compute_qrad(cell);
-    }
-
-    // compute the qq coefficients by integrating the Q.
-    // The qq are the g=0 components of Q
-    if (rho_basis->ig_gge0 >= 0)
-    {
-        ModuleBase::matrix ylmk0(lmaxq * lmaxq, 1);
-        const double qnorm = 0.0; // only G=0 term
-        std::complex<double> qgm(0.0, 0.0);
-        ModuleBase::YlmReal::Ylm_Real(lmaxq * lmaxq, 1, &(rho_basis->gcar[rho_basis->ig_gge0]), ylmk0);
-        for (int it = 0; it < cell.ntype; it++)
-        {
-            Atom_pseudo *upf = &cell.atoms[it].ncpp;
-            if (upf->tvanp)
-            {
-                if (upf->has_so)
-                {
-                    for (int ih = 0; ih < upf->nh; ih++)
-                    {
-                        for (int jh = 0; jh < upf->nh; jh++)
-                        {
-                            this->radial_fft_q(1, ih, jh, it, &qnorm, ylmk0, &qgm);
-                            this->qq_nt(it, ih, jh) = cell.omega * qgm.real();
-                            for (int kh = 0; kh < upf->nh; kh++)
-                            {
-                                for (int lh = 0; lh < upf->nh; lh++)
-                                {
-                                    int ijs = 0;
-                                    for (int is1 = 0; is1 < 2; ++is1)
-                                    {
-                                        for (int is2 = 0; is2 < 2; ++is2)
-                                        {
-                                            for (int is = 0; is < 2; is++)
-                                            {
-                                                this->qq_so(it, ijs, kh, lh) += cell.omega * qgm.real() *
-                                                                                soc.fcoef(it, is1, is, kh, ih) *
-                                                                                soc.fcoef(it, is, is2, jh, lh);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    for (int ih = 0; ih < upf->nh; ih++)
-                    {
-                        for (int jh = ih; jh < upf->nh; jh++)
-                        {
-                            this->radial_fft_q(1, ih, jh, it, &qnorm, ylmk0, &qgm);
-                            if (PARAM.inp.lspinorb)
-                            {
-                                this->qq_so(it, 0, ih, jh) = cell.omega * qgm.real();
-                                this->qq_so(it, 0, jh, ih) = this->qq_so(it, 0, ih, jh);
-                                this->qq_so(it, 3, ih, jh) = this->qq_so(it, 0, ih, jh);
-                                this->qq_so(it, 3, jh, ih) = this->qq_so(it, 0, ih, jh);
-                            }
-                            this->qq_nt(it, ih, jh) = cell.omega * qgm.real();
-                            this->qq_nt(it, jh, ih) = cell.omega * qgm.real();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-#ifdef __MPI
-    Parallel_Reduce::reduce_pool(this->qq_nt.ptr, this->qq_nt.getSize());
-    Parallel_Reduce::reduce_pool(this->qq_so.ptr, this->qq_so.getSize());
-#endif
-
-    // h) It fills the interpolation table for the beta functions
-    /**********************************************************
-    // He Lixin: this block is used for non-local potential
-    // fill the interpolation table tab
-    ************************************************************/
 
     this->fill_vnl_table(cell);
     if (this->use_gpu_)

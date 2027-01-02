@@ -4,6 +4,7 @@
 // apply_d2vnl) in dfpt_pert_nl.cpp.
 
 #include "dfpt_pert.h"
+#include "dfpt_validation.h"
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
@@ -97,8 +98,8 @@ double DFPT_Pert::vloc_at_g(int it, double g2) const
 {
     ModuleBase::TITLE("DFPT_Pert", "vloc_at_g");
     ModuleBase::timer::start("DFPT_Pert", "vloc_at_g");
-    // g2 is the squared magnitude in bohr^-2 units.
-    const double g_zero_tol = 1.0e-8; ///< empirical parameter: |G| floor (bohr^-1) for the G=0 radial integral
+    // Both displacement derivatives exclude the constant harmonic before
+    // calling. Every nonzero g2 (bohr^-2) retains the Coulomb tail.
     const Atom *atom = &ucell_->atoms[it];
     const double zv = atom->ncpp.zv;
     if (atom->coulomb_potential)
@@ -115,17 +116,6 @@ double DFPT_Pert::vloc_at_g(int it, double g2) const
     const double fac = zv * ModuleBase::e2;
     std::vector<double> aux(msh);
     const double g = std::sqrt(g2);
-    if (g < g_zero_tol)
-    {
-        double v0 = 0.0;
-        for (int ir = 0; ir < msh; ++ir)
-        {
-            aux[ir] = atom->ncpp.r[ir] * (atom->ncpp.r[ir] * atom->ncpp.vloc_at[ir] + fac);
-        }
-        ModuleBase::Integral::Simpson_Integral(msh, aux.data(), atom->ncpp.rab.data(), v0);
-        ModuleBase::timer::end("DFPT_Pert", "vloc_at_g");
-        return v0 * ModuleBase::FOUR_PI / ucell_->omega;
-    }
     for (int ir = 0; ir < msh; ++ir)
     {
         aux[ir] = (atom->ncpp.r[ir] * atom->ncpp.vloc_at[ir] + fac * std::erf(atom->ncpp.r[ir])) *
@@ -139,44 +129,42 @@ double DFPT_Pert::vloc_at_g(int it, double g2) const
     return v * ModuleBase::FOUR_PI / ucell_->omega;
 }
 
-void DFPT_Pert::dVloc_dtau(
+void DFPT_Pert::dvloc_frac(
     int atom_idx,
     int dir,
-    const ModuleBase::Vector3<double> &q,
-    std::vector<std::complex<double>> &dv)
+    const ModuleBase::Vector3<double> &q_frac,
+    std::vector<std::complex<double>> &dv_loc_g) const
 {
-    ModuleBase::TITLE("DFPT_Pert", "dVloc_dtau");
-    ModuleBase::timer::start("DFPT_Pert", "dVloc_dtau");
+    ModuleBase::TITLE("DFPT_Pert", "dvloc_frac");
+    ModuleBase::timer::start("DFPT_Pert", "dvloc_frac");
     if (pw_rho_ == nullptr || pw_rho_->gamma_only)
     {
         ModuleBase::WARNING_QUIT(
-            "DFPT_Pert::dVloc_dtau", "DFPT requires a complex (gamma_only=false) real-space basis.");
+            "DFPT_Pert::dvloc_frac", "DFPT requires a complex (gamma_only=false) real-space basis.");
     }
     int it = 0;
     int ia = 0;
     atom_index(atom_idx, it, ia);
     if (ia < 0)
     {
-        ModuleBase::timer::end("DFPT_Pert", "dVloc_dtau");
+        ModuleBase::timer::end("DFPT_Pert", "dvloc_frac");
         return;
     }
     const ModuleBase::Vector3<double> &tau = ucell_->atoms[it].tau[ia];
     const int npw = pw_rho_->npw;
-    dv.assign(npw, std::complex<double>(0.0, 0.0));
-    ModuleBase::Vector3<double> gcar;
-    const double w2_floor = 1.0e-12; ///< empirical parameter: |Delta+q|^2 zero-shell guard (2*pi/lat0 units)
+    const ModuleBase::Vector3<double> q_cart = q_frac * ucell_->G;
+    const std::complex<double> zero;
+    dv_loc_g.assign(npw, zero);
     for (int ig = 0; ig < npw; ++ig)
     {
-        rho_gvec(ig, gcar);
-        const ModuleBase::Vector3<double> w = gcar + q; // Delta + q, 2*pi/lat0 units
-        const double w2 = w * w;
-        // the Delta == -q component carries no displacement gradient (constant
-        // potential shift) and is dropped, consistently with the G=0 handling
-        // of the ground-state local potential.
-        if (w2 < w2_floor)
+        // Form G+q before the Cartesian transform, including when q nearly cancels G.
+        const ModuleBase::Vector3<double> gq_frac = pw_rho_->gdirect[ig] + q_frac;
+        if (is_gamma_q(gq_frac))
         {
             continue;
         }
+        const ModuleBase::Vector3<double> w = shifted_g_cart(gq_frac, pw_rho_->gcar[ig], q_cart, ucell_->G);
+        const double w2 = w * w;
         const double g_bohr2 = w2 * ucell_->tpiba2;
         const double vloc = vloc_at_g(it, g_bohr2);
         // GS structure-factor convention (stru_fac.cpp: ci_tpi =
@@ -187,9 +175,9 @@ void DFPT_Pert::dVloc_dtau(
         const std::complex<double> phase(std::cos(arg), std::sin(arg));
         // dV_loc / d tau_direction = -i g_dir * Vloc * exp(-i (Delta+q).tau)
         const std::complex<double> iw_dir = std::complex<double>(0.0, -1.0) * (ucell_->tpiba * w[dir]);
-        dv[ig] = iw_dir * vloc * phase;
+        dv_loc_g[ig] = iw_dir * vloc * phase;
     }
-    ModuleBase::timer::end("DFPT_Pert", "dVloc_dtau");
+    ModuleBase::timer::end("DFPT_Pert", "dvloc_frac");
 }
 
 void DFPT_Pert::build_dv(
@@ -208,9 +196,9 @@ void DFPT_Pert::build_dv(
         ModuleBase::timer::end("DFPT_Pert", "build_dv");
         return;
     }
-    const ModuleBase::Vector3<double> q_cart = data.get_qvec(q_idx) * ucell_->G;
+    const ModuleBase::Vector3<double> q_frac = data.get_qvec(q_idx);
     std::vector<std::complex<double>> dv_recip;
-    dVloc_dtau(atom_idx, dir, q_cart, dv_recip);
+    dvloc_frac(atom_idx, dir, q_frac, dv_recip);
     data.set_dv_recip_c(q_idx, 0, dv_recip);
 
     std::vector<std::complex<double>> dv_real(pw_rho_->nrxx);

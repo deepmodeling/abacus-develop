@@ -907,6 +907,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_input_tddft_efield.o\
     module_parameter/read_input_tddft_waveform.o\
     module_parameter/read_input_lr_tddft.o\
+    module_parameter/nacv_input.o\
     module_parameter/read_input_bse.o\
     module_parameter/read_input_dfpt.o\
     module_parameter/read_input_deepks.o\
@@ -1151,6 +1152,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     setup_estate_pw.o\
     elecstate_pw.o\
     uspp_density.o\
+    uspp_response.o\
     elecstate_pw_sdft.o\
     elecstate_pw_cal_tau.o\
     setup_pwrho.o\
@@ -1237,6 +1239,10 @@ OBJS_SRCPW=h_ewald_pw.o\
     vsep_pw.o
 
 OBJS_VDW=vdw.o\
+    nonlocal_xc.o\
+    rvv10_kernel.o\
+    rvv10_table.o\
+    rvv10_half_sphere.o\
     vdwd2_parameters.o\
     vdwd3_parameters.o\
     vdwd2.o\
@@ -1289,6 +1295,7 @@ OBJS_TENSOR=tensor.o\
     refcount.o
 
     OBJS_LR=lr_util.o\
+    lr_xc.o\
     utils/lr_io.o\
     utils/lr_sparse.o\
     utils/exciton_plotter.o\
@@ -1322,6 +1329,7 @@ OBJS_TENSOR=tensor.o\
     lr_zeq.o\
     lr_sforce.o\
     lr_core.o\
+    lr_state_io.o\
     lr_gs_pot.o\
     esolver_lr.o\
 
@@ -1335,6 +1343,12 @@ OBJS_LR_GRAD=lr_force.o\
     grad_jt.o\
     gradient_output.o\
     lr_grad_cs.o\
+    nacv.o\
+    nacv_ao.o\
+    nacv_response.o\
+    nacv_solver.o\
+    nacv_factor.o\
+    nacv_tools.o\
     window_response.o\
     window_response_math.o\
     lr_grad_os.o\

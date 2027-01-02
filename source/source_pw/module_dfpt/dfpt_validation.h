@@ -2,6 +2,7 @@
 #define DFPT_VALIDATION_H
 
 #include "source_base/matrix.h"
+#include "source_base/matrix3.h"
 #include "source_base/vector3.h"
 
 #include <string>
@@ -19,6 +20,19 @@ inline bool is_gamma_q(const ModuleBase::Vector3<double> &q_fractional)
 {
     const double gamma_norm2 = 1.0e-20; // dimensionless squared fractional norm
     return q_fractional.norm2() < gamma_norm2;
+}
+
+/// Near cancellation, transform G+q in one step to preserve its small residual.
+/// Elsewhere reuse the precomputed Cartesian vectors in the usual summation order.
+/// Half a Miller spacing selects the evaluation order only. It never drops a mode.
+inline ModuleBase::Vector3<double> shifted_g_cart(
+    const ModuleBase::Vector3<double> &gq_frac,
+    const ModuleBase::Vector3<double> &g_cart,
+    const ModuleBase::Vector3<double> &q_cart,
+    const ModuleBase::Matrix3 &reciprocal)
+{
+    const double half_spacing = 0.5;
+    return gq_frac.norm2() < half_spacing * half_spacing ? gq_frac * reciprocal : g_cart + q_cart;
 }
 
 /// Reject fractional occupations and an occupied/empty degeneracy or
