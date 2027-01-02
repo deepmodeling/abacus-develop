@@ -16,11 +16,12 @@ double fenergy::calculate_etot()
 }
 
 /// @brief calculate etot_harris
+/// @note only the density that built the Hamiltonian enters, so there is no descf (mixed minus output density)
 double fenergy::calculate_harris()
 {
-    etot_harris = eband + deband_harris + (etxc - etxcc) + ewald_energy + hartree_energy + demet + descf + exx +
-                  efield + td_ion + gatefield + evdw + correction_el + esol_el + esol_cav + edftu + edeepks_scf +
-                  escon + ml_exx;
+    etot_harris = eband + deband_harris + (etxc - etxcc) + ewald_energy + hartree_energy + demet + exx + efield +
+                  td_ion + gatefield + evdw + correction_el + esol_el + esol_cav + edftu + edeepks_scf + escon +
+                  ml_exx;
     return etot_harris;
 }
 
