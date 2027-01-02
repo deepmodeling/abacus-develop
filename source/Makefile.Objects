@@ -1152,6 +1152,7 @@ OBJS_SRCPW=h_ewald_pw.o\
     setup_estate_pw.o\
     elecstate_pw.o\
     uspp_density.o\
+    uspp_response.o\
     elecstate_pw_sdft.o\
     elecstate_pw_cal_tau.o\
     setup_pwrho.o\

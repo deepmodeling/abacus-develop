@@ -1,7 +1,7 @@
+#include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
-#include "source_base/module_math/math_ylmreal.h"
-#include "source_base/module_container/base/third_party/blas.h"
+#include "source_base/libm/libm.h"
 #include "source_base/module_device/device.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/parallel_reduce.h"
@@ -9,7 +9,9 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_pw/module_pwdft/kernels/vnl_op.h"
 #include "vnl_pw.h"
+#include "vnl_pw_qrad.h"
 
+#include <algorithm>
 #include <cmath>
 
 /**
@@ -163,127 +165,100 @@ void pseudopot_cell_vnl::cal_effective_D(
     }
 }
 
-/**
- * @brief Compute the augmentation charge contribution to deeq.
- *
- * For each USPP atom type, evaluate Q(G) on the FFT grid via radial_fft_q(),
- * then compute the integral integral[ V_eff(r) * Q_{ij}(r) dr ] using gemm.
- * The result is accumulated into deeq.
- *
- * @param veff     effective potential on real-space grid
- * @param rho_basis plane-wave basis for charge density FFT
- * @param cell     unit cell
- */
-void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW_Basis *rho_basis, UnitCell &cell)
+ModuleBase::ComplexMatrix pw::uspp::weighted_fourier_potential(
+    const ModulePW::PW_Basis &basis, const ModuleBase::matrix &potential)
 {
-    ModuleBase::TITLE("pseudopot_cell_vnl", "newq");
-
-    const std::complex<double> ci_tpi = ModuleBase::IMAG_UNIT * ModuleBase::TWO_PI;
-    double fact = 1.0;
-    if (rho_basis->gamma_only)
+    // Empty local partitions must still participate in the collective FFT.
+    const int columns = std::max(1, basis.npw);
+    ModuleBase::ComplexMatrix reciprocal(potential.nr, columns);
+    for (int spin = 0; spin < potential.nr; ++spin)
     {
-        fact = 2.0;
+        const double *const real_space = potential.c + spin * potential.nc;
+        std::complex<double> *const spectrum = &reciprocal(spin, 0);
+        basis.real2recip(real_space, spectrum);
     }
-
-    deeq.zero_out();
-
-    const int npw = rho_basis->npw;
-    ModuleBase::matrix ylmk0(lmaxq * lmaxq, npw);
-    ModuleBase::YlmReal::Ylm_Real(lmaxq * lmaxq, npw, rho_basis->gcar, ylmk0);
-
-    std::vector<double> qnorm(npw);
-    for (int ig = 0; ig < npw; ig++)
+    if (basis.gamma_only)
     {
-        qnorm[ig] = rho_basis->gcar[ig].norm() * cell.tpiba;
-    }
-
-    // fourier transform of the total effective potential
-    ModuleBase::ComplexMatrix vaux(PARAM.inp.nspin, npw);
-    for (int is = 0; is < PARAM.inp.nspin; is++)
-    {
-        rho_basis->real2recip(&veff.c[is * veff.nc], &vaux(is, 0));
-    }
-
-    for (int it = 0; it < cell.ntype; it++)
-    {
-        Atom_pseudo *upf = &cell.atoms[it].ncpp;
-        if (upf->tvanp)
+        // The real FFT truncates just one axis. The zero and (for even
+        // sizes) Nyquist planes retain both conjugate modes across the
+        // pool. Only interior planes need their missing partner's weight.
+        const int extent = basis.xprime ? basis.nx : basis.ny;
+        for (int k = 0; k < basis.npw; ++k)
         {
-            // nij = max number of (ih,jh) pairs per atom type
-            int nij = upf->nh * (upf->nh + 1) / 2;
-            ModuleBase::ComplexMatrix qg(nij, npw);
-
-            // Compute and store Q(G) for this atomic species
-            // (without structure factor)
-            int ijh = 0;
-            for (int ih = 0; ih < upf->nh; ih++)
+            const ModuleBase::Vector3<double> &g = basis.gdirect[k];
+            const int index = static_cast<int>(basis.xprime ? g.x : g.y);
+            if (index > 0 && 2 * index < extent)
             {
-                for (int jh = ih; jh < upf->nh; jh++)
+                for (int spin = 0; spin < potential.nr; ++spin)
                 {
-                    radial_fft_q(npw, ih, jh, it, qnorm.data(), ylmk0, &qg(ijh, 0));
-                    ijh++;
+                    reciprocal(spin, k) *= 2.0;
                 }
             }
+        }
+    }
+    return reciprocal;
+}
 
-            // Compute and store V(G) times the structure factor e^(-iG*tau)
-            const int natom = cell.atoms[it].na;
-            ModuleBase::ComplexMatrix aux(natom, npw);
-            ModuleBase::matrix deeaux(natom, nij);
-            for (int is = 0; is < PARAM.inp.nspin; is++)
+// D^I_ij - D^0_ij = Omega Re sum_G [ V(G) exp(i G.R_I) conj(Q_ij(G)) ].
+// Interleaved real/imaginary components turn this real inner product into
+// a real matrix product. The potential already includes FFT multiplicities.
+void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW_Basis *basis, UnitCell &cell)
+{
+    ModuleBase::TITLE("pseudopot_cell_vnl", "newq");
+    deeq.zero_out();
+    const pw::uspp::AugmentationGrid grid(*this, basis->npw, cell.tpiba, basis->gcar);
+    const ModuleBase::ComplexMatrix potential = pw::uspp::weighted_fourier_potential(*basis, veff);
+    const int width = 2 * grid.npw;
+    const std::complex<double> phase_unit = ModuleBase::IMAG_UNIT * ModuleBase::TWO_PI;
+    for (int itype = 0; itype < cell.ntype; ++itype)
+    {
+        const Atom &species = cell.atoms[itype];
+        const int nh = species.ncpp.nh;
+        if (!species.ncpp.tvanp || nh == 0 || grid.npw == 0)
+        {
+            continue;
+        }
+        const int pairs = nh * (nh + 1) / 2;
+        ModuleBase::ComplexMatrix transforms(pairs, grid.npw);
+        grid.transform_pairs(*this, itype, nh, transforms);
+        const double *const q = reinterpret_cast<const double *>(transforms.c);
+
+        ModuleBase::ComplexMatrix translated(veff.nr, grid.npw);
+        ModuleBase::matrix projections(veff.nr, pairs);
+        const double *const v = reinterpret_cast<const double *>(translated.c);
+        for (int site = 0; site < species.na; ++site)
+        {
+            const int atom = cell.itia2iat(itype, site);
+            for (int ig = 0; ig < grid.npw; ++ig)
             {
-                for (int ia = 0; ia < natom; ia++)
+                const double cycles = grid.gcar[ig] * species.tau[site];
+                const std::complex<double> angle = phase_unit * cycles;
+                const std::complex<double> phase = ModuleBase::libm::exp(angle);
+                for (int spin = 0; spin < veff.nr; ++spin)
                 {
-                    const ModuleBase::Vector3<double> tau = cell.atoms[it].tau[ia];
-                    for (int ig = 0; ig < npw; ig++)
-                    {
-                        const ModuleBase::Vector3<double> g = rho_basis->gcar[ig];
-                        const std::complex<double> phase = ci_tpi * (g * tau);
-                        aux(ia, ig) = vaux(is, ig) * exp(phase);
-                    }
+                    translated(spin, ig) = phase * potential(spin, ig);
                 }
-                // here we compute the integral Q*V for all atoms of this kind
-                const char transa = 'C';
-                const char transb = 'N';
-                const double zero = 0.0;
-                const int complex_npw = 2 * npw;
-                double *qg_ptr = reinterpret_cast<double *>(qg.c);
-                double *aux_ptr = reinterpret_cast<double *>(aux.c);
-
-                BlasConnector::gemm(
-                    transb, transa, natom, nij, complex_npw, fact, aux_ptr, complex_npw, qg_ptr, complex_npw, zero,
-                    deeaux.c, nij);
-                // I'm not sure if this is correct for gamma_only
-                if (rho_basis->gamma_only && rho_basis->ig_gge0 >= 0)
+            }
+            BlasConnector::gemm(
+                'N', 'T', veff.nr, pairs, width, cell.omega, v, width, q, width, 0.0, projections.c, pairs);
+            for (int spin = 0; spin < veff.nr; ++spin)
+            {
+                int ijh = 0;
+                for (int ih = 0; ih < nh; ++ih)
                 {
-                    const double neg = -1.0;
-                    container::BlasConnector::ger(
-                        nij, natom, neg, qg_ptr, complex_npw, aux_ptr, complex_npw, deeaux.c, nij);
-                }
-
-                for (int ia = 0; ia < natom; ia++)
-                {
-                    int ijh = 0;
-                    const int iat = cell.itia2iat(it, ia);
-                    for (int ih = 0; ih < upf->nh; ih++)
+                    for (int jh = ih; jh < nh; ++jh)
                     {
-                        for (int jh = ih; jh < upf->nh; jh++)
-                        {
-                            deeq(is, iat, ih, jh) = cell.omega * deeaux(ia, ijh);
-                            if (jh > ih)
-                            {
-                                deeq(is, iat, jh, ih) = deeq(is, iat, ih, jh);
-                            }
-                            ijh++;
-                        }
+                        const double element = projections(spin, ijh);
+                        deeq(spin, atom, ih, jh) = element;
+                        deeq(spin, atom, jh, ih) = element;
+                        ++ijh;
                     }
                 }
             }
         }
     }
-
-#ifdef __MPI
-    Parallel_Reduce::reduce_pool(deeq.ptr, deeq.getSize());
-#endif
+    const int entries = deeq.getSize();
+    Parallel_Reduce::reduce_pool(deeq.ptr, entries);
 }
 
 /**

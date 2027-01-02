@@ -40,7 +40,7 @@ class pseudopot_cell_vnl
     /**
      * @brief Initialize projector tables, bare D coefficients and USPP overlaps.
      * @param[in,out] cell Pseudopotentials, including USPP angular-channel limits to adjust.
-     * @param[in] rho_basis Density basis for G=0 augmentation integrals.
+     * @param[in] rho_basis Retained for callers. The monopole integral uses the radial table directly.
      */
     void init_vnl(UnitCell &cell, const ModulePW::PW_Basis *rho_basis);
 
