@@ -214,25 +214,40 @@ class DFPT_PW_Data
     bool u_active() const;
     const Plus_U_Base *get_dftu() const { return dftu_; }
 
-    /// first-order occupation matrix (docc) storage, indexed by q.
-    /// lazy allocation: unset / out-of-range reads return an empty vector.
+    /// First-order occupation matrices are working responses indexed by q.
+    /// Unset or out-of-range reads return an empty vector.
     void set_docc(int q_idx, const std::vector<std::complex<double>> &occ);
     std::vector<std::complex<double>> get_docc(int q_idx) const;
 
-    /// Discard intermediate mode columns and invalidate their consumers
-    /// when a coupled response or a later stage fails.
+    /// Only the current displacement pass owns these columns. The position
+    /// response must survive until the subsequent Born contraction.
+    void clear_disp()
+    {
+        vsc_r_.clear();
+        drho_disp_.clear();
+        dpsi_disp_.clear();
+    }
+
+    /// Start a fresh projector solve, including a retry at the same q.
+    /// Keep completed spectra, polar tensors and the per-q ledger.
+    void clear_q_resp()
+    {
+        clear_disp();
+        pos_resp_.clear();
+        dpsi_efield_.clear();
+        dmu_ = 0.0;
+        docc_.clear();
+    }
+
+    /// Failure also invalidates qualification of the full q list.
     void discard_responses()
     {
+        clear_q_resp();
         converged_.clear();
         dynmat_.clear();
         dynmat_raw_.clear();
         phon_freq_.clear();
         phon_freq_loto_.clear();
-        vsc_r_.clear();
-        drho_disp_.clear();
-        dpsi_disp_.clear();
-        pos_resp_.clear();
-        dpsi_efield_.clear();
     }
 
     /// converged screened response potential of displacement (atom, dir):
@@ -376,6 +391,7 @@ class DFPT_PW_Data
     ModuleBase::matrix dielectric_;
     std::vector<ModuleBase::matrix> born_;
 
+    /// The classification belongs to the ground state, the Fermi-level shift to the response.
     bool is_metal_ = false;
     double dmu_ = 0.0;
 

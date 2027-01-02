@@ -232,6 +232,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::build_response_states(
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::run_non_gamma(int q_idx)
 {
+    data_.clear_q_resp();
     ModulePW::PW_Basis_K *const original_basis = pw_wfc_;
     ModulePW::PW_Basis *const original_rho = pw_rho_;
     const psi::Psi<std::complex<double>> original_states = gs_psi_;
