@@ -3,6 +3,8 @@
 #include "source_base/module_mixing/broyden_mixing.h"
 #include "source_lcao/module_ri/mix_dmk_2d.h"
 
+#include <limits>
+
 /************************************************
  *  unit test of chg_mix.cpp & mix_dmk_2d.cpp
  ***********************************************/
@@ -59,6 +61,47 @@ class DM_Mixing_Test : public ::testing::Test
     std::vector<std::vector<double>> mix_data_vector;
     std::vector<std::vector<std::complex<double>>> mix_complexdata_vector;
 };
+
+TEST_F(DM_Mixing_Test, FirstOccupationUpdate)
+{
+    Mix_DMk_2D<double> real_dm;
+    real_dm.set_nks(2);
+    real_dm.set_mixing_plain(0.5);
+    real_dm.mix(mix_data_vector, true);
+    EXPECT_DOUBLE_EQ(real_dm.max_local_difference(mix_data_vector), 0.0);
+    mix_data_vector[1].back() += 0.25;
+    EXPECT_DOUBLE_EQ(real_dm.max_local_difference(mix_data_vector), 0.25);
+    real_dm.set_input(mix_data_vector);
+    real_dm.mix(mix_data_vector, false);
+    EXPECT_DOUBLE_EQ(real_dm.max_local_difference(mix_data_vector), 0.0);
+    mix_data_vector[0].front() += 0.5;
+    real_dm.mix(mix_data_vector, false);
+    EXPECT_DOUBLE_EQ(real_dm.max_local_difference(mix_data_vector), 0.25);
+
+    Mix_DMk_2D<std::complex<double>> complex_dm;
+    complex_dm.set_nks(3);
+    complex_dm.set_mixing_plain(0.5);
+    complex_dm.mix(mix_complexdata_vector, true);
+    mix_complexdata_vector[2].back() += std::complex<double>(0.0, 0.5);
+    EXPECT_DOUBLE_EQ(complex_dm.max_local_difference(mix_complexdata_vector), 0.5);
+}
+
+TEST_F(DM_Mixing_Test, DampingDoesNotScaleTheResidual)
+{
+    for (const double beta : {0.0, 1.0e-10, 0.5, 1.0})
+    {
+        Mix_DMk_2D<double> mixer;
+        mixer.set_nks(2);
+        mixer.set_mixing_plain(beta);
+        mixer.mix(mix_data_vector, true);
+        std::vector<std::vector<double>> output = mix_data_vector;
+        output[0][0] += 0.25;
+        mixer.mix(output, false);
+        EXPECT_DOUBLE_EQ(mixer.max_local_difference(output), 0.25 * (1.0 - beta));
+        output[1].back() = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_EQ(mixer.max_local_difference(output), std::numeric_limits<double>::infinity());
+    }
+}
 
 TEST_F(DM_Mixing_Test, Mix_DMk_2D)
 {

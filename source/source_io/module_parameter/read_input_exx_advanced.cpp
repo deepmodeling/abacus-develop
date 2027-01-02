@@ -1,5 +1,6 @@
 #include "read_input.h"
 #include "read_input_tool.h"
+#include "source_base/formatter.h"
 #include "source_base/tool_quit.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 
@@ -284,20 +285,18 @@ Lowering `ecutexx` below `ecutrho` discards more Fourier components and can redu
         item.annotation = "threshold type for exx outer loop, energy or density";
         item.category = "Exact Exchange (PW)";
         item.type = "String";
-        item.description = R"(The type of threshold used to judge whether the outer loop has converged in the separate loop EXX calculation.
-* energy: use the change of exact exchange energy to judge convergence.
-* density: if the change of charge density difference between two successive outer loop iterations is seen as converged according to scf_thr, then the outer loop is seen as converged.)";
+        item.description =
+            R"(Select the convergence criterion for the separate PW EXX outer loop. Values are case-insensitive.
+* energy compares the change in exact exchange energy with exx_ene_thr.
+* density requires the inner SCF to converge in one iteration according to scf_thr.)";
         item.default_value = "density";
         item.unit = "";
-        read_sync_string(input.exx_thr_type);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            std::string thr_type = para.input.exx_thr_type;
-            std::transform(thr_type.begin(), thr_type.end(), thr_type.begin(), ::tolower);
-            if (thr_type != "energy" && thr_type != "density")
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "exx_thr_type should be energy or density");
-            }
-        };
+        item.domain.scalar();
+        // Validate the normalized value. set_choices would check the original case-sensitive token.
+        item.domain.add_requirement("", "exx_thr_type in [energy, density]");
+        item.read_value = [](const Input_Item &item, Parameter &para)
+        { para.input.exx_thr_type = FmtCore::lower(strvalue); };
+        sync_string(input.exx_thr_type);
         this->add_item(item);
     }
     {

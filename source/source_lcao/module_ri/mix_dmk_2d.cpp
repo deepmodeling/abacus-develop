@@ -7,7 +7,10 @@
 #include "source_base/module_mixing/plain_mixing.h"
 #include "source_base/tool_title.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cmath>
+#include <limits>
 
 template <typename Tdata>
 Mix_DMk_2D<Tdata>::~Mix_DMk_2D<Tdata>()
@@ -61,13 +64,45 @@ std::vector<const std::vector<Tdata>*> Mix_DMk_2D<Tdata>::get_DMk_out() const
 }
 
 template <typename Tdata>
+void Mix_DMk_2D<Tdata>::set_input(const std::vector<std::vector<Tdata>> &dm)
+{
+    assert(this->mix_DMk.size() == dm.size());
+    for (std::size_t ik = 0; ik < dm.size(); ++ik)
+    {
+        this->mix_DMk[ik].data_out = dm[ik];
+    }
+}
+
+template <typename Tdata>
+double Mix_DMk_2D<Tdata>::max_local_difference(const std::vector<std::vector<Tdata>> &dm) const
+{
+    assert(this->mix_DMk.size() == dm.size());
+    double difference = 0.0;
+    for (std::size_t ik = 0; ik < dm.size(); ++ik)
+    {
+        const std::vector<Tdata> &previous = this->mix_DMk[ik].data_out;
+        assert(previous.size() == dm[ik].size());
+        for (std::size_t i = 0; i < previous.size(); ++i)
+        {
+            const Tdata delta = previous[i] - dm[ik][i];
+            const double magnitude = std::abs(delta);
+            if (!std::isfinite(magnitude))
+            {
+                return std::numeric_limits<double>::infinity();
+            }
+            difference = std::max(difference, magnitude);
+        }
+    }
+    return difference;
+}
+
+template <typename Tdata>
 void Mix_DMk_2D<Tdata>::restart_all(const std::vector<std::vector<Tdata>>& data_in)
 {
-    assert(this->mix_DMk.size() == data_in.size());
+    this->set_input(data_in);
     assert(this->mixing != nullptr);
     for (int ik = 0; ik < data_in.size(); ++ik)
     {
-        this->mix_DMk[ik].data_out = data_in[ik];
         this->mixing->init_mixing_data(this->mix_DMk[ik].mixing_data, data_in[ik].size(), sizeof(Tdata));
     }
 }

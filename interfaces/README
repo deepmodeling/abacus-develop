@@ -16,6 +16,7 @@ simulations. The interfaces here are designed to:
 
 ## Usage Guidelines
 
+- [i-PI](iPI_interface/README.md) — Constant-potential interface and a plane-wave example for a 36-atom aluminum electrode.
 - For each software interface, refer to the dedicated README file in the 
   corresponding subdirectory (e.g., ASE_interface/README) for detailed usage 
   instructions.

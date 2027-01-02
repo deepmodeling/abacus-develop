@@ -5,6 +5,7 @@
 
 class UnitCell;
 struct Input_para;
+struct System_para;
 
 namespace ModuleESolver
 {
@@ -16,6 +17,13 @@ class Socket_Driver
   public:
     Socket_Driver() = default;
     ~Socket_Driver() = default;
+
+    bool socket_driver(
+        ModuleESolver::ESolver *solver,
+        UnitCell &cell,
+        const Input_para &input,
+        const System_para &system,
+        std::ofstream &log);
 
     void socket_driver(
         ModuleESolver::ESolver *p_esolver,

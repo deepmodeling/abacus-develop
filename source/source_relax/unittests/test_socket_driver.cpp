@@ -1,208 +1,152 @@
+#include "test_socket_driver.h"
 #include "for_test.h"
-#include "mpi.h"
-#include "source_cell/unitcell.h"
+#include "source_base/constants.h"
 #include "source_esolver/esolver.h"
+#include "source_esolver/esolver_fp.h"
+#include "source_estate/elecstate.h"
+#include "source_estate/electronic_control.h"
+#include "source_estate/module_charge/charge.h"
+#include "source_estate/module_pot/elpot.h"
+#include "source_hamilt/module_vdw/vdw.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/input_parameter.h"
+#include "source_io/module_parameter/system_parameter.h"
+#include "source_relax/socket_cp.h"
 #include "source_relax/socket_driver.h"
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include <cerrno>
-#include <cmath>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <exception>
 #include <fstream>
-#include <functional>
 #include <iostream>
-#include <limits>
 #include <stdexcept>
-#include <string>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <sys/wait.h>
 #include <unistd.h>
+
+int XC_Functional::func_type = 2;
+
+namespace elecstate
+{
+void ElectronicControl::prepare(const UnitCell &, const Input_para &, const ElectronicStep &request)
+{
+    electrons_->electronic_step = request;
+    electrons_->electronic_step.request_applied = true;
+}
+
+ElectronicStep ElectronicControl::complete(const UnitCell &, const Input_para &, bool converged)
+{
+    ElectronicStep step = electrons_->electronic_step;
+    electrons_->electronic_step = ElectronicStep();
+    step.occupied_nelect = step.requested_nelect;
+    step.fermi_ry = electrons_->eferm.ef;
+    if (step.axis == 2 && step.min_angstrom == 0.125 && step.max_angstrom == 0.375)
+    {
+        step.reference_ry = 0.25;
+    }
+    step.result_ready = converged;
+    return step;
+}
+} // namespace elecstate
+
+// The socket fixture only needs the ESolver_FP type tag and its electronic-state
+// storage. Keep the test solver independent from the production ESolver_FP code.
+namespace ModuleESolver
+{
+ESolver_FP::ESolver_FP() {}
+ESolver_FP::~ESolver_FP() {}
+void ESolver_FP::before_all_runners(BaseCell &, const Input_para &) {}
+void ESolver_FP::after_all_runners(BaseCell &) {}
+void ESolver_FP::before_scf(UnitCell &, const int) {}
+void ESolver_FP::after_scf(UnitCell &, const int, const bool) {}
+void ESolver_FP::iter_finish(
+    UnitCell &,
+    const int,
+    int &,
+    bool &)
+{
+}
+} // namespace ModuleESolver
+
+// Keep this socket-only fixture independent of the full first-principles
+// libraries. The production definitions are linked by the executable target.
+Charge::Charge() {}
+Charge::~Charge() {}
+Structure_Factor::Structure_Factor() {}
+Structure_Factor::~Structure_Factor() {}
+pseudopot_cell_vl::pseudopot_cell_vl() : numeric(nullptr) {}
+pseudopot_cell_vl::~pseudopot_cell_vl() {}
+module_charge::Charge_Extra::Charge_Extra() {}
+surchem::surchem() {}
+surchem::~surchem() {}
+ModulePW::PW_Basis::PW_Basis() {}
+ModulePW::PW_Basis::~PW_Basis() {}
+void ModulePW::PW_Basis::initgrids(double, ModuleBase::Matrix3, double) {}
+void ModulePW::PW_Basis::initgrids(
+    double,
+    ModuleBase::Matrix3,
+    int,
+    int,
+    int)
+{
+}
+void ModulePW::PW_Basis::distribute_r() {}
+ModuleBase::FFT_Bundle::~FFT_Bundle() {}
+void ModuleCell::ReciprocalGrid::renew(const int &) {}
+void K_Vectors::renew(const int &) {}
+void K_Vectors::reduce_by_symmetry(
+    const UnitCell &,
+    const ModuleSymmetry::Symmetry &,
+    bool,
+    std::string &,
+    bool &,
+    const int,
+    std::ofstream &)
+{
+}
+const double *elecstate::ElecState::getRho(int) const { return nullptr; }
+elecstate::Potential::~Potential() {}
+void elecstate::Potential::cal_v_eff(const Charge *, const UnitCell *, ModuleBase::matrix &) {}
+void elecstate::Potential::cal_fixed_v(double *) {}
+
+// All cells in this socket fixture are cubic. The grid and geometry tests live in source_estate.
+double elecstate::checked_window_height(
+    const UnitCell &cell,
+    int,
+    double,
+    double)
+{
+    return cell.lat0 * ModuleBase::BOHR_TO_A;
+}
+
+namespace SocketTest
+{
+void init_cell(UnitCell &ucell)
+{
+    ucell.lat0 = 1.0;
+    ucell.latvec.Identity();
+    ucell.omega = 1.0;
+    ucell.ntype = 1;
+    ucell.nat = 1;
+    ucell.atoms[0].na = 1;
+    ucell.atoms[0].tau.resize(1);
+    ucell.atoms[0].taud.resize(1);
+    ucell.atoms[0].dis.resize(1);
+}
 
 namespace
 {
-constexpr std::size_t kIpiHeaderLen = 12;
+constexpr int kGga = 2;
+constexpr int kFirstStep = 0;
 
-std::string errno_message(const std::string &prefix) { return prefix + ": " + std::strerror(errno); }
-
-void send_all(const int fd, const void *data, const std::size_t nbytes)
-{
-    const char *cursor = static_cast<const char *>(data);
-    std::size_t done = 0;
-    while (done < nbytes)
-    {
-#ifdef MSG_NOSIGNAL
-        const int flags = MSG_NOSIGNAL;
-#else
-        const int flags = 0;
-#endif
-        const ssize_t sent = ::send(fd, cursor + done, nbytes - done, flags);
-        if (sent < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-            throw std::runtime_error(errno_message("send failed"));
-        }
-        if (sent == 0)
-        {
-            throw std::runtime_error("send returned zero");
-        }
-        done += static_cast<std::size_t>(sent);
-    }
-}
-
-template <typename T>
-void send_value(const int fd, const T &value)
-{
-    send_all(fd, &value, sizeof(value));
-}
-
-void send_header(const int fd, const std::string &header)
-{
-    std::string padded = header;
-    padded.resize(kIpiHeaderLen, ' ');
-    send_all(fd, padded.data(), padded.size());
-}
-
-bool try_send_status(const int fd)
-{
-    try
-    {
-        send_header(fd, "STATUS");
-        return true;
-    }
-    catch (const std::runtime_error &)
-    {
-        if (errno == EPIPE || errno == ECONNRESET)
-        {
-            return false;
-        }
-        throw;
-    }
-}
-
-std::string read_header_or_close(const int fd)
-{
-    char header[kIpiHeaderLen];
-    std::size_t done = 0;
-    while (done < sizeof(header))
-    {
-        const ssize_t received = ::recv(fd, header + done, sizeof(header) - done, 0);
-        if (received == 0 || (received < 0 && errno == ECONNRESET))
-        {
-            if (done == 0)
-            {
-                return "";
-            }
-            throw std::runtime_error("socket closed during response header");
-        }
-        if (received < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-            throw std::runtime_error(errno_message("receive failed"));
-        }
-        done += static_cast<std::size_t>(received);
-    }
-
-    std::string value(header, sizeof(header));
-    while (!value.empty() && value.back() == ' ')
-    {
-        value.pop_back();
-    }
-    return value;
-}
-
-class UnixSocketServer
+class FrameESolver : public ModuleESolver::ESolver
 {
   public:
-    UnixSocketServer()
-    {
-        char dir_template[] = "/tmp/abacus_socket_driver_test_XXXXXX";
-        char *made_dir = ::mkdtemp(dir_template);
-        if (made_dir == nullptr)
-        {
-            throw std::runtime_error(errno_message("mkdtemp failed"));
-        }
-        dir_ = made_dir;
-        path_ = dir_ + "/ipi.sock";
-
-        listen_fd_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
-        if (listen_fd_ < 0)
-        {
-            throw std::runtime_error(errno_message("socket failed"));
-        }
-
-        sockaddr_un address;
-        std::memset(&address, 0, sizeof(address));
-        address.sun_family = AF_UNIX;
-        std::strncpy(address.sun_path, path_.c_str(), sizeof(address.sun_path) - 1);
-        if (::bind(listen_fd_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0)
-        {
-            throw std::runtime_error(errno_message("bind failed"));
-        }
-        if (::listen(listen_fd_, 1) != 0)
-        {
-            throw std::runtime_error(errno_message("listen failed"));
-        }
-    }
-
-    ~UnixSocketServer()
-    {
-        if (listen_fd_ >= 0)
-        {
-            ::close(listen_fd_);
-        }
-        if (!path_.empty())
-        {
-            ::unlink(path_.c_str());
-        }
-        if (!dir_.empty())
-        {
-            ::rmdir(dir_.c_str());
-        }
-    }
-
-    UnixSocketServer(const UnixSocketServer &) = delete;
-    UnixSocketServer &operator=(const UnixSocketServer &) = delete;
-
-    std::string address() const { return path_ + ":UNIX"; }
-
-    int accept_once() const
-    {
-        const int fd = ::accept(listen_fd_, nullptr, nullptr);
-        if (fd < 0)
-        {
-            throw std::runtime_error(errno_message("accept failed"));
-        }
-        return fd;
-    }
-
-  private:
-    int listen_fd_ = -1;
-    std::string dir_;
-    std::string path_;
-};
-
-class FakeESolver : public ModuleESolver::ESolver
-{
-  public:
-    explicit FakeESolver(const bool converged) : converged_(converged) {}
+    explicit FrameESolver(const bool converged) : converged_(converged) {}
 
     void before_all_runners(BaseCell &, const Input_para &) override {}
 
     void runner(BaseCell &cell, const int step) override
     {
-        position_ = dynamic_cast<UnitCell &>(cell).atoms[0].tau[0].x;
+        UnitCell &ucell = dynamic_cast<UnitCell &>(cell);
+        position_ = ucell.atoms[0].tau[0].x;
         this->conv_esolver = converged_ && step == 0;
     }
 
@@ -212,7 +156,8 @@ class FakeESolver : public ModuleESolver::ESolver
 
     void cal_force(BaseCell &cell, ModuleBase::matrix &force) override
     {
-        force.create(dynamic_cast<UnitCell &>(cell).nat, 3);
+        const int nat = dynamic_cast<UnitCell &>(cell).nat;
+        force.create(nat, 3);
         force(0, 0) = 4.0 + 2.0 * position_;
     }
 
@@ -229,383 +174,313 @@ class FakeESolver : public ModuleESolver::ESolver
     bool converged_;
 };
 
-struct DriverResult
+class ControlledESolver : public ModuleESolver::ESolver_FP
 {
-    int exit_code = -1;
-    std::string response_header;
-    std::string diagnostic;
+  public:
+    explicit ControlledESolver(const ElectronicFailure failure) : failure_(failure)
+    {
+        this->pelec = new elecstate::ElecState;
+    }
+
+    ~ControlledESolver() override
+    {
+        delete this->pelec;
+        this->pelec = nullptr;
+    }
+
+    void before_all_runners(BaseCell &, const Input_para &) override {}
+
+    void runner(BaseCell &cell, const int step) override
+    {
+        const UnitCell &ucell = dynamic_cast<const UnitCell &>(cell);
+        position_ = ucell.atoms[0].tau[0].x;
+        ++runner_count;
+        this->conv_esolver = failure_ != ElectronicFailure::SecondFrame || step == 0;
+        if (failure_ == ElectronicFailure::IgnoreRequest)
+        {
+            this->pelec->electronic_step.request_applied = false;
+            return;
+        }
+        ++control_count;
+        nelect = this->pelec->electronic_step.requested_nelect;
+        this->pelec->eferm.ef = position_ - 0.25;
+    }
+
+    void after_all_runners(BaseCell &) override {}
+
+    double cal_energy() override { return 4.0 + position_ + nelect; }
+
+    void cal_force(BaseCell &cell, ModuleBase::matrix &force) override
+    {
+        const int nat = dynamic_cast<UnitCell &>(cell).nat;
+        force.create(nat, 3);
+        force(0, 0) = 4.0 + 2.0 * position_;
+    }
+
+    void cal_stress(BaseCell &, ModuleBase::matrix &stress) override { stress.create(3, 3); }
+
+    double nelect = 0.0;
+    int control_count = 0;
+    int runner_count = 0;
+
+  private:
+    ElectronicFailure failure_;
+    double position_ = 0.0;
 };
 
-struct ForceResponse
+void init_cp_input(Input_para &input)
 {
-    std::string header;
-    double energy_hartree = 0.0;
-    std::int32_t nat = 0;
-    std::vector<double> forces_hartree_per_bohr;
-    std::vector<double> virial_wire_hartree;
-    std::string extra;
-};
-
-void initialize_one_atom_cell(UnitCell &ucell)
-{
-    ucell.lat0 = 1.0;
-    ucell.latvec.Identity();
-    ucell.omega = 1.0;
-    ucell.ntype = 1;
-    ucell.nat = 1;
-    ucell.atoms[0].na = 1;
-    ucell.atoms[0].tau.resize(1);
-    ucell.atoms[0].taud.resize(1);
-    ucell.atoms[0].dis.resize(1);
+    input.cal_force = true;
+    input.cal_stress = false;
+    input.symmetry = "0";
+    input.esolver_type = "ksdft";
+    input.basis_type = "pw";
+    input.device = "cpu";
+    input.precision = "double";
+    input.nspin = 1;
+    input.nbands = 8;
+    input.smearing_method = "gaussian";
 }
 
-void send_positions(const int fd, const double x)
+bool run_driver(ModuleESolver::ESolver &solver, const Input_para &input)
 {
-    const double identity[9] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
-    const std::int32_t nat = 1;
-    const double position[3] = {x, 0.0, 0.0};
-    send_header(fd, "POSDATA");
-    send_all(fd, identity, sizeof(identity));
-    send_all(fd, identity, sizeof(identity));
-    send_value(fd, nat);
-    send_all(fd, position, sizeof(position));
+    UnitCell cell;
+    init_cell(cell);
+    System_para system;
+    std::ofstream running("/dev/null");
+    Socket_Driver driver;
+    return driver.socket_driver(&solver, cell, input, system, running);
 }
+} // namespace
 
-void send_fixed_cell_frame(const int fd)
-{
-    const std::int32_t replica = 0;
-    const std::int32_t parameter_bytes = 0;
-    send_header(fd, "INIT");
-    send_value(fd, replica);
-    send_value(fd, parameter_bytes);
-
-    send_positions(fd, 0.0);
-}
-
-void read_all(const int fd, void *data, const std::size_t nbytes)
-{
-    char *cursor = static_cast<char *>(data);
-    std::size_t done = 0;
-    while (done < nbytes)
-    {
-        const ssize_t received = ::recv(fd, cursor + done, nbytes - done, 0);
-        if (received <= 0)
-        {
-            throw std::runtime_error("socket closed while reading response");
-        }
-        done += static_cast<std::size_t>(received);
-    }
-}
-
-template <typename T>
-T read_value(const int fd)
-{
-    T value;
-    read_all(fd, &value, sizeof(value));
-    return value;
-}
-
-std::vector<double> read_doubles(const int fd, const std::size_t count)
-{
-    std::vector<double> values(count);
-    if (!values.empty())
-    {
-        read_all(fd, values.data(), values.size() * sizeof(double));
-    }
-    return values;
-}
-
-ForceResponse read_force_response(const int fd)
-{
-    ForceResponse response;
-    response.header = read_header_or_close(fd);
-    if (response.header.empty())
-    {
-        return response;
-    }
-    response.energy_hartree = read_value<double>(fd);
-    response.nat = read_value<std::int32_t>(fd);
-    response.forces_hartree_per_bohr = read_doubles(fd, static_cast<std::size_t>(3 * response.nat));
-    response.virial_wire_hartree = read_doubles(fd, 9);
-    const std::int32_t extra_bytes = read_value<std::int32_t>(fd);
-    if (extra_bytes < 0)
-    {
-        throw std::runtime_error("negative extras length");
-    }
-    response.extra.resize(static_cast<std::size_t>(extra_bytes));
-    if (!response.extra.empty())
-    {
-        read_all(fd, &response.extra[0], response.extra.size());
-    }
-    return response;
-}
-
-std::string read_pipe(const int fd)
-{
-    std::string output;
-    char buffer[512];
-    while (true)
-    {
-        const ssize_t nread = ::read(fd, buffer, sizeof(buffer));
-        if (nread == 0)
-        {
-            break;
-        }
-        if (nread < 0)
-        {
-            if (errno == EINTR)
-            {
-                continue;
-            }
-            throw std::runtime_error(errno_message("pipe read failed"));
-        }
-        output.append(buffer, static_cast<std::size_t>(nread));
-    }
-    return output;
-}
-
-DriverResult run_driver_frame(
+DriverResult run_frame(
     const bool converged,
     const bool cal_force,
     const bool cal_stress,
     const std::function<void(int)> &peer_action)
 {
-    UnixSocketServer server;
-    int output_pipe[2];
-    if (::pipe(output_pipe) != 0)
-    {
-        throw std::runtime_error(errno_message("pipe failed"));
-    }
-
-    const pid_t child = ::fork();
-    if (child < 0)
-    {
-        ::close(output_pipe[0]);
-        ::close(output_pipe[1]);
-        throw std::runtime_error(errno_message("fork failed"));
-    }
-    if (child == 0)
-    {
-        ::close(output_pipe[0]);
-        ::dup2(output_pipe[1], STDOUT_FILENO);
-        ::dup2(output_pipe[1], STDERR_FILENO);
-        ::close(output_pipe[1]);
-        ::setenv("ABACUS_SOCKET_ADDRESS", server.address().c_str(), 1);
-
-        UnitCell ucell;
-        initialize_one_atom_cell(ucell);
-        Input_para input;
-        input.cal_force = cal_force;
-        input.cal_stress = cal_stress;
-        FakeESolver solver(converged);
-        std::ofstream running("/dev/null");
-        Socket_Driver driver;
-        driver.socket_driver(&solver, ucell, input, running);
-        std::cout.flush();
-        std::cerr.flush();
-        ::_exit(0);
-    }
-
-    ::close(output_pipe[1]);
-    DriverResult result;
-    std::exception_ptr peer_error;
-    int peer_fd = -1;
-    try
-    {
-        peer_fd = server.accept_once();
-        timeval timeout;
-        timeout.tv_sec = 5;
-        timeout.tv_usec = 0;
-        if (::setsockopt(peer_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0)
+    return run_session(
+        [converged, cal_force, cal_stress]()
         {
-            throw std::runtime_error(errno_message("setsockopt failed"));
-        }
-        send_fixed_cell_frame(peer_fd);
-        peer_action(peer_fd);
-    }
-    catch (...)
-    {
-        peer_error = std::current_exception();
-    }
-    if (peer_fd >= 0)
-    {
-        ::close(peer_fd);
-    }
-
-    result.diagnostic = read_pipe(output_pipe[0]);
-    ::close(output_pipe[0]);
-    int status = 0;
-    while (::waitpid(child, &status, 0) < 0)
-    {
-        if (errno != EINTR)
+            Input_para input;
+            input.cal_force = cal_force;
+            input.cal_stress = cal_stress;
+            FrameESolver solver(converged);
+            if (!run_driver(solver, input))
+            {
+                throw std::runtime_error("ordinary socket driver reported no completed frame");
+            }
+        },
+        [&peer_action](const int fd)
         {
-            throw std::runtime_error(errno_message("waitpid failed"));
-        }
-    }
-    if (WIFEXITED(status))
-    {
-        result.exit_code = WEXITSTATUS(status);
-    }
-
-    if (peer_error)
-    {
-        std::rethrow_exception(peer_error);
-    }
-    return result;
-}
-} // namespace
-
-TEST(SocketDriverTest, NonconvergedFrameIsPublishedWithMetadata)
-{
-    ForceResponse response;
-    const DriverResult result = run_driver_frame(
-        false, true, false,
-        [&](const int fd)
-        {
-            send_header(fd, "GETFORCE");
-            response = read_force_response(fd);
+            send_init(fd, "");
+            send_positions(fd, 0.0);
+            peer_action(fd);
         });
-
-    EXPECT_EQ("FORCEREADY", response.header);
-    EXPECT_EQ(0, result.exit_code);
-    EXPECT_THAT(response.extra, testing::HasSubstr("\"scf_converged\":false"));
 }
 
-TEST(SocketDriverTest, EnergyOnlyFrameMarksForceAndStressAbsent)
+DriverResult run_cp_session(
+    const std::function<void(int)> &peer_action, const ElectronicFailure failure, const std::string &init_options)
 {
-    ForceResponse response;
-    const DriverResult result = run_driver_frame(
-        true, false, false,
-        [&](const int fd)
+    return run_session(
+        [failure]()
         {
-            send_header(fd, "GETFORCE");
-            response = read_force_response(fd);
-        });
-
-    EXPECT_EQ("FORCEREADY", response.header);
-    EXPECT_EQ(0, result.exit_code);
-    EXPECT_THAT(response.extra, testing::HasSubstr("\"present\":[\"energy\"]"));
-    EXPECT_THAT(response.extra, testing::Not(testing::HasSubstr("\"forces\"")));
-    EXPECT_THAT(response.extra, testing::Not(testing::HasSubstr("\"stress\"")));
-    EXPECT_THAT(response.forces_hartree_per_bohr, testing::ElementsAre(0.0, 0.0, 0.0));
-    EXPECT_THAT(response.virial_wire_hartree, testing::ElementsAre(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
-}
-
-TEST(SocketDriverTest, EnergyAndStressFrameDoesNotAdvertiseForce)
-{
-    ForceResponse response;
-    const DriverResult result = run_driver_frame(
-        true, false, true,
-        [&](const int fd)
+            Input_para input;
+            init_cp_input(input);
+            if (failure == ElectronicFailure::MissingEvaluator)
+            {
+                FrameESolver solver(kConverged);
+                run_driver(solver, input);
+                return;
+            }
+            ControlledESolver solver(failure);
+            run_driver(solver, input);
+            std::cout << "CP calls: " << solver.runner_count << " runners\n";
+        },
+        [&init_options, &peer_action](const int fd)
         {
-            send_header(fd, "GETFORCE");
-            response = read_force_response(fd);
+            EXPECT_EQ("NEEDINIT", query_status(fd));
+            const std::string metadata = "NELECT:8,neutral_electrons:8" + init_options;
+            send_init(fd, metadata);
+            peer_action(fd);
         });
-
-    EXPECT_EQ("FORCEREADY", response.header);
-    EXPECT_EQ(0, result.exit_code);
-    EXPECT_THAT(response.extra, testing::HasSubstr("\"present\":[\"energy\",\"stress\"]"));
-    EXPECT_THAT(response.extra, testing::Not(testing::HasSubstr("\"forces\"")));
-    EXPECT_NE(0.0, response.virial_wire_hartree[0]);
 }
 
-TEST(SocketDriverTest, EnergyAndForceFrameAdvertisesOnlyForce)
+TEST(SocketDriverTest, RejectsInvalidInputBeforeRunningElectronicStep)
 {
-    ForceResponse response;
-    const DriverResult result = run_driver_frame(
-        true, true, false,
-        [&](const int fd)
+    UnitCell cell;
+    init_cell(cell);
+    Input_para input;
+    System_para system;
+    init_cp_input(input);
+    ControlledESolver solver(ElectronicFailure::None);
+    elecstate::ElectronicStep request;
+    request.requested_nelect = 8.25;
+
+    constexpr int next_step = 1;
+    int functional = kGga;
+    // WARNING_QUIT reports to stdout. Only the test child exits.
+    const std::function<void(const char *)> reject = [&](const char *reason)
+    {
+        EXPECT_EXIT(
+            {
+                ::dup2(STDERR_FILENO, STDOUT_FILENO);
+                double energy = 0.0;
+                ModuleBase::matrix force;
+                SocketCP::run_electronic_step(
+                    solver, request, cell, input, system, functional, kFirstStep, energy, force);
+            },
+            testing::ExitedWithCode(1), reason);
+    };
+    input.assume_isolated = "makov-payne";
+    reject("energy-only Makov-Payne");
+    input.assume_isolated = "none";
+    input.dfthalf_type = 1;
+    reject("DFT-1/2");
+    input.dfthalf_type = 0;
+    for (bool *term : {&input.vl_in_h, &input.vion_in_h, &input.vh_in_h})
+    {
+        *term = false;
+        reject("vl_in_h, vion_in_h and vh_in_h");
+        *term = true;
+    }
+    input.vnl_in_h = false;
+    reject("vnl_in_h=1");
+    input.vnl_in_h = true;
+    input.test_skip_ewald = true;
+    reject("test_skip_ewald=0");
+    input.test_skip_ewald = false;
+    input.dft_plus_u = 2;
+    reject("dft_plus_u=1");
+    input.dft_plus_u = 0;
+    input.nbands = 4;
+    reject("exceeds band capacity");
+    request.requested_nelect = 8.0;
+    reject("smearing requires spare band capacity");
+    system.two_fermi = true;
+    input.nspin = 2;
+    request.requested_nelect = 7.5;
+    for (double nupdown : {0.5, -0.5})
+    {
+        input.nupdown = nupdown;
+        reject("smearing requires spare band capacity");
+    }
+    system.two_fermi = false;
+    input.nspin = 1;
+    input.nupdown = 0.0;
+    input.nbands = 8;
+    input.smearing_method = "fixed";
+    for (double invalid : {8.25, 7.0, 8.000000001, 7.999999999})
+    {
+        request.requested_nelect = invalid;
+        reject("smearing occupation");
+    }
+    input.nspin = 2;
+    request.requested_nelect = 7.0;
+    reject("smearing occupation");
+    system.two_fermi = true;
+    input.nupdown = 1.0;
+    request.requested_nelect = 8.0; // 4.5 up, 3.5 down
+    reject("smearing occupation");
+    system.two_fermi = false;
+    input.nspin = 1;
+    input.nupdown = 0.0;
+    request.requested_nelect = 8.25;
+    input.smearing_method = "gaussian";
+    system.use_uspp = true;
+    reject("norm-conserving");
+    system.use_uspp = false;
+    system.two_fermi = true;
+    reject("two_fermi");
+    system.two_fermi = false;
+    functional = 0;
+    reject("exchange-correlation");
+    functional = 5;
+    reject("PW hybrid meta-GGA");
+    functional = 3;
+    input.dft_functional = "SCAN0";
+    reject("PW hybrid meta-GGA");
+    input.dft_functional = "default";
+    functional = kGga;
+
+    input.basis_type = "lcao";
+    for (const char *backend : {"pexsi", "cusolver", "cusolvermp"})
+    {
+        SCOPED_TRACE(backend);
+        input.ks_solver = backend;
+        reject("CPU eigensolver");
+    }
+    input.ks_solver = "lapack";
+    input.dm_to_rho = true;
+    reject("dm_to_rho");
+    input.dm_to_rho = false;
+
+    double energy = 0.0;
+    ModuleBase::matrix force;
+    SocketCP::run_electronic_step(solver, request, cell, input, system, kGga, kFirstStep, energy, force);
+    EXPECT_EQ(1, solver.control_count);
+    EXPECT_EQ(1, solver.runner_count);
+    EXPECT_DOUBLE_EQ(8.25, solver.nelect);
+
+    EXPECT_TRUE(request.request_applied);
+    EXPECT_TRUE(request.result_ready);
+    EXPECT_THROW(
+        SocketCP::run_electronic_step(solver, request, cell, input, system, kGga, next_step, energy, force),
+        std::runtime_error);
+    EXPECT_EQ(1, solver.runner_count);
+}
+
+TEST(SocketDriverTest, FixedOccupationsAcceptFullBandsInEachRequestedChannel)
+{
+    UnitCell cell;
+    init_cell(cell);
+    Input_para input;
+    System_para system;
+    init_cp_input(input);
+    input.smearing_method = "fixed";
+    input.nbands = 4;
+
+    for (bool separate_fermi : {false, true})
+    {
+        input.nspin = separate_fermi ? 2 : 1;
+        input.nupdown = separate_fermi ? 1.0 : 0.0;
+        system.two_fermi = separate_fermi;
+        ControlledESolver solver(ElectronicFailure::None);
+        elecstate::ElectronicStep request;
+        request.requested_nelect = separate_fermi ? 7.0 : 8.0;
+        double energy = 0.0;
+        ModuleBase::matrix force;
+        EXPECT_NO_THROW(
+            SocketCP::run_electronic_step(solver, request, cell, input, system, kGga, kFirstStep, energy, force));
+        EXPECT_EQ(1, solver.runner_count);
+        EXPECT_DOUBLE_EQ(request.requested_nelect, solver.nelect);
+        EXPECT_EQ(separate_fermi, request.two_fermi);
+    }
+}
+
+TEST(SocketDriverTest, PublicDriverRejectsConstantPotentialInitForOrdinarySolver)
+{
+    const DriverResult session =
+        run_cp_session([](const int fd) { EXPECT_EQ("", read_header(fd)); }, ElectronicFailure::MissingEvaluator, "");
+    EXPECT_NE(0, session.exit_code);
+    EXPECT_THAT(session.diagnostic, testing::HasSubstr("constant-potential socket requires an electronic state"));
+}
+
+TEST(SocketDriverTest, ConvergedSolverMustApplyRequest)
+{
+    const DriverResult session = run_cp_session(
+        [](const int fd)
         {
-            send_header(fd, "GETFORCE");
-            response = read_force_response(fd);
-        });
-
-    EXPECT_EQ("FORCEREADY", response.header);
-    EXPECT_EQ(0, result.exit_code);
-    EXPECT_THAT(response.extra, testing::HasSubstr("\"present\":[\"energy\",\"forces\"]"));
-    EXPECT_THAT(response.extra, testing::Not(testing::HasSubstr("\"stress\"")));
-    EXPECT_THAT(response.forces_hartree_per_bohr, testing::ElementsAre(2.0, 0.0, 0.0));
-    EXPECT_THAT(response.virial_wire_hartree, testing::ElementsAre(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+            send_charge(fd, 8.25);
+            send_positions(fd, 0.0);
+            EXPECT_EQ("", read_header(fd));
+        },
+        ElectronicFailure::IgnoreRequest, "");
+    EXPECT_NE(0, session.exit_code);
+    EXPECT_THAT(session.diagnostic, testing::HasSubstr("did not complete this frame's electronic observables"));
+#ifdef __MPI
+    EXPECT_THAT(session.diagnostic, testing::HasSubstr("ABACUS_SOCKET_MPI_FATAL stage=electronic_observables"));
+#endif
 }
 
-TEST(SocketDriverTest, EnergyForceAndStressFrameAdvertisesBothDerivatives)
-{
-    ForceResponse response;
-    const DriverResult result = run_driver_frame(
-        true, true, true,
-        [&](const int fd)
-        {
-            send_header(fd, "GETFORCE");
-            response = read_force_response(fd);
-        });
-
-    EXPECT_EQ("FORCEREADY", response.header);
-    EXPECT_EQ(0, result.exit_code);
-    EXPECT_THAT(response.extra, testing::HasSubstr("\"present\":[\"energy\",\"forces\",\"stress\"]"));
-    EXPECT_EQ(3u, response.forces_hartree_per_bohr.size());
-    EXPECT_THAT(response.forces_hartree_per_bohr, testing::ElementsAre(2.0, 0.0, 0.0));
-    EXPECT_NE(0.0, response.virial_wire_hartree[0]);
-}
-
-TEST(SocketDriverTest, ConsecutiveFramesKeepGeometryResultsAndConvergenceTogether)
-{
-    ForceResponse first, second;
-    const DriverResult result = run_driver_frame(
-        true, true, true,
-        [&](const int fd)
-        {
-            send_header(fd, "GETFORCE");
-            first = read_force_response(fd);
-            send_positions(fd, 0.25);
-            send_header(fd, "GETFORCE");
-            second = read_force_response(fd);
-        });
-    EXPECT_EQ(0, result.exit_code);
-    EXPECT_DOUBLE_EQ(2.0, first.energy_hartree);
-    EXPECT_DOUBLE_EQ(2.125, second.energy_hartree);
-    EXPECT_DOUBLE_EQ(2.0, first.forces_hartree_per_bohr.at(0));
-    EXPECT_DOUBLE_EQ(2.25, second.forces_hartree_per_bohr.at(0));
-    EXPECT_DOUBLE_EQ(1.0, first.virial_wire_hartree.at(0));
-    EXPECT_DOUBLE_EQ(1.375, second.virial_wire_hartree.at(0));
-    EXPECT_THAT(first.extra, testing::HasSubstr("\"scf_converged\":true"));
-    EXPECT_THAT(second.extra, testing::HasSubstr("\"scf_converged\":false"));
-}
-
-TEST(SocketDriverTest, ConsumedFrameCannotBeReturnedTwice)
-{
-    const DriverResult result = run_driver_frame(
-        true, true, false,
-        [&](const int fd)
-        {
-            send_header(fd, "GETFORCE");
-            read_force_response(fd);
-            send_header(fd, "GETFORCE");
-            EXPECT_EQ("", read_header_or_close(fd));
-        });
-    EXPECT_NE(0, result.exit_code);
-    EXPECT_THAT(result.diagnostic, testing::HasSubstr("GETFORCE requires HAVEDATA"));
-}
-
-TEST(SocketDriverTest, InvalidNextFrameCannotReturnPreviousResults)
-{
-    const DriverResult result = run_driver_frame(
-        true, true, false,
-        [&](const int fd)
-        {
-            send_header(fd, "GETFORCE");
-            read_force_response(fd);
-            send_positions(fd, std::numeric_limits<double>::quiet_NaN());
-            EXPECT_EQ("", read_header_or_close(fd));
-        });
-    EXPECT_NE(0, result.exit_code);
-    EXPECT_THAT(result.diagnostic, testing::HasSubstr("finite"));
-}
-
-int main(int argc, char **argv)
-{
-    MPI_Init(&argc, &argv);
-    testing::InitGoogleTest(&argc, argv);
-    const int result = RUN_ALL_TESTS();
-    MPI_Finalize();
-    return result;
-}
+} // namespace SocketTest

@@ -11,6 +11,11 @@ addtest(TARGET MODULE_RELAX_socket_frame_test
         SOURCES test_socket_frame.cpp ../socket_frame.cpp
                 ../socket_frame_utils.cpp)
 
+addtest(
+  TARGET MODULE_RELAX_socket_cp_test
+  LIBS base device
+  SOURCES test_socket_cp.cpp ../socket_cp.cpp)
+
 set(socket_json_sources)
 if(ENABLE_JSON)
   list(APPEND socket_json_sources ../../source_io/module_json/abacusjson.cpp
@@ -22,9 +27,12 @@ addtest(
   LIBS MPI::MPI_CXX base device
   KEEP_FEATURE_DEFINITIONS __MPI
   SOURCES test_socket_driver.cpp
+          test_socket_handlers.cpp
+          test_socket_utils.cpp
           ../socket_driver.cpp
           ../socket_utils.cpp
           ../socket_handlers.cpp
+          ../socket_cp.cpp
           ../socket_frame_utils.cpp
           ../socket_frame.cpp
           ../socket_ipi.cpp

@@ -1,12 +1,13 @@
 #ifndef ELECSTATE_H
 #define ELECSTATE_H
 
+#include "electronic_control.h"
 #include "fp_energy.h"
+#include "module_pot/potential_new.h"
 #include "source_cell/klist.h"
 #include "source_estate/module_charge/charge.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_psi/psi.h"
-#include "module_pot/potential_new.h"
 
 namespace ModulePW
 {
@@ -132,10 +133,13 @@ class ElecState
     // if nupdown is not 0(TWO_EFERMI case),
     // nelec_spin will be fixed and weights will be constrained
     void init_nelec_spin();
+    void init_nelec_spin(int nspin, double nelect, double nupdown);
     // used to record number of electrons per spin index
     // for NSPIN=2, it will record number of spin up and number of spin down
     // for NSPIN=4, it will record total number, magnetization for x, y, z direction
     std::vector<double> nelec_spin;
+
+    ElectronicStep electronic_step; ///< transient state for one socket electronic evaluation
 
     virtual void print_psi(const psi::Psi<double>& psi_in, const int istep = -1)
     {

@@ -382,17 +382,22 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
         if (update_exx)
         {
             bool flag_restart = iter == 1;
-
-            // the non-separate-loop DM mixer borrows chgmix's mixing object; mixing_restart may
-            // have freed+reallocated it (Charge_Mixing::init_mixing), so re-borrow the live pointer.
-            // if it changed, the borrowed engine's history was wiped -> the DM mixer must also
-            // restart this iter (reset its per-k mixing_data), else fresh-engine + stale-history is
-            // inconsistent and the 2nd SCF diverges.
+            // Re-borrow the charge mixer after mixing_restart and keep both histories aligned.
             if (!this->info_global.separate_loop && this->p_chgmix_ != nullptr)
             {
-                const void* cur_mixing = static_cast<const void*>(this->p_chgmix_->get_mixing());
-                if (this->last_borrowed_mixing_ != nullptr && cur_mixing != this->last_borrowed_mixing_)
-                    { flag_restart = true; }   
+                const void *cur_mixing = this->p_chgmix_->get_mixing();
+                const bool mixer_changed = this->last_borrowed_mixing_ && cur_mixing != this->last_borrowed_mixing_;
+                flag_restart = flag_restart || mixer_changed;
+                if (elec.electronic_step.request_applied && iter == 2 && !flag_restart)
+                {
+                    // The initial DM has no history. Push only if charge mixing ran in iteration one.
+                    const Base_Mixing::Mixing_Data empty_history;
+                    flag_restart = this->p_chgmix_->has_equal_history(empty_history);
+                    if (has_initial_dm && !flag_restart)
+                    {
+                        this->mix_DMk_2D.set_input(dm.get_dmk_vec());
+                    }
+                }
                 this->last_borrowed_mixing_ = cur_mixing;
                 this->mix_DMk_2D.set_mixing(this->p_chgmix_->get_mixing());
                 this->mix_common_density_.set_mixing(this->p_chgmix_->get_mixing());

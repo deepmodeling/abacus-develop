@@ -25,15 +25,19 @@ void Relax_Driver::relax_driver(
 
     // Cache global configuration once so downstream helpers do not each reach
     // into PARAM / GlobalV.
-    out_dir_ = PARAM.globalv.global_stru_dir;
-    deepks_setorb_ = PARAM.globalv.deepks_setorb;
+    const System_para &system = PARAM.globalv;
+    out_dir_ = system.global_stru_dir;
+    deepks_setorb_ = system.deepks_setorb;
     my_rank_ = GlobalV::MY_RANK;
 
     if (inp.socket_driver)
     {
         Socket_Driver socket_driver;
-        socket_driver.socket_driver(p_esolver, ucell, inp, ofs_running);
-        p_esolver->after_all_runners(ucell);
+        const bool ran_frame = socket_driver.socket_driver(p_esolver, ucell, inp, system, ofs_running);
+        if (ran_frame)
+        {
+            p_esolver->after_all_runners(ucell);
+        }
         ModuleBase::timer::end("Relax_Driver", "relax_driver");
         return;
     }

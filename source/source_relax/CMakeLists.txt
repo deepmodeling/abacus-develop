@@ -6,6 +6,7 @@ add_library(
   socket_frame.cpp
   socket_utils.cpp
   socket_handlers.cpp
+  socket_cp.cpp
   socket_driver.cpp
   cg_base.cpp
   relax_driver.cpp

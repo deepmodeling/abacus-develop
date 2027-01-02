@@ -5,7 +5,6 @@
 #include "exx_lri_scf.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
-#include "source_hamilt/hamilt.h"
 #include "source_hamilt/module_xc/exx_info_global.h"
 #include "source_lcao/module_ri/hybrid_gauge_phase.h"
 #include "source_lcao/module_ri/mix_dmk_2d.h"
@@ -176,7 +175,7 @@ public:
     /// @brief in iter_finish: write Hexx, do something according to whether SCF is converged
     void exx_iter_finish(const K_Vectors& kv,
                          const UnitCell& ucell,
-                         hamilt::Hamilt<T>& hamilt,
+                         const Input_para& inp,
                          elecstate::ElecState& elec,
                          module_dm::DensityMatrix<T,double>* dm, // mohan add 2025-11-04
                          const Parallel_Orbitals& pv,
@@ -188,11 +187,11 @@ public:
                          bool& exx_limit_reached);
     /// Decide whether another SCF cycle is needed and prepare its exchange operator.
     ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
-                            hamilt::Hamilt<T>& hamilt,
+                            const Input_para& inp,
                             const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
                             const K_Vectors& kv,
                             const Parallel_Orbitals& pv,
-                            const int& nspin,
+                            bool require_exx_convergence,
                             int iter,
                             const int& istep,
                             const double& etot,

@@ -42,6 +42,12 @@ public:
      */
     void mix(const std::vector<std::vector<Tdata>>& dm, const bool flag_restart);
 
+    /// Replace the input without shifting the charge mixer's history index.
+    void set_input(const std::vector<std::vector<Tdata>> &dm);
+
+    /// Largest local change from the density matrix used to build the current exchange operator.
+    double max_local_difference(const std::vector<std::vector<Tdata>> &dm) const;
+
     /**
      * @brief Returns the density matrix.
      * @return Density matrices for each k-points.

@@ -333,13 +333,8 @@ void ESolver_KS::iter_finish(
         this->pelec->nelec_spin.data());
 
     // 2.2) charge mixing
-    // SCF will continue if U is not converged for uramping calculation
-    bool converged_u = true;
-    // to avoid unnecessary dependence on dft+u, refactor is needed
-    if (this->inp_->dft_plus_u)
-    {
-        converged_u = this->dftu_->u_converged();
-    }
+    // Keep mixing until a ramped Hubbard U has converged.
+    const bool converged_u = !this->inp_->dft_plus_u || this->dftu_->u_converged();
 
     module_charge::ScfMixingCtx ctx;
     ctx.iter_limit = iter_limit;
@@ -367,7 +362,10 @@ void ESolver_KS::iter_finish(
     }
     this->drho = ctx.drho;
     this->oscillate_esolver = ctx.oscillate_esolver;
-    conv_esolver = ctx.conv_esolver;
+    // The first single-loop Fock operator may still use the previous occupations.
+    const bool refresh_exx = iter == 1 && general_exx_info_.cal_exx && !general_exx_info_.separate_loop;
+    conv_esolver =
+        ctx.conv_esolver && !(this->pelec->electronic_step.request_applied && (ctx.oscillate_esolver || refresh_exx));
 
     // 2.3) Update potentials (should be done every SF iter)
     elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);

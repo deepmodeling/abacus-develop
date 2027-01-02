@@ -291,6 +291,8 @@ OBJS_DEEPKS=lcao_deepks.o\
 
 
 OBJS_ELECSTAT=elecstate.o\
+    electronic_control.o\
+    electronic_occupations.o\
     init_scf.o\
     param_update.o\
     estate_e_terms.o\
@@ -317,6 +319,7 @@ OBJS_ELECSTAT=elecstate.o\
     efield.o\
     gatefield.o\
     potential_new.o\
+    elpot.o\
     potential_types.o\
     pot_surchem.o\
     pot_sep.o\
@@ -711,6 +714,7 @@ OBJS_RELAXATION=relax_data.o\
     socket_driver.o\
     socket_utils.o\
     socket_handlers.o\
+    socket_cp.o\
     cg_base.o\
     bfgs_basic.o\
     relax_driver.o\
