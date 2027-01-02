@@ -1,9 +1,12 @@
 #include "dftu_nao_op_test_fixture.h"
+#include "source_cell/klist.h"
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_lcao/module_dftu/dftu_nao_op.h"
 
 #include <complex>
+#include <fstream>
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace
@@ -221,4 +224,109 @@ TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
             op.contributeHR();
         },
         ::testing::ExitedWithCode(1), "LCAO occupation mixing block size changed");
+}
+
+// The test supplies its own k-star. The operator target does not link the
+// k-point generators, so provide the virtual methods required by K_Vectors.
+void ModuleCell::ReciprocalGrid::renew(const int&)
+{
+    ADD_FAILURE() << "Unexpected grid generation";
+}
+
+void K_Vectors::renew(const int&)
+{
+    ADD_FAILURE() << "Unexpected k-point generation";
+}
+
+void K_Vectors::reduce_by_symmetry(const UnitCell&, const ModuleSymmetry::Symmetry&, bool,
+                                   std::string&, bool&, const int, std::ofstream&)
+{
+    ADD_FAILURE() << "Unexpected k-point reduction";
+}
+
+TEST_F(DFTUTest, SymmetricSocDensityPreservesPauliOccupations)
+{
+    using Complex = std::complex<double>;
+    const int nspin = 4;
+    const int npol = 2;
+    const int spin_mult = 1;
+
+    // General positions leave only the identity at Gamma. Restoring this
+    // star must preserve all four spin components of the original spinor.
+    ucell.a1 = {1.0, 0.0, 0.0};
+    ucell.a2 = {0.0, 1.0, 0.0};
+    ucell.a3 = {0.0, 0.0, 1.0};
+    ucell.lmax = 2;
+    Atom& atom = ucell.atoms[0];
+    atom.nwl = ucell.lmax;
+    atom.taud = {{0, 0, 0}, {0.1, 0.2, 0.3}, {0.32, 0.14, 0.05}, {0.3, 0.2, 0.4}, {0.23, 0.34, 0.41}};
+    atom.tau = atom.taud;
+    atom.m_loc_.resize(test_size);
+    const int representation[2] = {0, 0};
+    std::ofstream log;
+    ucell.symm.epsilon_input = 1e-6;
+    const bool saved_loop = ModuleSymmetry::Symmetry::pricell_loop;
+    ucell.symm.analy_sys(ucell.lat, ucell.atoms, ucell.nat, ucell.ntype, ucell.iat2it, ucell.iat2ia,
+                         ucell.itia2iat, log, 1e-6, nspin, "scf", representation);
+    ModuleSymmetry::Symmetry::pricell_loop = saved_loop;
+    ASSERT_EQ(ucell.symm.nrotk, 1);
+
+    K_Vectors kv;
+    int nk = 1;
+    kv.set_nks(nk);
+    kv.kvec_d = {{0.0, 0.0, 0.0}};
+    kv.ik2iktot = {0};
+    kv.kstars = {{{0, kv.kvec_d[0]}}};
+    kv.nmp[0] = 1;
+    kv.nmp[1] = 1;
+    kv.nmp[2] = 1;
+    kv.para_k.kinfo(nk, 1, 0, my_rank, dsize, nspin);
+
+    delete HR;
+    HR = nullptr;
+    delete paraV;
+    ucell.set_iat2iwt(npol);
+    init_parav();
+    hamilt::HContainer<Complex> hr(ucell, paraV);
+    hamilt::HS_Matrix_K<Complex> hsk(paraV, true);
+    module_dm::DensityMatrix<Complex, double> dm(paraV, spin_mult, kv.kvec_d, nk, nspin);
+    dm.init_dmr(hr);
+    // Leave the input DMR zero but ready. Only the symmetry path rebuilds
+    // the occupations from the nonzero DMK below.
+    dm.cal_dmr(-1);
+    const Complex spinor[2][2] = {{0.08, {0.01, -0.02}}, {{0.01, 0.02}, 0.03}};
+    const Parallel_Blkcyclic& pv = paraV->para_2d();
+    for (int i = 0; i < npol; ++i)
+    {
+        for (int j = 0; j < npol; ++j)
+        {
+            if (pv.in_this_processor(i, j))
+            {
+                const int row = pv.irloc(i);
+                const int col = pv.icloc(j);
+                dm.set_dmk(1, 0, row, col, spinor[i][j]);
+            }
+        }
+    }
+    Grid_Driver grid(0, 0);
+    const std::vector<double> cutoffs(1, 1.0);
+    const std::vector<int>& channels = dftu.get_l_channel_vec();
+    dftu.occmat().init(ucell, channels, nspin, npol);
+    dftu.set_occmat_stale();
+    hamilt::DFTU_onsite<hamilt::OperatorLCAO<Complex, Complex>> op(
+        &hsk, kv.kvec_d, &hr, ucell, &grid, &intor_, cutoffs, &dftu, nspin, onsite_radius_test, &dm);
+    op.set_kv(&kv);
+    const int saved_symmetry = ModuleSymmetry::Symmetry::symm_flag;
+    ModuleSymmetry::Symmetry::symm_flag = 1;
+    op.contributeHR();
+    ModuleSymmetry::Symmetry::symm_flag = saved_symmetry;
+
+    // Unit overlaps project the single occupied orbital onto every shell
+    // entry with Tr(P), 2 Re(P_ud), -2 Im(P_ud), P_uu - P_dd.
+    const double expected[4] = {0.11, 0.02, 0.04, 0.05};
+    for (int component = 0; component < nspin; ++component)
+    {
+        const int index = component * test_nw * test_nw;
+        EXPECT_NEAR(occ_mat_c(0, 0, index), expected[component], 1e-12);
+    }
 }
