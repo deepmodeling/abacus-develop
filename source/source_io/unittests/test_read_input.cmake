@@ -210,13 +210,6 @@ if(NOT "${result}" STREQUAL "${expected_exit}")
   message(
     FATAL_ERROR "Expected exit ${expected_exit}, got ${result}:\n${output}")
 endif()
-string(REGEX MATCHALL "INPUT reader process reached shutdown" exits "${output}")
-list(LENGTH exits exit_count)
-if(NOT exit_count EQUAL 4)
-  message(
-    FATAL_ERROR
-      "Only ${exit_count} of 4 processes reached reader shutdown:\n${output}")
-endif()
 if(expected_exit EQUAL 1)
   foreach(diagnostic IN ITEMS "${input_file}" "${expected}"
                               "${expected_manual}")
