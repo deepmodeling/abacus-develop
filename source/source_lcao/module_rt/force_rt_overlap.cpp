@@ -2,183 +2,67 @@
 
 #include "source_base/basis_flattened_indexing.h"
 #include "source_base/parallel_blkcyc.h"
-#include "source_base/module_external/lapack_connector.h"
-#include "source_base/module_external/scalapack_connector.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
+#include "td_edm.h"
 #include "td_folding.h"
 #include "td_info.h"
-template <>
-void cal_foverlap_rt(ModuleBase::matrix& foverlap,
-                     const module_dm::Setup_DM<std::complex<double>>& dmat,
-                     hamilt::Hamilt<std::complex<double>>* p_hamilt,
-                     const K_Vectors& kv,
-                     const BasisFlattenedIndexing& basis,
-                     const Parallel_Blkcyclic& layout,
-                     UnitCell& ucell,
-                     TD_info& td_state)
-{
-#ifdef __MPI
-    const int nlocal = layout.nrglb();
-    assert(nlocal >= 0);
 
-    TD_info* td_info = &td_state;
-    // get dS/dR_{x,y,z}
-    std::vector<hamilt::HContainer<double>*> dsxr = td_info->get_grad_overlap();
-    // allocate matrix
+#include <algorithm>
+#include <complex>
+#include <vector>
+
+namespace module_rt
+{
+using Complex = std::complex<double>;
+
+template <>
+void cal_foverlap_rt(ModuleBase::matrix& force,
+                     const module_dm::DensityMatrix<Complex, double>& dm,
+                     hamilt::Hamilt<Complex>& hamiltonian,
+                     const K_Vectors& kv,
+                     const UnitCell& ucell,
+                     const TD_info& td_state)
+{
+    const Parallel_Blkcyclic& layout = td_state.layout();
+    const BasisFlattenedIndexing& basis = td_state.basis();
+#ifdef __MPI
+    const EdmBackend backend = td_state.use_gpu_edm() ? EdmBackend::TensorGPU : EdmBackend::Distributed;
+#else
+    const EdmBackend backend = EdmBackend::TensorCPU;
+#endif
+    const HybridPhaseMap* hybrid = td_state.hybrid_phase_ptr();
     const std::size_t nloc = layout.size();
     const int nrow = layout.nrloc();
     const int ncol = layout.ncloc();
-    std::vector<std::complex<double>> Htmp(nloc);
-    std::vector<std::complex<double>> Sinv(nloc);
-    std::vector<std::complex<double>> dsxk(nloc);
-    std::vector<std::complex<double>> pdsxk(nloc);
-    std::vector<std::complex<double>> tmp1(nloc);
-    std::vector<std::complex<double>> tmp2(nloc);
+    EdmSolver solver(layout, backend);
+    std::vector<Complex> dsxk(nloc);
+    std::vector<Complex> pdsxk(hybrid ? nloc : 0);
     std::vector<std::vector<double>> diagonal(3, std::vector<double>(ncol, 0.0));
     for (int ik = 0; ik < kv.get_nks(); ++ik)
     {
-        p_hamilt->updateHk(ik);
-        // get dmk
-        std::complex<double>* tmp_dmk = dmat.dm->get_dmk_ptr(ik);
-
-        ModuleBase::GlobalFunc::ZEROS(Htmp.data(), nloc);
-        ModuleBase::GlobalFunc::ZEROS(Sinv.data(), nloc);
-        ModuleBase::GlobalFunc::ZEROS(tmp1.data(), nloc);
-        ModuleBase::GlobalFunc::ZEROS(tmp2.data(), nloc);
-
-        const int inc = 1;
-
-        hamilt::MatrixBlock<std::complex<double>> h_mat;
-        hamilt::MatrixBlock<std::complex<double>> s_mat;
-        // get Hk Sk
-        p_hamilt->matrix(h_mat, s_mat);
-        BlasConnector::copy(nloc, h_mat.p, inc, Htmp.data(), inc);
-        BlasConnector::copy(nloc, s_mat.p, inc, Sinv.data(), inc);
-
-        std::vector<int> ipiv(nloc, 0);
-        int info = 0;
-        const int one_int = 1;
-        const std::complex<double> one_complex = {1.0, 0.0};
-        const std::complex<double> zero_complex = {0.0, 0.0};
-
-        ScalapackConnector::getrf(nlocal, nlocal, Sinv.data(), one_int, one_int, layout.desc(), ipiv.data(), &info);
-
-        int lwork = -1;
-        int liwork = -1;
-
-        // if lwork == -1, then the size of work is (at least) of length 1.
-        std::vector<std::complex<double>> work(1, 0);
-
-        // if liwork = -1, then the size of iwork is (at least) of length 1.
-        std::vector<int> iwork(1, 0);
-
-        ScalapackConnector::getri(nlocal,
-                                  Sinv.data(),
-                                  one_int,
-                                  one_int,
-                                  layout.desc(),
-                                  ipiv.data(),
-                                  work.data(),
-                                  &lwork,
-                                  iwork.data(),
-                                  &liwork,
-                                  &info);
-
-        lwork = work[0].real();
-        work.resize(lwork, 0);
-        liwork = iwork[0];
-        iwork.resize(liwork, 0);
-
-        ScalapackConnector::getri(nlocal,
-                                  Sinv.data(),
-                                  one_int,
-                                  one_int,
-                                  layout.desc(),
-                                  ipiv.data(),
-                                  work.data(),
-                                  &lwork,
-                                  iwork.data(),
-                                  &liwork,
-                                  &info);
-
-        const char N_char = 'N';
-        const char C_char = 'C';
-
-        // The slow-ion hybrid-gauge overlap force contains
-        // 2 Re Tr[P H_HG^H S^-1 D_I]. P = C W C^H is already in AO
-        // order. H_HG generally is not Hermitian in an electric field.
-        ScalapackConnector::gemm(N_char,
-                                 C_char,
-                                 nlocal,
-                                 nlocal,
-                                 nlocal,
-                                 one_complex,
-                                 tmp_dmk,
-                                 one_int,
-                                 one_int,
-                                 layout.desc(),
-                                 Htmp.data(),
-                                 one_int,
-                                 one_int,
-                                 layout.desc(),
-                                 zero_complex,
-                                 tmp1.data(),
-                                 one_int,
-                                 one_int,
-                                 layout.desc());
-
-        ScalapackConnector::gemm(N_char,
-                                 N_char,
-                                 nlocal,
-                                 nlocal,
-                                 nlocal,
-                                 one_complex,
-                                 tmp1.data(),
-                                 one_int,
-                                 one_int,
-                                 layout.desc(),
-                                 Sinv.data(),
-                                 one_int,
-                                 one_int,
-                                 layout.desc(),
-                                 zero_complex,
-                                 tmp2.data(),
-                                 one_int,
-                                 one_int,
-                                 layout.desc());
-
-        // M = P H_HG^H Sinv. Reuse tmp1 for M^H so its columns align with the folded derivatives.
-        ScalapackConnector::tranc(nlocal,
-                                  nlocal,
-                                  one_complex,
-                                  tmp2.data(),
-                                  one_int,
-                                  one_int,
-                                  layout.desc(),
-                                  zero_complex,
-                                  tmp1.data(),
-                                  one_int,
-                                  one_int,
-                                  layout.desc());
+        hamiltonian.updateHk(ik);
+        hamilt::MatrixBlock<Complex> h_mat;
+        hamilt::MatrixBlock<Complex> s_mat;
+        hamiltonian.matrix(h_mat, s_mat);
+        Complex* dmk = dm.get_dmk_ptr(ik);
+        const ModuleBase::ComplexMatrix& x = solver.cal_edm_k(h_mat, s_mat, dmk);
 
         for (int dir = 0; dir < 3; ++dir)
         {
-            ModuleBase::GlobalFunc::ZEROS(dsxk.data(), nloc);
-            ModuleBase::GlobalFunc::ZEROS(pdsxk.data(), nloc);
-            module_rt::folding_HR_td(*dsxr[dir], dsxk.data(), kv.kvec_d[ik], td_info->endpoint_A(), td_info->get_phase_hybrid(), nrow, 1);
-            const ModuleBase::Vector3<double> electric_field_ry = td_info->field().efield_ha() * 2.0;
-            module_rt::folding_partial_dot(*dsxr[dir],
-                                           pdsxk.data(),
-                                           kv.kvec_d[ik],
-                                           nrow,
-                                           1,
-                                           &ucell,
-                                           td_info->get_phase_hybrid(),
-                                           td_info->endpoint_A(),
-                                           electric_field_ry);
+            std::fill(dsxk.begin(), dsxk.end(), Complex{});
+            const hamilt::HContainer<double>& dsxr = td_state.get_grad_overlap(dir);
+            module_rt::fold_derivative(dsxr, dsxk.data(), kv.kvec_d[ik], nrow, hybrid);
+            if (hybrid)
+            {
+                std::fill(pdsxk.begin(), pdsxk.end(), Complex{});
+                const ModuleBase::Vector3<double> electric_field_ry = td_state.field().efield_ha() * 2.0;
+                module_rt::folding_partial_dot(dsxr, pdsxk.data(), kv.kvec_d[ik], nrow, 1, &ucell,
+                                               *hybrid, td_state.endpoint_A(), electric_field_ry);
+            }
 
-            // Only Re diag(2 M D - P B) enters the force. P is Hermitian.
-            // Each process row contributes part of the inner product for column i.
+            // 2 Re Tr[X^H B_I] uses only ket columns on I. X = S^-1 H P need not be Hermitian.
+            // Only hybrid gauge has the extra phase derivative -Re Tr[P D_I].
 #pragma omp parallel for
             for (int col = 0; col < ncol; ++col)
             {
@@ -188,12 +72,11 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                 for (int row = 0; row < nrow; ++row)
                 {
                     const std::size_t index = offset + row;
-                    const std::complex<double>& mh = tmp1[index];
-                    const std::complex<double>& d = dsxk[index];
-                    const std::complex<double>& p = tmp_dmk[index];
-                    const std::complex<double>& b = pdsxk[index];
-                    main_term += mh.real() * d.real() + mh.imag() * d.imag();
-                    field_term += p.real() * b.real() + p.imag() * b.imag();
+                    main_term += (std::conj(x.c[index]) * dsxk[index]).real();
+                    if (hybrid)
+                    {
+                        field_term += (std::conj(dmk[index]) * pdsxk[index]).real();
+                    }
                 }
                 diagonal[dir][col] += 2.0 * main_term - field_term;
             }
@@ -210,25 +93,23 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
             {
                 for (int dir = 0; dir < 3; ++dir)
                 {
-                    foverlap(iat, dir) += diagonal[dir][col];
+                    force(iat, dir) += diagonal[dir][col];
                 }
             }
         }
     }
-    const int force_size = foverlap.nr * foverlap.nc;
-    Parallel_Reduce::reduce_all(foverlap.c, force_size);
-    return;
-#endif
+    const int force_size = force.nr * force.nc;
+    Parallel_Reduce::reduce_all(force.c, force_size);
 }
+
 template <>
-void cal_foverlap_rt(ModuleBase::matrix& foverlap,
-                     const module_dm::Setup_DM<double>& dmat,
-                     hamilt::Hamilt<double>* p_hamilt,
+void cal_foverlap_rt(ModuleBase::matrix& force,
+                     const module_dm::DensityMatrix<double, double>& dm,
+                     hamilt::Hamilt<double>& hamiltonian,
                      const K_Vectors& kv,
-                     const BasisFlattenedIndexing& basis,
-                     const Parallel_Blkcyclic& layout,
-                     UnitCell& ucell,
-                     TD_info& td_state)
+                     const UnitCell& ucell,
+                     const TD_info& td_state)
 {
-    return;
+    ModuleBase::WARNING_QUIT("cal_foverlap_rt", "RT overlap requires a complex density matrix.");
 }
+} // namespace module_rt

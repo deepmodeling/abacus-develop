@@ -218,7 +218,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 * `ofdft`: Orbital-free density functional theory.
 * `tdofdft`: Time-dependent orbital-free density functional theory.
 * `sdft`: Stochastic density functional theory.
-* `tddft`: Real-time time-dependent density functional theory (RT-TDDFT). Requires `calculation=md`.
+* `tddft`: Real-time time-dependent density functional theory (RT-TDDFT). Both PW and LCAO require `calculation=md` and `cal_stress=false`.
 * `lj`: Lennard-Jones potential.
 * `dp`: Deep Potential (DP) model.
 * `nep`: Neuroevolution potential (NEP).

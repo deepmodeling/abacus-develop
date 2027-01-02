@@ -24,6 +24,7 @@ namespace module_rt{
 * @param[in] ucell Unitcell information
 * @param[in] kvec_d Direct k-point vectors
 * @param[in] cart_At_last Saved hybrid-gauge Cartesian A in Hartree atomic units; zero in other gauges
+* @param[in] cart_Et_last Electric field at the same saved endpoint in Hartree atomic units; zero in other gauges
 * @param[in] basis canonical global LCAO basis indexing
 * @param[in] layout block-cyclic distribution of Psi; gathered H/S tensors are detected from their shape
 * @param[in] hk_last Hamiltonian matrix from last step 
@@ -36,6 +37,7 @@ namespace module_rt{
 void reset_matrix_boundary(const UnitCell& ucell,
                            const std::vector<ModuleBase::Vector3<double>>& kvec_d,
                            const ModuleBase::Vector3<double>& cart_At_last,
+                           const ModuleBase::Vector3<double>& cart_Et_last,
                            const BasisFlattenedIndexing& basis,
                            const Parallel_Blkcyclic& layout,
                            ct::Tensor& hk_last,

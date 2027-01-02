@@ -13,6 +13,7 @@ if(ENABLE_LCAO)
     propagator_etrs.cpp
     upsi.cpp
     td_info.cpp
+    td_edm.cpp
     radial_interpolation.cpp
     snap_proj_half_tddft.cpp
     snap_psb_half_tddft.cpp
@@ -20,7 +21,9 @@ if(ENABLE_LCAO)
     td_folding.cpp
     solve_propagation.cpp
     boundary_fix.cpp
+    td_overlap_grad.cpp
     td_moving_gauge.cpp
+    force_rt_moving.cpp
     force_rt_overlap.cpp)
 
   if(USE_CUDA)

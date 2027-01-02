@@ -628,9 +628,9 @@ TEST_F(InputDomainReaderTest, RejectsPrivateSentinelsBeforeDefaultResolution)
 TEST_F(InputDomainReaderTest, ChecksTypesRangesAndDependenciesThroughOnePath)
 {
     const std::vector<std::pair<std::string, std::string>> invalid = {
-        {"scf_nmax 2oops", "scf-nmax"}, {"mixing_beta nan", "mixing-beta"},
-        {"mixing_beta -0.5", "mixing-beta"}, {"cal_force maybe", "cal-force"},
-        {"symmetry 2", "symmetry"}, {"fft_mode 4", "fft-mode"},
+        {"scf_nmax 2oops", "scf-nmax"}, {"mixing_beta nan", "mixing-beta"}, {"mixing_beta -0.5", "mixing-beta"},
+        {"cal_force maybe", "cal-force"}, {"symmetry 2", "symmetry"}, {"fft_mode 4", "fft-mode"},
+        {"calculation md\nesolver_type tddft\ncal_stress true", "cal-stress"},
         {"md_thermostat unknown", "md-thermostat"}, {"lin_maxiter 0", "lin-maxiter"},
         {"out_wfc_lcao 1", "out-wfc-lcao"}, {"dip_cor_flag true", "dip-cor-flag"}};
     for (const std::pair<std::string, std::string>& example : invalid)

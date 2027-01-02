@@ -419,8 +419,6 @@ class DensityMatrix
      * @brief save dmr into dmr_save
      */
     void save_dmr();
-    
-    std::vector<ModuleBase::ComplexMatrix> edmk; // for TD-DFT
 
 #ifdef __PEXSI
     /**

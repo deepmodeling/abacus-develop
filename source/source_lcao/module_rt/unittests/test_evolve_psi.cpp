@@ -1,6 +1,8 @@
 #include "source_lcao/module_rt/evolve_psi.h"
+#include "source_lcao/module_rt/solve_propagation.h"
+#include "source_base/constants.h"
 #include "source_base/module_external/scalapack_connector.h"
-#include "tddft_test.h"
+#include "../test/tddft_test.h"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +52,7 @@ class EvolvePsiTest : public testing::Test
 
     void expect_endpoint_norm(const Complex* psi)
     {
-        const auto& s = hamiltonian.s;
+        const std::array<Complex, 4>& s = hamiltonian.s;
         const Complex norm = std::conj(psi[0]) * (s[0] * psi[0] + s[2] * psi[1])
                            + std::conj(psi[1]) * (s[1] * psi[0] + s[3] * psi[1]);
         EXPECT_NEAR(norm.real(), 1.0, 1e-12);
@@ -107,7 +109,6 @@ TEST_F(EvolvePsiTest, CpuUsesEndpointOverlap)
                           last_h.data(),
                           previous_s.data(),
                           nullptr,
-                          false,
                           &energy,
                           0,
                           log,
@@ -115,6 +116,29 @@ TEST_F(EvolvePsiTest, CpuUsesEndpointOverlap)
                           output_info);
     expect_endpoint_norm(psi.data());
     EXPECT_NEAR(energy, 0.0, 1e-12);
+}
+
+TEST_F(EvolvePsiTest, DirectSolveOptionalConnection)
+{
+    // With S = I and dt = 1 atomic unit each orbital has a scalar CN solution.
+    const std::array<Complex, 4> h = {{0.5, 0.0, 0.0, -0.25}};
+    const std::array<Complex, 4> zero = {};
+    const std::array<Complex, 4> correction = {{Complex(0.0, 0.2), 0.0, 0.0, 0.75}};
+    const Complex factor(0.0, 0.25);
+    const Complex* cases[] = {nullptr, zero.data(), correction.data()};
+    for (const Complex* p : cases)
+    {
+        std::array<Complex, 2> psi;
+        module_rt::solve_propagation(pv.para_2d(), pv.wfc_layout(), 1, 2, ModuleBase::AU_to_FS,
+                                     previous_s.data(), h.data(), p, previous_psi.data(), psi.data());
+        for (int i = 0; i < 2; ++i)
+        {
+            const Complex shift = p == correction.data() ? correction[3 * i] : Complex{};
+            const Complex z = factor * (h[3 * i] + shift);
+            const Complex expected = (1.0 - z) * previous_psi[i] / (1.0 + z);
+            EXPECT_NEAR(std::abs(psi[i] - expected), 0.0, 1e-12);
+        }
+    }
 }
 
 TEST_F(EvolvePsiTest, LapackUsesEndpointOverlap)

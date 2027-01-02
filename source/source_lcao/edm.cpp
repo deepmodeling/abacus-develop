@@ -69,10 +69,6 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
     module_dm::DensityMatrix<std::complex<double>, double> edm(&pv, nspin_dm, kv.kvec_d, kv.get_nks() / nspin_dm,
                                                                nspin);
 
-    //--------------------------------------------
-    // calculate the energy density matrix here.
-    //--------------------------------------------
-
     ModuleBase::matrix wg_ekb;
     wg_ekb.create(kv.get_nks(), nbands);
     ModuleBase::Memory::record("Force::wg_ekb", sizeof(double) * kv.get_nks() * nbands);
@@ -86,23 +82,7 @@ module_dm::DensityMatrix<std::complex<double>, double> CalEDM<std::complex<doubl
             wg_ekb(ik, ib) = pelec->wg(ik, ib) * pelec->ekb(ik, ib);
         }
     }
-
-    // use the original formula (Hamiltonian matrix) to calculate energy density matrix
-    if (dm.edmk.size())
-    {
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-        for (int ik = 0; ik < kv.get_nks(); ++ik)
-        {
-            edm.set_dmk_ptr(ik, dm.edmk[ik].c);
-        }
-    }
-    else
-    {
-        // dm_from_psi
-        module_dm::dm_from_psi(&pv, wg_ekb, psi, edm);
-    }
+    module_dm::dm_from_psi(&pv, wg_ekb, psi, edm);
 
     // cal_dm_2d
     edm.init_dmr(ra, &ucell);

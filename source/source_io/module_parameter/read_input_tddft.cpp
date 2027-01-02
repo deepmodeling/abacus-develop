@@ -293,8 +293,8 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.category = "Real-Time TDDFT (LCAO)";
         item.type = "Integer";
         item.description = R"(Method used to calculate the energy-density matrix for the overlap contribution to forces in LCAO RT-TDDFT.
-* `0`: Use $\mathrm{EDM}_{\boldsymbol{k}}=\frac{1}{2}\left(S_{\boldsymbol{k}}^{-1}H_{\boldsymbol{k}}\rho_{\boldsymbol{k}}+\rho_{\boldsymbol{k}}H_{\boldsymbol{k}}S_{\boldsymbol{k}}^{-1}\right)$.
-* `1`: Use the ground-state eigenvalue-weighted expression $\mathrm{EDM}_{\mu\nu,\boldsymbol{k}}=\sum_i w_{i\boldsymbol{k}}\epsilon_{i\boldsymbol{k}}C_{\mu i,\boldsymbol{k}}C_{\nu i,\boldsymbol{k}}^*$. This expression is deprecated for RT-TDDFT and is generally not valid when the propagated wave functions are not Hamiltonian eigenstates.)";
+* `0`: Contract the full $X=S^{-1}H\rho$ with the ket overlap derivatives. Velocity gauge uses the field-dependent Hamiltonian and ordinary overlap derivatives. Only hybrid gauge adds a translation phase and its field derivative.
+* `1`: Outside hybrid gauge, use the ground-state eigenvalue-weighted expression $\mathrm{EDM}_{\mu\nu,\boldsymbol{k}}=\sum_i w_{i\boldsymbol{k}}\epsilon_{i\boldsymbol{k}}C_{\mu i,\boldsymbol{k}}C_{\nu i,\boldsymbol{k}}^*$. This expression is deprecated for RT-TDDFT and is generally not valid when the propagated wave functions are not Hamiltonian eigenstates. Hybrid overlap forces always use the full product.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==lcao");
@@ -335,13 +335,39 @@ For a nonorthogonal LCAO basis:
 * `0`: Crank-Nicolson (CN), $U=\left[S+\mathrm{i}H\Delta t/2\right]^{-1}\left[S-\mathrm{i}H\Delta t/2\right]$. The evolution matrix is constructed explicitly and applied to the wavefunctions.
 * `1`: Fourth-order Taylor approximation to the exponential. With $\mathcal{A}=-\mathrm{i}S^{-1}H\Delta t$, $U=I+\mathcal{A}+\mathcal{A}^2/2+\mathcal{A}^3/6+\mathcal{A}^4/24$.
 * `2`: Enforced time-reversal symmetry (ETRS), $U(t+\Delta t,t)=\exp\left[-\mathrm{i}S^{-1}H(t+\Delta t)\Delta t/2\right]\exp\left[-\mathrm{i}S^{-1}H(t)\Delta t/2\right]$. Each exponential uses the fourth-order Taylor approximation from method `1` with a half time step.
-* `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly.
+* `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly. See `td_moving_gauge` for optional moving-basis corrections in molecular dynamics.
 
 [NOTE] PW supports methods `0`, `2` and `4` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
-        item.default_value = "0";
+        item.default_value = "3 for LCAO on CPU, 0 otherwise";
         item.unit = "";
         item.set_availability("esolver_type==tddft");
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            const Input_para& inp = para.inp;
+            if (!item.is_read() && inp.esolver_type == "tddft" && inp.basis_type == "lcao" && inp.device == "cpu")
+            {
+                para.input.propagator = 3;
+            }
+        };
         read_sync_int(input.propagator);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_moving_gauge");
+        item.domain.set_choices({"0", "1", "2"});
+        item.domain.add_requirement("td_moving_gauge>0", "esolver_type==tddft and basis_type==lcao and calculation==md "
+                                    "and td_propagator==3 and td_stype in [0, 1, 2] and device==cpu and nspin==1");
+        item.annotation = "moving-basis corrections for LCAO Ehrenfest dynamics";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Integer";
+        item.description = R"(Controls the moving-basis connection in LCAO molecular dynamics. Nonzero values require MPI, CPU, `nspin=1`, `td_propagator=3` and one of `td_stype=0` (field-free or length gauge), `1` (velocity gauge) or `2` (hybrid gauge).
+Velocity gauge uses the same moving-basis connection as length gauge. Its total force is incomplete in a field because the vector-potential corrections to the kinetic and nonlocal pseudopotential forces are missing.
+With `md_nstep=1`, the ions stay fixed and these corrections are skipped even if STRU contains velocities.
+* `0`: Disable moving-basis corrections.
+* `1`: Include the connection in electronic propagation only.
+* `2`: Also include the velocity-dependent momentum-conserving (MC) terms in the overlap force.)";
+        item.default_value = "0";
+        item.set_availability("esolver_type==tddft and basis_type==lcao and calculation==md");
+        read_sync_int(input.td_moving_gauge);
         this->add_item(item);
     }
     {

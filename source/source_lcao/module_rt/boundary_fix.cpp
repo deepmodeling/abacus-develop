@@ -97,6 +97,7 @@ void boundary_shift_c(const std::complex<double>& phase,
 void reset_matrix_boundary(const UnitCell& ucell,
                            const std::vector<ModuleBase::Vector3<double>>& kvec_d,
                            const ModuleBase::Vector3<double>& cart_At_last,
+                           const ModuleBase::Vector3<double>& cart_Et_last,
                            const BasisFlattenedIndexing& basis,
                            const Parallel_Blkcyclic& layout,
                            ct::Tensor& hk_last,
@@ -140,6 +141,11 @@ void reset_matrix_boundary(const UnitCell& ucell,
         if(ucell.atoms[it].boundary_shift[ia]!=zero)
         {
             const ModuleBase::Vector3<int>& rshift = ucell.atoms[it].boundary_shift[ia];
+            const ModuleBase::Vector3<double> tmp_rshift(rshift.x, rshift.y, rshift.z);
+            const ModuleBase::Vector3<double> cart_shift = tmp_rshift * ucell.latvec * ucell.lat0;
+            // U_j = exp[-i(k+A).L_j]. The term -i U^dagger S dU/dt adds
+            // (E.L_j) times column j of the transformed overlap, in Ry.
+            const double shift_ry = 2.0 * (cart_Et_last * cart_shift);
             const LocalBasisRange matrix_rows =
                 local_basis_range(basis, *matrix_layout, static_cast<int>(iat), BasisAxis::Row);
             const LocalBasisRange matrix_columns =
@@ -151,13 +157,13 @@ void reset_matrix_boundary(const UnitCell& ucell,
 #endif
             for(int ik = 0; ik < nks; ik++)
             {
-                const ModuleBase::Vector3<double> tmp_rshift(rshift.x, rshift.y, rshift.z);
                 // Hybrid folding uses exp(i * (2*pi*k.R + A.R_cart)).
                 // Transform the saved state with its own field endpoint.
-                const ModuleBase::Vector3<double> cart_shift = tmp_rshift * ucell.latvec * ucell.lat0;
                 const double arg = -kvec_d[ik] * tmp_rshift * ModuleBase::TWO_PI - cart_At_last * cart_shift;
-                //skip unrelevent ik
-                if(arg==0)continue;
+                if (arg == 0.0 && shift_ry == 0.0)
+                {
+                    continue;
+                }
                 //calculate correction phase
                 double sinp = 0.0, cosp = 0.0;
                 ModuleBase::libm::sincos(arg, &sinp, &cosp);
@@ -179,6 +185,17 @@ void reset_matrix_boundary(const UnitCell& ucell,
                                        matrix_columns,
                                        matrix_nrloc,
                                        matrix_ncloc);
+                    if (shift_ry != 0.0)
+                    {
+                        for (int col = 0; col < matrix_columns.nbasis; ++col)
+                        {
+                            const std::size_t offset = static_cast<std::size_t>(matrix_columns.ibas0 + col) * matrix_nrloc;
+                            for (int row = 0; row < matrix_nrloc; ++row)
+                            {
+                                h[offset + row] += shift_ry * s[offset + row];
+                            }
+                        }
+                    }
                 }
                 if (psi_rows.nbasis > 0 && psi_nbands > 0)
                 {

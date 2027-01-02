@@ -353,8 +353,6 @@ OBJS_ELECSTAT_LCAO=elecstate_lcao.o\
       dmr_full.o\
       dm_tools.o\
       dm_from_psi.o\
-      edm_tddft.o\
-      edm_tddft_lapack.o\
 
 OBJS_ESOLVER=esolver_factory.o\
     esolver_ks.o\
@@ -982,7 +980,9 @@ OBJS_IO_LCAO=module_op/pos_op_mat.o\
       module_hs/vxc_op_lip.o\
 
 OBJS_LCAO=evolve_elec.o\
+      force_rt_moving.o\
       force_rt_overlap.o\
+      td_overlap_grad.o\
       td_moving_gauge.o\
       evolve_psi.o\
       band_energy.o\
@@ -994,6 +994,7 @@ OBJS_LCAO=evolve_elec.o\
       propagator_etrs.o\
       td_folding.o\
       td_info.o\
+      td_edm.o\
       velocity_op.o\
       radial_interpolation.o\
       snap_proj_half_tddft.o\

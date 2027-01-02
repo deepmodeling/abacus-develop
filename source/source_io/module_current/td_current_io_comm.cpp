@@ -309,7 +309,7 @@ void ModuleIO::cal_velocity_basis_k(
         const int nrow = layout.nrloc();
         if (hybrid_gauge)
         {
-            module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(hR, hk, kv.kvec_d[ik], td_p->get_phase_hybrid(), nrow, 1);
         }
         else
         {
@@ -319,7 +319,7 @@ void ModuleIO::cal_velocity_basis_k(
         std::fill(sk_storage.begin(), sk_storage.end(), zero_complex);
         if (hybrid_gauge)
         {
-            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), nrow, 1);
+            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], td_p->get_phase_hybrid(), nrow, 1);
         }
         else
         {
@@ -391,7 +391,7 @@ void ModuleIO::cal_velocity_basis_k(
             if (hybrid_gauge)
             {
                 module_rt::folding_HR_td(
-                    *rR[i_alpha], rk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), nrow, 1);
+                    *rR[i_alpha], rk, kv.kvec_d[ik], td_p->get_phase_hybrid(), nrow, 1);
             }
             else
             {

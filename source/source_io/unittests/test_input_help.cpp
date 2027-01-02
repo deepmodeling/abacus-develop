@@ -47,6 +47,29 @@ TEST_F(ParameterHelpTest, GetMetadataKnownParameter) {
     EXPECT_EQ(meta.unit, "Ry");
 }
 
+TEST_F(ParameterHelpTest, RealTimeStressRestriction) {
+    const ModuleIO::ParameterMetadata stress = ModuleIO::ParameterHelp::get_metadata("cal_stress");
+    EXPECT_NE(stress.requirements.find("When esolver_type==tddft: require cal_stress==false"), std::string::npos);
+    EXPECT_NE(stress.description.find("PW and LCAO RT-TDDFT"), std::string::npos);
+    const ModuleIO::ParameterMetadata solver = ModuleIO::ParameterHelp::get_metadata("esolver_type");
+    EXPECT_NE(solver.description.find("`cal_stress=false`"), std::string::npos);
+}
+
+TEST_F(ParameterHelpTest, MovingGaugeModes) {
+    const ModuleIO::ParameterMetadata propagator = ModuleIO::ParameterHelp::get_metadata("td_propagator");
+    EXPECT_EQ(propagator.default_value, "3 for LCAO on CPU, 0 otherwise");
+    const ModuleIO::ParameterMetadata meta = ModuleIO::ParameterHelp::get_metadata("td_moving_gauge");
+    EXPECT_EQ(meta.type, "Integer");
+    EXPECT_EQ(meta.default_value, "0");
+    EXPECT_EQ(meta.allowed_values, "0, 1, 2");
+    EXPECT_NE(meta.description.find("md_nstep=1"), std::string::npos);
+    EXPECT_NE(meta.description.find("momentum-conserving (MC)"), std::string::npos);
+    EXPECT_NE(meta.requirements.find("td_propagator==3"), std::string::npos);
+    EXPECT_NE(meta.requirements.find("td_stype in [0, 1, 2]"), std::string::npos);
+    EXPECT_NE(meta.description.find("velocity gauge"), std::string::npos);
+    EXPECT_NE(meta.description.find("total force is incomplete"), std::string::npos);
+}
+
 TEST_F(ParameterHelpTest, NbandsDefaultAndSolverModes) {
     const ModuleIO::ParameterMetadata meta = ModuleIO::ParameterHelp::get_metadata("nbands");
     EXPECT_EQ(meta.default_value, "0");
