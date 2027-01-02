@@ -38,6 +38,7 @@ if(ENABLE_LIBRI)
       gaussian_abfs_strain.cpp
       singular_value.cpp
       exx_lri_interface.cpp
+      exx_lri_scf.cpp
       exx_lri_ions.cpp
       exx_distribution.cpp
       exx_lri_detail.cpp

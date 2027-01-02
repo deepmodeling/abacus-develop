@@ -18,6 +18,7 @@
 // coefficients carry 1/Ma.
 
 #include "dfpt_phon.h"
+#include "dfpt_validation.h"
 
 #include "source_base/constants.h"
 #include "source_base/parallel_reduce.h"
@@ -122,7 +123,6 @@ void DFPT_Phon::ion_ion(const ModuleBase::Vector3<double> &q_frac, ModuleBase::C
     const double rmax_lat0 = ewald_rcut_ / ucell_->lat0;
 
     const ModuleBase::Vector3<double> q_cart = q_frac * ucell_->G;
-
     ModuleBase::ComplexMatrix dy1(nat3, nat3, true);
     ModuleBase::ComplexMatrix dy2(nat3, nat3, true);
     ModuleBase::ComplexMatrix dy3(nat3, nat3, true);
@@ -132,23 +132,23 @@ void DFPT_Phon::ion_ion(const ModuleBase::Vector3<double> &q_frac, ModuleBase::C
     // e^{i 2pi (G+q).(tau_a - tau_b)} is 1 on the diagonal)
     // dy2: Gamma kernel (G only, G != 0), cos phases summed over ALL
     // neighbor atoms, written only on the row atom's diagonal block
-    const double w2_floor = 1.0e-12; ///< empirical parameter: |G+q|^2 zero-shell guard (1/lat0^2)
-    const double g2_floor = 1.0e-12; ///< empirical parameter: |G|^2 zero-shell guard (1/lat0^2)
     for (int ig = 0; ig < pw_rho_->npw; ++ig)
     {
         const ModuleBase::Vector3<double> &gcart = pw_rho_->gcar[ig];
-        const ModuleBase::Vector3<double> w = gcart + q_cart;
-        const double w2 = w * w;
+        const ModuleBase::Vector3<double> gq_frac = pw_rho_->gdirect[ig] + q_frac;
+        const ModuleBase::Vector3<double> w = shifted_g_cart(gq_frac, gcart, q_cart, ucell_->G);
         const double g2 = gcart * gcart;
         double facq = 0.0;
-        if (w2 > w2_floor)
+        // A finite longitudinal G+q term survives even in the long-wave limit.
+        if (!is_gamma_q(gq_frac))
         {
+            const double w2 = w * w;
             const double w2_bohr = w2 * ucell_->tpiba2;
             facq =
                 -ModuleBase::e2 * ModuleBase::FOUR_PI / ucell_->omega * std::exp(-w2_bohr / (4.0 * ewald_alpha_)) / w2;
         }
         double fac = 0.0;
-        if (g2 > g2_floor)
+        if (g2 > 0.0)
         {
             const double g2_bohr = g2 * ucell_->tpiba2;
             fac =

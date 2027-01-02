@@ -7,6 +7,7 @@
 
 #include "dfpt_test_tool.h"
 #include "source_base/complexmatrix.h"
+#include "source_base/constants.h"
 #include "source_basis/module_pw/pw_basis.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/qlist.h"
@@ -66,6 +67,62 @@ class DFPTPhonSerialTest : public ::testing::Test
         phon_.init(ucell_, &pw_rho_, &pert_);
     }
 };
+
+namespace
+{
+void check_ewald_q0(ModuleDFPT::DFPT_Phon &phon, const UnitCell &ucell)
+{
+    // For a single ion, the regular part is even in q and changes by O(q^2).
+    // Only the G=0 reciprocal term has a finite jump along the propagation axis.
+    const int axes = 3;
+    const int longitudinal = 0;
+    const bool zero_init = true;
+    const ModuleBase::Vector3<double> gamma;
+    ModuleBase::ComplexMatrix at_gamma(axes, axes, zero_init);
+    phon.ion_ion(gamma, at_gamma);
+    const double charge = ucell.atoms[0].ncpp.zv;
+    const double mass = ucell.atoms[0].mass;
+    const double jump = ModuleBase::FOUR_PI * ModuleBase::e2 * charge * charge / (ucell.omega * mass);
+    ASSERT_GT(jump, 0.0);
+    const double tolerance = 1.0e-8 * jump;
+    const double finite_q = 5.0e-7;
+    const double boundary = 1.0e-10;
+    const double inside = std::nextafter(boundary, 0.0);
+    const double outside = std::nextafter(boundary, finite_q);
+    for (const double qx : {-finite_q, -outside, -boundary, -inside, inside, boundary, outside, finite_q})
+    {
+        const double head = std::abs(qx) < boundary ? 0.0 : jump;
+        const ModuleBase::Vector3<double> q_frac(qx, 0.0, 0.0);
+        ModuleBase::ComplexMatrix at_q(axes, axes, zero_init);
+        phon.ion_ion(q_frac, at_q);
+        for (int row = 0; row < axes; ++row)
+        {
+            for (int col = 0; col < axes; ++col)
+            {
+                const bool along_q = row == longitudinal && col == longitudinal;
+                const double expected = along_q ? head : 0.0;
+                const std::complex<double> error = at_q(row, col) - at_gamma(row, col) - expected;
+                const double discrepancy = std::abs(error);
+                EXPECT_LT(discrepancy, tolerance) << ucell.lat0 << " " << qx << " " << row << " " << col;
+            }
+        }
+    }
+}
+} // namespace
+
+TEST_F(DFPTPhonSerialTest, LongWaveLimitRetainsLongitudinalHead)
+{
+    check_ewald_q0(phon_, ucell_);
+    // The same 14 bohr cube represented by I and 7I, with the ion at the origin.
+    const double edge_bohr = 14.0;
+    const ModuleBase::Vector3<double> origin;
+    ucell_.atoms[0].tau[0] = origin;
+    for (const double lat0 : {edge_bohr, 2.0})
+    {
+        dfpt_test::set_cubic_rho(ucell_, pw_rho_, edge_bohr, lat0);
+        check_ewald_q0(phon_, ucell_);
+    }
+}
 
 TEST_F(DFPTPhonSerialTest, IonIonAcousticSumRuleGamma)
 {

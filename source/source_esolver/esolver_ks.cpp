@@ -207,11 +207,6 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
     int iter = 1;
     while (iter <= iter_limit)
     {
-        if (iter == iter_limit)
-        {
-            this->scf_nmax_flag = true;
-        }
-
         // 3) initialization of SCF iterations
         this->iter_init(ucell, istep, iter);
 
@@ -222,7 +217,7 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
         this->iter_finish(ucell, istep, iter, conv_esolver);
 
         // 6) check convergence
-        if (conv_esolver || this->oscillate_esolver)
+        if (conv_esolver || this->oscillate_esolver || this->scf_nmax_flag)
         {
             this->niter = iter;
             if (this->oscillate_esolver && !this->defer_iter_output(istep))
@@ -243,6 +238,8 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
         ++iter;
     } // end scf iterations
 
+    // A restarted inner loop can reach iter_limit before the final cycle.
+    this->scf_nmax_flag = this->scf_nmax_flag || iter >= iter_limit;
     ModuleBase::timer::end("ESolver_KS", "scf_loop");
     return conv_esolver;
 }

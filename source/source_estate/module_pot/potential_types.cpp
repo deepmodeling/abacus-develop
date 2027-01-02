@@ -2,6 +2,7 @@
 #include "efield.h"
 #include "gatefield.h"
 #include "pot_local.h"
+#include "pot_mt.h"
 #include "pot_periodic_dipole.h"
 #include "pot_pcc.h"
 #include "pot_sccs.h"
@@ -67,8 +68,14 @@ PotBase* Potential::get_pot_type(const std::string& pot_type, const Input_para& 
         {
             return new PotPcc(this->rho_basis_, electron_count);
         }
-        const int open_axis = input.pcc_2d_axis;
+        const int open_axis = input.isolated_2d_axis;
         return new PotPcc(this->rho_basis_, PotPcc::Dimension::slab, open_axis, electron_count);
+    }
+    else if (pot_type == "mt_0d" || pot_type == "mt_2d")
+    {
+        const PotMt::Dimension dimension = pot_type == "mt_0d" ? PotMt::Dimension::molecule : PotMt::Dimension::slab;
+        const PotMt::Density density = input.basis_type == "lcao" ? PotMt::Density::localized : PotMt::Density::affine;
+        return new PotMt(this->rho_basis_, dimension, input.isolated_2d_axis, density);
     }
     else if (pot_type == "sccs")
     {

@@ -34,7 +34,7 @@ std::vector<double> electrostatic_pot(
     const double *fixed,
     const surchem *solvent,
     const Input_para &input,
-    const std::vector<double> *pcc_pot,
+    const std::vector<double> *isolated_pot,
     const std::vector<double> *solvent_pot);
 // Validate [min_angstrom, max_angstrom) and return the normal cell height in angstrom.
 double checked_window_height(

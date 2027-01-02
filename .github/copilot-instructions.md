@@ -14,6 +14,9 @@ reviewing that directory, and note that it refines the root baseline without
 overriding it. Review the pull request diff before general style feedback, and
 separate blocking diff-scoped issues from historical or advisory observations.
 
+Preserve the module's physical notation during refactors. For new identifiers,
+follow the [physical naming examples](../docs/developers_guide/agent_governance.md#physical-names-in-code-review).
+
 Use the ABACUS review finding format for actionable findings:
 
 ```markdown

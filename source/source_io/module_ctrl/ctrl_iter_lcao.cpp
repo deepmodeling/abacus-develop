@@ -33,6 +33,7 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
         int &iter,
         const int istep,
         bool &conv_esolver,
+        bool &exx_limit_reached,
 		const double &scf_ene_thr)
 {
     ModuleBase::TITLE("ModuleIO", "ctrl_iter_lcao");
@@ -57,12 +58,14 @@ void ctrl_iter_lcao(UnitCell& ucell, // unit cell *
             if (real_number)
             {
                 exx_nao.exd->exx_iter_finish(
-                    kv, ucell, inp, *pelec, &dm, pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver);
+                    kv, ucell, inp, *pelec, &dm, pv, *p_chgmix, scf_ene_thr, iter, istep,
+                    conv_esolver, exx_limit_reached);
             }
             else
             {
                 exx_nao.exc->exx_iter_finish(
-                    kv, ucell, inp, *pelec, &dm, pv, *p_chgmix, scf_ene_thr, iter, istep, conv_esolver);
+                    kv, ucell, inp, *pelec, &dm, pv, *p_chgmix, scf_ene_thr, iter, istep,
+                    conv_esolver, exx_limit_reached);
             }
         }
     }
@@ -117,6 +120,7 @@ template void ctrl_iter_lcao<double, double>(UnitCell& ucell, // unit cell *
         int &iter,
         const int istep,
         bool &conv_esolver,
+        bool &exx_limit_reached,
 		const double &scf_ene_thr);
 
 // TK: complex<double>  TR: double
@@ -138,6 +142,7 @@ template void ctrl_iter_lcao<std::complex<double>, double>(UnitCell& ucell, // u
         int &iter,
         const int istep,
         bool &conv_esolver,
+        bool &exx_limit_reached,
 		const double &scf_ene_thr);
 
 // TK: complex<double>  TR: complex<double>
@@ -159,6 +164,7 @@ template void ctrl_iter_lcao<std::complex<double>, std::complex<double>>(UnitCel
         int &iter,
         const int istep,
         bool &conv_esolver,
+        bool &exx_limit_reached,
 		const double &scf_ene_thr);
 
 } // end ModuleIO

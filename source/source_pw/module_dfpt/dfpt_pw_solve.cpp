@@ -84,7 +84,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::assemble_v_sc(
         return xc_status;
     }
     std::vector<std::complex<double>> dv_ha_g;
-    rho_.v_hartree_q(q_cart, drho_in_g, dv_ha_g);
+    const ModuleBase::Vector3<double> q_frac = data_.get_qvec(q_idx);
+    rho_.v_hartree_frac(q_frac, drho_in_g, dv_ha_g);
     const int nrxx = pw_rho_->nrxx;
     v_sc_r.resize(nrxx);
     const std::complex<double> *vh_recip = dv_ha_g.data();
@@ -150,11 +151,11 @@ void DFPT_PW::Impl::stash_converged_disp_response(
     int q_idx,
     int iat,
     int idir,
-    const std::vector<std::complex<double>> &v_sc_r_last,
+    const std::vector<std::complex<double>> &v_sc_r,
     int nk,
     int nbands)
 {
-    data_.set_vsc_r(iat, idir, v_sc_r_last);
+    data_.set_vsc_r(iat, idir, v_sc_r);
     // An NLCC species couples to every converged displacement column.
     if (has_nlcc())
     {
@@ -251,13 +252,16 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
     rho_.reset_mixing(q_idx);
     data_.set_drho_g(q_idx, 0, std::vector<std::complex<double>>(npw, std::complex<double>(0.0, 0.0)));
 
+    const int outer_max = data_.get_max_iter();
+    const double outer_thr = data_.get_conv_thr();
     const int lin_max = data_.get_lin_max_iter();
     const double lin_thr = data_.get_lin_conv_thr();
 
     bool converged = false;
     double residual = 0.0;
     int n_iter_done = 0;
-    std::vector<std::complex<double>> v_sc_r_last;
+    // Keep the field used by the solve separate from the next mixed input.
+    std::vector<std::complex<double>> v_sc_r;
     // Potential mixing and density mixing use different residual metrics.
     const bool vsc_mode = (mix_type_ == "v_sc_plain" || mix_type_ == "v_sc_broyden");
     std::vector<std::complex<double>> v_sc_in_r(nrxx, std::complex<double>(0.0, 0.0));
@@ -285,9 +289,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
         vsc_broyden_mdata_.reset(new Base_Mixing::Mixing_Data());
         vsc_broyden_->init_mixing_data(*vsc_broyden_mdata_, nrxx, sizeof(std::complex<double>));
     }
-    for (int iter = 0; iter < max_iter_ && !converged; ++iter)
+    for (int iter = 0; iter < outer_max && !converged; ++iter)
     {
-        std::vector<std::complex<double>> v_sc_r;
         if (vsc_mode)
         {
             // use the mixed screening potential directly (the density is
@@ -307,7 +310,6 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
         {
             debug_iter_snapshot(iter, data_.get_drho_g(q_idx, 0), v_sc_r, npw, nrxx);
         }
-        v_sc_r_last = vsc_mode ? v_sc_in_r : v_sc_r;
 
         for (int ik = 0; ik < nk; ++ik)
         {
@@ -427,11 +429,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
 #endif
                 residual = response_relative_residual(dn2, o2);
             }
-            // the 2n+1 accumulation path reads the density from data_:
-            // unlike the density-mixing branch, the v_sc loop never calls
-            // mix_drho, so data_ still holds the last compute_drho output
-            // (drho_out_g was read from it), which at convergence is the
-            // density consistent with the final screening potential
+            // data_ retains the density computed with v_sc_r for the 2n+1 assembly.
         }
         else
         {
@@ -445,14 +443,14 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
         // DBG snapshots of the next iteration)
         {
             std::ostringstream trace;
-            trace << "  DFPT mix iter=" << std::setw(3) << std::right << iter + 1 << "/" << max_iter_
+            trace << "  DFPT mix iter=" << std::setw(3) << std::right << iter + 1 << "/" << outer_max
                   << " residual=" << std::setprecision(3) << std::scientific << residual << " (thr "
-                  << std::setprecision(1) << std::scientific << conv_thr_ << ")" << std::endl;
+                  << std::setprecision(1) << std::scientific << outer_thr << ")" << std::endl;
             std::cout << trace.str();
         }
         if (dbg)
         {
-            std::cout << "DBG iter=" << iter << " residual=" << residual << " conv_thr=" << conv_thr_ << std::endl;
+            std::cout << "DBG iter=" << iter << " residual=" << residual << " conv_thr=" << outer_thr << std::endl;
         }
         if (!std::isfinite(residual))
         {
@@ -462,7 +460,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
             const std::string reason = message.str();
             return ResponseResult::failure(reason);
         }
-        converged = (residual < conv_thr_);
+        converged = outer_converged(residual, outer_thr);
         ++n_iter_done;
     }
     // convergence summary in the efield-solve style; names the state
@@ -480,14 +478,14 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_displacement(
     {
         std::ostringstream oss;
         oss << "DFPT response failure: stage=displacement q_index=" << q_idx << " atom=" << iat + 1
-            << " direction=" << static_cast<char>('x' + idir) << " iterations=" << n_iter_done << " limit=" << max_iter_
-            << " residual=" << std::scientific << std::setprecision(6) << residual << " threshold=" << conv_thr_
+            << " direction=" << static_cast<char>('x' + idir) << " iterations=" << n_iter_done << " limit=" << outer_max
+            << " residual=" << std::scientific << std::setprecision(6) << residual << " threshold=" << outer_thr
             << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
             << "). The response did not converge; stopping before caching or assembly.";
         const std::string reason = oss.str();
         return ResponseResult::failure(reason);
     }
-    stash_converged_disp_response(q_idx, iat, idir, v_sc_r_last, nk, nbands);
+    stash_converged_disp_response(q_idx, iat, idir, v_sc_r, nk, nbands);
 
     return {true, residual, {}};
 }

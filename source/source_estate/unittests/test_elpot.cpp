@@ -49,7 +49,7 @@ ModuleBase::matrix elecstate::Efield::add_efield(
     throw std::logic_error("unexpected dipole construction in averaging test");
 }
 
-const std::vector<double> *elecstate::Potential::pcc_electron_potential() const
+const std::vector<double> *elecstate::Potential::isolated_electron_potential() const
 {
     throw std::logic_error("unexpected PCC construction in averaging test");
 }

@@ -48,11 +48,11 @@ double electrostatic_reference(
     double max_angstrom)
 {
     const double *fixed = basis.nrxx > 0 ? pot.get_fixed_v() : nullptr;
-    const std::vector<double> *pcc_pot = pot.pcc_electron_potential();
+    const std::vector<double> *isolated_pot = pot.isolated_electron_potential();
     const std::vector<double> *solvent_pot = pot.find_sol_pot();
     const surchem *solvent = pot.solvent();
     const std::vector<double> potential =
-        electrostatic_pot(cell, basis, charge, fixed, solvent, input, pcc_pot, solvent_pot);
+        electrostatic_pot(cell, basis, charge, fixed, solvent, input, isolated_pot, solvent_pot);
     return planar_pot_average(cell, basis, potential, axis, min_angstrom, max_angstrom);
 }
 
@@ -63,7 +63,7 @@ std::vector<double> electrostatic_pot(
     const double *fixed,
     const surchem *solvent,
     const Input_para &input,
-    const std::vector<double> *pcc_pot,
+    const std::vector<double> *isolated_pot,
     const std::vector<double> *solvent_pot)
 {
     if (basis.nrxx > 0 && (!fixed || (input.imp_sol == 1 && (!solvent || !solvent->delta_phi))))
@@ -93,9 +93,9 @@ std::vector<double> electrostatic_pot(
         {
             potential[ir] += dipole(0, ir);
         }
-        if (pcc_pot)
+        if (isolated_pot)
         {
-            potential[ir] += (*pcc_pot)[ir];
+            potential[ir] += (*isolated_pot)[ir];
         }
         if (solvent_pot)
         {

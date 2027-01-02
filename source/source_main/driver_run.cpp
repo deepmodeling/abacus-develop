@@ -5,6 +5,7 @@
 #include "source_cell/mdcell.h"
 #include "source_cell/mdcell_adapter.h"
 #include "source_esolver/esolver_factory.h"
+#include "source_hamilt/module_vdw/rvv10_kernel.h"
 #include "source_hsolver/kernels/hegvd_op.h"
 #include "source_io/module_json/para_json.h"
 #include "source_io/module_parameter/parameter.h"
@@ -140,6 +141,8 @@ void Driver::driver_run()
     }
 
     delete p_esolver;
+    // the rVV10 transforms hold FFTW plans, which must go before main() cleans up FFTW
+    vdw::release_rvv10_cache();
 
     this->finalize_hardware();
 

@@ -26,7 +26,7 @@ void write_elecstat_pot(
     const surchem& solvent,
     const std::vector<double>* pcc_potential,
     const std::vector<double>* solvent_potential,
-    const int precision,
+    const Input_para& input,
     const bool append,
     std::ofstream& ofs_running)
 {
@@ -37,7 +37,7 @@ void write_elecstat_pot(
     try
     {
         v_elecstat = elecstate::electrostatic_pot(
-            *ucell, *rho_basis, *chr, v_eff, &solvent, PARAM.inp, pcc_potential, solvent_potential);
+            *ucell, *rho_basis, *chr, v_eff, &solvent, input, pcc_potential, solvent_potential);
     }
     catch (const std::exception &error)
     {
@@ -49,8 +49,8 @@ void write_elecstat_pot(
     //-------------------------------------------
     const double *potential = v_elecstat.data();
     ModuleIO::output_vacuum_level(
-        ucell, chr->rho, potential, rho_basis->nx, rho_basis->ny, rho_basis->nz, rho_basis->nxyz, rho_basis->nrxx,
-        rho_basis->nplane, rho_basis->startz_current, ofs_running);
+        ucell, input, chr->rho, potential, rho_basis->nx, rho_basis->ny, rho_basis->nz, rho_basis->nxyz,
+        rho_basis->nrxx, rho_basis->nplane, rho_basis->startz_current, ofs_running);
 
     //-------------------------------------------
     //! Write down the electrostatic potential
@@ -61,7 +61,7 @@ void write_elecstat_pot(
 
     const bool reduce_all_pool = false;
     ModuleIO::write_vdata_palgrid(
-        *chr->pgrid, potential, is, PARAM.inp.nspin, istep, fn, ef_tmp, ucell, precision, out_fermi,
+        *chr->pgrid, potential, is, input.nspin, istep, fn, ef_tmp, ucell, input.out_pot[1], out_fermi,
         PARAM.globalv.two_fermi, reduce_all_pool, append, ofs_running, "electrostatic potential");
 
     ModuleBase::timer::end("ModuleIO", "write_elecstat_pot");

@@ -4,6 +4,7 @@
 // dfpt_phon_asr.cpp.
 
 #include "dfpt_phon.h"
+#include "dfpt_validation.h"
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
@@ -330,11 +331,10 @@ bool DFPT_Phon::check_sum_rule(int q_idx, DFPT_PW_Data &data) const
 {
     ModuleBase::TITLE("DFPT_Phon", "check_sum_rule");
     ModuleBase::timer::start("DFPT_Phon", "check_sum_rule");
-    const double gamma_tol = 1.0e-8;       ///< empirical parameter: fractional-q Gamma tolerance
     const double dyn_zero_floor = 1.0e-12; ///< empirical parameter: dynamical matrix treated as zero
     const double asr_rel_tol = 1.0e-6;     ///< empirical parameter: tolerated relative column-sum error
     const ModuleBase::Vector3<double> q_frac = data.get_qvec(q_idx);
-    if (std::abs(q_frac.x) > gamma_tol || std::abs(q_frac.y) > gamma_tol || std::abs(q_frac.z) > gamma_tol)
+    if (!is_gamma_q(q_frac))
     {
         ModuleBase::timer::end("DFPT_Phon", "check_sum_rule");
         return true; // only applies at Gamma

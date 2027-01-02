@@ -3,7 +3,6 @@
 #include "source_base/formatter.h"
 #include "source_base/module_out/csr_reader.h"
 #include "source_base/parallel_common.h"
-#include "source_base/parallel_reduce.h"
 #include "source_base/tool_quit.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/elecstate_lcao.h"
@@ -15,11 +14,9 @@
 #include "source_lcao/module_ri/ri_2d_comm.h"
 #include "source_lcao/module_ri/ri_util.h"
 
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
-#include <sys/time.h>
 
 template <typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::init(
@@ -450,164 +447,6 @@ void Exx_LRI_Interface<T, Tdata>::exx_hamilt2rho(elecstate::ElecState& elec, con
     {
         elec.f_en.exx = 0.;
     }
-}
-
-template <typename T, typename Tdata>
-void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(
-    const K_Vectors &kv,
-    const UnitCell &ucell,
-    const Input_para &inp,
-    elecstate::ElecState &elec,
-    module_dm::DensityMatrix<T, double> *dm, // mohan add 2025-11-04
-    const Parallel_Orbitals &pv,
-    Charge_Mixing &chgmix,
-    const double &scf_ene_thr,
-    int &iter,
-    const int istep,
-    bool &conv_esolver)
-{
-    ModuleBase::TITLE("Exx_LRI_Interface", "exx_iter_finish");
-    // Write a restart snapshot at the first electronic iteration of each outer EXX step.
-    const bool separate_loop = this->info_global.separate_loop;
-    const elecstate::TDFieldManager *field = elec.pot->td_field_manager();
-    const bool from_initial_dm = istep == 0 && field == nullptr && this->exx_ptr->get_info_ri().has_initial_dm;
-    const bool hexx_timing =
-        (this->two_level_step > 0 || istep > 0 || from_initial_dm) && (!separate_loop || iter == 1);
-    const bool hexx_freq = inp.out_freq_ion <= 0 || istep % inp.out_freq_ion == 0;
-    if (inp.out_mat_exx[0] && this->info_global.cal_exx && hexx_timing && hexx_freq)
-    {
-        ModuleIO::write_Hexxs_csr(
-            PARAM.globalv.global_out_dir, ucell, this->get_Hexxs(), elec.f_en.exx, inp.out_mat_exx[1], istep,
-            inp.out_app_flag, pv);
-    }
-
-    if (this->info_global.cal_exx && conv_esolver)
-    {
-        // Keep Kerker only for inner loops with fixed Hexx.
-        if (!separate_loop)
-        {
-            chgmix.close_kerker_gg0();
-        }
-        this->dm_last_step = dm;
-        const int two_level_step_before = this->two_level_step;
-        // Use an amplitude scale for the DM guard. Reciprocal drho is quadratic in the density difference.
-        const double density_thr = inp.scf_thr_type == 1 ? std::sqrt(inp.scf_thr) : inp.scf_thr;
-        conv_esolver = this->exx_after_converge(
-            ucell, *dm, kv, pv, inp.nspin, iter, istep, elec.f_en.etot, density_thr, scf_ene_thr, field,
-            elec.electronic_step.request_applied);
-
-        // Refresh v_eff after switching from semilocal to hybrid XC to avoid double-counting
-        // exchange. cal_converged() also keeps vnew (for force_scc) and descf consistent.
-        if (!conv_esolver && !from_initial_dm && two_level_step_before == 0 && this->two_level_step == 1)
-        {
-            elec.cal_converged();
-        }
-    }
-}
-
-template <typename T, typename Tdata>
-bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
-    const UnitCell &ucell,
-    const module_dm::DensityMatrix<T, double> &dm,
-    const K_Vectors &kv,
-    const Parallel_Orbitals &pv,
-    const int &nspin,
-    int &iter,
-    const int &istep,
-    const double &etot,
-    const double density_thr,
-    const double &scf_ene_thr,
-    const elecstate::TDFieldManager *field,
-    const bool require_exx_convergence)
-{   // only called if (this->info_global.cal_exx)
-    ModuleBase::TITLE("Exx_LRI_Interface","exx_after_converge");
-    // An initial DM from file or wavefunctions makes outer loop zero count toward exx_hybrid_step.
-    const bool has_initial_dm = this->exx_ptr->get_info_ri().has_initial_dm;
-    const bool from_initial_dm = istep == 0 && field == nullptr && has_initial_dm;
-    const std::size_t hybrid_steps = this->two_level_step + (from_initial_dm ? 1 : 0);
-    if (!this->info_global.separate_loop)
-    {
-        this->hybrid_step_ = 1;
-        if (hybrid_steps > 0 || istep > 0)
-        {
-            this->restart_exx_ = true;
-            return true;
-        }
-        XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
-        iter = 0;
-        std::cout << " Entering 2nd SCF, where EXX is updated" << std::endl;
-        this->two_level_step++;
-        return false;
-    }
-    else
-    { // Separate loops require two completed SCF cycles to compare their energies.
-        bool energy_converged = false;
-        if (this->two_level_step > 0)
-        {
-            const double ediff = std::abs(etot - etot_last_outer_loop) * ModuleBase::Ry_to_eV;
-            std::cout << FmtCore::format(" deltaE (eV) from outer loop: %.8e \n", ediff);
-            energy_converged = ediff < scf_ene_thr;
-        }
-        bool converged = (iter == 1 && hybrid_steps > 0) || energy_converged;
-        // Restart occupations and damped updates can both hide a large DM residual. Step one uses a fresh DM.
-        const bool damped = this->two_level_step > 1 && this->info_global.mixing_beta_for_loop1 != 1.0;
-        if (require_exx_convergence && converged && (this->two_level_step == 0 || damped))
-        {
-            constexpr double kDmTolerance = 1.0e-8;
-            const double tolerance = damped ? std::max(kDmTolerance, density_thr) : kDmTolerance;
-            double change = this->mix_DMk_2D.max_local_difference(dm.get_dmk_vec());
-            Parallel_Reduce::reduce_max(change);
-            converged = change <= tolerance;
-        }
-        const bool at_limit = hybrid_steps == this->hybrid_step_;
-        if (require_exx_convergence && at_limit && !converged)
-        {
-            ModuleBase::WARNING_QUIT(
-                "Exx_LRI_Interface::exx_after_converge",
-                "constant-potential EXX outer loop did not converge. Check exx_mixing_beta and exx_hybrid_step.");
-        }
-        if (converged || at_limit)
-        {
-            this->restart_exx_ = true;
-            return true;
-        }
-        else
-        {
-            this->etot_last_outer_loop = etot;
-            // Switch to the hybrid functional after semilocal preconvergence.
-            if (hybrid_steps == 0)
-            {
-                XC_Functional::set_xc_type(ucell.atoms[0].ncpp.xc_func);
-            }
-
-            std::cout << " Updating EXX " << std::flush;
-            timeval t_start;       gettimeofday(&t_start, nullptr);
-
-            // Do not mix a restart DM with a different requested electron count.
-            const bool flag_restart = this->two_level_step == 0 && (!has_initial_dm || require_exx_convergence);
-            const ModuleBase::Vector3<double>* source_A = nullptr;
-            if (field != nullptr && field->gauge() == 2)
-            {
-                source_A = &field->A_right_ha();
-            }
-            const bool mix_density = true;
-            const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds =
-                this->prepare_exx_density(dm.get_dmk_vec(), ucell, kv, pv, nspin, flag_restart, source_A, mix_density);
-            if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
-                { this->cal_exx_elec(Ds, ucell, pv, &this->symrot_); }
-            else
-                { this->cal_exx_elec(Ds, ucell, pv); }    // restore DM but not Hexx
-
-            iter = 0;
-            this->two_level_step++;
-            timeval t_end;       gettimeofday(&t_end, nullptr);
-            std::cout << "and rerun SCF\t"
-                << std::setprecision(3) << std::scientific
-                << (double)(t_end.tv_sec-t_start.tv_sec) + (double)(t_end.tv_usec-t_start.tv_usec)/1000000.0
-                << std::defaultfloat << " (s)" << std::endl;
-            return false;
-        }
-    } // if(this->info_global.separate_loop)
 }
 
 template class Exx_LRI_Interface<double, double>;

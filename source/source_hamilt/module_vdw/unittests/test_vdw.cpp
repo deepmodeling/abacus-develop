@@ -281,9 +281,13 @@ TEST_F(vdwd2Test, D2Default)
 TEST_F(vdwd2Test, WrongVdwType)
 {
     input.vdw_method = "d2d3";
-    testing::internal::CaptureStdout();
     EXPECT_EXIT(vdw::make_vdw(ucell, input);, ::testing::ExitedWithCode(1), "");
-    std::string output = testing::internal::GetCapturedStdout();
+}
+
+TEST_F(vdwd2Test, Rvv10IsNotAPairwiseTerm) // it is part of the XC functional
+{
+    input.vdw_method = "rvv10";
+    EXPECT_TRUE(vdw::make_vdw(ucell, input) == nullptr);
 }
 
 TEST_F(vdwd2Test, D2ReadFile)
@@ -305,12 +309,10 @@ TEST_F(vdwd2Test, D2ReadFileError)
     input.vdw_R0_file = "r0_wrong.txt";
     vdw::Vdwd2 vdwd2_test(ucell);
 
-    testing::internal::CaptureStdout();
     EXPECT_EXIT(
         vdwd2_test.parameter().C6_input(input.vdw_C6_file, input.vdw_C6_unit), ::testing::ExitedWithCode(1), "");
     EXPECT_EXIT(
         vdwd2_test.parameter().R0_input(input.vdw_R0_file, input.vdw_R0_unit), ::testing::ExitedWithCode(1), "");
-    std::string output = testing::internal::GetCapturedStdout();
 }
 
 TEST_F(vdwd2Test, D2c6UniteVA6)
@@ -338,12 +340,10 @@ TEST_F(vdwd2Test, D2WrongUnit)
     input.vdw_C6_unit = "eV";
     vdw::Vdwd2 vdwd2_test(ucell);
 
-    testing::internal::CaptureStdout();
     EXPECT_EXIT(
         vdwd2_test.parameter().C6_input(input.vdw_C6_file, input.vdw_C6_unit), ::testing::ExitedWithCode(1), "");
     EXPECT_EXIT(
         vdwd2_test.parameter().R0_input(input.vdw_R0_file, input.vdw_R0_unit), ::testing::ExitedWithCode(1), "");
-    std::string output = testing::internal::GetCapturedStdout();
 }
 
 TEST_F(vdwd2Test, D2RadiusUnitAngstrom)

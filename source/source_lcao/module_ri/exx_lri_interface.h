@@ -2,6 +2,7 @@
 #define EXX_LRI_INTERFACE_H
 
 #include "exx_lri.h"
+#include "exx_lri_scf.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/module_xc/exx_info_global.h"
@@ -172,32 +173,30 @@ public:
     void exx_hamilt2rho(elecstate::ElecState& elec, const Parallel_Orbitals& pv, const int iter);
 
     /// @brief in iter_finish: write Hexx, do something according to whether SCF is converged
-    void exx_iter_finish(
-        const K_Vectors &kv,
-        const UnitCell &ucell,
-        const Input_para &inp,
-        elecstate::ElecState &elec,
-        module_dm::DensityMatrix<T, double> *dm, // mohan add 2025-11-04
-        const Parallel_Orbitals &pv,
-        Charge_Mixing &chgmix,
-        const double &scf_ene_thr,
-        int &iter,
-        const int istep,
-        bool &conv_esolver);
-    /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
-    bool exx_after_converge(
-        const UnitCell &ucell,
-        const module_dm::DensityMatrix<T, double> &dm /**< double should be Tdata if complex-PBE-DM is supported*/,
-        const K_Vectors &kv,
-        const Parallel_Orbitals &pv,
-        const int &nspin,
-        int &iter,
-        const int &istep,
-        const double &etot,
-        const double density_thr,
-        const double &scf_ene_thr,
-        const elecstate::TDFieldManager *field,
-        const bool require_exx_convergence);
+    void exx_iter_finish(const K_Vectors& kv,
+                         const UnitCell& ucell,
+                         const Input_para& inp,
+                         elecstate::ElecState& elec,
+                         module_dm::DensityMatrix<T,double>* dm, // mohan add 2025-11-04
+                         const Parallel_Orbitals& pv,
+                         Charge_Mixing& chgmix,
+                         const double& scf_ene_thr,
+                         int& iter,
+                         const int istep,
+                         bool& conv_esolver,
+                         bool& exx_limit_reached);
+    /// Decide whether another SCF cycle is needed and prepare its exchange operator.
+    ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
+                            const Input_para& inp,
+                            const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
+                            const K_Vectors& kv,
+                            const Parallel_Orbitals& pv,
+                            bool require_exx_convergence,
+                            int iter,
+                            const int& istep,
+                            const double& etot,
+                            const double& scf_ene_thr,
+                            const elecstate::TDFieldManager* field);
 
     /// @brief  the step of the outer loop.
     /// 0: the first outer loop. On restart from Hexx, DM(k) or wavefunctions, contributeHR adds Hexx directly.
