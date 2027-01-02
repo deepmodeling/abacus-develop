@@ -60,7 +60,8 @@ MixingConfig make_cfg(int nspin, int scf_thr_type, bool domag_z = false, double 
         false,         // gamma_only_pw
         false,         // domag
         domag_z,       // domag_z
-        100            // scf_nmax
+        100,           // scf_nmax
+        false          // mix_spin_tau
     };
     return cfg;
 }

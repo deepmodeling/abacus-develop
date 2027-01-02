@@ -3,6 +3,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <cstdio>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -230,6 +231,13 @@ TEST_F(HeaderBehaviorTest, GeometryNotEvaluated)
     EXPECT_THAT(lines[6], testing::HasSubstr("stress N/A"));
     EXPECT_THAT(lines[6], testing::HasSubstr("forces omitted"));
     EXPECT_THAT(lines[6], testing::Not(testing::HasSubstr("energy above belongs to the last evaluated geometry")));
+}
+
+TEST_F(HeaderBehaviorTest, ModelPotentialWithoutTotalEnergy)
+{
+    const double unavailable_energy = std::numeric_limits<double>::quiet_NaN();
+    const std::string header = relax_stru_io::build_stru_header(0, unavailable_energy, stress, inp, true, true);
+    EXPECT_THAT(header, testing::HasSubstr("# Ionic_Step 1 (FINAL), Energy: N/A"));
 }
 
 // need_orbital ------------------------------------------------------------

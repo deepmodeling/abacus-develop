@@ -179,6 +179,7 @@ class ReadInput
     // calls them in the order basis -> occ -> mix -> iter -> lcao.
     void item_elec_stru_basis();
     void item_elec_stru_occ();
+    static std::string tb09_input_errors(const Parameter& param);
     void item_elec_stru_mix();
     void item_elec_stru_iter();
     void item_elec_stru_lcao();

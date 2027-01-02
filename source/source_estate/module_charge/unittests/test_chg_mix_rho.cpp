@@ -51,7 +51,8 @@ MixingConfig make_cfg(
         false,        // gamma_only_pw
         false,        // domag
         false,        // domag_z
-        100           // scf_nmax
+        100,          // scf_nmax
+        false         // mix_spin_tau
     };
     return cfg;
 }
@@ -238,5 +239,34 @@ TEST_F(ChargeMixRhoTest, RealResidualAndMixingUseDenseGrid)
         const double expected_tau = tau_in + cfg.mixing_beta * sign * tau_delta;
         EXPECT_NEAR(charge.rho[0][ir], expected_rho, 1e-14);
         EXPECT_NEAR(charge.kin_r[0][ir], expected_tau, 1e-14);
+    }
+}
+
+TEST_F(ChargeMixRhoTest, MagneticKineticDensityUsesTheEntireDenseGrid)
+{
+    ASSERT_GT(pw_dbasis.nrxx, pw_basis.nrxx);
+    MixingConfig cfg = make_cfg(2, 2, true, true);
+    cfg.mix_spin_tau = true;
+    cfg.mixing_beta_mag = 0.125;
+    Charge_Mixing cm;
+    cm.set_mixing(cfg, &pw_basis, &pw_dbasis, omega, tpiba);
+    cm.init_mixing();
+    charge.set_rhopw(&pw_dbasis);
+    charge.allocate(2, true, true, 0);
+    for (int ir = 0; ir < pw_dbasis.nrxx; ++ir)
+    {
+        for (int spin = 0; spin < 2; ++spin)
+        {
+            charge.rho_save[spin][ir] = 1.0;
+            charge.rho[spin][ir] = 1.0;
+            charge.kin_r_save[spin][ir] = 2.0;
+            charge.kin_r[spin][ir] = spin == 0 ? 3.0 : 1.0;
+        }
+    }
+    cm.mix_rho(&charge);
+    for (int ir = 0; ir < pw_dbasis.nrxx; ++ir)
+    {
+        EXPECT_NEAR(charge.kin_r[0][ir], 2.125, 1e-12);
+        EXPECT_NEAR(charge.kin_r[1][ir], 1.875, 1e-12);
     }
 }

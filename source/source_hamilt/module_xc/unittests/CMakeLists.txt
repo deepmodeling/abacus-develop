@@ -58,3 +58,10 @@ addtest(
           ../xc_gga_exch.cpp
           ../xc_gga_corr.cpp
           ../xc_hcth.cpp)
+
+if(ENABLE_LIBXC)
+  addtest(
+    TARGET MODULE_HAMILT_XCTest_TB09
+    LIBS Libxc::xc
+    SOURCES test_libxc_tb09.cpp ../libxc_tb09.cpp ../xc_ncgga_radial.cpp)
+endif()

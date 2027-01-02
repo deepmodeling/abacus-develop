@@ -1,0 +1,23 @@
+INPUT_PARAMETERS
+suffix autotest
+calculation scf
+basis_type lcao
+dft_functional mBJ
+tb09_augmentation fit
+ks_solver scalapack_gvx
+gamma_only 0
+symmetry -1
+nbands 6
+ecutwfc 100
+scf_thr 1e-12
+scf_nmax 180
+smearing_method gaussian
+smearing_sigma 0.01
+mixing_type broyden
+mixing_beta 0.08
+init_chg dmr
+read_file_dir ./
+pseudo_dir ../../PP_ORB/tb09_si_fit
+orbital_dir ../../PP_ORB
+out_band 1 12
+out_hsr 1
