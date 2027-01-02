@@ -765,7 +765,8 @@ def _has_default_arg_in_parens(stripped: str) -> bool:
 # preprocessor branches need human review. Keep the terminator in the key so a
 # declaration cannot be paired with a definition.
 CPP_SIGNATURE_RE = re.compile(
-    r"^[ \t]*(?P<header>[A-Za-z_][\w:<>*,& \t]*\w)\s*\((?P<params>[^(){};#=]+)\)"
+    r"^[ \t]*(?P<instantiation>(?:extern\s+)?template\s+)?"
+    r"(?P<header>[A-Za-z_][\w:<>*,& \t]*\w)\s*\((?P<params>[^(){};#=]+)\)"
     r"\s*(?P<tail>(?:(?:const|volatile|noexcept|override|final)\s*)*(?:=\s*0\s*)?[;{])",
     re.MULTILINE,
 )
@@ -791,7 +792,7 @@ def _parameter_signatures(raw: bytes) -> dict:
     signatures = {}
     for match in CPP_SIGNATURE_RE.finditer(code):
         header = match["header"].split()
-        if header[0] in {"return", "throw", "typedef", "using", "template", "case"}:
+        if match["instantiation"] or header[0] in {"return", "throw", "typedef", "using", "case"}:
             continue
         if len(header) < 2:
             continue

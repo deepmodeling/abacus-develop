@@ -230,6 +230,20 @@ class AgentGovernanceCheckTest(unittest.TestCase):
         self.assertIn(f"| warning | Preserve parameter names | `{new}:3` |", result.stdout)
         self.assertEqual(result.stdout.count("Preserve parameter names"), 1)
 
+    def test_parameter_names_skip_explicit_instantiations_with_deduced_types(self):
+        path = "source/source_base/instantiate.cpp"
+        before = (
+            "extern template void eval(int value);\n"
+            "template void scale(double value);\n"
+            "extern template\nvoid normalize(float value);\n"
+        )
+        base = self.commit_baseline({path: before})
+        self.write(path, before.replace(" value", ""))
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Preserve parameter names", result.stdout)
+
     def test_parameter_names_ignore_ambiguous_signatures_and_restorations(self):
         path = "source/source_base/sample.hpp"
         before = (
