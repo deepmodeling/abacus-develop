@@ -4,6 +4,11 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
 addtest(
+  TARGET MODULE_PW_uspp_response
+  LIBS parameter base device
+  SOURCES test_uspp_response.cpp ../uspp_response.cpp)
+
+addtest(
   TARGET MODULE_PW_stress_ewa
   LIBS parameter base device planewave cell_info
   SOURCES test_stress_ewa.cpp
@@ -140,10 +145,24 @@ addtest(
 target_compile_options(MODULE_PW_op_pw_meta PRIVATE -U__MPI)
 
 addtest(
+  TARGET MODULE_PW_op_pw_veff
+  LIBS parameter base device planewave_serial
+  SOURCES test_op_pw_veff.cpp ../op_pw_veff.cpp ../op_pw.cpp
+          ../../../source_hamilt/operator.cpp ../../../source_psi/psi.cpp)
+# planewave_serial provides only double FFT definitions.
+if(ENABLE_FLOAT_FFTW)
+  target_sources(MODULE_PW_op_pw_veff
+                 PRIVATE ../../../source_base/module_fft/fft_cpu_float.cpp)
+endif()
+# Match planewave_serial's class layout without changing MPI-enabled sibling tests.
+target_compile_options(MODULE_PW_op_pw_veff PRIVATE -U__MPI)
+
+addtest(
   TARGET MODULE_PW_setup_dftu_pw
   KEEP_FEATURE_DEFINITIONS __MPI
   LIBS mixing_test_support
   SOURCES test_setup_dftu_pw.cpp ../../../source_base/test/mpi_test_main.cpp)
+
 addtest(
   TARGET MODULE_PW_op_pw_exx
   KEEP_FEATURE_DEFINITIONS __CUDA __ROCM
@@ -226,6 +245,9 @@ addtest(
        symmetry
        container
   SOURCES test_op_pw_vel.cpp
+          test_vnl_pw_deeq.cpp
+          test_vnl_pw_qrad.cpp
+          test_vnl_pw_init_vnl.cpp
           ../op_pw_vel.cpp
           ../op_pw_ekin.cpp
           ../op_pw_meta.cpp

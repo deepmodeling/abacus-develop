@@ -71,23 +71,156 @@ TEST_F(DFPTPertSerialTest, RhoGvecMatchesDistributedGcar)
     }
 }
 
+TEST_F(DFPTPertSerialTest, ShiftedZeroUsesFractionalCoordinates)
+{
+    // Shear with unchanged volume. Along x, a right multiplication by
+    // latvec would double the squared fractional norm.
+    ucell_.latvec.e12 = ucell_.latvec.e11;
+    ucell_.GT = ucell_.latvec.Inverse();
+    ucell_.G = ucell_.GT.Transpose();
+    const int nbands = 2;
+    dfpt_test::setup_bases(pw_rho_, pw_wfc_, qlist_, data_, ucell_, k_d_, q_d_, nbands, q_cart_);
+    // Fold along z so the small x shift survives without cancellation.
+    int ig_z = -1;
+    for (int ig = 0; ig < pw_rho_.npw; ++ig)
+    {
+        const ModuleBase::Vector3<double> &g = pw_rho_.gcar[ig];
+        const bool on_z_axis = g.x == 0.0 && g.y == 0.0 && g.z != 0.0;
+        if (on_z_axis)
+        {
+            ig_z = ig;
+            break;
+        }
+    }
+    ASSERT_GE(ig_z, 0);
+    const int atom = 0;
+    const int x_dir = 0;
+    const std::complex<double> zero;
+    std::vector<std::complex<double>> dv_g;
+    const ModuleBase::Vector3<double> minus_g = -pw_rho_.gdirect[ig_z];
+    const double near_zero = 8.0e-11;
+    const double boundary = 1.0e-10;
+    const double finite_q = 5.0e-7;
+    const double edge_bohr = dfpt_test::cubic_edge * ucell_.lat0;
+    const double strength = ModuleBase::FOUR_PI * ModuleBase::e2 * ucell_.atoms[atom].ncpp.zv / ucell_.omega;
+    const double unit_modulus = 1.0;
+    for (const double shift : {0.0, near_zero, boundary, finite_q, -finite_q})
+    {
+        const ModuleBase::Vector3<double> shift_frac(shift, 0.0, 0.0);
+        const ModuleBase::Vector3<double> q_frac = minus_g + shift_frac;
+        pert_.dvloc_frac(atom, x_dir, q_frac, dv_g);
+        const std::complex<double> dv = dv_g.at(ig_z);
+        if (std::abs(shift) < boundary)
+        {
+            EXPECT_EQ(dv, zero);
+            continue;
+        }
+        const double wave_x = ModuleBase::TWO_PI * shift / edge_bohr;
+        const double angle = -wave_x * tau_.x * ucell_.lat0;
+        const std::complex<double> phase = std::polar(unit_modulus, angle);
+        const std::complex<double> scaled_dv = wave_x * dv / strength;
+        const std::complex<double> expected = ModuleBase::IMAG_UNIT * phase;
+        const std::complex<double> difference = scaled_dv - expected;
+        const double error = std::abs(difference);
+        EXPECT_LT(error, 1.0e-12) << shift;
+    }
+}
+
+TEST_F(DFPTPertSerialTest, FractionalBoundaryIsIndependentOfLatticeScale)
+{
+    // One Coulomb ion at the origin. For finite q, q_x dV/dtau_x is purely imaginary.
+    const int atom = 0;
+    const int x_dir = 0;
+    const ModuleBase::Vector3<double> origin;
+    ucell_.atoms[atom].tau[0] = origin;
+    const double edge_bohr = 14.0;
+    const double boundary = 1.0e-10;
+    const double inside = std::nextafter(boundary, 0.0);
+    const double outside = std::nextafter(boundary, 1.0);
+    for (const double lat0 : {edge_bohr, 2.0})
+    {
+        dfpt_test::set_cubic_rho(ucell_, pw_rho_, edge_bohr, lat0);
+        ASSERT_GE(pw_rho_.ig_gge0, 0);
+        const double strength = ModuleBase::FOUR_PI * ModuleBase::e2 * ucell_.atoms[atom].ncpp.zv / ucell_.omega;
+        for (const double qx : {-outside, -boundary, -inside, inside, boundary, outside})
+        {
+            const ModuleBase::Vector3<double> q_frac(qx, 0.0, 0.0);
+            std::vector<std::complex<double>> dv_g;
+            pert_.dvloc_frac(atom, x_dir, q_frac, dv_g);
+            const double wave_x = ModuleBase::TWO_PI * qx / edge_bohr;
+            const std::complex<double> scaled_dv = wave_x * dv_g.at(pw_rho_.ig_gge0) / strength;
+            const std::complex<double> expected_dv = std::abs(qx) < boundary ? 0.0 : ModuleBase::IMAG_UNIT;
+            const std::complex<double> difference = scaled_dv - expected_dv;
+            const double error = std::abs(difference);
+            EXPECT_LT(error, 1.0e-12) << lat0 << " " << qx;
+        }
+    }
+}
+
+TEST_F(DFPTPertSerialTest, RadialLocalPotentialRetainsSmallWaveCoulombTail)
+{
+    // V(r) = -Z e^2 erf(r)/r, r in bohr. Its Fourier transform is the
+    // Coulomb kernel times exp(-|Q|^2/4), including at arbitrarily small nonzero Q.
+    dfpt_test::make_nc_atom(ucell_);
+    const int atom = 0;
+    const int x_dir = 0;
+    pseudo &pp = ucell_.atoms[atom].ncpp;
+    const double ze2 = pp.zv * ModuleBase::e2;
+    pp.vloc_at[0] = -2.0 * ze2 / std::sqrt(ModuleBase::PI);
+    for (int ir = 1; ir < pp.msh; ++ir)
+    {
+        const double radius = pp.r[ir];
+        pp.vloc_at[ir] = -ze2 * std::erf(radius) / radius;
+    }
+    const int origin = pw_rho_.ig_gge0;
+    ASSERT_GE(origin, 0);
+    const double edge_bohr = dfpt_test::cubic_edge * ucell_.lat0;
+    const double strength = ModuleBase::FOUR_PI * ze2 / ucell_.omega;
+    const double small_q = 1.0e-8;
+    const double generic_q = 0.125;
+    std::vector<std::complex<double>> dv_g;
+    for (const double qx : {0.0, small_q, -small_q, generic_q})
+    {
+        const ModuleBase::Vector3<double> q_frac(qx, 0.0, 0.0);
+        pert_.dvloc_frac(atom, x_dir, q_frac, dv_g);
+        const std::complex<double> dv = dv_g.at(origin);
+        if (qx == 0.0)
+        {
+            const std::complex<double> zero;
+            EXPECT_EQ(dv, zero);
+            continue;
+        }
+        const double wave_x = ModuleBase::TWO_PI * qx / edge_bohr;
+        const double exponent = -0.25 * wave_x * wave_x;
+        const double angle = -wave_x * tau_.x * ucell_.lat0;
+        const double gaussian = std::exp(exponent);
+        const std::complex<double> expected = ModuleBase::IMAG_UNIT * std::polar(gaussian, angle);
+        const std::complex<double> scaled_dv = wave_x * dv / strength;
+        const std::complex<double> difference = scaled_dv - expected;
+        const double error = std::abs(difference);
+        EXPECT_LT(error, 1.0e-12) << qx;
+    }
+}
+
 TEST_F(DFPTPertSerialTest, DVlocDtauMatchesFiniteDifference)
 {
-    const ModuleBase::Vector3<double> qs[2] = {q_cart_, ModuleBase::Vector3<double>(0.0, 0.0, 0.0)};
+    const int atom = 0;
+    const ModuleBase::Vector3<double> gamma;
     const double eps = 1.0e-6; // lat0 units
-    for (int iq = 0; iq < 2; ++iq)
+    for (const ModuleBase::Vector3<double> &q_frac : {q_d_, gamma})
     {
+        const ModuleBase::Vector3<double> q_cart = q_frac * ucell_.G;
         for (int dir = 0; dir < 3; dir += 2)
         {
             std::vector<std::complex<double>> dv;
-            pert_.dVloc_dtau(0, dir, qs[iq], dv);
+            pert_.dvloc_frac(atom, dir, q_frac, dv);
             ASSERT_EQ(dv.size(), static_cast<size_t>(pw_rho_.npw));
             ModuleBase::Vector3<double> d(0.0, 0.0, 0.0);
             d[dir] = 1.0;
             for (int ig = 0; ig < pw_rho_.npw; ++ig)
             {
-                const ModuleBase::Vector3<double> w = pw_rho_.gcar[ig] + qs[iq];
-                if (w * w < 1.0e-12)
+                const ModuleBase::Vector3<double> w = pw_rho_.gcar[ig] + q_cart;
+                if (w.norm2() == 0.0)
                 {
                     EXPECT_EQ(dv[ig], std::complex<double>(0.0, 0.0));
                     continue;

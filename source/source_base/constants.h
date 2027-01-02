@@ -39,6 +39,7 @@ const std::complex<double> NEG_IMAG_UNIT(0.0,-1.0);
 //==========================================================
 // EXPLAIN : physical constants
 //==========================================================
+const double LIGHT_SPEED_SI   = 299792458.0; // m/s
 const double K_BOLTZMAN_SI    = 1.3806504e-23;// J K^-1
 const double K_BOLTZMAN_AU    = 3.1667e-6;// Hartree K^-1
 const double Hartree_to_K     = 3.1577464e5; // Hartree to K

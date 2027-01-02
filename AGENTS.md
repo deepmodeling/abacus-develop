@@ -9,7 +9,7 @@ rules. Read the complete governance documents before making or reviewing changes
 
 ## Required Baseline
 
-- Follow the nine ABACUS coding rules summarized from the project governance:
+- Follow the ABACUS coding rules summarized from the project governance:
   1. Do not increase cross-layer control through `GlobalV`, `GlobalC`, or
      `PARAM`; pass dependencies explicitly where practical. Migration-neutral
      moves must keep the PR-level global dependency budget non-increasing and
@@ -128,6 +128,17 @@ rules. Read the complete governance documents before making or reviewing changes
       deletions, documentation, scripts, and other file extensions are exempt.
       Split oversized files into smaller focused modules, or record a
       maintainer-approved Governance Exception when growth is unavoidable.
+  27. Preserve established physical names when refactoring. Name new functions
+      and variables after the quantity, operator, or index they represent.
+      For example, distinguish projector channels (`ih`, `jh`) from radial
+      projectors (`ibeta`, `jbeta`). Avoid placeholders such as `first`,
+      `second`, or `out` when they hide that distinction. Aim for 15 characters
+      or fewer when the meaning stays clear. Review names in context.
+  28. Keep meaningful parameter names in function declarations and definitions,
+      including parameters retained for compatibility. If a definition leaves
+      a parameter unused, keep its name and use `static_cast<void>(ctx);` in
+      the body when needed. Function types and explicit template instantiations
+      may omit names. The governance checker warns on detected name removals.
 - Use LF line endings for text files. Only `.bat` and `.cmd` files may use CRLF.
 - Keep source file additions deterministic: update the relevant `CMakeLists.txt`
   or explain why the file is generated or included indirectly.

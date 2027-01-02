@@ -114,6 +114,12 @@ extern "C"
         const std::complex<double>* alpha, const std::complex<double>* a, const int* ia, const int* ja, const int* desca,
         const std::complex<double>* b, const int* ib, const int* jb, const int* descb,
         const std::complex<double>* beta, std::complex<double>* c, const int* ic, const int* jc, const int* descc);
+    void pdgetrf_(const int* m, const int* n, double* a, const int* ia, const int* ja,
+        const int* desca, int* ipiv, int* info);
+    void pdgetrs_(const char* trans, const int* n, const int* nrhs,
+        const double* a, const int* ia, const int* ja, const int* desca, const int* ipiv,
+        double* b, const int* ib, const int* jb, const int* descb, int* info);
+
     void pzgetrf_(
         const int *M, const int *N, 
         std::complex<double> *A, const int *IA, const int *JA, const int *DESCA,
@@ -329,25 +335,8 @@ public:
         int* DESC)
     {
         int isrc = 1;
-        pdgemm_(&transa,
-                &transb,
-                &M,
-                &N,
-                &K,
-                &alpha,
-                A,
-                &isrc,
-                &isrc,
-                DESC,
-                B,
-                &isrc,
-                &isrc,
-                DESC,
-                &beta,
-                C,
-                &isrc,
-                &isrc,
-                DESC);
+        pdgemm_(&transa, &transb, &M, &N, &K, &alpha, A, &isrc, &isrc, DESC,
+                B, &isrc, &isrc, DESC, &beta, C, &isrc, &isrc, DESC);
     }
 
     static inline
@@ -361,25 +350,8 @@ public:
     {
         
         int isrc = 1;
-        pzgemm_(&transa,
-            &transb,
-            &M,
-            &N,
-            &K,
-            &alpha,
-            A,
-            &isrc,
-            &isrc,
-            DESC,
-            B,
-            &isrc,
-            &isrc,
-            DESC,
-            &beta,
-            C,
-            &isrc,
-            &isrc,
-            DESC);
+        pzgemm_(&transa, &transb, &M, &N, &K, &alpha, A, &isrc, &isrc, DESC,
+                B, &isrc, &isrc, DESC, &beta, C, &isrc, &isrc, DESC);
     }
 
     static inline
@@ -407,6 +379,14 @@ public:
         symm(side, uplo, m, n, alpha, a, desc, b, desc, beta, c, desc);
     }
 
+    // Retain the distributed LU factors and pivots for subsequent right-hand sides.
+    static inline
+    void getrf(const int m, const int n, double* a, const int ia, const int ja,
+               const int* desca, int* ipiv, int* info)
+    {
+        pdgetrf_(&m, &n, a, &ia, &ja, desca, ipiv, info);
+    }
+
     static inline
     void getrf(
         const int M, const int N, 
@@ -414,6 +394,14 @@ public:
         int *ipiv,  int *info) //fix a bug: info is output and we must use int*
     {
         pzgetrf_(&M, &N, A, &IA, &JA, DESCA, ipiv, info);
+    }
+
+    static inline
+    void getrs(const char trans, const int n, const int nrhs,
+               const double* a, const int ia, const int ja, const int* desca, const int* ipiv,
+               double* b, const int ib, const int jb, const int* descb, int* info)
+    {
+        pdgetrs_(&trans, &n, &nrhs, a, &ia, &ja, desca, ipiv, b, &ib, &jb, descb, info);
     }
 
     static inline

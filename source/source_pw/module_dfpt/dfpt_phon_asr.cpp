@@ -9,6 +9,7 @@
 
 #include "dfpt_phon.h"
 #include "dfpt_pw_data.h"
+#include "dfpt_validation.h"
 
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
@@ -27,10 +28,8 @@ void DFPT_Phon::audit_asr(const std::string &label, int q_idx, const DFPT_PW_Dat
 {
     ModuleBase::TITLE("DFPT_Phon", "audit_asr");
     ModuleBase::timer::start("DFPT_Phon", "audit_asr");
-    const double gamma_tol = 1.0e-8; ///< empirical parameter: fractional-q Gamma tolerance
     const ModuleBase::Vector3<double> q_frac = data.get_qvec(q_idx);
-    const bool at_gamma =
-        std::abs(q_frac.x) <= gamma_tol && std::abs(q_frac.y) <= gamma_tol && std::abs(q_frac.z) <= gamma_tol;
+    const bool at_gamma = is_gamma_q(q_frac);
     const int nat = ucell_->nat;
     const int nat3 = 3 * nat;
     const ModuleBase::ComplexMatrix dyn = data.get_dynmat(q_idx);
@@ -99,10 +98,8 @@ void DFPT_Phon::apply_asr(const std::string &asr_type, int q_idx, DFPT_PW_Data &
 {
     ModuleBase::TITLE("DFPT_Phon", "apply_asr");
     ModuleBase::timer::start("DFPT_Phon", "apply_asr");
-    const double gamma_tol = 1.0e-8; ///< empirical parameter: fractional-q Gamma tolerance
     const ModuleBase::Vector3<double> q_frac = data.get_qvec(q_idx);
-    const bool at_gamma =
-        std::abs(q_frac.x) <= gamma_tol && std::abs(q_frac.y) <= gamma_tol && std::abs(q_frac.z) <= gamma_tol;
+    const bool at_gamma = is_gamma_q(q_frac);
     const int nat = ucell_->nat;
     const int nat3 = 3 * nat;
     ModuleBase::ComplexMatrix dyn = data.get_dynmat(q_idx);

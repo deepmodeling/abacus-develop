@@ -2,13 +2,14 @@
 // Response-density mixing family of DFPT_Rho: the per-q input/residual reset,
 // the plain / Kerker / Modified-Broyden mix_drho stack, and the
 // relative-residual getter. The companion tests live in
-// test_serial/dfpt_rho_serial_test.cpp; the response kernels
-// (compute_drho / drhoc / v_hartree_q) stay in dfpt_rho.cpp.
+// unittests/test_dfpt_rho_mix.cpp; the response kernels
+// (compute_drho / drhoc / v_hartree_frac) stay in dfpt_rho.cpp.
 // ============================================================
 
 #include "dfpt_convergence.h"
 #include "dfpt_pw_data.h"
 #include "dfpt_rho.h"
+#include "dfpt_validation.h"
 
 #include "source_base/module_mixing/broyden_mixing.h"
 #include "source_base/module_mixing/plain_mixing.h"
@@ -60,6 +61,19 @@ void DFPT_Rho::reset_mixing(int q_idx)
     ModuleBase::timer::end("DFPT_Rho", "reset_mixing");
 }
 
+double DFPT_Rho::kerker_weight(
+    int ig, const ModuleBase::Vector3<double> &q_frac, const ModuleBase::Vector3<double> &q_cart) const
+{
+    const ModuleBase::Vector3<double> gq_frac = pw_rho_->gdirect[ig] + q_frac;
+    if (is_gamma_q(gq_frac))
+    {
+        return 0.0;
+    }
+    const ModuleBase::Vector3<double> wave = shifted_g_cart(gq_frac, pw_rho_->gcar[ig], q_cart, recip_matrix_);
+    const double wave2 = wave * wave;
+    return wave2 / (wave2 + kerker_a2_);
+}
+
 void DFPT_Rho::mix_drho(int q_idx, DFPT_PW_Data &data)
 {
     ModuleBase::TITLE("DFPT_Rho", "mix_drho");
@@ -92,10 +106,6 @@ void DFPT_Rho::mix_drho(int q_idx, DFPT_PW_Data &data)
     }
     const std::vector<std::complex<double>> &rin = drho_in_[q_idx][0];
     std::vector<std::complex<double>> mixed(npw);
-    const double w2_floor = 1.0e-12; ///< empirical parameter: |G+q|^2 zero-shell guard (1/lat0^2, Kerker freeze)
-    // the fractional q is needed both by the Kerker screen and by the
-    // real-space manifest below; the q-shifted |G+q| convention matches
-    // v_hartree_q (gcar + q_frac * recip, 1/lat0^2 units)
     const ModuleBase::Vector3<double> q_frac = data.get_qvec(q_idx);
     if (mix_type_ == "rho_broyden" && broyden_mixer_ != nullptr)
     {
@@ -158,13 +168,9 @@ void DFPT_Rho::mix_drho(int q_idx, DFPT_PW_Data &data)
         std::vector<std::complex<double>> mixed_s(npw);
         for (int ig = 0; ig < npw; ++ig)
         {
-            const ModuleBase::Vector3<double> w = pw_rho_->gcar[ig] + q_cart;
-            const double w2 = w * w;
-            // |G+q| = 0 harmonic: f = 0, frozen at rin (that harmonic is
-            // dropped by compute_drho, so both inputs are zero there)
-            const double f = (w2 < w2_floor) ? 0.0 : w2 / (w2 + kerker_a2_);
-            rin_s[ig] = f * rin[ig];
-            out_s[ig] = f * out[ig];
+            const double weight = kerker_weight(ig, q_frac, q_cart);
+            rin_s[ig] = weight * rin[ig];
+            out_s[ig] = weight * out[ig];
         }
         mixer_->plain_mix(
             mixed_s.data(), rin_s.data(), out_s.data(), npw, std::function<void(std::complex<double> *)>());

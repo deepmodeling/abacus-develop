@@ -82,7 +82,7 @@ class ReadInput
      *
      * @param param parameters of ABACUS
      * @param filename INPUT
-     * @return Empty on success, otherwise shared input-validation diagnostics.
+     * @return Empty on success, otherwise the input validation diagnostics.
      */
     std::string read_txt_input(Parameter& param, const std::string& filename);
     /// Validate the raw tokens of every keyword supplied in the INPUT file.
@@ -213,6 +213,10 @@ class ReadInput
     void item_tdofdft();
     // items for linear response tddft
     void item_lr_tddft();
+    /** @brief Register the optional NAC state-pair and spin controls. */
+    void item_lr_nacv();
+    /** @brief Register the NAC orbital-response convergence controls. */
+    void item_lr_nacv_response();
     // items for BSE
     void item_bse();
     // items for density functional perturbation theory

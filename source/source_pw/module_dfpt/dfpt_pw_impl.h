@@ -3,7 +3,6 @@
 
 #include "dfpt_hamilt_shift.h"
 #include "dfpt_kq_basis.h"
-#include "dfpt_metal.h"
 #include "dfpt_pert.h"
 #include "dfpt_phon.h"
 #include "dfpt_pw.h"
@@ -31,7 +30,6 @@ class PW_Basis;
 class PW_Basis_K;
 } // namespace ModulePW
 
-class Plus_U_Base;
 class Structure_Factor;
 
 namespace ModuleDFPT
@@ -147,9 +145,10 @@ class DFPT_PW::Impl
     /// dielec/symmatrix parity). No-op under nosym: the raw tensors stay
     /// visible as the audit channel for cross-code comparisons.
     void symmetrize_q0_tensors();
-    void run_assemble(int q_idx, const QResponsePlan *kq_orbits);
+    ResponseResult run_assemble(int q_idx, const QResponsePlan *kq_orbits);
 
-    // ----- solve_displacement helpers (dfpt_pw_solve.cpp) -----
+    // ----- response convergence and displacement helpers -----
+    static bool outer_converged(double residual, double threshold);
     ResponseResult require_q_converged(int q_idx) const;
     ResponseResult require_projector(int q_idx, int ik) const;
     std::string response_context(
@@ -177,7 +176,7 @@ class DFPT_PW::Impl
         int q_idx,
         int iat,
         int idir,
-        const std::vector<std::complex<double>> &v_sc_r_last,
+        const std::vector<std::complex<double>> &v_sc_r,
         int nk,
         int nbands);
 
@@ -224,7 +223,6 @@ class DFPT_PW::Impl
     DFPT_Rho rho_;
     DFPT_Phon phon_;
     DFPT_Q0 q0_;
-    DFPT_Metal metal_;
     ModuleCell::QList qlist_;
     std::unique_ptr<DFPT_HamiltShift> hamilt_;
 
@@ -244,9 +242,7 @@ class DFPT_PW::Impl
     ModuleBase::matrix wg_;
     ModuleBase::matrix eig_;
     const XC_First_Order *xc_ = nullptr;
-    double nelec_ = 0.0;
     double ecutwfc_ = 0.0;
-    const Plus_U_Base *dftu_ = nullptr;
 
     /// Occupied k+q states in the projector basis. Gamma reuses the ground state.
     std::vector<std::vector<std::vector<std::complex<double>>>> occ_kq_;
@@ -258,8 +254,6 @@ class DFPT_PW::Impl
 
     int nqx_ = 1, nqy_ = 1, nqz_ = 1;
     std::string qfile_;
-    double conv_thr_ = 1e-8;
-    int max_iter_ = 100;
     /// MPI rank from the init context (0 for serial); used by the dyn
     /// file writer for the rank-0 output gate
     int myrank_ = 0;

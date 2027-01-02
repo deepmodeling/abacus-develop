@@ -1,9 +1,5 @@
 #include "read_input.h"
 #include "availability_validator.h"
-#ifdef __MPI
-#include "source_base/parallel_common.h"
-#endif
-
 
 #include <algorithm>
 #include <cstring>
@@ -113,23 +109,16 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
     ModuleBase::TITLE("ReadInput", "read_parameters");
 
     // 1. only rank 0 read the input file
-    std::string input_error;
     if (this->rank == 0)
     {
         context_ = InputContext::detect(param.globalv.nproc);
         resolutions_.clear();
         // We can also easily add other input file formats here
-        input_error = this->read_txt_input(param, filename_in);
-    }
-#ifdef __MPI
-    // All ranks must leave together before the parameter broadcasts below.
-    Parallel_Common::bcast_string(input_error);
-#endif
-    if (!input_error.empty())
-    {
-        const std::string message = "Invalid parameters in " + filename_in + ":\n" + input_error;
-        ModuleBase::WARNING_QUIT("ReadInput", message);
-        return;
+        const std::string input_error = this->read_txt_input(param, filename_in);
+        if (!input_error.empty())
+        {
+            ModuleBase::WARNING_QUIT("ReadInput", "Invalid parameters in " + filename_in + ":\n" + input_error);
+        }
     }
 
     // 2. check the number of atom types from STRU file
@@ -295,11 +284,7 @@ std::string ReadInput::prepare_input(Parameter& param)
                   "is written as a scalar (npol = 1) block; set out_mat_p to 0.\n";
     }
 
-    // The dense text body writer asserts a positive precision. These checks run
-    // on rank 0 inside prepare_input and the accumulated errors are broadcast
-    // to every rank before aborting, so the message must be returned here
-    // rather than raised with WARNING_QUIT (which would leave the other ranks
-    // blocked in the broadcast).
+    // The dense text body writer asserts a positive precision.
     if (param.input.out_dmk[1] <= 0)
     {
         errors += "Invalid INPUT parameter 'out_dmk': precision must be a positive integer.\n";

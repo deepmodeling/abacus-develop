@@ -1,6 +1,14 @@
 // I'm mocking FFT here because it is not possible to write
 // unit tests with FFT
+#include "source_hamilt/module_vdw/nonlocal_xc.h"
+
 #include <fstream>
+
+// These tests compile the XC evaluators without the plane-wave kernel of rVV10, which they do not switch on.
+namespace vdw
+{
+void add_rvv10(const XCFunctionalParameters &, const Charge &, double &, double &, ModuleBase::matrix &) {}
+} // namespace vdw
 
 namespace ModulePW
 {

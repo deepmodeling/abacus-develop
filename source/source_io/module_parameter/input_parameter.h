@@ -36,7 +36,7 @@ struct Input_para
     int bndpar = 1;                               ///< parallel for stochastic/deterministic bands
     std::string latname = "user_defined_lattice"; ///< lattice name
     std::string assume_isolated = "none";         ///< isolated-system correction
-    int pcc_2d_axis = 2;                          ///< open lattice vector for PCC 2D
+    int isolated_2d_axis = 2;                     ///< open lattice vector for PCC and MT slabs
     double ecutwfc = 0;                           ///< energy cutoff for wavefunctions
     double ecutrho = 0;                           ///< energy cutoff for charge/potential
 
@@ -382,7 +382,6 @@ struct Input_para
 
     ///< trapezoid
     std::vector<double> td_trape_freq = {1.60}; ///< time(fs)^-1
-    // Trapezoidal
     std::vector<double> td_trape_phase = {0.0};
     std::vector<double> td_trape_t1 = {1875.0};
     std::vector<double> td_trape_t2 = {5625.0};
@@ -405,17 +404,19 @@ struct Input_para
     std::vector<int> td_supsine_tend = {1000};
 
     bool ocp = false;
-    // std::string ocp_set = "";
     std::vector<double> ocp_kb = {}; ///< OCP kb values
 
     // ==============   #Parameters (10.lr-tddft) ===========================
+    std::vector<int> lr_nac_pairs;                   ///< Optional pairs with S0=0 and LR roots counted from one.
+    std::string lr_nac_spin = "singlet";             ///< Closed-shell spin manifold for NAC output.
     int lr_nstates = 1;                              ///< the number of 2-particle states to be solved
     int lr_target_state = 0;                         ///< which excited state the geometry relaxation follows (0-based)
     std::string lr_target_spin = "singlet";          ///< nspin=1 LR channel, or relaxation target at nspin=2: singlet / triplet / updown
-    double lr_degen_thr
-        = 0.0; ///< max excitation-energy spread of a degenerate multiplet whose gradient matrix is computed (Ry); 0 disables
+    double lr_degen_thr = 0.0; ///< Maximum multiplet energy spread in Ry. Zero disables grouping.
     std::string lr_degen_mode = "state";       ///< what a relaxation follows when the target state sits in a degenerate multiplet: state / average
     std::string lr_grad_solver = "cg";               ///< the linear solver of the Z-vector equation for LR-TDDFT gradients: cg / lapack / scalapack / scalapack_chol / elpa
+    double lr_grad_thr = 1e-6;                       ///< NAC CG residual tolerance in Ry.
+    int lr_grad_maxiter = 100;                       ///< Maximum NAC CG iterations.
     std::vector<std::string> lr_init_xc_kernel = {}; ///< The method to initalize the xc kernel
     int nocc = -1;                                   ///< the number of occupied orbitals to form the 2-particle basis
     int nvirt = 1;                              ///< the number of virtual orbitals to form the 2-particle basis (nocc + nvirt <= nbands)
@@ -427,8 +428,7 @@ struct Input_para
     std::vector<double> abs_wavelen_range = {}; ///< the range of wavelength(nm) to output the absorption spectrum
     double abs_broadening = 0.01;               ///< the broadening (eta) for LR-TDDFT absorption spectrum
     std::string abs_gauge = "velocity";         ///< optical gauge: length, velocity, or none to skip the spectrum
-    std::string ri_hartree_benchmark = "none";  ///< whether to use the RI approximation for the Hartree potential in
-                                                ///< LR-TDDFT for benchmark (with FHI-aims/ABACUS read-in style)
+    std::string ri_hartree_benchmark = "none"; ///< LR RI Hartree benchmark with FHI-aims or ABACUS input.
     std::vector<int> aims_nbasis = {};          ///< the number of basis functions for each atom type used in FHI-aims (for benchmark)
     std::string bse_tda = "tda";                ///< TDA type can be: "tda", "full", "both"
     std::vector<std::string> bse_spin_types = {"singlet", "triplet"}; ///< spin types for close-shell case to be calculated
@@ -645,7 +645,6 @@ struct Input_para
 
     // ==============  #Parameters (14.vdW Correction) ===========================
     // ==========================================================
-    //  vdw
     //  Peize Lin add 2014-03-31, jiyy update 2019-08-01
     // ==========================================================
     std::string vdw_method = "none";                        ///< the method of calculating vdw (none; d2; d3_0; d3_bj; d4)
@@ -659,8 +658,7 @@ struct Input_para
     std::string vdw_C6_unit = "Jnm6/mol";                   ///< unit of C6, Jnm6/mol or eVA6
     std::string vdw_R0_file = "default";                    ///< filename of R0
     std::string vdw_R0_unit = "A";                          ///< unit of R0, A or Bohr
-    std::string vdw_cutoff_type = "radius";                 ///< expression model of periodic
-                                                            ///< structure, radius or period
+    std::string vdw_cutoff_type = "radius";                 ///< expression model of periodic structure, radius or period
     std::string vdw_cutoff_radius = "default";              ///< radius cutoff for periodic structure
     std::string vdw_radius_unit = "Bohr";                   ///< unit of radius cutoff for periodic structure
     double vdw_cutoff_width2 = 0.05;                        ///< smooth cutoff width for two-body dispersion, Bohr
@@ -669,11 +667,12 @@ struct Input_para
     std::string vdw_cn_thr_unit = "Bohr";                   ///< unit of cn_thr, Bohr or Angstrom
     std::string vdw_d4_xc = "default";                      ///< functional name passed to DFT-D4
     std::string vdw_d4_model = "d4";                        ///< DFT-D4 dispersion model (d4 or d4s)
+    double rvv10_b = 6.3;                                   ///< rVV10 parameter b
+    double rvv10_c = 0.0093;                                ///< rVV10 parameter C
     ModuleBase::Vector3<int> vdw_cutoff_period = {3, 3, 3}; ///< periods of periodic structure
 
     // =================   #Parameters (15.exx)  =================
-    //  exx
-    //  Peize Lin add 2018-06-20
+    //  exx, Peize Lin add 2018-06-20
     // ==========================================================
     std::vector<std::string> exx_fock_alpha = {"default"};  ///< fraction of Fock exchange 1/r in hybrid functionals
     std::vector<std::string> exx_fock_lambda = {"default"}; ///< used to compensate for divergence points at G=0 in the
@@ -687,6 +686,7 @@ struct Input_para
                                                             ///< the evaluation of Fock exchange
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
     double exx_ewald_lambda = 1.0;               ///< Gaussian decay coefficient for Ewald full Coulomb in RI-EXX
+    int exx_ewald_dim = 3;                      ///< number of periodic directions in the Ewald sums, 2 or 3
     std::string exx_real_number = "default";                ///< exx calculated in real or complex
     std::string device_exx = "cpu";                        ///< computing device for LCAO EXX tensor contractions
     double exx_pca_threshold = 0.0001;                      ///< threshold to screen on-site ABFs in exx

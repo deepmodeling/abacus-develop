@@ -130,3 +130,5 @@ scf_u_occ_ramp
 scf_band_warn
 scf_ppcg_si
 scf_ppcg_uspp_fe_20bands
+scf_rvv10_pbe
+scf_rvv10_libxc
