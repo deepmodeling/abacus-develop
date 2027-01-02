@@ -17,7 +17,7 @@ from matplotlib import axes
 import matplotlib.pyplot as plt
 from pathlib import Path
 
-from abacus_plot.utils import energy_minus_efermi, list_elem2str, read_kpt, remove_empty, parse_projected_data, handle_data, get_angular_momentum_name, get_angular_momentum_label
+from abacus_plot.utils import energy_minus_efermi, list_elem2str, read_kpt, parse_projected_data, get_angular_momentum_name, get_angular_momentum_label
 
 
 class Band:
@@ -413,48 +413,50 @@ class PBand(Band):
 
     @classmethod
     def read(cls, filename: PathLike):
-        """Read projected band data file and return k-points, energy and Mulliken weights
+        """Read projected bands one orbital at a time, keeping the numeric arrays."""
+        import gzip
+        import xml.etree.ElementTree as ET
 
-        :params bandfile: string of projected band data file
-        """
+        if isinstance(filename, (str, PathLike)) and str(filename).lower().endswith('.gz'):
+            with gzip.open(filename, 'rb') as stream:
+                return cls.read(stream)
 
-        from lxml import etree
-        pbanddata = etree.parse(filename)
-        root = pbanddata.getroot()
-        nspin = int(root.xpath('//nspin')[0].text.replace(' ', ''))
-        norbitals = int(root.xpath('//norbitals')
-                        [0].text.replace(' ', ''))
-        eunit = root.xpath('//band_structure/@units')[0].replace(' ', '')
-        nbands = int(root.xpath('//band_structure/@nbands')
-                     [0].replace(' ', ''))
-        nkpoints = int(root.xpath('//band_structure/@nkpoints')
-                       [0].replace(' ', ''))
-        k_index = np.arange(nkpoints)
-        energy = root.xpath('//band_structure')[0].text.split('\n')
-        energy = handle_data(energy)
-        remove_empty(energy)
-        energy = np.asarray(energy, dtype=float)
+        def matrix(text):
+            if not text or not text.strip():
+                raise ValueError("Empty projected-band table")
+            values = np.loadtxt(text.splitlines(), comments=None, ndmin=2)
+            if values.shape != (nkpoints, nbands) or not np.isfinite(values).all():
+                raise ValueError("Invalid projected-band table")
+            return values
 
+        nspin = norbitals = energy = None
         orbitals = []
-        for i in range(norbitals):
-            orb = OrderedDict()
-            o_index_str = root.xpath(
-                '//orbital/@index')[i]
-            orb['index'] = int(o_index_str.replace(' ', ''))
-            orb['atom_index'] = int(root.xpath(
-                '//orbital/@atom_index')[i].replace(' ', ''))
-            orb['species'] = root.xpath(
-                '//orbital/@species')[i].replace(' ', '')
-            orb['l'] = int(root.xpath('//orbital/@l')[i].replace(' ', ''))
-            orb['m'] = int(root.xpath('//orbital/@m')[i].replace(' ', ''))
-            orb['z'] = int(root.xpath('//orbital/@z')[i].replace(' ', ''))
-            data = root.xpath('//data')[i].text.split('\n')
-            data = handle_data(data)
-            remove_empty(data)
-            orb['data'] = np.asarray(data, dtype=float)
-            orbitals.append(orb)
-
-        return nspin, norbitals, eunit, nbands, nkpoints, k_index, energy, orbitals
+        for _, node in ET.iterparse(filename):
+            if node.tag == 'nspin':
+                nspin = int(node.text)
+            elif node.tag == 'norbitals':
+                norbitals = int(node.text)
+            elif node.tag == 'band_structure':
+                if energy is not None:
+                    raise ValueError("Duplicate band structure")
+                nkpoints = int(node.attrib['nkpoints'])
+                nbands = int(node.attrib['nbands'])
+                eunit = node.attrib['units'].strip()
+                energy = matrix(node.text)
+                node.clear()
+            elif node.tag == 'orbital':
+                if energy is None or len(node.findall('data')) != 1:
+                    raise ValueError("Expected one data table per orbital after the band structure")
+                orb = OrderedDict()
+                for key in ('index', 'atom_index', 'species', 'l', 'm', 'z'):
+                    value = node.attrib[key].strip()
+                    orb[key] = value if key == 'species' else int(value)
+                orb['data'] = matrix(node.findtext('data'))
+                orbitals.append(orb)
+                node.clear()
+        if nspin is None or energy is None or not orbitals or len(orbitals) != norbitals:
+            raise ValueError("Incomplete projected-band file")
+        return nspin, norbitals, eunit, nbands, nkpoints, np.arange(nkpoints), energy, orbitals
 
     def _write(self, species: Union[Sequence[Any], Dict[Any, List[int]], Dict[Any, Dict[int, List[int]]]], keyname='', file_dir: PathLike = ''):
         """Write parsed projected bands data to files

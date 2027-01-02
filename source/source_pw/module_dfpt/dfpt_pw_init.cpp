@@ -142,9 +142,7 @@ void DFPT_PW::init(const DFPT_PW_InitContext &ctx)
     pimpl_->wg_ = *ctx.wg;
     pimpl_->eig_ = *ctx.eig;
     pimpl_->xc_ = ctx.xc;
-    pimpl_->nelec_ = ctx.nelec;
     pimpl_->ecutwfc_ = ctx.ecutwfc;
-    pimpl_->dftu_ = ctx.dftu;
     pimpl_->myrank_ = ctx.myrank;
     pimpl_->full_kmesh_fractional_.clear();
     if (ctx.full_kmesh_cartesian != nullptr)

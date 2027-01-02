@@ -15,7 +15,6 @@
 
 -   [NumPy](https://numpy.org/)
 -   [Matplotlib](https://matplotlib.org/)
--   [lxml](https://lxml.de/) (only required for parsing the XML projected-band output)
 -   [setuptools](https://setuptools.pypa.io/en/latest/index.html)
 
 ## Installation

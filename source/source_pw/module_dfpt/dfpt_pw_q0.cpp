@@ -326,6 +326,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_efield_resp(int q_idx)
     const int npw = pw_rho_->npw;
     const int nk = gs_psi_.get_nk();
     const int nbands = gs_psi_.get_nbands();
+    const int outer_max = data_.get_max_iter();
+    const double outer_thr = data_.get_conv_thr();
     const int lin_max = data_.get_lin_max_iter();
     const double lin_thr = data_.get_lin_conv_thr();
 
@@ -341,7 +343,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_efield_resp(int q_idx)
         bool converged = false;
         int n_iter_done = 0;
         double residual_last = 0.0;
-        for (int iter = 0; iter < max_iter_ && !converged; ++iter)
+        for (int iter = 0; iter < outer_max && !converged; ++iter)
         {
             // screened response potential of the mixed input density
             // (shared Impl::assemble_v_sc from dfpt_pw_solve.cpp)
@@ -390,7 +392,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_efield_resp(int q_idx)
                 const std::string reason = message.str();
                 return ResponseResult::failure(reason);
             }
-            converged = (residual < conv_thr_);
+            converged = outer_converged(residual, outer_thr);
             ++n_iter_done;
             if (converged)
             {
@@ -406,8 +408,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_efield_resp(int q_idx)
             std::ostringstream oss;
             oss << "DFPT response failure: stage=efield q_index=" << q_idx
                 << " direction=" << static_cast<char>('x' + a) << " iterations=" << n_iter_done
-                << " limit=" << max_iter_ << " residual=" << std::scientific << std::setprecision(6) << residual_last
-                << " threshold=" << conv_thr_ << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
+                << " limit=" << outer_max << " residual=" << std::scientific << std::setprecision(6) << residual_last
+                << " threshold=" << outer_thr << " q_direct=(" << q_frac.x << "," << q_frac.y << "," << q_frac.z
                 << "). The response did not converge; stopping before caching or assembly.";
             const std::string reason = oss.str();
             return ResponseResult::failure(reason);
