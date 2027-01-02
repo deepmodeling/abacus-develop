@@ -105,6 +105,27 @@ struct hegvx_op
     void operator()(const Device* d, const int nstart, const int ldh, T* A, T* B, const int m, Real* W, T* V);
 };
 
+struct HegvxStatus
+{
+    // Preserve LAPACK INFO. Local errors are -1001 (workspace), -1002
+    // (insufficient rank), -1003 (nonfinite output), -1004 (invalid Ritz pairs).
+    int info;
+    int found;
+    bool reduced;
+    bool complete(int wanted) const { return info == 0 && found == wanted; }
+};
+
+template <typename T>
+struct hegvx_op<T, base_device::DEVICE_CPU>
+{
+    using Real = typename GetTypeReal<T>::type;
+    HegvxStatus operator()(const base_device::DEVICE_CPU* d, int n, int ld, T* h, T* s, int wanted, Real* w, T* z);
+
+    // Only the upper triangles of the accumulated Davidson matrices are valid.
+    // Keep them intact for the next expansion and return coefficients in the original basis.
+    HegvxStatus solve_davidson(int n, int ld, const T* h, const T* s, int wanted, Real* w, T* z);
+};
+
 template <typename T, typename Device>
 struct heevx_op
 {
