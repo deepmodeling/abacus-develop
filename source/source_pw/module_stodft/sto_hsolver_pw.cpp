@@ -22,7 +22,8 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
                                     const int istep,
                                     const int iter,
                                     std::ostream& log,
-                                    const bool skip_charge)
+                                    const bool skip_charge,
+                                    const std::function<void(hsolver::HSOperator<T, Device>&, int)>& initialize_k)
 {
     ModuleBase::TITLE("StoHSolverPW", "solve");
     ModuleBase::timer::start("StoHSolverPW", "solve");
@@ -37,7 +38,8 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
 
     const int npwx = psi.get_nbasis();
     const int nbands = psi.get_nbands();
-    const int nks = psi.get_nk();
+    const int nks = wfc_basis->nks;
+    const bool streamed_ks = psi.get_nk() < nks;
 
     // prepare for the precondition of diagonalization
     std::vector<double> precondition(psi.get_nbasis(), 0.0);
@@ -58,11 +60,23 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
     for (int ik = 0; ik < nks; ++ik)
     {
         ModuleBase::timer::start("StoHSolverPW", "solve_KS");
-        op.update_k(ik);
+        if (nbands > 0 && this->ks_run && streamed_ks)
+        {
+            // Initializing this k also selects H(k) on the same operator.
+            initialize_k(op, ik);
+        }
+        else
+        {
+            op.update_k(ik);
+        }
+        if (nbands > 0)
+        {
+            // All band groups must agree on the physical k, even when they do not solve KS.
+            psi.fix_k(ik);
+            psi_cpu.fix_k(ik);
+        }
         if (nbands > 0 && this->ks_run)
         {
-            /// update psi pointer for each k point
-            psi.fix_k(ik);
             /// template add precondition calculating here
             this->update_precondition(precondition, ik, this->wfc_basis->npwk[ik], pes->pot->get_vl_of_0());
             /// solve eigenvector and eigenvalue for H(k)
@@ -73,7 +87,7 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
 #ifdef __MPI
         if (nbands > 0 && !this->all_ks_run)
         {
-            Parallel_Common::bcast_dev<T,Device>(&psi(ik, 0, 0), npwx * nbands, BP_WORLD, 0, &psi_cpu(ik, 0, 0));
+            Parallel_Common::bcast_dev<T,Device>(psi.get_pointer(), npwx * nbands, BP_WORLD, 0, psi_cpu.get_pointer());
             MPI_Bcast(&pes->ekb(ik, 0), nbands, MPI_DOUBLE, 0, BP_WORLD);
         }
 #endif

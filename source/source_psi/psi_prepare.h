@@ -1,6 +1,7 @@
 #ifndef PSI_PREPARE_H
 #define PSI_PREPARE_H
 #include "source_hamilt/hamilt.h"
+#include "source_hsolver/hs_operator.h"
 #include "source_psi/psi_base.h"
 #include "source_psi/psi_prepare_base.h"
 
@@ -42,6 +43,13 @@ class PSIPrepare : public PSIPrepareBase
                         psi::Psi<T, Device>* kspw_psi,
                         hamilt::Hamilt<T, Device>* p_hamilt,
                         std::ofstream& ofs_running);
+
+    // Initialize only the requested physical k-point range, using the caller's active H/S operator.
+    void initialize_psi(Psi<std::complex<double>>* psi,
+                        psi::Psi<T, Device>* kspw_psi,
+                        hsolver::HSOperator<T, Device>& op,
+                        int first_k,
+                        int end_k);
 
     /**
      * @brief initialize NAOs in plane wave basis, only for LCAO_IN_PW

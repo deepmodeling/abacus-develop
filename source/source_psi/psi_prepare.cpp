@@ -165,6 +165,17 @@ void PSIPrepare<T, Device>::initialize_psi(Psi<std::complex<double>>* psi,
                                            hamilt::Hamilt<T, Device>* p_hamilt,
                                            std::ofstream& ofs_running)
 {
+    hamilt::HamiltHSOperator<T, Device> op(p_hamilt, &this->pw_wfc);
+    this->initialize_psi(psi, kspw_psi, op, 0, this->pw_wfc.nks);
+}
+
+template <typename T, typename Device>
+void PSIPrepare<T, Device>::initialize_psi(Psi<std::complex<double>>* psi,
+                                           psi::Psi<T, Device>* kspw_psi,
+                                           hsolver::HSOperator<T, Device>& op,
+                                           int first_k,
+                                           int end_k)
+{
     if (kspw_psi->get_nbands() == 0 || (!PARAM.globalv.ks_run))
     {
         return;
@@ -212,12 +223,8 @@ void PSIPrepare<T, Device>::initialize_psi(Psi<std::complex<double>>* psi,
         }
     }
 
-    // the subspace diagonalization sees the Hamiltonian only through this operator
-    hamilt::HamiltHSOperator<T, Device> op(p_hamilt, &this->pw_wfc);
-
-    // loop over kpoints, make it possible to only allocate memory for psig at the only one kpt
-    // like (1, nbands, npwx), in which npwx is the maximal npw of all kpoints
-    for (int ik = 0; ik < this->pw_wfc.nks; ik++)
+    // The physical k-point range is independent of the allocated Psi slots.
+    for (int ik = first_k; ik < end_k; ++ik)
     {
         if (PARAM.inp.use_k_continuity && ik > 0)
             continue;
@@ -349,7 +356,16 @@ void allocate_psi(Psi<std::complex<double>>*& psi,
 
     delete psi;
     int nks2 = nks;
-    if (PARAM.inp.calculation == "nscf" && PARAM.inp.mem_saver == 1)
+    const Input_para& inp = PARAM.inp;
+    // Streaming is possible once the stochastic projections at a k point have been
+    // formed. These existing postprocessors, however, consume the solved KS
+    // orbitals of all k points (static onsite projections are enabled by a
+    // positive onsite_radius in SDFT).
+    const bool retain_all_k = inp.esolver_type == "sdft" && nbands > 0
+                              && (inp.cal_cond || inp.cal_force || inp.cal_stress || inp.towannier90
+                                  || inp.berry_phase || inp.onsite_radius > 0 || inp.sc_mag_switch
+                                  || (inp.out_wfc_pw != 0 && inp.bndpar == 1));
+    if (inp.calculation == "nscf" && inp.mem_saver == 1 && !retain_all_k)
     {
         nks2 = 1;
     }

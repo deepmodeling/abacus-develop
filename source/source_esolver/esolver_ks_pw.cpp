@@ -155,8 +155,12 @@ void ESolver_KS_PW<T, Device>::before_scf(UnitCell &ucell, const int istep)
     // This hook is a no-op for ordinary DFT.
     this->prepare_init_hamilt(ucell);
 
-    // setup psi (electronic wave functions)
-    this->stp.init(this->p_hamilt);
+    // A streamed SDFT NSCF calculation initializes each physical k point when
+    // its single KS slot is about to be used, rather than overwriting that slot here.
+    if (this->inp_->esolver_type != "sdft" || this->stp.psi_cpu->get_nk() == this->pw_wfc->nks)
+    {
+        this->stp.init(this->p_hamilt);
+    }
 
     // Each Hamiltonian owns its exchange node. Initializing psi may itself apply H.
     hamilt::OperatorEXXPW<T, Device> *op_exx = static_cast<hamilt::HamiltPW<T, Device> *>(this->p_hamilt)->get_op_exx();

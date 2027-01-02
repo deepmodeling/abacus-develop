@@ -1,0 +1,3 @@
+Complete-basis PW SDFT NSCF with two differently weighted k points and a fixed charge restart.
+Check that mem_saver retains the full physical k-point sum.
+The charge density reuses nscf_sdos_stoall/chg.cube.

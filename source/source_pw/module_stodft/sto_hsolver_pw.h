@@ -3,6 +3,9 @@
 #include "source_hsolver/hsolver_pw.h"
 #include "source_pw/module_stodft/sto_hamilt_pw.h"
 #include "source_pw/module_stodft/sto_iter.h"
+
+#include <functional>
+
 template <typename T, typename Device = base_device::DEVICE_CPU>
 class StoHSolverPW : public hsolver::HSolverPW<T, Device>
 {
@@ -53,7 +56,8 @@ class StoHSolverPW : public hsolver::HSolverPW<T, Device>
                const int istep,
                const int iter,
                std::ostream& log,
-               const bool skip_charge);
+               const bool skip_charge,
+               const std::function<void(hsolver::HSOperator<T, Device>&, int)>& initialize_k);
 
     Stochastic_Iter<T, Device> stoiter;
 
