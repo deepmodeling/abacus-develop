@@ -309,6 +309,10 @@ run_mat_props() {
       compare_eband_energy eband_vnl.ref OUT.autotest/eband_vnl.txt
     run_and_record_status "$props_result_file" "CompareOrbVHartree_pass" \
       compare_eband_energy eband_hart.ref OUT.autotest/eband_hart.txt
+    if [[ -f eband_vxc.ref && ${has_xc:-0} != 1 ]]; then
+      run_and_record_status "$props_result_file" "CompareOrbXC_pass" \
+        compare_eband_energy eband_vxc.ref OUT.autotest/eband_vxc.txt 5
+    fi
   fi
 
   #-----------------------------------

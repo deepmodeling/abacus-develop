@@ -1,15 +1,66 @@
 #include "vxc_op_mat.h"
 
 #include "source_base/constants.h"
+#include "source_base/global_function.h"
+#include "source_base/module_external/scalapack_connector.h"
 #include "source_base/module_out/filename.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/tool_quit.h"
+#include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_io/module_hs/hs_dense_io.h"
 #include "source_io/module_output/frame_append.h"
+#include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/module_dftu/dftu_nao_op.h"
+#include "source_lcao/module_dftu/dftu_nao_pots.h"
+#include "source_pw/module_pwdft/dftu_base.h"
 #include "source_io/module_output/provenance_header.h"
 #include "source_io/module_output/write_notice.h"
 
 namespace ModuleIO
 {
+
+// The MO output includes the Hubbard operator evaluated at the stored state.
+// Form its Hermitian Mulliken projection independently of the SCF operator chain.
+template <typename T>
+static void add_first_zeta_vxc(const Plus_U_Base& dftu,
+                               const UnitCell& ucell,
+                               const Parallel_Orbitals& pv,
+                               int spin,
+                               const T* sk,
+                               T* hk)
+{
+    if (!dftu.is_occmat_ready())
+    {
+        return;
+    }
+
+    const int nlocal = pv.para_2d().nrglb();
+    const T half = static_cast<T>(0.5);
+    const T one = static_cast<T>(1.0);
+    std::vector<T> onsite(pv.para_2d().size());
+    DFTU_LCAO::cal_pot_onsite(dftu, ucell, &pv, spin, true, onsite.data());
+#ifdef __MPI
+    const T zero = static_cast<T>(0.0);
+    const int i1 = 1;
+    const int* desc = pv.para_2d().desc();
+    std::vector<T> half_vs(onsite.size());
+    ScalapackConnector::gemm('N', 'N', nlocal, nlocal, nlocal,
+                            half, onsite.data(), i1, i1, desc, sk, i1, i1, desc,
+                            zero, half_vs.data(), i1, i1, desc);
+    for (std::size_t i = 0; i < half_vs.size(); ++i)
+    {
+        hk[i] += half_vs[i];
+    }
+    ScalapackConnector::tranc(nlocal, nlocal, one, half_vs.data(), i1, i1, desc,
+                             one, hk, i1, i1, desc);
+#else
+    const char adj = std::is_same<T, double>::value ? 'T' : 'C';
+    container::BlasConnector::gemm('N', 'N', nlocal, nlocal, nlocal,
+                                  half, onsite.data(), nlocal, sk, nlocal, one, hk, nlocal);
+    container::BlasConnector::gemm(adj, adj, nlocal, nlocal, nlocal,
+                                  half, sk, nlocal, onsite.data(), nlocal, one, hk, nlocal);
+#endif
+}
 
 template <typename TK, typename TR>
 void write_Vxc(const int nspin,
@@ -30,7 +81,9 @@ void write_Vxc(const int nspin,
                const std::vector<double>& orb_cutoff,
                const ModuleBase::matrix& wg,
                Grid_Driver& gd,
-               const bool dft_plus_u,
+               const int dft_plus_u,
+               Plus_U_Base& dftu,
+               hamilt::HamiltLCAO<TK, TR>& hamiltonian,
                const bool gamma_only,
                const bool out_mat,
                const int out_app_flag,
@@ -69,7 +122,8 @@ void write_Vxc(const int nspin,
         if (std::is_same<TK, double>::value) { vxcs_R_ao[is].fix_gamma(); }
     }
     // k (size for each k-point)
-    hamilt::HS_Matrix_K<TK> vxc_k_ao(pv, 1); // only hk is needed, sk is skipped
+    const bool only_h = dft_plus_u != 2;
+    hamilt::HS_Matrix_K<TK> vxc_k_ao(pv, only_h);
 
     // 3. allocate operators and contribute HR
     std::vector<std::unique_ptr<hamilt::Veff<hamilt::OperatorLCAO<TK, TR>>>> vxcs_op_ao(nspin0);
@@ -91,7 +145,45 @@ void write_Vxc(const int nspin,
         &vxcs_R_ao[0], ucell, kv, Hexxd, Hexxc, &exx_info, hamilt::Add_Hexx_Type::k);
     std::vector<std::vector<double>> e_orb_exx; // orbital energy (EXX)
 #endif
-    hamilt::DFTU_firstzeta<hamilt::OperatorLCAO<TK, TR>> vdftu_op_ao(&vxc_k_ao, kv.kvec_d, nullptr, ucell, nullptr, kv.isk);
+    // Only Full DFT+U needs a stored real-space Hubbard potential.
+    std::vector<hamilt::HContainer<TR>> vu_R;
+    switch (dft_plus_u)
+    {
+    case 0: // DFT+U is disabled.
+        break;
+    case 2: // First-zeta uses the overlap at each k-point below.
+        break;
+    case 1: // Full DFT+U: reuse the converged projector snapshot.
+    {
+        using Onsite = hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>;
+        hamilt::Operator<TK>* op = hamiltonian.getOperator();
+        const Onsite* onsite = nullptr;
+        while (op != nullptr && onsite == nullptr)
+        {
+            onsite = dynamic_cast<Onsite*>(op);
+            op = op->next_op;
+        }
+        if (onsite == nullptr)
+        {
+            ModuleBase::WARNING_QUIT("write_Vxc", "Full DFT+U operator missing from the Hamiltonian");
+        }
+        vu_R.reserve(nspin0);
+        const hamilt::HContainer<TR>& hr = *hamiltonian.getHR();
+        for (int is = 0; is < nspin0; ++is)
+        {
+            vu_R.emplace_back(hr);
+            onsite->add_stored_potential(vu_R.back(), is);
+        }
+        break;
+    }
+    default:
+        ModuleBase::WARNING("write_Vxc", "Unsupported dft_plus_u value; the Vxc output omits the Hubbard potential.");
+        break;
+    }
+
+    const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(ks_solver);
+    const int ld = column_major ? pv->para_2d().nrloc() : pv->para_2d().ncloc();
+    const int layout = column_major ? 1 : 0;
 
     // 4. calculate and write the MO-matrix Exc
     Parallel_Blkcyclic p2d;
@@ -102,11 +194,10 @@ void write_Vxc(const int nspin,
         vxc_k_ao.set_zero_hk();
         int is = kv.isk[ik];
         dynamic_cast<hamilt::OperatorLCAO<TK, TR>*>(vxcs_op_ao[is].get())->contributeHk(ik);
-        const std::vector<TK>& vlocxc_k_mo = cVc(vxc_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d);
-
 #ifdef __EXX
         if (cal_exx)
         {
+            const std::vector<TK> vlocxc_k_mo = cVc(vxc_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d);
             e_orb_locxc.emplace_back(orbital_energy(ik, nbands, vlocxc_k_mo, p2d));
             ModuleBase::GlobalFunc::ZEROS(vexxonly_k_ao.get_hk(), pv->para_2d().size());
             vexx_op_ao.contributeHk(ik);
@@ -115,9 +206,19 @@ void write_Vxc(const int nspin,
             e_orb_exx.emplace_back(orbital_energy(ik, nbands, vexx_k_mo, p2d));
         }
 #endif
-        if (dft_plus_u)
+        const ModuleBase::Vector3<double>& k = kv.kvec_d[ik];
+        if (dft_plus_u == 1)
         {
-            vdftu_op_ao.contributeHk(ik);
+            TK* hk = vxc_k_ao.get_hk();
+            hamilt::folding_HR(vu_R[is], hk, k, ld, layout);
+        }
+        else if (dft_plus_u == 2)
+        {
+            vxc_k_ao.set_zero_sk();
+            const hamilt::HContainer<TR>& sr = *hamiltonian.getSR();
+            TK* sk = vxc_k_ao.get_sk();
+            hamilt::folding_HR(sr, sk, k, ld, layout);
+            add_first_zeta_vxc(dftu, ucell, *pv, is, sk, vxc_k_ao.get_hk());
         }
         const std::vector<TK>& vxc_tot_k_mo = cVc(vxc_k_ao.get_hk(), &psi(ik, 0, 0), nbasis, nbands, *pv, p2d);
         e_orb_tot.emplace_back(orbital_energy(ik, nbands, vxc_tot_k_mo, p2d));
@@ -197,7 +298,8 @@ template void write_Vxc<double, double>(
     const int, const int, const double, const int, const int, const Parallel_Orbitals*, const psi::Psi<double>&,
     const UnitCell&, Structure_Factor&, surchem&, const ModulePW::PW_Basis&, const ModulePW::PW_Basis&,
     const ModuleBase::matrix&, const Charge&, const K_Vectors&, const std::vector<double>&,
-    const ModuleBase::matrix&, Grid_Driver&, const bool, const bool, const bool, const int, const std::string&,
+    const ModuleBase::matrix&, Grid_Driver&, const int, Plus_U_Base&, hamilt::HamiltLCAO<double, double>&,
+    const bool, const bool, const int, const std::string&,
     const std::string&, const int, const std::string&, bool, const Exx_Info&, std::ofstream&
 #ifdef __EXX
     , std::vector<std::map<int, std::map<hamilt::TAC, RI::Tensor<double>>>>*,
@@ -209,7 +311,8 @@ template void write_Vxc<std::complex<double>, double>(
     const int, const int, const double, const int, const int, const Parallel_Orbitals*, const psi::Psi<std::complex<double>>&,
     const UnitCell&, Structure_Factor&, surchem&, const ModulePW::PW_Basis&, const ModulePW::PW_Basis&,
     const ModuleBase::matrix&, const Charge&, const K_Vectors&, const std::vector<double>&,
-    const ModuleBase::matrix&, Grid_Driver&, const bool, const bool, const bool, const int, const std::string&,
+    const ModuleBase::matrix&, Grid_Driver&, const int, Plus_U_Base&, hamilt::HamiltLCAO<std::complex<double>, double>&,
+    const bool, const bool, const int, const std::string&,
     const std::string&, const int, const std::string&, bool, const Exx_Info&, std::ofstream&
 #ifdef __EXX
     , std::vector<std::map<int, std::map<hamilt::TAC, RI::Tensor<double>>>>*,
@@ -221,7 +324,8 @@ template void write_Vxc<std::complex<double>, std::complex<double>>(
     const int, const int, const double, const int, const int, const Parallel_Orbitals*, const psi::Psi<std::complex<double>>&,
     const UnitCell&, Structure_Factor&, surchem&, const ModulePW::PW_Basis&, const ModulePW::PW_Basis&,
     const ModuleBase::matrix&, const Charge&, const K_Vectors&, const std::vector<double>&,
-    const ModuleBase::matrix&, Grid_Driver&, const bool, const bool, const bool, const int, const std::string&,
+    const ModuleBase::matrix&, Grid_Driver&, const int, Plus_U_Base&, hamilt::HamiltLCAO<std::complex<double>, std::complex<double>>&,
+    const bool, const bool, const int, const std::string&,
     const std::string&, const int, const std::string&, bool, const Exx_Info&, std::ofstream&
 #ifdef __EXX
     , std::vector<std::map<int, std::map<hamilt::TAC, RI::Tensor<double>>>>*,

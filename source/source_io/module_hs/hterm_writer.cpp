@@ -38,9 +38,10 @@ namespace ModuleIO
 static void setup_veff_hcontainer(hamilt::HContainer<double>& hR,
                                   const UnitCell& ucell,
                                   const Grid_Driver& gd,
-                                  const Parallel_Orbitals& pv,
-                                  const std::vector<double>& orb_cutoff)
+                                  const std::vector<double>& orb_cutoff,
+                                  const bool gamma_only)
 {
+    if (gamma_only) { hR.fix_gamma(); }
     const Parallel_Orbitals* paraV = hR.get_paraV();
     for (int iat1 = 0; iat1 < ucell.nat; iat1++)
     {
@@ -320,8 +321,7 @@ struct HTermSpec
     std::string r_prefix;
     std::string r_label;
     std::string term_name;
-    // Fills hR_tmp for spin channel ispin. setup_veff_hcontainer has already
-    // been run when use_veff_layout is true; the builder adds the term values.
+    // Builds and fills the term's H(R) container for spin channel ispin.
     std::function<void(hamilt::HContainer<double>&, int)> build;
     // Whether the term differs between the two spin channels when nspin == 2.
     // Spin-independent terms are built and written once and carry no spin
@@ -433,7 +433,6 @@ void write_h_vl(WriteHParams& params)
 {
     const UnitCell& ucell = *params.ucell;
     const Grid_Driver& gd = *params.gd;
-    const Parallel_Orbitals& pv = *params.pv;
     const LCAO_Orbitals& orb = *params.orb;
     const elecstate::Potential* pot = params.pot;
     const std::vector<double>& orb_cutoff = orb.cutoffs();
@@ -448,7 +447,7 @@ void write_h_vl(WriteHParams& params)
     spec.term_name = "local";
     spec.spin_dependent = false;
     spec.build = [&](hamilt::HContainer<double>& hR_tmp, int /*ispin*/) {
-        setup_veff_hcontainer(hR_tmp, ucell, gd, pv, orb_cutoff);
+        setup_veff_hcontainer(hR_tmp, ucell, gd, orb_cutoff, params.gamma_only_local);
         // All ranks must enter cal_gint_vl so the Alltoall inside
         // hr_gint_to_hR stays matched. A grid-parallel rank with no local
         // real-space grid points (nrxx == 0) holds v_local == nullptr;
@@ -462,7 +461,6 @@ void write_h_vh(WriteHParams& params)
 {
     const UnitCell& ucell = *params.ucell;
     const Grid_Driver& gd = *params.gd;
-    const Parallel_Orbitals& pv = *params.pv;
     const LCAO_Orbitals& orb = *params.orb;
     const Charge* chg = params.chg;
     const ModulePW::PW_Basis* rho_basis = params.rho_basis;
@@ -481,7 +479,7 @@ void write_h_vh(WriteHParams& params)
     // rows of v_h are identical.
     spec.spin_dependent = false;
     spec.build = [&](hamilt::HContainer<double>& hR_tmp, int ispin) {
-        setup_veff_hcontainer(hR_tmp, ucell, gd, pv, orb_cutoff);
+        setup_veff_hcontainer(hR_tmp, ucell, gd, orb_cutoff, params.gamma_only_local);
         // All ranks must enter cal_gint_vl so the Alltoall inside
         // hr_gint_to_hR stays matched. Under grid-parallel distribution a
         // rank may own no real-space grid points (nrxx == 0), leaving v_h an
@@ -498,7 +496,6 @@ void write_h_vxc(WriteHParams& params)
 {
     const UnitCell& ucell = *params.ucell;
     const Grid_Driver& gd = *params.gd;
-    const Parallel_Orbitals& pv = *params.pv;
     const LCAO_Orbitals& orb = *params.orb;
     const Charge* chg = params.chg;
     const int nrxx = params.nrxx;
@@ -526,7 +523,7 @@ void write_h_vxc(WriteHParams& params)
     spec.term_name = "xc";
     spec.spin_dependent = true;
     spec.build = [&](hamilt::HContainer<double>& hR_tmp, int ispin) {
-        setup_veff_hcontainer(hR_tmp, ucell, gd, pv, orb_cutoff);
+        setup_veff_hcontainer(hR_tmp, ucell, gd, orb_cutoff, params.gamma_only_local);
         // All ranks must enter cal_gint_vl so the Alltoall inside
         // hr_gint_to_hR stays matched. A grid-parallel rank with no local
         // real-space grid points (nrxx == 0) holds an empty v_xc matrix; pass
