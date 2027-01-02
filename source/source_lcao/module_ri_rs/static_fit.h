@@ -77,7 +77,6 @@ std::unique_ptr<FockGrid<Device>> fit_grid(const AtomGeometry& geom, const NaoSh
     const double omega = parameters.omega;
     const FitOptions& options = parameters.options;
     const double radius = options.radius;
-    const int nat = geom.type.size();
     const int nao_cell = geom.ao.back();
     const BvkPeriod bvk = periods(mesh, nao_cell);
     DmWeights weights(shells, read_dm, comm, options.floor);
@@ -88,20 +87,15 @@ std::unique_ptr<FockGrid<Device>> fit_grid(const AtomGeometry& geom, const NaoSh
     std::unique_ptr<FockGrid<Device>> fock_grid(new FockGrid<Device>(shells, samples, options.cache_mb));
     typename Device::Matrices matrices;
     const FitDomains& support = parameters.support;
-    for (int batch = 0; batch < nat; batch += size)
+    for (int iat : shell_grid->local_atoms)
     {
-        const int iat = batch + rank;
-        if (iat >= nat)
-        {
-            weights.idle();
-            continue;
-        }
         const AoSamples s = support.samples(iat, *fock_grid, bvk);
         shell_grid->z[iat] = shell_grid->fit(images, s, iat, weights, support.scales[iat], options.ridge, matrices);
     }
+    shell_grid->finish_batches(weights,size);
     matrices.clear();
     shell_grid->publish(support.scales,rank,size,comm);
-    for (int iat = rank; iat < nat; iat += size)
+    for (int iat : shell_grid->local_atoms)
     {
         const Vec3d center = geom.centers[geom.origins[iat]];
         const std::vector<ImagePair> neighbors = bins.near(center, radius);

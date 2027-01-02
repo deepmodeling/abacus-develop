@@ -54,6 +54,18 @@ struct ChargePanel
     Buffer distant;
 };
 
+/// A domain's disjoint row ranges go straight into the two column-major pullback matrices.
+inline const double* unpack_rows(const double* src, size_t first, size_t count, size_t rows, RealArray& matrix)
+{
+    for (size_t i = first; i < matrix.size(); i += rows)
+    {
+        double* column = matrix.data()+i;
+        std::copy_n(src,count,column);
+        src += count;
+    }
+    return src;
+}
+
 /// Stream screened products, keeping only the two charge representations.
 template<class Device>
 class ShellGreen : private Device::Blas
@@ -92,7 +104,10 @@ class ShellGreen : private Device::Blas
     /// Free the shell panels before the reverse domain solves.
     void release();
     void seed_forces(bool strain);
-    void pullback(int domain_q, const RealArray& transform, RealArray& zbar);
+    size_t bar_columns(int atom) const { return fine[atom].points + size_t(far.points); }
+    void pack_bars(int atom, RealArray& packet);
+    int local_bars(int atom, RealArray& zbar, RealArray& distant);
+    void pullback(int atom, const RealArray& transform, const RealArray& distant, RealArray& zbar);
     void download_forces(RealArray& gradient);
     void begin(int n, int total, const RealArray* seed);
     void stage(ChargePanel<Device>& panel);
@@ -102,6 +117,42 @@ class ShellGreen : private Device::Blas
     void finish(const std::vector<int>& slots);
     RealArray read();
 };
+
+template<class Device>
+void ShellGreen<Device>::pack_bars(int atom, RealArray& packet)
+{
+    for (const typename DomainCharges<Device>::ChargeSlice& slice : fine[atom].slices)
+    {
+        for (const RealArray* field : {&slice.bar,&slice.far})
+        {
+            const RealArray::const_iterator first = field->begin();
+            const RealArray::const_iterator last = field->end();
+            const RealArray::iterator tail = packet.end();
+            packet.insert(tail,first,last);
+        }
+    }
+    fine[atom].slices.clear();
+}
+
+template<class Device>
+int ShellGreen<Device>::local_bars(int atom, RealArray& zbar, RealArray& distant)
+{
+    DomainCharges<Device>& domain = fine[atom];
+    const size_t rows = domain.rows;
+    const size_t near_size = rows*domain.points;
+    const size_t far_size = rows*far.points;
+    zbar.resize(near_size);
+    distant.resize(far_size);
+    for (const typename DomainCharges<Device>::ChargeSlice& slice : domain.slices)
+    {
+        const double* near_bar = slice.bar.data();
+        const double* far_bar = slice.far.data();
+        unpack_rows(near_bar,slice.first,slice.count,rows,zbar);
+        unpack_rows(far_bar,slice.first,slice.count,rows,distant);
+    }
+    domain.slices.clear();
+    return domain.rows;
+}
 
 template<class Device>
 void ShellGreen<Device>::prepare(const RadialGreen& parameters, const RealArray& coefficients, int atoms)

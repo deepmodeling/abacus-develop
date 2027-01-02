@@ -5,11 +5,16 @@ addtest(
   TARGET MODULE_RI_RS_host
   LIBS ${rirs_test_libs}
   SOURCES test_radial_green.cpp test_precision.cpp test_geometry.cpp
-          test_sparse_route.cpp ${mpi_test_main})
+          test_sparse_route.cpp test_static_quadrature.cpp ${mpi_test_main})
 
 set(kernel_tests
-    test_shell_green.cpp test_sparse_grid.cpp test_sparse_density.cpp
-    test_partition.cpp test_orbital_grid.cpp)
+    test_shell_green.cpp
+    test_sparse_grid.cpp
+    test_sparse_density.cpp
+    test_partition.cpp
+    test_orbital_grid.cpp
+    test_static_quadrature.cpp
+    test_static_adjoint.cpp)
 list(TRANSFORM rirs_cpu PREPEND "../")
 addtest(
   TARGET MODULE_RI_RS_cpu

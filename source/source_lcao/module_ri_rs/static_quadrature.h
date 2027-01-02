@@ -3,12 +3,62 @@
 #include "sparse_density.h"
 #include "orbital_grid.h"
 #include "shell_green.h"
+#include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/parallel_shared_memory.h"
 
 namespace rirs
 {
 namespace sparse
 {
+/// Match Morton-ordered atoms to the original per-species rank quotas.
+inline std::vector<int> atom_owners(const std::vector<int>& type, const Vec3List& fractional, int ranks)
+{
+    using Cells = std::vector<std::array<int,3>>;
+    using Slots = std::vector<std::pair<int,int>>;
+    constexpr int levels = 10; // Three bits per level fit in a signed int.
+    const size_t count = type.size();
+    const int atoms = dimension(count);
+    Cells cells(count);
+    Slots slots(count);
+    for (int iat = 0; iat < atoms; ++iat)
+    {
+        const Vec3d& f = fractional[iat];
+        std::array<int,3> cell;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            double u = f[axis] - std::floor(f[axis]);
+            if (u >= 1.) u = 0.; // A tiny negative coordinate can round to the upper endpoint.
+            cell[axis] = static_cast<int>(u * (1 << levels));
+        }
+        int morton = 0;
+        for (int bit = levels-1; bit >= 0; --bit)
+            for (int coord : cell) morton = 2*morton + ((coord >> bit) & 1);
+        cells[iat] = {{type[iat],morton,iat}};
+        slots[iat] = {type[iat],iat % ranks};
+    }
+    const Cells::iterator first_cell = cells.begin();
+    const Cells::iterator last_cell = cells.end();
+    const Slots::iterator first_slot = slots.begin();
+    const Slots::iterator last_slot = slots.end();
+    std::sort(first_cell,last_cell);
+    std::sort(first_slot,last_slot);
+    std::vector<int> owners(atoms);
+    for (int i = 0; i < atoms; ++i) owners[cells[i][2]] = slots[i].second;
+    return owners;
+}
+
+/// Only the two endpoints participate. Keep the FP64 payload chunked for MPI.
+inline void move_charge(double* charge, size_t count, int source, int dest, int rank, MPI_Comm comm)
+{
+    constexpr int charge_tag = 346;
+    constexpr int components = 1;
+    matrix_chunks(count, components, [charge,source,dest,rank,&comm](size_t first, int length) {
+        double* chunk = charge + first;
+        if (rank == source) Parallel_Common::send_data(chunk,length,dest,charge_tag,comm);
+        else Parallel_Common::recv_data(chunk,length,source,charge_tag,comm,MPI_STATUS_IGNORE);
+    });
+}
+
 /// Rigid atom grids with local, overlapping partition weights. All radii, angular
 /// rules and equivalent point offsets are fixed in the material frame.
 template<class Device>
@@ -16,6 +66,8 @@ struct AtomQuadrature
 {
     static constexpr double transition = 1.; // Far-field transition width in bohr.
     AtomGeometry geometry;
+    std::vector<int> owners;
+    std::vector<int> local_atoms;
     const BvkMesh& mesh;
     NaoTable<Device> orbitals;
     std::vector<QuadPoints> points;
@@ -53,6 +105,16 @@ struct AtomQuadrature
         const double two_inv_sqrtpi = erf_prefactor();
         const RadialGreen radial{nr,limit,samples,step,green_step,omega,options.gamma,two_inv_sqrtpi};
         const int atoms = dimension(geom.type.size());
+        const ModuleBase::Matrix3 inverse = dual.Transpose();
+        Vec3List fractional;
+        for (size_t id : geom.origins)
+        {
+            const Vec3d f = geom.centers[id]*inverse;
+            fractional.push_back(f);
+        }
+        owners = atom_owners(geom.type,fractional,ranks);
+        for (int iat = 0; iat < atoms; ++iat)
+            if (owners[iat] == rank) local_atoms.push_back(iat);
         const RealArray coefficients = radial_coeffs(radial);
         green.prepare(radial,coefficients,atoms);
         points.resize(atoms);
@@ -60,12 +122,12 @@ struct AtomQuadrature
         offsets.resize(atoms);
         factor.resize(atoms);
         z.resize(atoms);
-        const RealArray occupancy = sample_shells(options,nr,rank,ranks,comm);
+        const RealArray occupancy = sample_shells(options,nr,ranks,comm);
         place_charges(radial,options,occupancy);
         if (!rank) log_atom_grid(radial,occupancy);
     }
 
-    RealArray sample_shells(const FitOptions& options, int nr, int rank, int ranks, MPI_Comm comm)
+    RealArray sample_shells(const FitOptions& options, int nr, int ranks, MPI_Comm comm)
     {
         const AtomGeometry& geom = geometry;
         const int atoms = dimension(geom.type.size());
@@ -74,7 +136,7 @@ struct AtomQuadrature
         RealArray occupancy(total);
         QuadPoints cloud;
         // All species share the same atom-centred shell template.
-        for (int i = 0; rank < atoms && i < nr; ++i)
+        for (int i = 0; !local_atoms.empty() && i < nr; ++i)
         {
             const double r = (i+.5)*step;
             const int count = options.shell_points(r);
@@ -87,7 +149,7 @@ struct AtomQuadrature
                 cloud.push_back({v.x,v.y,v.z,measure,i});
             }
         }
-        for (int iat = rank; iat < atoms; iat += ranks)
+        for (int iat : local_atoms)
         {
             const Vec3d origin = geom.centers[geom.origins[iat]];
             points[iat] = cloud;
@@ -219,38 +281,71 @@ struct AtomQuadrature
         return fit_gram<Device>(std::move(kernel),std::move(harmonics),scale,p,ridge,factor[iat]);
     }
 
+    /// Match the remaining density collectives on ranks with fewer fitted atoms.
+    void finish_batches(DmWeights& weights, int ranks) const
+    {
+        for (size_t slot = local_atoms.size(); slot*ranks < owners.size(); ++slot) weights.idle();
+    }
+
     struct ShareCharges
     {
         std::vector<RealArray>& coeffs;
         const std::vector<size_t>& starts;
+        const std::vector<int>& owners;
         int rank;
         int ranks;
         MPI_Comm comm;
 
         void operator()(double* ptr, int local, int size) const
         {
+            const int peers = ranks > size ? ranks : 0;
+            std::vector<int> slot(peers);
+            std::vector<int> width(peers);
+            if (peers)
+            {
+                const Parallel::ParaWorld world = Parallel::ParaWorld::make_mpi("charges",comm);
+                int* slots = slot.data();
+                int* widths = width.data();
+                Parallel::allgather_int(local,slots,world);
+                Parallel::allgather_int(size,widths,world);
+            }
             for (size_t iat = 0; iat < coeffs.size(); ++iat)
             {
+                const int owner = owners[iat];
                 RealArray& charge = coeffs[iat];
-                if (ranks > size)
+                // Exactly one writer per node, even with interleaved ranks or unequal node sizes.
+                const size_t count = starts[iat+1] - starts[iat];
+                if (rank != owner)
                 {
-                    const size_t count = starts[iat+1] - starts[iat];
+                    if (!peers) continue;
+                    const int writer = slot[owner] % size;
+                    if (local != writer) continue;
+                    // Keep MPI receives off the shared mapping used for later GPU uploads.
                     charge.resize(count);
-                    double* values = charge.data();
-                    sum_matrix(values, count, comm);
+                    double* z = charge.data();
+                    move_charge(z,count,owner,rank,rank,comm);
                 }
-                if (!ptr) continue;
-                const bool owns_fit = iat % ranks == size_t(rank);
-                const bool copy_here = ranks == size ? owns_fit : iat % size == size_t(local);
-                double* shared_z = ptr + starts[iat];
-                if (copy_here) std::copy(charge.begin(), charge.end(), shared_z);
-                if (!owns_fit) RealArray().swap(charge);
+                if (ptr)
+                {
+                    double* shared_z = ptr + starts[iat];
+                    const double* private_z = charge.data();
+                    std::copy_n(private_z,count,shared_z);
+                    if (rank != owner) RealArray().swap(charge);
+                }
+                if (rank != owner) continue;
+                double* z = charge.data();
+                for (int peer = 0; peer < peers; ++peer)
+                {
+                    const int writer = local % width[peer];
+                    if (peer == rank || slot[peer] != writer) continue;
+                    move_charge(z,count,rank,peer,rank,comm);
+                }
             }
         }
     };
 
     /// On a single node each owner publishes its disjoint fit directly.
-    /// Across nodes the same communicator assembles one complete copy per node.
+    /// Each receiving node stages the fit in private memory before publication.
     void publish(const std::vector<RealArray>& scales, int rank, int ranks, MPI_Comm comm)
     {
         std::vector<size_t> begin{0};
@@ -260,7 +355,7 @@ struct AtomQuadrature
             begin.push_back(next);
         }
         const Parallel_Common::SharedMemoryContext context(comm);
-        const ShareCharges share_z{z,begin,rank,ranks,comm};
+        const ShareCharges share_z{z,begin,owners,rank,ranks,comm};
         const size_t entries = begin.back();
         const size_t nat = z.size();
         shared = context.build_parallel(entries,nat,share_z);

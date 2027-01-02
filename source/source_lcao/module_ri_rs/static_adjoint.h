@@ -68,6 +68,120 @@ inline void fit_adjoint(AtomQuadrature<Device>& atom_quad, const AtomGeometry& g
     for (size_t i = 0; i < xbar.size(); ++i) xbar[i] += 2.*dx[i];
 }
 
+struct BarPacket
+{
+    RealArray bar_values;
+    size_t cursor = 0;
+};
+
+#ifdef __MPI
+inline void irecv_doubles(double* chunk, int length, int source, int tag, MPI_Comm comm, MPI_Request* request)
+{
+    MPI_Irecv(chunk,length,MPI_DOUBLE,source,tag,comm,request);
+}
+
+inline void wait_requests(int count, MPI_Request* requests)
+{
+    MPI_Waitall(count,requests,MPI_STATUSES_IGNORE);
+}
+#endif
+
+/// Post all receives before sending. Only counts beyond MPI's int limit split a peer packet.
+inline void exchange_bars(std::vector<BarPacket>& send, std::vector<BarPacket>& receive, MPI_Comm comm)
+{
+#ifdef __MPI
+    constexpr int bar_tag = 347;
+    constexpr int components = 1;
+    size_t total_requests = 0;
+    for (const std::vector<BarPacket>* peer_packets : {&receive,&send})
+        for (const BarPacket& packet : *peer_packets)
+        {
+            const size_t count = packet.bar_values.size();
+            matrix_chunks(count,components,[&total_requests](size_t, int) { ++total_requests; });
+        }
+    const int n = dimension(total_requests);
+    std::vector<MPI_Request> requests;
+    requests.reserve(total_requests);
+    for (std::vector<BarPacket>* peer_packets : {&receive,&send})
+    {
+        const bool sending = peer_packets == &send;
+        const size_t peers = peer_packets->size();
+        for (size_t peer = 0; peer < peers; ++peer)
+        {
+            RealArray& bar_values = (*peer_packets)[peer].bar_values;
+            const size_t count = bar_values.size();
+            matrix_chunks(count,components,[&bar_values,&requests,peer,sending,&comm](size_t first, int length) {
+                double* chunk = bar_values.data()+first;
+                requests.emplace_back();
+                MPI_Request* request = &requests.back();
+                if (sending) Parallel_Common::isend_data(chunk,length,peer,bar_tag,comm,request);
+                else irecv_doubles(chunk,length,peer,bar_tag,comm,request);
+            });
+        }
+    }
+    MPI_Request* pending = requests.data();
+    wait_requests(n,pending);
+#endif
+}
+
+/// Endpoints traverse (centre, point atom, image) in the same order, with one writer per row.
+template<class Device>
+std::vector<BarPacket> gather_bars(ShellGreen<Device>& green, const std::vector<FitDomains::Owners>& domain,
+                                   const std::vector<int>& owners, int rank, int ranks, MPI_Comm comm)
+{
+    if (ranks == 1) return {};
+    std::vector<BarPacket> send(ranks);
+    std::vector<BarPacket> receive(ranks);
+    const size_t atom_count = owners.size();
+    const int nat = dimension(atom_count);
+    for (int iat = 0; iat < nat; ++iat)
+    {
+        const int owner = owners[iat];
+        const size_t cols = green.bar_columns(iat);
+        for (const FitDomains::Owners::value_type& entry : domain[iat])
+        {
+            const int source = owners[entry.first.first];
+            if (source == owner) continue;
+            const size_t count = entry.second.rows.size()*cols;
+            if (source == rank) send[owner].cursor += count;
+            if (owner == rank) receive[source].cursor += count;
+        }
+    }
+    for (BarPacket& packet : send) packet.bar_values.reserve(packet.cursor);
+    for (int iat = 0; iat < nat; ++iat)
+    {
+        const int owner = owners[iat];
+        if (owner != rank) green.pack_bars(iat,send[owner].bar_values);
+    }
+    for (BarPacket& packet : receive)
+    {
+        packet.bar_values.resize(packet.cursor);
+        packet.cursor = 0;
+    }
+    exchange_bars(send,receive,comm);
+    return receive;
+}
+
+template<class Device>
+void unpack_bars(ShellGreen<Device>& green, int iat, const FitDomains::Owners& domain, const std::vector<int>& owners,
+                 int rank, std::vector<BarPacket>& receive, RealArray& zbar, RealArray& distant)
+{
+    const int rows = green.local_bars(iat,zbar,distant);
+    for (const FitDomains::Owners::value_type& entry : domain)
+    {
+        const int source = owners[entry.first.first];
+        if (source == rank) continue;
+        const Selection& subset = entry.second;
+        const size_t count = subset.rows.size();
+        BarPacket& packet = receive[source];
+        const double* bar = packet.bar_values.data()+packet.cursor;
+        const double* far = unpack_rows(bar,subset.begin,count,rows,zbar);
+        const double* end = unpack_rows(far,subset.begin,count,rows,distant);
+        packet.cursor += end-bar;
+        if (packet.cursor == packet.bar_values.size()) RealArray().swap(packet.bar_values);
+    }
+}
+
 /// Stream P_AD and its pullbacks one point owner at a time.
 template<class Device>
 inline void proj_adjoint(const AtomGeometry& geom, const FitDomains& support, AtomQuadrature<Device>& atom_quad,
@@ -80,7 +194,7 @@ inline void proj_adjoint(const AtomGeometry& geom, const FitDomains& support, At
     const BvkNeighbors pairs(geom, params.mesh, radius);
     const bool strain = derivs.green.size() > size_t(3*nat);
     atom_quad.green.seed_forces(strain);
-    for (int iat = params.rank; iat < nat; iat += params.size)
+    for (int iat : atom_quad.local_atoms)
     {
         const Vec3d center = geom.centers[geom.origins[iat]];
         const std::vector<ImagePair> edges = pairs.near(center, radius);
@@ -103,19 +217,19 @@ inline void proj_adjoint(const AtomGeometry& geom, const FitDomains& support, At
         support.project(iat, edges, params.mesh, fock_grid, atom_quad, &vbar);
     }
     atom_quad.green.download_forces(derivs.green);
+    atom_quad.shared.reset();
+    const std::vector<int>& owners = atom_quad.owners;
     for (int iat = 0; iat < nat; ++iat)
+        if (params.rank != owners[iat]) RealArray().swap(atom_quad.z[iat]);
+    std::vector<BarPacket> receive = gather_bars(atom_quad.green,support.domain,owners,params.rank,params.size,params.comm);
+    for (int iat : atom_quad.local_atoms)
     {
+        RealArray distant;
+        unpack_bars(atom_quad.green,iat,support.domain[iat],owners,params.rank,receive,zbar[iat],distant);
         const RealArray transform = atom_quad.equivalent.projection(atom_quad.offsets[iat]);
-        atom_quad.green.pullback(iat,transform,zbar[iat]);
-        if (params.size > 1) sum_matrix(zbar[iat].data(),zbar[iat].size(),params.comm);
-        if (iat%params.size != params.rank)
-        {
-            RealArray().swap(atom_quad.z[iat]);
-            RealArray().swap(zbar[iat]);
-        }
+        atom_quad.green.pullback(iat,transform,distant,zbar[iat]);
     }
     atom_quad.green.release();
-    atom_quad.shared.reset();
 }
 
 /// Rotate the sampling grids and the fixed density metric. The lab-frame
@@ -126,7 +240,6 @@ inline void grid_adjoint(const AtomGeometry& geom, const Vec3List& points, FockG
 {
     const BvkMesh& mesh = params.mesh;
     const int alpha = params.alpha;
-    const int rank = params.rank;
     const int size = params.size;
     const MPI_Comm comm = params.comm;
     const int nat = geom.type.size();
@@ -141,21 +254,15 @@ inline void grid_adjoint(const AtomGeometry& geom, const Vec3List& points, FockG
     std::vector<RealArray> xbar(nat);
     std::vector<RealArray> zbar(nat);
     proj_adjoint(geom, support, atom_quad, params, fock_grid, derivs, xbar, zbar);
-    for (int iat = rank; iat < nat; iat += size)
+    for (int iat : atom_quad.local_atoms)
     {
         const QuadPoints local = atom_points(geom,points,alpha,iat);
         const NaoGrid<Device> samples(atom_quad.orbitals,local,geom,mesh,bins,iat);
         samples.nao_forces(xbar[iat],derivs.interpolation,derivs.rotation,nat,fixed_grid);
         RealArray().swap(xbar[iat]);
     }
-    for (int batch = 0; batch < nat; batch += size)
+    for (int iat : atom_quad.local_atoms)
     {
-        const int iat = batch+rank;
-        if (iat >= nat)
-        {
-            weights.idle();
-            continue;
-        }
         const AoSamples s = support.samples(iat, fock_grid, bvk);
         RealArray bar(s.phi.size());
         const int q = dimension(atom_quad.offsets[iat].size());
@@ -166,6 +273,7 @@ inline void grid_adjoint(const AtomGeometry& geom, const Vec3List& points, FockG
         matrices.clear();
         support.scatter_dphi(iat,fock_grid,bvk,s,bar,xbar);
     }
+    atom_quad.finish_batches(weights,size);
     for (int iat = 0; iat < nat; ++iat)
     {
         if (xbar[iat].empty()) continue;

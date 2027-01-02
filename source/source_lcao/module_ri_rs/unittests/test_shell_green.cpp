@@ -209,7 +209,9 @@ TEST(ShellGreen, TiledShellGrad)
         RealArray force(dofs);
         RealArray dz;
         green.download_forces(force);
-        green.pullback(src,identity,dz);
+        RealArray far_bar;
+        green.local_bars(src,dz,far_bar);
+        green.pullback(src,identity,far_bar,dz);
         RealArray expected(dofs);
         RealArray dz_ref(count);
         for (const Separation& h : images)
@@ -365,8 +367,11 @@ TEST(ShellGreen, PairedProjectionAndImageVirial)
     green.download_forces(forces);
     RealArray adj_left;
     RealArray adj_right;
-    green.pullback(0,{1.},adj_left);
-    green.pullback(1,{1.},adj_right);
+    RealArray far_bar;
+    green.local_bars(left.atom,adj_left,far_bar);
+    green.pullback(left.atom,{1.},far_bar,adj_left);
+    green.local_bars(right.atom,adj_right,far_bar);
+    green.pullback(right.atom,{1.},far_bar,adj_right);
     const double expected = 3.*(k+2.*radial.omega*std::exp(-wr*wr)/std::sqrt(ModuleBase::PI));
     EXPECT_NEAR(expected,forces[3],kernel_tol);
     EXPECT_DOUBLE_EQ(-forces[0],forces[3]);

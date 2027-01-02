@@ -39,25 +39,11 @@ void ShellGreen<CPU>::load(int atom, int n, const double* z, const std::vector<S
 }
 
 template<>
-void ShellGreen<CPU>::pullback(int atom, const RealArray& transform, RealArray& zbar)
+void ShellGreen<CPU>::pullback(int atom, const RealArray& transform, const RealArray& distant, RealArray& zbar)
 {
-    DomainCharges<CPU>& domain_q = fine[atom];
-    const int n = domain_q.rows;
-    const int p = domain_q.points;
+    const int n = fine[atom].rows;
+    const int p = fine[atom].points;
     const int q = far.points;
-    zbar.assign(size_t(n)*p,0.);
-    RealArray distant(size_t(n)*q);
-    for (const DomainCharges<CPU>::ChargeSlice& slice : domain_q.slices)
-        for (int j = 0; j < p+q; ++j)
-        {
-            const int column = j < p ? j : j-p;
-            const RealArray& source = j < p ? slice.bar : slice.far;
-            RealArray& dest = j < p ? zbar : distant;
-            const double* grad_col = source.data()+size_t(column)*slice.count;
-            double* dst_col = dest.data()+slice.first+size_t(column)*n;
-            std::copy_n(grad_col,slice.count,dst_col);
-        }
-    domain_q.slices.clear();
     cpu::gemm('N','T',n,p,q,unit_scale,distant.data(),transform.data(),add_to_tile,zbar.data());
 }
 
