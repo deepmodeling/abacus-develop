@@ -151,7 +151,9 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
     }
     phon_.set_dvxc_core_table(nullptr);
     data_.add_residual(q_idx, irrep, worst);
-    data_.set_converged(q_idx, irrep, worst < data_.get_conv_thr());
+    const double outer_thr = data_.get_conv_thr();
+    const bool converged = outer_converged(worst, outer_thr);
+    data_.set_converged(q_idx, irrep, converged);
     return {true, worst, {}};
 }
 
