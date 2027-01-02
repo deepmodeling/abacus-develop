@@ -5,6 +5,7 @@
 #include "source_base/tool_quit.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace ModuleBase
@@ -21,6 +22,60 @@ void check_degree(int lmax)
     }
 }
 
+template <int Order, bool Angular>
+void wide_derivatives(
+    int limit,
+    const double *q,
+    double *v,
+    double *g,
+    double *h)
+{
+    harmonics::scaled_shells<Order, Angular, false>(
+        limit, q,
+        [=](int lm, const harmonics::Scaled *f)
+        {
+            v[lm] = harmonics::value(f[0]);
+            for (int i = 0; i < 3; ++i)
+            {
+                g[3 * lm + i] = harmonics::value(f[i + 1]);
+            }
+            if (Order == 2)
+            {
+                for (int i = 0; i < 6; ++i)
+                {
+                    h[6 * lm + i] = harmonics::value(f[i + 4]);
+                }
+            }
+        });
+}
+
+void resize_hessian(std::size_t count, std::vector<std::vector<double>> &hess)
+{
+    hess.reserve(count);
+    while (hess.size() < count)
+    {
+        hess.emplace_back(6);
+    }
+    hess.resize(count);
+    for (std::vector<double> &row : hess)
+    {
+        row.resize(6);
+    }
+}
+
+// Keep the independent-exponent workspace out of the low-degree Hessian routine.
+void wide_hessian(int lmax, const double *q, std::vector<std::vector<double>> &hess)
+{
+    return harmonics::scaled_shells<2, false, true>(
+        lmax, q,
+        [&hess](int lm, const harmonics::Scaled *f)
+        {
+            for (int i = 0; i < 6; ++i)
+            {
+                hess[lm][i] = harmonics::value(f[4 + i]);
+            }
+        });
+}
 } // namespace
 
 template <bool Angular>
@@ -47,22 +102,21 @@ void Ylm::harmonic_values(
     {
         return harmonics::low_values<double, Angular, 1>(lmax, x, y, z, 1, values.data());
     }
-    switch (lmax)
+    const double point[3] = {x, y, z};
+    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, point))
     {
-    case 2:
-        return harmonics::low_values<double, Angular, 2>(lmax, x, y, z, 1, values.data());
-    case 3:
-        return harmonics::low_values<double, Angular, 3>(lmax, x, y, z, 1, values.data());
-    case 4:
-        return harmonics::low_values<double, Angular, 4>(lmax, x, y, z, 1, values.data());
-    case 5:
-        return harmonics::low_values<double, Angular, 5>(lmax, x, y, z, 1, values.data());
-    case harmonics::low_lmax:
-        return harmonics::low_values<double, Angular, harmonics::low_lmax>(lmax, x, y, z, 1, values.data());
-    default:
-        const double q[3] = {x, y, z};
-        harmonics::shells<double, Angular>(lmax, q, values.data());
+        const harmonics::Scaled p[3] = {harmonics::scaled(x), harmonics::scaled(y), harmonics::scaled(z)};
+        const harmonics::Scaled r2 = Angular ? harmonics::scaled(1) : harmonics::squared_norm(p);
+        const harmonics::Factors<double> *table = harmonics::host_factors<double>(lmax);
+        return harmonics::scaled_values(lmax, p, r2, table, 1, values.data());
     }
+    if (lmax <= harmonics::low_lmax)
+    {
+        return harmonics::low_values<double, Angular, -1>(lmax, x, y, z, 1, values.data());
+    }
+    constexpr int low = harmonics::low_lmax;
+    harmonics::low_values<double, Angular, low>(low, x, y, z, 1, values.data());
+    harmonics::extend<double, Angular>(low + 1, lmax, x, y, z, harmonics::host_factors<double>(lmax), values.data());
 }
 
 template void Ylm::harmonic_values<true>(
@@ -91,27 +145,21 @@ void Ylm::grad_solid(
     double *values,
     double *grad)
 {
-    if (lmax <= 2)
+    const double q[3] = {x, y, z};
+    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, q))
+    {
+        return wide_derivatives<1, false>(lmax, q, values, grad, nullptr);
+    }
+    if (lmax == 2)
     {
         const double *unit = nullptr;
-        if (lmax == 1)
-        {
-            harmonics::low_values<double, false, 1>(1, x, y, z, 1, values);
-        }
-        else
-        {
-            harmonics::low_values<double, false, 2>(2, x, y, z, 1, values);
-        }
+        harmonics::low_values<double, false, 2>(2, x, y, z, 1, values);
         harmonics::grad_0<3, false>(values, unit, 1.0, 3, 1, grad);
         harmonics::grad_1<3, false>(values, unit, 1.0, 3, 1, grad);
-        if (lmax == 2)
-        {
-            harmonics::grad_2<3, false>(values, unit, 1.0, 3, 1, grad);
-        }
+        harmonics::grad_2<3, false>(values, unit, 1.0, 3, 1, grad);
         return;
     }
-    const double q[3] = {x, y, z};
-    harmonics::all<double, 1, false>(lmax, q, 1.0, values, grad, nullptr);
+    harmonics::all_derivatives<double, 1, false>(lmax, q, 1.0, values, grad, nullptr);
 }
 
 void Ylm::solid_harmonics(
@@ -129,7 +177,11 @@ void Ylm::solid_harmonics(
         WARNING_QUIT("Ylm::solid_harmonics", "Missing value, gradient or Hessian output.");
     }
     const double q[3] = {x, y, z};
-    harmonics::all<double, 2, false>(lmax, q, 1.0, values, grad, hess);
+    if (lmax > 1 && !harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, q))
+    {
+        return wide_derivatives<2, false>(lmax, q, values, grad, hess);
+    }
+    harmonics::all_derivatives<double, 2, false>(lmax, q, 1.0, values, grad, hess);
 }
 
 void Ylm::hes_rl_sph_harm(
@@ -142,34 +194,31 @@ void Ylm::hes_rl_sph_harm(
     check_degree(lmax);
     const std::size_t dim = static_cast<std::size_t>(lmax) + 1;
     const std::size_t count = dim * dim;
-    if (hess.size() != count)
+    if (hess.size() != count ||
+        std::any_of(hess.begin(), hess.end(), [](const std::vector<double> &row) { return row.size() != 6; }))
     {
-        hess.reserve(count);
-        while (hess.size() < count)
-        {
-            hess.emplace_back(6);
-        }
-        hess.resize(count);
+        resize_hessian(count, hess);
     }
-    // Most callers reuse all rows. Scan them without entering the allocation path.
-    std::vector<std::vector<double>>::iterator row = hess.begin();
-    while (
-        (row = std::find_if(row, hess.end(), [](const std::vector<double> &r) { return r.size() != 6; })) != hess.end())
+    const double q[3] = {x, y, z};
+    if (lmax < 2)
     {
-        row->resize(6);
-        ++row;
+        for (std::vector<double> &row : hess)
+        {
+            std::fill_n(row.data(), 6, 0.0);
+        }
+        return;
+    }
+    if (lmax > 3 && !harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax - 2, q))
+    {
+        return wide_hessian(lmax, q, hess);
     }
     if (lmax <= harmonics::low_lmax)
     {
         double v[harmonics::hess_count];
-        if (lmax >= 2)
-        {
-            harmonics::low_values<double, false, -1>(lmax - 2, x, y, z, 1, v);
-        }
+        harmonics::low_values<double, false, -1>(lmax - 2, x, y, z, 1, v);
         harmonics::low_hess(lmax, v, hess);
         return;
     }
-    const double q[3] = {x, y, z};
     std::vector<double> v((dim - 2) * (dim - 2));
     harmonics::shells<double, false>(lmax - 2, q, v.data());
     harmonics::hessians(lmax, v.data(), hess);
@@ -196,15 +245,26 @@ void angular_derivatives(
     {
         throw std::domain_error("Angular derivatives require a nonzero vector");
     }
-    const double q[3] = {x, y, z};
-    double u[3] = {};
-    int exponent = 0;
-    const double r = harmonics::direction(q, u, &exponent);
-    harmonics::all<double, Order, true>(lmax, u, r, values, grad, hess);
-    if (exponent != 0)
+    if (lmax == 0)
     {
-        harmonics::rescale_derivatives<double, Order>(exponent, (lmax + 1) * (lmax + 1), grad, hess);
+        values[0] = harmonics::y00;
+        std::fill_n(grad, 3, 0.0);
+        if (Order == 2)
+        {
+            std::fill_n(hess, 6, 0.0);
+        }
+        return;
     }
+    const double q[3] = {x, y, z};
+    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, q))
+    {
+        return wide_derivatives<Order, true>(lmax, q, values, grad, hess);
+    }
+    // The range check above bounds both the squared norm and the reciprocal radius.
+    const double r = std::sqrt(x * x + y * y + z * z);
+    const double inv = 1.0 / r;
+    const double u[3] = {x * inv, y * inv, z * inv};
+    harmonics::all_derivatives<double, Order, true>(lmax, u, r, values, grad, hess);
 }
 } // namespace
 

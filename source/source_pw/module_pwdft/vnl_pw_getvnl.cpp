@@ -1,7 +1,7 @@
 #include "source_base/global_function.h"
-#include "source_base/module_math/module_ylm/ylm_batch.h"
 #include "source_base/module_container/ATen/core/tensor_reserve.h"
 #include "source_base/module_device/device.h"
+#include "source_base/module_math/module_ylm/ylm_batch.h"
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/kernels/projector_gradient_op.h"
 #include "source_pw/module_pwdft/kernels/vnl_op.h"
@@ -96,23 +96,39 @@ void pseudopot_cell_vnl::build_vnl(
         shifted_gk[ig] = this->wfcpw->getgpluskcar(ik, ig) + reduced_vecpot;
     }
 
+    hamilt::ProjectorRange<FPTYPE> range;
     double vmax = 0.0;
     for (const ModuleBase::Vector3<double> &vel : ion_vel)
     {
         vmax = std::max(vmax, vel.norm());
+        range.velocity(static_cast<FPTYPE>(vel.x));
+        range.velocity(static_cast<FPTYPE>(vel.y));
+        range.velocity(static_cast<FPTYPE>(vel.z));
     }
+    const FPTYPE tpiba = static_cast<FPTYPE>(ucell.tpiba);
+    const FPTYPE speed = static_cast<FPTYPE>(vmax);
+    FPTYPE max_q2 = 0;
     // Bound every atom's shifted momentum without constructing atom-sized PW grids.
     for (int ig = 0; ig < npw; ++ig)
     {
         const FPTYPE x = static_cast<FPTYPE>(shifted_gk[ig].x);
         const FPTYPE y = static_cast<FPTYPE>(shifted_gk[ig].y);
         const FPTYPE z = static_cast<FPTYPE>(shifted_gk[ig].z);
-        const FPTYPE q = std::sqrt(x * x + y * y + z * z) * static_cast<FPTYPE>(ucell.tpiba);
-        const FPTYPE index = (q + static_cast<FPTYPE>(vmax)) / static_cast<FPTYPE>(this->table_dq_);
-        // Also cover small host/device differences in the norm and division.
-        const double guarded_index = static_cast<double>(index) * (1.0 + 8.0 * std::numeric_limits<FPTYPE>::epsilon());
-        this->check_vnl_index(guarded_index, false);
+        if (vmax > 0.0)
+        {
+            range.include(x, y, z);
+        }
+        const FPTYPE q2 = x * x + y * y + z * z;
+        if (!std::isfinite(q2))
+        {
+            this->check_vnl_index(q2, false);
+        }
+        max_q2 = std::max(max_q2, q2);
     }
+    // Guard the largest index against host/device differences in the norm and division.
+    const FPTYPE index = (std::sqrt(max_q2) * tpiba + speed) / static_cast<FPTYPE>(this->table_dq_);
+    const double upper = static_cast<double>(index) * (1.0 + 8.0 * std::numeric_limits<FPTYPE>::epsilon());
+    this->check_vnl_index(upper, false);
 
     if (this->use_gpu_)
     {
@@ -165,10 +181,11 @@ void pseudopot_cell_vnl::build_vnl(
         FPTYPE *vel = this->vnl_vel_[precision].template data<FPTYPE>();
         base_device::memory::cast_memory_op<FPTYPE, double, Device, base_device::DEVICE_CPU>()(
             vel, reinterpret_cast<const double *>(ion_vel.data()), size);
+        const bool extended = range.extended(this->lmaxkb, tpiba, speed);
         hamilt::proj_eval_op<FPTYPE, Device, 0>()(
             npw, lead_dim, this->nkb, this->tab.getBound2(), this->tab.getBound3(),
-            static_cast<FPTYPE>(this->table_dq_), static_cast<FPTYPE>(ucell.tpiba), this->vnl_meta_.data<int>(),
-            shifted_gk_data, vel, tab_ptr, nullptr, nullptr, moments, structure_factor, vkb_in);
+            static_cast<FPTYPE>(this->table_dq_), tpiba, this->vnl_meta_.data<int>(), shifted_gk_data, vel, tab_ptr,
+            nullptr, nullptr, moments, structure_factor, vkb_in, extended);
         // The atom-resolved evaluator has filled vkb_in, completing the moving-projector calculation.
         ModuleBase::timer::end("pp_cell_vnl", "build_vnl");
         return;
@@ -213,7 +230,7 @@ void pseudopot_cell_vnl::build_vnl(
 
     cal_vnl_op()(
         ctx, ucell.ntype, npw, lead_dim, this->nhm, this->tab.getBound2(), this->tab.getBound3(), atom_na, atom_nb,
-        atom_nh, static_cast<FPTYPE>(this->table_dq_), static_cast<FPTYPE>(ucell.tpiba),
+        atom_nh, static_cast<FPTYPE>(this->table_dq_), tpiba,
         static_cast<std::complex<FPTYPE>>(ModuleBase::NEG_IMAG_UNIT), shifted_gk_data, ylm, indv_ptr, nhtol_ptr,
         nhtolm_ptr, tab_ptr, moments, vkb_radial, structure_factor, vkb_in);
 

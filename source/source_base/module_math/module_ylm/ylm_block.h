@@ -2,7 +2,6 @@
 #define MODULE_BASE_YLM_BLOCK_H
 
 #include "source_base/module_math/module_ylm/ylm_coeff.h"
-#include "source_base/module_math/module_ylm/ylm_scale.h"
 #include <cstddef>
 
 namespace ModuleBase
@@ -20,15 +19,6 @@ void block_values(
     Output *out,
     const harmonics::Factors<double> *table)
 {
-    if (lmax > unscaled_limit<double>())
-    {
-        for (int j = 0; j < block_width; ++j)
-        {
-            const double p[3] = {u[0][j], u[1][j], u[2][j]};
-            scaled_values<true>(lmax, p, table, stride, out + j);
-        }
-        return;
-    }
     double re[block_width] = {};
     double im[block_width] = {};
     double cur[block_width] = {};

@@ -97,7 +97,48 @@ TEST_F(TestModuleBaseMathMultiDevice, cal_ylm_real_op_high_l_and_near_pole_cpu)
     }
 }
 
+TEST_F(TestModuleBaseMathMultiDevice, WideColumnsAndTail)
+{
+    constexpr int count = 17;
+    constexpr int limit = 128;
+    constexpr int channels = (limit + 1) * (limit + 1);
+    constexpr int index = limit * limit + 63;
+    std::vector<double> coords(3 * count, 0.5);
+    for (int j : {0, 16})
+    {
+        coords[3 * j] = std::ldexp(1.0, -34);
+        coords[3 * j + 1] = 0;
+        coords[3 * j + 2] = 1;
+    }
+    std::vector<double> out(channels * count);
+    ModuleBase::cal_ylm_real_op<double, base_device::DEVICE_CPU>()(cpu_ctx, count, limit, coords.data(), out.data());
+    for (int j : {0, 16})
+    {
+        EXPECT_NEAR(out[index * count + j] / 1e-305, 3.720938842592021, 1e-10);
+    }
+    EXPECT_NEAR(out[count + 1], 1 / std::sqrt(four_pi), 1e-15);
+}
+
 #if __CUDA || __UT_USE_CUDA || __ROCM || __UT_USE_ROCM
+TEST_F(TestModuleBaseMathMultiDevice, WideColumnGPU)
+{
+    constexpr int limit = 513;
+    constexpr int channels = (limit + 1) * (limit + 1);
+    constexpr int index = limit * limit + 100;
+    const double coords[3] = {0.25, std::ldexp(1.0, -1000), 1.0};
+    double *in = nullptr;
+    double *out = nullptr;
+    resmem_var_op()(in, 3);
+    resmem_var_op()(out, channels);
+    syncmem_var_h2d_op()(in, coords, 3);
+    ModuleBase::cal_ylm_real_op<double, base_device::DEVICE_GPU>()(gpu_ctx, 1, limit, in, out);
+    double v = 0;
+    const double *channel = out + index;
+    syncmem_var_d2h_op()(&v, channel, 1);
+    EXPECT_NEAR(v / 1e-299, 1.751314293502243, 1e-10);
+    delmem_var_op()(in);
+    delmem_var_op()(out);
+}
 TEST_F(TestModuleBaseMathMultiDevice, cal_ylm_real_op_gpu)
 {
     std::vector<double> ylm(expected_ylm.size(), 0.0);

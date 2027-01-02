@@ -30,16 +30,14 @@ void extend(
         const int prev = (l - 1) * (l - 1);
         const int older = (l - 2) * (l - 2);
         const Factors<Real> *c = table + l * (l + 1) / 2;
-        for (int m = 0; m < l - 1; ++m)
+        v[base] = c[0].a * z * v[prev] - c[0].b * r2 * v[older];
+        for (int m = 1; m < l - 1; ++m)
         {
             const Real a = c[m].a * z;
             const Real b = c[m].b * r2;
-            const int i = m == 0 ? 0 : 2 * m - 1;
+            const int i = 2 * m - 1;
             v[base + i] = a * v[prev + i] - b * v[older + i];
-            if (m > 0)
-            {
-                v[base + i + 1] = a * v[prev + i + 1] - b * v[older + i + 1];
-            }
+            v[base + i + 1] = a * v[prev + i + 1] - b * v[older + i + 1];
         }
         const Real sub = c[l - 1].a * z;
         const Real re = v[base - 2];
@@ -54,10 +52,6 @@ void extend(
 template <typename Real, bool Angular>
 void shells(int limit, const Real *q, Real *v)
 {
-    if (limit > unscaled_limit<Real>())
-    {
-        return scaled_values<Angular>(limit, q, host_factors<double>(limit), 1, v);
-    }
     low_values<Real, Angular, -1>(limit, q[0], q[1], q[2], 1, v);
     if (limit > low_lmax)
     {
@@ -77,10 +71,6 @@ __host__ __device__
         std::size_t stride,
         Output *out)
 {
-    if (limit > unscaled_limit<double>())
-    {
-        return scaled_values<true>(limit, u, table, stride, out);
-    }
     double re = 1;
     double im = 0;
     double diag = y00;
@@ -127,7 +117,18 @@ __host__ __device__
 {
     double u[3] = {};
     batch_direction(q, u);
-    if (L >= 0)
+    // With float output, low-degree terms lost below the double exponent
+    // range remain below the float rounding threshold after normalization.
+    constexpr bool check_range = L < 0 || (L > 1 && sizeof(Output) == sizeof(double));
+    if (check_range && wide_direction(L < 0 ? limit : L, q, u))
+    {
+        return wide_batch(limit, q, table, stride, out);
+    }
+    if (L == 2)
+    {
+        low_values<double, true, 2>(limit, u[0], u[1], u[2], stride, out);
+    }
+    else if (L >= 0)
     {
         angular_batch<L>(limit, u[0], u[1], u[2], stride, out);
     }
@@ -151,6 +152,10 @@ void batch_point(
     }
     double u[3] = {};
     batch_direction(q, u);
+    if (wide_direction(limit, q, u))
+    {
+        return wide_batch(limit, q, table, stride, out);
+    }
     angular_batch<-1>(limit, u[0], u[1], u[2], stride, out);
 }
 } // namespace harmonics

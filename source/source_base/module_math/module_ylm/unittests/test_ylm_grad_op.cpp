@@ -151,7 +151,11 @@ void compare_joint(int l, int n)
     const int count = (l + 1) * (l + 1);
     const std::size_t size = std::size_t(n) * count;
     const double tol = sizeof(Real) == sizeof(float) ? 2e-6 : 2e-12;
-    std::vector<Real> q(3 * n), v(size), g(3 * size), values(size), grad(3 * size);
+    std::vector<Real> q(3 * n);
+    std::vector<Real> v(size);
+    std::vector<Real> g(3 * size);
+    std::vector<Real> values(size);
+    std::vector<Real> grad(3 * size);
     for (int j = 0; j < n; ++j)
     {
         if (j % 15 != 0 || n == 1)
@@ -187,7 +191,8 @@ TEST(YlmBatch, BatchValueGradientBlocks)
 }
 TEST(YlmBatch, BatchValueGradientOrigin)
 {
-    double v[4] = {}, g[12] = {};
+    double v[4] = {};
+    double g[12] = {};
     const double zero[3] = {};
     YlmReal::value_grad(4, 1, zero, v, g);
     EXPECT_NEAR(v[3], -std::sqrt(3 / (4 * ylm_ref::pi)), 1e-15);
@@ -198,7 +203,8 @@ TEST(YlmBatch, BatchValueGradientOrigin)
 }
 TEST(YlmBatch, BatchValueGradient)
 {
-    double v[4] = {}, g[12] = {};
+    double v[4] = {};
+    double g[12] = {};
     YlmReal::value_grad<double>(4, 0, nullptr, nullptr, nullptr);
     YlmReal::value_grad<double>(1, 4, nullptr, v, g);
     for (double value : v)
@@ -213,4 +219,80 @@ TEST(YlmBatch, BatchValueGradient)
         EXPECT_EQ(g[8], 0);
     }
 }
+
+template <typename Real>
+void check_workspace(int degree)
+{
+    constexpr int n = 17;
+    const int count = (degree + 1) * (degree + 1);
+    std::vector<Real> q(3 * n, Real(0.5));
+    std::vector<Real> values(count * n);
+    std::vector<Real> grad(3 * count * n);
+    std::vector<Real> axis(count * n);
+    // Force the independent-exponent path in both the first block and the tail.
+    for (int j : {0, n - 1})
+    {
+        q[3 * j] = std::ldexp(Real(1), -80);
+    }
+    YlmReal::value_grad(count, n, q.data(), values.data(), grad.data());
+    std::vector<double> v(count);
+    std::vector<double> g(3 * count);
+    Ylm::grad_sph_harm(degree, q[0], q[1], q[2], v.data(), g.data());
+    const double tol = sizeof(Real) == sizeof(float) ? 2e-6 : 2e-12;
+    for (int d = 0; d < 3; ++d)
+    {
+        YlmReal::grad_sph_harm(count, n, q.data(), axis.data(), d);
+        for (int lm = 0; lm < count; ++lm)
+        {
+            const double ref = g[3 * lm + d];
+            for (int j : {0, n - 1})
+            {
+                const int i = lm * n + j;
+                EXPECT_NEAR(axis[i], ref, tol * (1 + std::abs(ref)));
+                EXPECT_NEAR(grad[d * count * n + i], ref, tol * (1 + std::abs(ref)));
+                if (d == 0)
+                {
+                    EXPECT_NEAR(values[i], v[lm], tol);
+                }
+            }
+        }
+    }
+}
+
+TEST(YlmReal, AlternatingWorkspaceSizes)
+{
+    check_workspace<double>(7);
+    check_workspace<float>(65);
+    check_workspace<double>(6);
+    check_workspace<float>(7);
+}
+
+TEST(YlmReal, MixedScalesAcrossBlockBoundary)
+{
+    constexpr int n = 17;
+    std::vector<double> q(3 * n, .25);
+    std::vector<double> v(9 * n);
+    std::vector<double> g(27 * n);
+    std::vector<double> dz(9 * n);
+    for (int j : {0, 16})
+    {
+        q[3 * j] = 0.0;
+        q[3 * j + 1] = 0.0;
+        q[3 * j + 2] = std::ldexp(1., -500);
+    }
+    q[3] = std::ldexp(1., -30);
+    q[4] = 0;
+    q[5] = 1;
+    YlmReal::value_grad(9, n, q.data(), v.data(), g.data());
+    YlmReal::grad_sph_harm(9, n, q.data(), dz.data(), 2);
+    for (int j : {0, 16})
+    {
+        EXPECT_EQ(g[22 * n + j], 0);
+        EXPECT_EQ(dz[4 * n + j], 0);
+    }
+    EXPECT_NEAR(dz[n + 1], 4.237951239096163e-19, 1e-32);
+    EXPECT_EQ(dz[n + 1], g[19 * n + 1]);
+    EXPECT_NEAR(v[2], std::sqrt(1 / (4 * ylm_ref::pi)), 1e-15);
+}
+
 } // namespace

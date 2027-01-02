@@ -2,6 +2,10 @@
 #define MODULE_BASE_YLM_H
 
 #include "source_base/constants.h"
+#include "source_base/module_math/module_ylm/generated/ylm_limits.h"
+#include "source_base/module_math/module_ylm/generated/ylm_values.h"
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace ModuleBase
@@ -22,12 +26,7 @@ class Ylm
         double z,
         std::vector<double> &values)
     {
-        if (lmax == 0 && values.size() == 1)
-        {
-            values[0] = SQRT_INVERSE_FOUR_PI;
-            return;
-        }
-        harmonic_values<true>(lmax, x, y, z, values);
+        point_values<true>(lmax, x, y, z, values);
     }
 
     //! Evaluate R = r^l Y on Cartesian coordinates, including the origin.
@@ -38,12 +37,7 @@ class Ylm
         double z,
         std::vector<double> &values)
     {
-        if (lmax == 0 && values.size() == 1)
-        {
-            values[0] = SQRT_INVERSE_FOUR_PI;
-            return;
-        }
-        harmonic_values<false>(lmax, x, y, z, values);
+        point_values<false>(lmax, x, y, z, values);
     }
 
     //! Evaluate R and its gradient.
@@ -62,7 +56,18 @@ class Ylm
         if (lmax == 0)
         {
             values[0] = SQRT_INVERSE_FOUR_PI;
-            grad[0] = grad[1] = grad[2] = 0.0;
+            grad[0] = 0.0;
+            grad[1] = 0.0;
+            grad[2] = 0.0;
+            return;
+        }
+        if (lmax == 1)
+        {
+            harmonics::low_values<double, false, 1>(1, x, y, z, 1, values);
+            std::fill_n(grad, 12, 0.0);
+            grad[5] = harmonics::y10_norm;
+            grad[6] = -harmonics::y10_norm;
+            grad[10] = -harmonics::y10_norm;
             return;
         }
         grad_solid(lmax, x, y, z, values, grad);
@@ -110,6 +115,41 @@ class Ylm
         double *hess);
 
   private:
+    //! Through degree six these bounds keep even products of the smallest factors in range.
+    template <bool Angular>
+    static bool low_range(double x, double y, double z)
+    {
+        constexpr double max_sum = 1.e8;
+        constexpr double min_product = 1.e-11;
+        return (Angular || std::fabs(x) + std::fabs(y) + std::fabs(z) < max_sum) && std::fabs(x * y * z) > min_product;
+    }
+
+    //! Avoid resizing and general recurrence setup for preallocated low shells.
+    template <bool Angular>
+    static void point_values(
+        int lmax,
+        double x,
+        double y,
+        double z,
+        std::vector<double> &values)
+    {
+        if (lmax == 0 && values.size() == 1)
+        {
+            values[0] = SQRT_INVERSE_FOUR_PI;
+            return;
+        }
+        if (lmax == 1 && values.size() == 4)
+        {
+            return harmonics::low_values<double, Angular, 1>(1, x, y, z, 1, values.data());
+        }
+        const std::size_t dim = static_cast<unsigned>(lmax) + 1;
+        if (lmax >= 2 && lmax <= harmonics::low_lmax && values.size() == dim * dim && low_range<Angular>(x, y, z))
+        {
+            return harmonics::low_values<double, Angular, -1>(lmax, x, y, z, 1, values.data());
+        }
+        harmonic_values<Angular>(lmax, x, y, z, values);
+    }
+
     //! Resize the output when necessary and dispatch the requested shells.
     template <bool Angular>
     static void harmonic_values(

@@ -161,6 +161,46 @@ void evaluate_pole(
 
 TEST(SphericalHarmonicsCuda, NearPoleFloat) { ylm_ref::check_pole_channels(evaluate_pole); }
 
+TEST(SphericalHarmonicsCuda, LowDegreeFloatScaling)
+{
+    // Hxx of R(4,2) is (9/2) sqrt(5/pi) (z^2 - x^2), independent of y.
+    const float tiny = std::ldexp(1.0f, -65);
+    const double hxx = 4.5 * std::sqrt(5.0 / std::acos(-1.0)) * tiny * tiny;
+    constexpr int width = sh::width<2>();
+    float out[37 * width] = {};
+    for (int sign : {-1, 0, 1})
+    {
+        const float x = sign < 0 ? tiny : 0.0f;
+        const float z = sign > 0 ? tiny : 0.0f;
+        evaluate<float, 2, false>(20, x, 1024.0f, z, false, out);
+        const float actual = out[19 * width + 4];
+        if (sign == 0)
+        {
+            EXPECT_EQ(actual, 0.0f);
+        }
+        else
+        {
+            EXPECT_GT(sign * actual, 0.0f);
+            EXPECT_FLOAT_EQ(actual, static_cast<float>(sign * hxx));
+        }
+    }
+
+    // On the positive z axis, R(6,0) = sqrt(13/(4*pi)) z^6.
+    const double c = std::sqrt(13.0 / (4.0 * std::acos(-1.0)));
+    for (float bound : {std::ldexp(1.0f, -16), 1024.0f})
+    {
+        for (float z : {std::nextafter(bound, 0.0f), bound, std::nextafter(bound, 2.0f * bound)})
+        {
+            evaluate<float, 2, false>(37, 0.0f, 0.0f, z, false, out);
+            const float *f = out + 36 * width;
+            const double z4 = std::pow(static_cast<double>(z), 4);
+            EXPECT_FLOAT_EQ(f[0], static_cast<float>(c * z4 * z * z));
+            EXPECT_FLOAT_EQ(f[3], static_cast<float>(6 * c * z4 * z));
+            EXPECT_FLOAT_EQ(f[9], static_cast<float>(30 * c * z4));
+        }
+    }
+}
+
 TEST(SphericalHarmonicsCuda, ProjectorDirections)
 {
     check_channels<float, 2, true>(0.5f, -0.75f, 0.25f, true);
@@ -251,4 +291,43 @@ TEST(SphericalHarmonicsCuda, CudaHighDegreeScaling)
     check_selected(1536, 768, 0.0, 0, 0);
     check_selected(1536, 768, 0.5, 7.900067406537057e-14, 2.962715595839158e-8);
 }
+
+__global__ void extreme_channels(double *out)
+{
+    const double q[3] = {.25, ldexp(1., -1000), 63. / 16};
+    sh::channel<double, 2, false>(513, 513 * 513 + 100, q, out);
+    const double axis[3] = {0, 0, ldexp(1., -511)};
+    sh::channel<double, 2, true>(7, 50, axis, out + 10);
+    const float p[3] = {.125f, ldexpf(1.f, -80), 8};
+    float f[10] = {};
+    sh::channel<float, 0, false>(64, 4154, p, f);
+    out[20] = f[0];
+    sh::channel<float, 1, false>(64, 4154, p, f);
+    out[21] = f[0];
+    sh::channel<float, 2, false>(64, 4154, p, f);
+    out[22] = f[0];
+    const float near_pole[3] = {ldexpf(1.f, -24), 0, 8};
+    sh::channel<float, 0, false>(64, 4103, near_pole, f);
+    out[23] = f[0];
+}
+
+TEST(YlmChannelGPU, IndependentExponents)
+{
+    double host[24] = {};
+    double *device = nullptr;
+    ASSERT_EQ(cudaMalloc(&device, sizeof(host)), cudaSuccess);
+    extreme_channels<<<1, 1>>>(device);
+    ASSERT_EQ(cudaGetLastError(), cudaSuccess);
+    EXPECT_EQ(cudaMemcpy(host, device, sizeof(host), cudaMemcpyDeviceToHost), cudaSuccess);
+    EXPECT_EQ(cudaFree(device), cudaSuccess);
+    EXPECT_NEAR(host[0], 72.32475350138175, 1e-9);
+    EXPECT_NEAR(host[4], 1715348.694188217, 1e-5);
+    EXPECT_EQ(host[19], 0);
+    EXPECT_NEAR(host[23] / 1e30, 3.940350549600266, 1e-4);
+    for (int i = 20; i < 23; ++i)
+    {
+        EXPECT_NEAR(host[i], -0.0005068512265979883, 1e-10);
+    }
+}
+
 } // namespace

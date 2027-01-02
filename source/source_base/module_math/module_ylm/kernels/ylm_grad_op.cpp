@@ -4,6 +4,7 @@
 #include "source_base/module_math/module_ylm/ylm_coeff.h"
 #include "source_base/module_math/module_ylm/ylm_derivative.h"
 #include "source_base/module_math/module_ylm/ylm_recurrence.h"
+#include "source_base/module_math/module_ylm/ylm_scale.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,16 +15,33 @@ namespace ModuleBase
 {
 namespace
 {
-template <typename Real>
-void rescale_point(
-    int exponent,
-    std::size_t rows,
-    int ng,
-    Real *grad)
+// Recover only the nearly radial component. The two tangential entries
+// are well conditioned and can be evaluated with ordinary lowering.
+template <int Axis, typename Real>
+void polar_gradient(
+    int limit,
+    int pole,
+    const double *v,
+    const double *u,
+    double inv,
+    std::size_t stride,
+    std::size_t block,
+    Real *out)
 {
-    for (std::size_t k = 0; k < rows; ++k)
+    const int a = (pole + 1) % 3;
+    const int b = (pole + 2) % 3;
+    const harmonics::Lower<double> *table = harmonics::lowering<double>(limit);
+    Real *dest = out + (Axis == 3 ? pole * block : 0);
+    for (int l = 1; l <= limit; ++l)
     {
-        grad[k * ng] = std::ldexp(grad[k * ng], -exponent);
+        const double *prev = v + (l - 1) * (l - 1);
+        for (int i = 0; i <= 2 * l; ++i)
+        {
+            const int lm = l * l + i;
+            const double ga = harmonics::lower(l, i, a, table, prev) - l * u[a] * v[lm];
+            const double gb = harmonics::lower(l, i, b, table, prev) - l * u[b] * v[lm];
+            dest[lm * stride] = static_cast<Real>(-(u[a] * ga + u[b] * gb) / u[pole] * inv);
+        }
     }
 }
 
@@ -55,6 +73,26 @@ void point_grad(
     double u[3] = {0, 1, 0};
     int exponent = 0;
     const double inv = zero ? 0.0 : 1.0 / harmonics::direction(q, u, &exponent);
+    if (!zero && (exponent != 0 || harmonics::wide_direction(lmax, q, u)))
+    {
+        return harmonics::scaled_shells<1, true, false>(
+            lmax, q,
+            [=](int lm, const harmonics::Scaled *f)
+            {
+                const std::size_t pos = std::size_t(lm) * ng + ig;
+                if (Save)
+                {
+                    out[pos] = static_cast<Real>(harmonics::value(f[0]));
+                }
+                for (int i = 0; i < 3; ++i)
+                {
+                    if (Axis == 3 || Axis == i)
+                    {
+                        grad[pos + (Axis == 3 ? i * block : 0)] = static_cast<Real>(harmonics::value(f[1 + i]));
+                    }
+                }
+            });
+    }
     harmonics::shells<double, true>(lmax, u, v);
     if (Save)
     {
@@ -64,9 +102,10 @@ void point_grad(
         }
     }
     harmonics::gradients<Axis, true>(lmax, v, u, inv, ng, block, lower, grad + ig);
-    if (exponent != 0)
+    const int pole = harmonics::polar_axis(u);
+    if (!zero && pole >= 0 && (Axis == pole || Axis == 3))
     {
-        rescale_point(exponent, Axis == 3 ? 3 * count : count, ng, grad + ig);
+        polar_gradient<Axis>(lmax, pole, v, u, inv, ng, block, grad + ig);
     }
 }
 
@@ -91,8 +130,8 @@ void batch_grad(
         return;
     }
     constexpr int width = harmonics::block_width;
-    // For joint output, consecutive stores to all four planes pay off even in low shells.
-    if (lmax <= harmonics::low_lmax && (!Save || ng < width))
+    // Short batches need no transposed block workspace.
+    if (lmax <= harmonics::low_lmax && ng < width)
     {
 #ifdef _OPENMP
 #pragma omp parallel for
@@ -122,41 +161,60 @@ void batch_grad(
             double *v = values.data();
             double u[3][width] = {};
             double inv[width] = {};
-            int exponents[width] = {};
-            bool scaled = false;
+            unsigned wide = 0;
             for (int j = 0; j < width; ++j)
             {
                 const std::size_t pos = std::size_t(ig + j) * 3;
                 const double q[3] = {g[pos], g[pos + 1], g[pos + 2]};
-                if (q[0] == 0 && q[1] == 0 && q[2] == 0)
+                const double sum = std::fabs(q[0]) + std::fabs(q[1]) + std::fabs(q[2]);
+                if (sum == 0)
                 {
                     u[1][j] = 1;
                     continue;
                 }
-                double p[3] = {};
-                inv[j] = 1.0 / harmonics::direction(q, p, &exponents[j]);
-                scaled |= exponents[j] != 0;
+                // A product above 2^-16 with r <= 2 excludes the polar caps
+                // and guarantees representable direction powers through l=48.
+                if (lmax > harmonics::fp64_safe_lmax || sum > 2 ||
+                    std::fabs(q[0] * q[1] * q[2]) <= harmonics::product_min)
+                {
+                    double p[3] = {};
+                    int exponent = 0;
+                    inv[j] = 1.0 / harmonics::direction(q, p, &exponent);
+                    if (exponent != 0 || harmonics::wide_direction(lmax, q, p) || harmonics::polar_axis(p) >= 0)
+                    {
+                        wide |= 1u << j;
+                        continue;
+                    }
+                }
+                else
+                {
+                    inv[j] = 1.0 / std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+                }
                 for (int d = 0; d < 3; ++d)
                 {
-                    u[d][j] = p[d];
+                    u[d][j] = q[d] * inv[j];
                 }
             }
-            harmonics::block_values(lmax, width, u, v, table);
-            if (Save)
+            if (wide != (1u << width) - 1)
             {
-                for (std::size_t lm = 0; lm < count; ++lm)
+                harmonics::block_values(lmax, width, u, v, table);
+                if (Save)
                 {
-                    std::copy_n(v + lm * width, width, out + lm * ng + ig);
+                    for (std::size_t lm = 0; lm < count; ++lm)
+                    {
+                        std::copy_n(v + lm * width, width, out + lm * ng + ig);
+                    }
                 }
+                harmonics::block_grad<Axis>(lmax, ng, u, inv, v, lower, grad + ig);
             }
-            harmonics::block_grad<Axis>(lmax, ng, u, inv, v, lower, grad + ig);
-            if (scaled)
+            if (wide)
             {
                 for (int j = 0; j < width; ++j)
                 {
-                    if (exponents[j] != 0)
+                    if (wide & (1u << j))
                     {
-                        rescale_point(exponents[j], Axis == 3 ? 3 * count : count, ng, grad + ig + j);
+                        const int point = ig + j;
+                        point_grad<Axis, Save>(lmax, ng, point, g, grad, out, lower, v);
                     }
                 }
             }

@@ -5,6 +5,7 @@
 #include "source_pw/module_pwdft/kernels/projector_gradient_op.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace hamilt
@@ -88,10 +89,14 @@ void ProjectorDerivs<Real, Device>::cal_deriv_phase(
     }
 
     const std::int64_t momentum_elements = 3 * static_cast<std::int64_t>(npw);
+    hamilt::ProjectorRange<Real> range;
     double vmax = 0.0;
     for (const ModuleBase::Vector3<double> &vel : ion_vel)
     {
         vmax = std::max(vmax, vel.norm());
+        range.velocity(static_cast<Real>(vel.x));
+        range.velocity(static_cast<Real>(vel.y));
+        range.velocity(static_cast<Real>(vel.z));
     }
 
     // A null velocity pointer selects the ordinary momentum gradient used by ground-state velocity operators.
@@ -105,6 +110,10 @@ void ProjectorDerivs<Real, Device>::cal_deriv_phase(
             vel, reinterpret_cast<const double *>(ion_vel.data()), size);
     }
 
+    const Real grid_dq = static_cast<Real>(dq);
+    const Real tpiba = static_cast<Real>(cell.tpiba);
+    const Real speed = static_cast<Real>(vmax);
+    Real max_q2 = 0;
     host_q_.resize(momentum_elements);
     for (int ig = 0; ig < npw; ++ig)
     {
@@ -114,17 +123,24 @@ void ProjectorDerivs<Real, Device>::cal_deriv_phase(
             host_q_[3 * static_cast<std::int64_t>(ig) + d] = static_cast<Real>(q[d]);
         }
         const Real *v = host_q_.data() + 3 * static_cast<std::int64_t>(ig);
-        const Real radius = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * static_cast<Real>(cell.tpiba);
-        const Real position = (radius + static_cast<Real>(vmax)) / static_cast<Real>(dq);
-        pp->check_vnl_index(static_cast<double>(position) * (1.0 + 8.0 * std::numeric_limits<Real>::epsilon()), true);
+        range.include(v[0], v[1], v[2]);
+        const Real q2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        if (!std::isfinite(q2))
+        {
+            pp->check_vnl_index(q2, true);
+        }
+        max_q2 = std::max(max_q2, q2);
     }
+    // The largest squared norm determines the last interpolation interval.
+    const Real position = (std::sqrt(max_q2) * tpiba + speed) / grid_dq;
+    const double upper = static_cast<double>(position) * (1.0 + 8.0 * std::numeric_limits<Real>::epsilon());
+    pp->check_vnl_index(upper, true);
     ct::reserve_buffer<Real, Device>(&momentum_, momentum_elements);
     base_device::memory::synchronize_memory_op<Real, Device, base_device::DEVICE_CPU>()(
         momentum_.template data<Real>(), host_q_.data(), momentum_elements);
 
     // Select a compiled derivative order before launching the shared CPU/GPU evaluator.
-    const Real grid_dq = static_cast<Real>(dq);
-    const Real tpiba = static_cast<Real>(cell.tpiba);
+    const bool extended = range.extended(pp->lmaxkb, tpiba, speed);
     const int *meta = metadata_.template data<int>();
     const Real *q = momentum_.template data<Real>();
     const Real *radial = radial_.template data<Real>();
@@ -133,13 +149,13 @@ void ProjectorDerivs<Real, Device>::cal_deriv_phase(
     {
         proj_eval_op<Real, Device, 1>()(
             npw, basis.npwk_max, pp->nkb, pp->tab.getBound2(), pp->tab.getBound3(), grid_dq, tpiba, meta, q, vel,
-            radial, first, second, moments, sk, output);
+            radial, first, second, moments, sk, output, extended);
     }
     else
     {
         proj_eval_op<Real, Device, 2>()(
             npw, basis.npwk_max, pp->nkb, pp->tab.getBound2(), pp->tab.getBound3(), grid_dq, tpiba, meta, q, vel,
-            radial, first, second, moments, sk, output);
+            radial, first, second, moments, sk, output, extended);
     }
     ModuleBase::timer::end("ProjectorDerivs", "cal_deriv_phase");
 }

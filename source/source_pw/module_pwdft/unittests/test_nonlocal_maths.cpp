@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <limits>
 #include <vector>
 
 namespace
@@ -384,6 +385,66 @@ TEST(NonlocalAngularGradientTest, MatchesClosedFormZAxisPolesUpToL6)
     }
 }
 
+namespace
+{
+template <typename Real>
+void check_grid_range()
+{
+    hamilt::ProjectorRange<Real> grid;
+    grid.include(Real(0.25), Real(0.5), Real(0.75));
+    grid.include(Real(0), Real(0), Real(0));
+    EXPECT_FALSE(grid.extended(6, Real(1), Real(0)));
+    grid.include(std::ldexp(Real(1), -80), Real(0), Real(1));
+    EXPECT_TRUE(grid.extended(6, Real(1), Real(0)));
+
+    hamilt::ProjectorRange<Real> moving;
+    moving.include(Real(0.25), Real(0.5), Real(0.75));
+    const Real speed = std::nextafter(Real(0.5), Real(0));
+    moving.velocity(speed);
+    EXPECT_TRUE(moving.extended(6, Real(2), speed));
+
+    hamilt::ProjectorRange<Real> high;
+    high.include(Real(0.5), Real(0.5), Real(0.5));
+    EXPECT_FALSE(high.extended(12, Real(1), Real(0)));
+    EXPECT_TRUE(high.extended(65, Real(1), Real(0)));
+}
+} // namespace
+
+TEST(NonlocalAngularGradientTest, ProjectorRange)
+{
+    check_grid_range<float>();
+    check_grid_range<double>();
+}
+
+TEST(NonlocalAngularGradientTest, LowDegreeProjectorRange)
+{
+    hamilt::ProjectorRange<float> grid;
+    for (int k = 0; k < 256; ++k)
+    {
+        const double t = 0.025 * k;
+        grid.include(static_cast<float>(0.006 * std::cos(t)), static_cast<float>(0.006 * std::sin(t)), 0.008f);
+    }
+    EXPECT_FALSE(grid.extended(5, 1.0f, 0.0f));
+    EXPECT_FALSE(grid.extended(6, 1.0f, 0.0f));
+    EXPECT_TRUE(grid.extended(7, 1.0f, 0.0f));
+    grid.include(0.0f, 0.0f, 0.0f);
+    EXPECT_FALSE(grid.extended(6, 1.0f, 0.0f));
+
+    // Leave room for rounding when bounding the shifted momentum.
+    const float lower = std::ldexp(1.0f, -16);
+    const float above = lower * (1.0f + 32 * std::numeric_limits<float>::epsilon());
+    hamilt::ProjectorRange<float> solid;
+    solid.include(above, 0.0f, 0.008f);
+    EXPECT_FALSE(solid.extended(6, 1.0f, 0.0f));
+    solid.include(std::nextafter(lower, 0.0f), 0.0f, 0.008f);
+    EXPECT_TRUE(solid.extended(6, 1.0f, 0.0f));
+
+    // The Cartesian components are safe, but the x direction cosine is too small.
+    hamilt::ProjectorRange<float> angular;
+    angular.include(above, 0.0f, 0.5f);
+    EXPECT_TRUE(angular.extended(6, 1.0f, 0.0f));
+}
+
 TEST(NonlocalAngularGradientTest, ProjectorAcrossOriginExpansion)
 {
     // For l=2, f(r)=r^2 makes the complete projector a quadratic polynomial.
@@ -402,11 +463,14 @@ TEST(NonlocalAngularGradientTest, ProjectorAcrossOriginExpansion)
     {
         const double q[3] = {0.6 * r, 0.0, 0.8 * r};
         double out[10] = {};
-        hamilt::proj_radial<double, 2>(2, 5, q, 0.1, radial, first, second, moments, out);
+        double extended[10] = {};
+        hamilt::radial_product<double, 2, false>(2, 5, q, 0.1, radial, first, second, moments, out);
+        hamilt::radial_product<double, 2, true>(2, 5, q, 0.1, radial, first, second, moments, extended);
         const double expected[10] = {c * q[0] * q[2], c * q[2], 0.0, c * q[0], 0.0, 0.0, c, 0.0, 0.0, 0.0};
         for (int d = 0; d < 10; ++d)
         {
             EXPECT_NEAR(out[d], expected[d], 2e-13);
+            EXPECT_NEAR(extended[d], expected[d], 2e-13);
         }
     }
 }

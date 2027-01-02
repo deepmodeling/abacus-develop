@@ -2,6 +2,8 @@
 #include "source_base/module_math/module_ylm/ylm_block.h"
 #include "source_base/module_math/module_ylm/ylm_recurrence.h"
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace ModuleBase
 {
@@ -60,33 +62,80 @@ void batch(
             for (int i = 0; i < end; i += width)
             {
                 double u[3][width] = {};
+                unsigned wide = 0;
                 for (int j = 0; j < width; ++j)
                 {
                     double q[3] = {};
                     double p[3] = {};
-                    load_point(g, i + j, q);
-                    harmonics::batch_direction(q, p);
+                    const int ig = i + j;
+                    load_point(g, ig, q);
+                    // The squared norm of every finite float vector fits in double.
+                    constexpr bool low_float = L > 0 && sizeof(Output) == sizeof(float);
+                    const double sum = std::fabs(q[0]) + std::fabs(q[1]) + std::fabs(q[2]);
+                    // The 1-norm is between r and sqrt(3) r.
+                    const double small = 2 * std::sqrt(std::numeric_limits<double>::min());
+                    const double large = 0.5 * std::sqrt(std::numeric_limits<double>::max());
+                    if (low_float || (sum >= small && sum <= large))
+                    {
+                        const double r2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
+                        if (low_float && r2 == 0)
+                        {
+                            u[1][j] = 1;
+                            continue;
+                        }
+                        const double inv = 1.0 / std::sqrt(r2);
+                        for (int d = 0; d < 3; ++d)
+                        {
+                            p[d] = q[d] * inv;
+                        }
+                    }
+                    else
+                    {
+                        harmonics::batch_direction(q, p);
+                    }
+                    if (!low_float && harmonics::wide_direction(lmax, q, p))
+                    {
+                        wide |= 1u << j;
+                        continue;
+                    }
                     for (int d = 0; d < 3; ++d)
                     {
                         u[d][j] = p[d];
                     }
                 }
-                if (L < 0)
+                if (wide != (1u << width) - 1)
                 {
-                    harmonics::block_values(lmax, stride, u, ylm + i, table);
-                }
-                else
-                {
-                    double v[((L + 1) * (L + 1) + 1) * width];
-                    for (int j = 0; j < width; ++j)
+                    if (L < 0)
                     {
-                        harmonics::angular_batch<L>(L, u[0][j], u[1][j], u[2][j], width, v + j);
+                        harmonics::block_values(lmax, stride, u, ylm + i, table);
                     }
-                    for (int lm = 0; lm < (L + 1) * (L + 1); ++lm)
+                    else
                     {
+                        double v[((L + 1) * (L + 1) + 1) * width];
                         for (int j = 0; j < width; ++j)
                         {
-                            ylm[lm * stride + i + j] = static_cast<Output>(v[lm * width + j]);
+                            harmonics::angular_batch<L>(L, u[0][j], u[1][j], u[2][j], width, v + j);
+                        }
+                        for (int lm = 0; lm < (L + 1) * (L + 1); ++lm)
+                        {
+                            for (int j = 0; j < width; ++j)
+                            {
+                                ylm[lm * stride + i + j] = static_cast<Output>(v[lm * width + j]);
+                            }
+                        }
+                    }
+                }
+                if (wide)
+                {
+                    for (int j = 0; j < width; ++j)
+                    {
+                        if (wide & (1u << j))
+                        {
+                            double q[3] = {};
+                            const int ig = i + j;
+                            load_point(g, ig, q);
+                            Output *column = ylm + ig;
+                            harmonics::wide_batch(lmax, q, table, stride, column);
                         }
                     }
                 }

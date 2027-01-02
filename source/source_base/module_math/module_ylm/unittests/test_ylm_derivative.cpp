@@ -31,7 +31,7 @@ TEST(SolidHarmonics, LoweringOperators)
         {
             for (int d = 0; d < 3; ++d)
             {
-                EXPECT_NEAR(sh::lower(l, i, d, table, v), g[3 * (l * l + i) + d], 1e-13);
+                EXPECT_NEAR(sh::lower(l, i, d, table, v + (l - 1) * (l - 1)), g[3 * (l * l + i) + d], 1e-13);
             }
         }
     }
@@ -50,7 +50,9 @@ TEST(SolidHarmonics, LoweringCommutativity)
             {
                 for (int b = a + 1; b < 3; ++b)
                 {
-                    EXPECT_NEAR(sh::second(l, i, a, b, table, v), sh::second(l, i, b, a, table, v), 1e-12);
+                    EXPECT_NEAR(
+                        sh::second(l, i, a, b, table, v + (l - 2) * (l - 2)),
+                        sh::second(l, i, b, a, table, v + (l - 2) * (l - 2)), 1e-12);
                 }
             }
         }
@@ -69,7 +71,7 @@ TEST(SolidHarmonics, LoweringLaplacian)
             double trace = 0;
             for (int d = 0; d < 3; ++d)
             {
-                trace += sh::second(l, i, d, d, table, v);
+                trace += sh::second(l, i, d, d, table, v + (l - 2) * (l - 2));
             }
             EXPECT_NEAR(trace, 0, 1e-12);
         }
@@ -82,7 +84,7 @@ TEST(SolidHarmonics, HessianOnlyAgreement)
     double v[count] = {};
     double g[3 * count] = {};
     double h[6 * count] = {};
-    sh::all<double, 2, false>(limit, point, 1.0, v, g, h);
+    sh::all_derivatives<double, 2, false>(limit, point, 1.0, v, g, h);
     for (int l = 0; l <= limit; ++l)
     {
         ModuleBase::Ylm::hes_rl_sph_harm(l, point[0], point[1], point[2], rows);
@@ -244,4 +246,61 @@ TEST(SolidHarmonics, ScalingBoundaries)
         }
     }
 }
+
+TEST(SolidHarmonics, FiniteComponentsAcrossShells)
+{
+    using ModuleBase::Ylm;
+    double v[64] = {};
+    double g[192] = {};
+    double h[384] = {};
+    Ylm::solid_harmonics(2, std::ldexp(1., 512), 0, 0, v, g, h);
+    EXPECT_NEAR(v[4] / 1e307, -5.669772516479354, 1e-13);
+    Ylm::solid_harmonics(3, std::ldexp(1., -600), 0, std::ldexp(1., 400), v, g, h);
+    EXPECT_NEAR(v[12] / 1e-241, 2.167520385369146, 1e-13);
+    Ylm::solid_harmonics(7, 1, 0, std::ldexp(1., 210), v, g, h);
+    // R77 is independent of z, even when R50 is outside the double range.
+    EXPECT_NEAR(h[6 * 62], -29.70083476603304, 1e-12);
+    EXPECT_EQ(h[6 * 62 + 5], 0);
+    Ylm::solid_harmonics(7, std::ldexp(1., -215), 0, 0, v, g, h);
+    EXPECT_EQ(h[6 * 62], -15 * std::numeric_limits<double>::denorm_min());
+}
+
+TEST(SolidHarmonics, RequestLimitIndependence)
+{
+    using ModuleBase::Ylm;
+    const int lm = 512 * 512 + 219;
+    std::vector<double> v(516 * 516);
+    std::vector<double> g(3 * v.size());
+    std::vector<double> h(6 * v.size());
+    std::vector<std::vector<double>> rows;
+    for (int l : {512, 513, 514, 515})
+    {
+        Ylm::solid_harmonics(l, 1. / 1024, 0, 1, v.data(), g.data(), h.data());
+        Ylm::hes_rl_sph_harm(l, 1. / 1024, 0, 1, rows);
+        EXPECT_NEAR(h[6 * lm] / 1e-234, 2.835815030719203, 1e-10);
+        EXPECT_EQ(h[6 * lm], rows[lm][0]);
+        Ylm::hes_sph_harm(l, 1. / 1024, 0, 1, v.data(), g.data(), h.data());
+        EXPECT_NEAR(v[lm] / 1e-244, 2.255061125190366, 1e-10);
+        EXPECT_NEAR(g[3 * lm] / 1e-239, 2.540073585008603, 1e-10);
+        EXPECT_NEAR(h[6 * lm] / 1e-234, 2.835097261675434, 1e-10);
+    }
+    Ylm::solid_harmonics(513, std::ldexp(1., -1000), 0, std::ldexp(1., 100), v.data(), g.data(), h.data());
+    EXPECT_NEAR(v[2] / 1e-302, -4.559949482682811, 1e-13);
+    EXPECT_NEAR(h[10 * 6 + 5] / 1e-301, -3.41235373303923, 1e-13);
+}
+
+TEST(SolidHarmonics, AngularProjectionBeforeRescaling)
+{
+    double v[64] = {};
+    double g[192] = {};
+    double h[384] = {};
+    ModuleBase::Ylm::hes_sph_harm(7, 0, 0, std::ldexp(1., -511), v, g, h);
+    EXPECT_EQ(h[6 * 50 + 5], 0);
+    EXPECT_EQ(h[6 * 4 + 5], 0);
+    ModuleBase::Ylm::hes_sph_harm(2, std::ldexp(1., -1040), 0, std::ldexp(1., -500), v, g, h);
+    EXPECT_NEAR(h[6 * 7 + 5] / 1e-24, 2.711204640183015, 1e-12);
+    ModuleBase::Ylm::grad_sph_harm(1, std::ldexp(1., -30), 0, 1, v, g);
+    EXPECT_NEAR(g[5], 4.237951239096163e-19, 1e-32);
+}
+
 } // namespace

@@ -21,6 +21,10 @@ bool empty_batch(int channels, int ng)
 
 int batch_degree(int channels, const void *g, const void *out)
 {
+    if (channels == 1 && out)
+    {
+        return 0;
+    }
     const int dim = static_cast<int>(std::sqrt(channels));
     if (dim * dim != channels)
     {

@@ -1,12 +1,91 @@
 #ifndef PW_PROJECTOR_GRADIENT_OP_H
 #define PW_PROJECTOR_GRADIENT_OP_H
-#include "source_base/module_math/module_ylm/ylm_channel.h"
 #include "source_base/module_device/types.h"
+#include "source_base/module_math/module_ylm/ylm_channel.h"
+#include "source_base/module_math/module_ylm/ylm_scale.h"
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <limits>
 namespace hamilt
 {
+//! Track the nonzero component range while checking the radial interpolation grid.
+template <typename Real>
+class ProjectorRange
+{
+  public:
+    void velocity(Real v)
+    {
+        if (v != 0)
+        {
+            min_vel_ = std::min(min_vel_, std::abs(v));
+        }
+    }
+
+    void include(Real x, Real y, Real z)
+    {
+        const Real a = std::abs(x);
+        const Real b = std::abs(y);
+        const Real c = std::abs(z);
+        const Real xy = std::max(a, b);
+        largest_ = std::max(largest_, std::max(xy, c));
+        transverse_ = std::min(transverse_, xy);
+        if (a != 0)
+        {
+            smallest_ = std::min(smallest_, a);
+        }
+        if (b != 0)
+        {
+            smallest_ = std::min(smallest_, b);
+        }
+        if (c != 0)
+        {
+            smallest_ = std::min(smallest_, c);
+        }
+    }
+
+    //! Enclose both the Cartesian point and its unit direction after the velocity shift.
+    bool extended(int lmax, Real tpiba, Real vmax) const
+    {
+        if (lmax == 0)
+        {
+            return false;
+        }
+        // A velocity can nearly cancel a nonzero component. At a zero component
+        // the smallest nonzero velocity gives the lower bound instead.
+        const Real margin = 16 * std::numeric_limits<Real>::epsilon();
+        const Real shift = vmax * (1 + margin);
+        const Real high = largest_ * tpiba * (1 + margin) + shift;
+        const Real base = largest_ == 0 ? min_vel_ : smallest_ * tpiba * (1 - margin) - shift;
+        const Real low = std::min(base, min_vel_ * (1 - margin));
+        if (sizeof(Real) == sizeof(float) && lmax > ModuleBase::harmonics::fp32_safe_lmax)
+        {
+            // After binary rescaling the largest transverse coordinate is at
+            // least 1/4 and every nonzero coordinate at least 1/32.
+            const Real xy = transverse_ * tpiba * (1 - margin) - shift;
+            return lmax > ModuleBase::harmonics::fp64_safe_lmax || low < high / 16 || xy < high / 2 ||
+                   high > ModuleBase::harmonics::fp32_coord_max ||
+                   low < Real(1) / ModuleBase::harmonics::fp32_coord_max;
+        }
+        const int bits = (std::numeric_limits<Real>::max_exponent - 28) / (lmax + 2);
+        const Real bound = std::ldexp(Real(1), std::min(bits, 60));
+        // Bound solid monomials and direction cosines separately. The radius is at most 2 * high.
+        const Real min_unit = Real(1) / bound;
+        const Real min_solid = sizeof(Real) == sizeof(float) && lmax <= ModuleBase::harmonics::low_lmax
+                                   ? std::min(min_unit, Real(ModuleBase::harmonics::fp32_solid_min))
+                                   : min_unit;
+        return lmax > ModuleBase::harmonics::fp64_safe_lmax || high > bound ||
+               low < std::max(min_solid, Real(2) * high * min_unit);
+    }
+
+  private:
+    Real smallest_ = std::numeric_limits<Real>::max();
+    Real largest_ = 0;
+    Real transverse_ = std::numeric_limits<Real>::max();
+    Real min_vel_ = std::numeric_limits<Real>::max();
+};
+
 /** @brief Device projector assembly; metadata is [type,beta,l,lm,atom].
  * Orders 0, 1 and 2 return values, three gradients and nine gradient/Hessian blocks, respectively.
  */
@@ -30,7 +109,8 @@ class proj_eval_op
         const Real *second,
         const Real *moments,
         const std::complex<Real> *sk,
-        std::complex<Real> *out) const;
+        std::complex<Real> *out,
+        bool extended) const;
 };
 
 #if defined(__CUDA) || defined(__ROCM)
@@ -54,7 +134,8 @@ class proj_eval_op<Real, base_device::DEVICE_GPU, Order>
         const Real *second,
         const Real *moments,
         const std::complex<Real> *sk,
-        std::complex<Real> *out) const;
+        std::complex<Real> *out,
+        bool extended) const;
 };
 #endif
 
@@ -73,20 +154,43 @@ __host__ __device__
 }
 
 /** @brief Use one regular polynomial for projector values and momentum derivatives near the origin. */
-template <typename Real, int Order>
+template <typename Real, int Order, bool Extended>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    void projector_origin(
+    void origin_product(
         int l,
         int lm,
         const Real *q,
+        Real s,
         const Real *mom,
         Real *out)
 {
-    const Real s = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
     Real harmonic[ModuleBase::harmonics::width<Order>()] = {};
-    ModuleBase::harmonics::channel<Real, Order, false>(l, lm, q, harmonic);
+    if (Extended && l <= 1)
+    {
+        ModuleBase::harmonics::channel<Real, Order, false>(l, lm, q, harmonic);
+    }
+    else if (Extended &&
+             !(sizeof(Real) == sizeof(double) && s <= 4 && ModuleBase::harmonics::regular_product(l, q[0], q[1], q[2])))
+    {
+        ModuleBase::harmonics::at_point<Real, Order, false>(l, lm, q, Real(1), harmonic);
+    }
+    else if (sizeof(Real) == sizeof(float) && l > ModuleBase::harmonics::fp32_safe_lmax)
+    {
+        const Real x = std::fabs(q[0]);
+        const Real y = std::fabs(q[1]);
+        const Real z = std::fabs(q[2]);
+        const Real xy = x > y ? x : y;
+        const Real size = xy > z ? xy : z;
+        int shift = 0;
+        std::frexp(size, &shift);
+        ModuleBase::harmonics::shifted_channel<Real, Order>(l, lm, q, shift, harmonic);
+    }
+    else
+    {
+        ModuleBase::harmonics::regular_channel<Real, Order, false>(l, lm, q, Real(1), harmonic);
+    }
     Real u = mom[4];
     Real du = Real(0);
     Real d2u = Real(0);
@@ -127,12 +231,34 @@ __host__ __device__
     }
 }
 
-/** @brief Share radial and angular intermediates through the requested momentum derivative order. */
+//! Type-level projector evaluation supplies the Cartesian momentum directly.
 template <typename Real, int Order>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    void proj_radial(
+    void projector_origin(
+        int l,
+        int lm,
+        const Real *q,
+        const Real *mom,
+        Real *out)
+{
+    const Real s = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
+    // A nonzero momentum can have a squared norm that rounds to zero.
+    if (Order == 0 && l > 1 && q[0] == 0 && q[1] == 0 && q[2] == 0)
+    {
+        out[0] = Real(0);
+        return;
+    }
+    origin_product<Real, Order, true>(l, lm, q, s, mom, out);
+}
+
+/** @brief Share radial and angular intermediates through the requested momentum derivative order. */
+template <typename Real, int Order, bool Extended>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void radial_product(
         int l,
         int lm,
         const Real *q,
@@ -148,14 +274,21 @@ __host__ __device__
     // Use the dimensionless |q|rmax bound to select one regular origin representation for every derivative order.
     if (radius * mom[5] < Real(0.05))
     {
-        projector_origin<Real, Order>(l, lm, q, mom, value);
+        origin_product<Real, Order, Extended>(l, lm, q, r2, mom, value);
         return;
     }
     constexpr int count = ModuleBase::harmonics::width<Order>();
     Real harmonic[count] = {};
     const Real inv_radius = Real(1) / radius;
     const Real u[3] = {q[0] * inv_radius, q[1] * inv_radius, q[2] * inv_radius};
-    ModuleBase::harmonics::at_point<Real, Order, true>(l, lm, u, radius, harmonic);
+    if (Extended && !ModuleBase::harmonics::regular_unit(l, u))
+    {
+        ModuleBase::harmonics::at_point<Real, Order, true>(l, lm, u, radius, harmonic);
+    }
+    else
+    {
+        ModuleBase::harmonics::regular_channel<Real, Order, true>(l, lm, u, inv_radius, harmonic);
+    }
     const Real position = radius / dq;
     const Real f = gradient_interpolate(radial, position);
     value[0] = f * harmonic[0];
@@ -185,7 +318,7 @@ __host__ __device__
     }
 }
 
-template <typename Real, typename Complex, int Order>
+template <typename Real, typename Complex, int Order, bool Extended>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
@@ -237,7 +370,7 @@ __host__ __device__
     const Real *mom = moments + mom_offset;
     constexpr int count = ModuleBase::harmonics::width<Order>();
     Real value[count] = {};
-    proj_radial<Real, Order>(l, lm, physical_q, dq, radial, first, radial_d2, mom, value);
+    radial_product<Real, Order, Extended>(l, lm, physical_q, dq, radial, first, radial_d2, mom, value);
     // RT-TDDFT inertia consumes gradients followed by Hessians from the same angular recurrence.
     constexpr int first_out = Order == 0 ? 0 : 1;
     for (int d = first_out; d < count; ++d)

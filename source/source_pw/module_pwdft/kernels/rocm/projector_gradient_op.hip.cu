@@ -4,7 +4,7 @@
 #include <thrust/complex.h>
 namespace hamilt
 {
-template <typename Real, int Order>
+template <typename Real, int Order, bool Extended>
 __global__ void gradient_kernel(
     int npw,
     int ld,
@@ -26,7 +26,7 @@ __global__ void gradient_kernel(
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig < npw)
     {
-        projector_elem<Real, thrust::complex<Real>, Order>(
+        projector_elem<Real, thrust::complex<Real>, Order, Extended>(
             ig, static_cast<int>(blockIdx.y), npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative,
             second, moments, sk, out);
     }
@@ -48,16 +48,26 @@ void proj_eval_op<Real, base_device::DEVICE_GPU, Order>::operator()(
     const Real *second,
     const Real *moments,
     const std::complex<Real> *sk,
-    std::complex<Real> *out) const
+    std::complex<Real> *out,
+    bool extended) const
 {
     if (npw == 0 || nkb == 0)
     {
         return;
     }
-    // Compile ordinary projector calls independently of the RT-TDDFT Hessian workload.
-    gradient_kernel<Real, Order><<<dim3((npw + 255) / 256, nkb), 256>>>(
-        npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, second, moments,
-        reinterpret_cast<const thrust::complex<Real> *>(sk), reinterpret_cast<thrust::complex<Real> *>(out));
+    const dim3 grid((npw + 255) / 256, nkb);
+    const thrust::complex<Real> *phase = reinterpret_cast<const thrust::complex<Real> *>(sk);
+    thrust::complex<Real> *result = reinterpret_cast<thrust::complex<Real> *>(out);
+    if (extended)
+    {
+        gradient_kernel<Real, Order, true><<<grid, 256>>>(
+            npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, second, moments, phase, result);
+    }
+    else
+    {
+        gradient_kernel<Real, Order, false><<<grid, 256>>>(
+            npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, second, moments, phase, result);
+    }
     const hipError_t error = hipGetLastError();
     if (error != hipSuccess)
     {

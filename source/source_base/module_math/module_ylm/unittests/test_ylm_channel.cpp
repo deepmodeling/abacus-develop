@@ -34,6 +34,46 @@ TEST(SolidHarmonics, SingleChannelOrders)
     }
 }
 
+TEST(SolidHarmonics, LowDegreeFloatScaling)
+{
+    // Hxx of R(4,2) is (9/2) sqrt(5/pi) (z^2 - x^2), independent of y.
+    const float tiny = std::ldexp(1.0f, -65);
+    const double hxx = 4.5 * std::sqrt(5.0 / static_cast<double>(pi)) * tiny * tiny;
+    float out[sh::width<2>()] = {};
+    for (int sign : {-1, 0, 1})
+    {
+        const float x = sign < 0 ? tiny : 0.0f;
+        const float z = sign > 0 ? tiny : 0.0f;
+        const float q[3] = {x, 1024.0f, z};
+        sh::channel<float, 2, false>(4, 19, q, out);
+        const float actual = out[4];
+        if (sign == 0)
+        {
+            EXPECT_EQ(actual, 0.0f);
+        }
+        else
+        {
+            EXPECT_GT(sign * actual, 0.0f);
+            EXPECT_FLOAT_EQ(actual, static_cast<float>(sign * hxx));
+        }
+    }
+
+    // On the positive z axis, R(6,0) = sqrt(13/(4*pi)) z^6.
+    const double c = std::sqrt(13.0 / (4.0 * static_cast<double>(pi)));
+    for (float bound : {std::ldexp(1.0f, -16), 1024.0f})
+    {
+        for (float z : {std::nextafter(bound, 0.0f), bound, std::nextafter(bound, 2.0f * bound)})
+        {
+            const float q[3] = {0.0f, 0.0f, z};
+            sh::channel<float, 2, false>(6, 36, q, out);
+            const double z4 = std::pow(static_cast<double>(z), 4);
+            EXPECT_FLOAT_EQ(out[0], static_cast<float>(c * z4 * z * z));
+            EXPECT_FLOAT_EQ(out[3], static_cast<float>(6 * c * z4 * z));
+            EXPECT_FLOAT_EQ(out[9], static_cast<float>(30 * c * z4));
+        }
+    }
+}
+
 TEST(SolidHarmonics, ExtremeSingleChannel)
 {
     const double c = std::sqrt(3.0 / (4 * std::acos(-1.0)));
@@ -193,4 +233,33 @@ TEST(YlmTest, RotationCovariance)
         }
     }
 }
+
+TEST(SolidHarmonics, IndependentExponents)
+{
+    // Jacobi polynomial and Cartesian derivatives evaluated with 800 decimal digits.
+    const double expected[10] = {72.32475350138175, 11368.4976, 7.74965959e302, 8682.70461, 1715348.694188217,
+        1.21814431e305, 1366467.332441598, -2755410.972295862, 9.30359272e304, 1040062.28};
+    const double q[3] = {.25, std::ldexp(1., -1000), 63. / 16};
+    double f[10] = {};
+    sh::channel<double, 2, false>(513, 513 * 513 + 100, q, f);
+    for (int i = 0; i < 10; ++i)
+    {
+        EXPECT_NEAR(f[i] / expected[i], 1., 1e-8) << i;
+    }
+    const double x[3] = {std::ldexp(1.5, 203), 0, 0};
+    sh::channel<double, 2, false>(7, 62, x, f);
+    EXPECT_NEAR(f[4] / 1e307, -7.919003773397434, 1e-12);
+    const float p[3] = {.125f, std::ldexp(1.f, -80), 8};
+    float a[1] = {};
+    float b[4] = {};
+    float c[10] = {};
+    sh::channel<float, 0, false>(64, 4154, p, a);
+    sh::channel<float, 1, false>(64, 4154, p, b);
+    sh::channel<float, 2, false>(64, 4154, p, c);
+    for (float v : {a[0], b[0], c[0]})
+    {
+        EXPECT_NEAR(v, -0.0005068512265979883, 1e-10);
+    }
+}
+
 } // namespace

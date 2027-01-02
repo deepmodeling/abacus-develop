@@ -1,7 +1,7 @@
 #ifndef MODULE_BASE_YLM_ANGULAR_H
 #define MODULE_BASE_YLM_ANGULAR_H
 
-#include "source_base/module_math/module_ylm/ylm_coeff.h"
+#include "source_base/module_math/module_ylm/ylm_scale.h"
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -49,31 +49,6 @@ __host__ __device__
     return norm;
 }
 
-//! Angular gradients and Hessians are homogeneous of degrees -1 and -2.
-template <typename Real, int Order>
-#if defined(__CUDACC__) || defined(__HIPCC__)
-__host__ __device__
-#endif
-    void rescale_derivatives(
-        int exponent,
-        int count,
-        Real *grad,
-        Real *hess)
-{
-    using std::ldexp;
-    for (int i = 0; i < 3 * count; ++i)
-    {
-        grad[i] = ldexp(grad[i], -exponent);
-    }
-    if (Order == 2)
-    {
-        for (int i = 0; i < 6 * count; ++i)
-        {
-            hess[i] = ldexp(hess[i], -2 * exponent);
-        }
-    }
-}
-
 //! Packed derivatives are value, x, y, z, xx, xy, xz, yy, yz, zz.
 template <int Order>
 #if defined(__CUDACC__) || defined(__HIPCC__)
@@ -85,16 +60,49 @@ __host__ __device__
     return Order == 2 ? 10 : (Order == 1 ? 4 : 1);
 }
 
-//! Convert derivatives of R at the unit direction to Cartesian derivatives of Y.
-template <typename Real, int Order>
+//! Select an axis only in the small caps where radial subtraction loses precision.
+template <typename Real>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    void angular(
+    int polar_axis(const Real *u)
+{
+    const Real cap = sizeof(Real) == sizeof(float) ? Real(0.999) : Real(0.999999);
+    return std::fabs(u[2]) > cap ? 2 : std::fabs(u[0]) > cap ? 0 : std::fabs(u[1]) > cap ? 1 : -1;
+}
+
+//! Recover the axial entries from homogeneity with fixed Cartesian indices.
+template <int Axis, int Order, typename Number>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void polar_project(const Number *u, Number *f)
+{
+    constexpr int a = (Axis + 1) % 3;
+    constexpr int b = (Axis + 2) % 3;
+    f[1 + Axis] = -(u[a] * f[1 + a] + u[b] * f[1 + b]) / u[Axis];
+    if (Order == 2)
+    {
+        constexpr int idx[3][3] = {{4, 5, 6}, {5, 7, 8}, {6, 8, 9}};
+        constexpr int ax = idx[Axis][a];
+        constexpr int bx = idx[Axis][b];
+        constexpr int ab = idx[a][b];
+        f[ax] = -(f[1 + a] + u[a] * f[idx[a][a]] + u[b] * f[ab]) / u[Axis];
+        f[bx] = -(f[1 + b] + u[a] * f[ab] + u[b] * f[idx[b][b]]) / u[Axis];
+        f[idx[Axis][Axis]] = -(f[1 + Axis] + u[a] * f[ax] + u[b] * f[bx]) / u[Axis];
+    }
+}
+
+//! Project at unit radius. Use u.G=0 and K.u=-G before restoring radial units.
+template <typename Number, int Order>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void project(
         int l,
-        const Real *u,
-        Real radius,
-        Real *f)
+        const Number *u,
+        int axis,
+        Number *f)
 {
     if (Order == 2)
     {
@@ -104,34 +112,96 @@ __host__ __device__
         {
             const int i = first[d];
             const int j = second[d];
-            const Real cross = u[i] * f[j + 1] + u[j] * f[i + 1] + (i == j ? f[0] : Real(0));
-            f[d + 4] = (f[d + 4] - Real(l) * cross + Real(l) * Real(l + 2) * u[i] * u[j] * f[0]) / radius / radius;
+            const Number cross = u[i] * f[j + 1] + u[j] * f[i + 1] + (i == j ? f[0] : Number{});
+            f[d + 4] = f[d + 4] - l * cross + (l * u[i]) * ((l + 2) * u[j]) * f[0];
         }
     }
-    if (Order > 0)
+    for (int i = 0; i < 3; ++i)
     {
-        for (int i = 0; i < 3; ++i)
-        {
-            f[i + 1] = (f[i + 1] - Real(l) * u[i] * f[0]) / radius;
-        }
+        f[i + 1] = f[i + 1] - l * u[i] * f[0];
     }
-    // Near an axis the radial diagonal loses precision to cancellation.
-    // H u = -grad(Y)/r gives that entry from the two mixed derivatives.
-    if (Order == 2 && l > low_lmax)
+    switch (axis)
     {
-        if (u[2] * u[2] > Real(0.5))
+    case 0:
+        return polar_project<0, Order>(u, f);
+    case 1:
+        return polar_project<1, Order>(u, f);
+    case 2:
+        return polar_project<2, Order>(u, f);
+    }
+}
+
+//! Restore radial units while retaining each component's binary exponent.
+template <int Order>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void scaled_angular(
+        int l,
+        const Scaled *u,
+        Scaled radius,
+        int axis,
+        Scaled *f)
+{
+    if (Order == 0)
+    {
+        return;
+    }
+    project<Scaled, Order>(l, u, axis, f);
+    for (int i = 1; i < 4; ++i)
+    {
+        f[i] = f[i] / radius;
+    }
+    if (Order == 2)
+    {
+        for (int i = 4; i < 10; ++i)
         {
-            f[9] = -(f[3] / radius + u[0] * f[6] + u[1] * f[8]) / u[2];
-        }
-        else if (u[0] * u[0] > Real(0.5))
-        {
-            f[4] = -(f[1] / radius + u[1] * f[5] + u[2] * f[6]) / u[0];
-        }
-        else if (u[1] * u[1] > Real(0.5))
-        {
-            f[7] = -(f[2] / radius + u[0] * f[5] + u[2] * f[8]) / u[1];
+            f[i] = f[i] / radius / radius;
         }
     }
+}
+
+//! The double cross product removes the radial derivative without subtracting
+//! nearly equal axial terms. The input is a unit direction.
+template <typename Real>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void tangent_grad(const Real *u, Real inv, Real *f)
+{
+    const Real x = u[1] * f[3] - u[2] * f[2];
+    const Real y = u[2] * f[1] - u[0] * f[3];
+    const Real z = u[0] * f[2] - u[1] * f[1];
+    f[1] = (y * u[2] - z * u[1]) * inv;
+    f[2] = (z * u[0] - x * u[2]) * inv;
+    f[3] = (x * u[1] - y * u[0]) * inv;
+}
+
+//! Ordinary directions have a representable reciprocal radius.
+template <int Order, typename Real>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    void scale_angular(Real inv, Real *out)
+{
+    for (int i = 1; i < width<Order>(); ++i)
+    {
+        out[i] *= inv;
+        if (i >= 4)
+        {
+            out[i] *= inv;
+        }
+    }
+}
+
+//! Only the axis choice uses rounded direction cosines.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline int scaled_axis(const Scaled *u)
+{
+    const double unit[3] = {value(u[0]), value(u[1]), value(u[2])};
+    return polar_axis(unit);
 }
 
 //! Store only the requested angular component, or all Cartesian components.
@@ -168,7 +238,8 @@ __host__ __device__
     }
     else
     {
-        u[0] = u[2] = 0;
+        u[0] = 0;
+        u[2] = 0;
         u[1] = 1;
     }
 }

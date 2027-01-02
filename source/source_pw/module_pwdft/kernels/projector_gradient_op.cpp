@@ -18,7 +18,8 @@ void proj_eval_op<Real, Device, Order>::operator()(
     const Real *second,
     const Real *moments,
     const std::complex<Real> *sk,
-    std::complex<Real> *out) const
+    std::complex<Real> *out,
+    bool extended) const
 {
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2)
@@ -27,8 +28,18 @@ void proj_eval_op<Real, Device, Order>::operator()(
     {
         for (int ig = 0; ig < npw; ++ig)
         {
-            projector_elem<Real, std::complex<Real>, Order>(
-                ig, p, npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, second, moments, sk, out);
+            if (extended)
+            {
+                projector_elem<Real, std::complex<Real>, Order, true>(
+                    ig, p, npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, second, moments, sk,
+                    out);
+            }
+            else
+            {
+                projector_elem<Real, std::complex<Real>, Order, false>(
+                    ig, p, npw, ld, nkb, nbeta, nq, dq, tpiba, metadata, q, vel, tab, derivative, second, moments, sk,
+                    out);
+            }
         }
     }
 }
