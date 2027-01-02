@@ -10,7 +10,7 @@
 #include "relax_criteria.h"
 
 #include <fstream>
-#include <iostream>
+#include <string>
 #include <vector>
 
 class Ions_Move_Methods
@@ -27,9 +27,8 @@ class Ions_Move_Methods
         const double &etot,
         UnitCell &ucell,
         std::ofstream &ofs,
-        std::string &relax_method,
         const Relax_Criteria &criteria);
-    void reset_after_cell_change(const std::string &relax_method, std::ofstream &ofs);
+    void reset_after_cell_change(std::ofstream &ofs);
 
     bool get_converged() const { return converged_; }
 
@@ -59,6 +58,8 @@ class Ions_Move_Methods
     Ions_Move_BFGS2 &get_bfgs_trad() { return bfgs_trad; }
 
   private:
+    // Per-run solver selection. Only a CG move can change it after allocation.
+    std::string ionic_method_;
     Ions_Move_BFGS bfgs;
     Ions_Move_CG cg;
     Ions_Move_SD sd;

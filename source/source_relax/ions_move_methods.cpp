@@ -17,6 +17,7 @@ void Ions_Move_Methods::allocate(const int &natom, const std::string &relax_meth
         ModuleBase::WARNING_QUIT("Ions_Move_Methods::allocate", "natom must be greater than 0.");
     }
     Ions_Move_Basic::dim = natom * 3;
+    ionic_method_ = relax_method;
 
     if (relax_method == "bfgs")
     {
@@ -33,7 +34,8 @@ void Ions_Move_Methods::allocate(const int &natom, const std::string &relax_meth
     else if (relax_method == "cg_bfgs")
     {
         this->cg.allocate(Ions_Move_Basic::dim);
-        this->bfgs.allocate();
+        // BFGS2 initializes lazily on its first move, including after reuse.
+        this->bfgs_trad.reset();
     }
     else if (relax_method == "bfgs_trad")
     {
@@ -50,7 +52,6 @@ void Ions_Move_Methods::allocate(const int &natom, const std::string &relax_meth
     return;
 }
 
-// void Ions_Move_Methods::cal_movement(const int &istep, const ModuleBase::matrix &f, const double &etot)
 void Ions_Move_Methods::cal_movement(
     const int &istep,
     const int &force_step,
@@ -58,31 +59,32 @@ void Ions_Move_Methods::cal_movement(
     const double &etot,
     UnitCell &ucell,
     std::ofstream &ofs,
-    std::string &relax_method,
     const Relax_Criteria &criteria)
 {
     ModuleBase::TITLE("Ions_Move_Methods", "init");
-    if (relax_method == "bfgs")
+    if (ionic_method_ == "bfgs")
     {
         converged_ = bfgs.start(ucell, f, etot, force_step, update_iter_, ofs, etot_info_, criteria);
     }
-    else if (relax_method == "sd")
+    else if (ionic_method_ == "sd")
     {
         converged_ = sd.start(ucell, f, etot, force_step, update_iter_, ofs, etot_info_, criteria);
     }
-    else if (relax_method == "cg_trad")
+    else if (ionic_method_ == "cg_trad" || ionic_method_ == "cg_bfgs")
     {
-        converged_ = cg.start(ucell, f, etot, force_step, update_iter_, ofs, etot_info_, relax_method, criteria);
+        std::string next_method = ionic_method_;
+        converged_ = cg.start(ucell, f, etot, force_step, update_iter_, ofs, etot_info_, next_method, criteria);
+        if (next_method != ionic_method_)
+        {
+            ionic_method_ = next_method;
+            ofs << " Switching from CG to " << ionic_method_ << " for the next ionic step." << std::endl;
+        }
     }
-    else if (relax_method == "cg_bfgs")
-    {
-        converged_ = cg.start(ucell, f, etot, force_step, update_iter_, ofs, etot_info_, relax_method, criteria);
-    }
-    else if (relax_method == "bfgs_trad")
+    else if (ionic_method_ == "bfgs_trad")
     {
         converged_ = bfgs_trad.relax_step(f, ucell, ofs, criteria);
     }
-    else if (relax_method == "lbfgs")
+    else if (ionic_method_ == "lbfgs")
     {
         converged_ = lbfgs.relax_step(f, ucell, etot, ofs, criteria);
     }
@@ -94,11 +96,11 @@ void Ions_Move_Methods::cal_movement(
     return;
 }
 
-void Ions_Move_Methods::reset_after_cell_change(const std::string &relax_method, std::ofstream &ofs)
+void Ions_Move_Methods::reset_after_cell_change(std::ofstream &ofs)
 {
     ModuleBase::TITLE("Ions_Move_Methods", "reset_after_cell_change");
 
-    if (relax_method.empty())
+    if (ionic_method_.empty())
     {
         return;
     }
@@ -110,13 +112,13 @@ void Ions_Move_Methods::reset_after_cell_change(const std::string &relax_method,
         std::fill(this->etot_info_.begin(), this->etot_info_.end(), 0.0);
     };
 
-    if (relax_method == "bfgs")
+    if (ionic_method_ == "bfgs")
     {
         reset_common_state();
         this->bfgs.reset();
         ofs << " Reset ionic BFGS history after cell change." << std::endl;
     }
-    else if (relax_method == "bfgs_trad")
+    else if (ionic_method_ == "bfgs_trad")
     {
         reset_common_state();
         this->bfgs_trad.reset();

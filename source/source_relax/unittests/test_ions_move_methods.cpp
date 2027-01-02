@@ -1,4 +1,5 @@
 #include "for_test.h"
+#include "source_base/constants.h"
 #include "source_relax/ions_move_methods.h"
 #include "source_relax/relax_criteria.h"
 
@@ -152,23 +153,65 @@ TEST_F(IonsMoveMethodsTest, CalMovement)
     UnitCell ucell;
     std::ofstream ofs;
 
-    std::string relax_method;
-
-    relax_method = "bfgs_trad";
     imm.allocate(natom, "bfgs_trad");
-    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, relax_method, criteria);
+    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, criteria);
 
-    relax_method = "sd";
     imm.allocate(natom, "sd");
-    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, relax_method, criteria);
+    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, criteria);
 
-    relax_method = "cg_trad";
     imm.allocate(natom, "cg_trad");
-    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, relax_method, criteria);
+    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, criteria);
 
-    relax_method = "cg_bfgs";
     imm.allocate(natom, "cg_bfgs");
-    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, relax_method, criteria);
+    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, criteria);
+}
+
+TEST_F(IonsMoveMethodsTest, HybridSwitchPersistsUntilNewRun)
+{
+    const double saved_gradient = Ions_Move_Basic::largest_grad;
+    const double saved_threshold = Ions_Move_CG::RELAX_CG_THR;
+    const double saved_step = Ions_Move_Basic::relax_bfgs_init;
+    const double saved_best = Ions_Move_Basic::best_xxx;
+    Ions_Move_CG::RELAX_CG_THR = 100.0;
+    Ions_Move_Basic::relax_bfgs_init = 0.5;
+    UnitCell ucell;
+    std::ofstream ofs;
+    ModuleBase::matrix force(natom, 3);
+    force(0, 0) = 0.1;
+    force(1, 0) = -0.1;
+    criteria.force_thr = 1.0e-5;
+    criteria.force_thr_ev = 0.0001;
+
+    imm.allocate(natom, "cg_bfgs");
+    imm.cal_movement(1, 1, force, 0.0, ucell, ofs, criteria);
+    EXPECT_FALSE(imm.get_bfgs_trad().get_is_initialized());
+    imm.cal_movement(2, 2, force, -0.1, ucell, ofs, criteria);
+    EXPECT_TRUE(imm.get_bfgs_trad().get_is_initialized());
+
+    // A lattice update invalidates the Hessian but keeps the selected solver.
+    imm.reset_after_cell_change(ofs);
+    EXPECT_FALSE(imm.get_bfgs_trad().get_is_initialized());
+    imm.cal_movement(3, 1, force, -0.2, ucell, ofs, criteria);
+    EXPECT_TRUE(imm.get_bfgs_trad().get_is_initialized());
+
+    imm.allocate(natom, "cg_bfgs");
+    imm.cal_movement(1, 1, force, 0.0, ucell, ofs, criteria);
+    EXPECT_FALSE(imm.get_bfgs_trad().get_is_initialized());
+
+    // At exact equality the strict threshold keeps CG. A zero force then
+    // converges without initializing BFGS2.
+    Ions_Move_CG::RELAX_CG_THR = force(0, 0) * ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A;
+    imm.allocate(natom, "cg_bfgs");
+    imm.cal_movement(1, 1, force, 0.0, ucell, ofs, criteria);
+    ModuleBase::matrix zero_force(natom, 3);
+    imm.cal_movement(2, 2, zero_force, 0.0, ucell, ofs, criteria);
+    EXPECT_TRUE(imm.get_converged());
+    EXPECT_FALSE(imm.get_bfgs_trad().get_is_initialized());
+
+    Ions_Move_Basic::largest_grad = saved_gradient;
+    Ions_Move_CG::RELAX_CG_THR = saved_threshold;
+    Ions_Move_Basic::relax_bfgs_init = saved_step;
+    Ions_Move_Basic::best_xxx = saved_best;
 }
 
 // Test the cal_movement() function warning quit
@@ -180,11 +223,10 @@ TEST_F(IonsMoveMethodsTest, CalMovementWarningQuit)
     const double etot = 0.0;
     UnitCell ucell;
     std::ofstream ofs;
-    std::string relax_method = "none";
     imm.allocate(natom, "none");
 
     GlobalV::ofs_warning.open("log");
-    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, relax_method, criteria);
+    imm.cal_movement(istep, force_step, f, etot, ucell, ofs, criteria);
     GlobalV::ofs_warning.close();
 
     std::ifstream ifs("log");
@@ -247,7 +289,7 @@ TEST_F(IonsMoveMethodsTest, ResetAfterCellChange)
     Ions_Move_Basic::trust_radius = 0.3;
     Ions_Move_Basic::trust_radius_old = 0.2;
 
-    imm.reset_after_cell_change("bfgs", ofs);
+    imm.reset_after_cell_change(ofs);
 
     EXPECT_FALSE(imm.get_converged());
     EXPECT_EQ(imm.get_update_iter(), 0);
@@ -277,7 +319,7 @@ TEST_F(IonsMoveMethodsTest, ResetAfterCellChange)
     imm.get_etot_info() = {-3.0, -4.0};
     ASSERT_TRUE(imm.get_bfgs_trad().get_is_initialized());
 
-    imm.reset_after_cell_change("bfgs_trad", ofs);
+    imm.reset_after_cell_change(ofs);
     ofs.close();
 
     EXPECT_FALSE(imm.get_converged());
