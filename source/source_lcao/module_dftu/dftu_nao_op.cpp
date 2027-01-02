@@ -6,13 +6,14 @@
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/module_dm/density_matrix.h"
+#include "source_estate/module_dm/dmr_symmetry.h"
 #include "source_lcao/module_operator_lcao/operator_lcao.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_base/parallel_reduce.h"
 #include "source_cell/klist.h"
 #include "source_cell/module_symmetry/symmetry.h"
 
-#include <array>
+#include <memory>
 #include <cassert>
 
 #include "dftu_nao_adj.h"
@@ -96,77 +97,20 @@ bool hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::should_restore_symmetric
 }
 
 template <typename TK, typename TR>
-void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::ensure_symmetry_rotation(
-    const Parallel_Orbitals& pv)
-{
-    if (this->symrot_built_)
-    {
-        return;
-    }
-
-    const std::array<int, 3> period{this->kv_->nmp[0], this->kv_->nmp[1], this->kv_->nmp[2]};
-    const std::vector<ModuleSymmetry::TC> bvk_cells
-        = ModuleSymmetry::Symmetry_rotation_k::get_bvk_cells(period);
-    this->symrot_.find_irred_sector(this->ucell->symm,
-                                    this->ucell->atoms,
-                                    this->ucell->nat,
-                                    this->ucell->ntype,
-                                    this->ucell->iat2it,
-                                    this->ucell->iat2ia,
-                                    bvk_cells,
-                                    period,
-                                    this->ucell->lat);
-    this->symrot_.cal_Ms(*this->kv_,
-                         this->ucell->symm,
-                         this->ucell->atoms,
-                         this->ucell->latvec,
-                         this->ucell->lmax,
-                         this->ucell->nat,
-                         this->ucell->iat2it,
-                         this->ucell->iat2ia,
-                         pv.para_2d(),
-                         this->nspin);
-    this->symrot_built_ = true;
-}
-
-template <typename TK, typename TR>
-std::vector<ModuleBase::Vector3<double>>
-hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::build_full_bz_kvectors(const int nspin0) const
-{
-    // restore_dm() returns the stars owned by this k-point pool. Build the
-    // matching k-vector sequence using the same local-to-global IBZ mapping.
-    const int nk_local = this->kv_->get_nks() / nspin0;
-    const int nks_ibz_global = static_cast<int>(this->kv_->kstars.size());
-    std::vector<ModuleBase::Vector3<double>> kvec_d_full;
-    for (int ik_local = 0; ik_local < nk_local; ++ik_local)
-    {
-        const int ik_ibz = this->kv_->ik2iktot[ik_local] % nks_ibz_global;
-        for (const std::pair<const int, ModuleBase::Vector3<double>>& isym_kvd
-             : this->kv_->kstars[ik_ibz])
-        {
-            kvec_d_full.push_back(isym_kvd.second);
-        }
-    }
-    return kvec_d_full;
-}
-
-template <typename TK, typename TR>
 void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_from_symmetric_dmr(
     const Parallel_Orbitals& pv)
 {
-    this->ensure_symmetry_rotation(pv);
+    if (!this->symrot_built_)
+    {
+        module_dm::init_dm_rotation(this->symrot_, *this->ucell, *this->kv_, pv, this->nspin);
+        this->symrot_built_ = true;
+    }
 
-    const int nspin0 = (this->nspin == 2) ? 2 : 1;
-    const std::vector<ModuleBase::Vector3<double>> kvec_d_full
-        = this->build_full_bz_kvectors(nspin0);
-    const int nks_full = static_cast<int>(kvec_d_full.size());
-    module_dm::DensityMatrix<TK, double> dmr_sym(&pv, nspin0, kvec_d_full, nks_full);
-    dmr_sym.init_dmr(*this->dm_->get_dmr_ptr(1));
-    dmr_sym.get_dmk_vec()
-        = this->symrot_.restore_dm(*this->kv_, this->dm_->get_dmk_vec(), pv.para_2d());
-    dmr_sym.cal_dmr(-1);
-
-    const hamilt::HContainer<double>* dmr = dmr_sym.get_dmr_ptr(this->current_spin + 1);
+    const int spin_mult = this->nspin == 2 ? 2 : 1;
+    const std::unique_ptr<module_dm::DensityMatrix<TK, double>> full
+        = module_dm::restore_dmr(*this->dm_, *this->kv_, pv, this->symrot_, spin_mult);
+    const int ispin = this->current_spin + 1;
+    const hamilt::HContainer<double>* dmr = full->get_dmr_ptr(ispin);
     this->contribute_hubbard_atoms(pv, dmr);
 }
 

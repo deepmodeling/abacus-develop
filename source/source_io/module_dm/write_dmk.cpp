@@ -15,18 +15,19 @@
 #include <cstddef>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
 
 namespace
 {
-/// @brief Read the next line that carries data.
-/// @details Empty lines and lines whose first non-blank character is '#' are
-///          skipped, so a reader does not depend on the exact blank-line layout
-///          of the writer.
-/// @return false when the end of the file is reached.
-bool read_data_line(std::ifstream& ifs, std::string& line)
+constexpr char convention_key[] = "dmk_convention";
+constexpr char dmk_convention[] = "conj_j";
+enum class DmkConvention { Missing, Current, Invalid };
+
+/// Skip blank lines and comments, recording the coefficient order for this frame.
+bool read_data_line(std::ifstream& ifs, std::string& line, DmkConvention& convention)
 {
     while (std::getline(ifs, line))
     {
@@ -35,34 +36,29 @@ bool read_data_line(std::ifstream& ifs, std::string& line)
         {
             continue;
         }
-        if (line[first] == '#')
+        if (line[first] != '#')
         {
-            continue;
+            return true;
         }
-        return true;
+        std::istringstream comment(line.substr(first + 1));
+        std::string key;
+        // Ignore the display formula. A conflicting tag invalidates the entire frame.
+        if (comment >> key && key == convention_key && convention != DmkConvention::Invalid)
+        {
+            std::string value;
+            convention = (comment >> value && value == dmk_convention)
+                             ? DmkConvention::Current : DmkConvention::Invalid;
+        }
     }
     return false;
 }
 
-/// @brief Parse the leading integer of a header line.
-bool parse_leading_int(const std::string& line, int& value)
+/// Read a scalar field, ignoring the trailing header comment.
+template <typename T>
+bool parse_leading(const std::string& line, T& value)
 {
     std::istringstream iss(line);
     return static_cast<bool>(iss >> value);
-}
-
-/// @brief Parse the leading real number of a header line.
-bool parse_leading_double(const std::string& line, double& value)
-{
-    std::istringstream iss(line);
-    return static_cast<bool>(iss >> value);
-}
-
-/// @brief Parse the three leading real numbers of a header line into a vector.
-bool parse_leading_vec3(const std::string& line, ModuleBase::Vector3<double>& vec)
-{
-    std::istringstream iss(line);
-    return static_cast<bool>(iss >> vec.x >> vec.y >> vec.z);
 }
 
 /// @brief Compare two k-point coordinates in direct space, allowing integer
@@ -82,11 +78,7 @@ bool same_kvec_direct(const ModuleBase::Vector3<double>& a,
         && std::abs(dz - std::round(dz)) < tol;
 }
 
-/// @brief Advance the stream to the frame opened by "Ionic_Step target_step".
-/// @details Appended multi-step files (out_app_flag == 1) concatenate one
-///          record per ionic step, each opened by a marker line, so reading a
-///          given step requires locating its marker first.
-/// @return false when the requested frame is absent.
+/// Locate the ionic step before checking its header in an appended file.
 bool seek_frame(std::ifstream& ifs, const int target_step)
 {
     const std::string marker = "Ionic_Step";
@@ -111,11 +103,7 @@ bool seek_frame(std::ifstream& ifs, const int target_step)
 
 std::string ModuleIO::dmk_gen_fname(const bool gamma_only, const int ispin, const int nspin, const int ik, const int istep)
 {
-    // set istep = -1 if you don't want the 'g' index appears in the file name
-    assert(istep>=-1);
-
-    // ik should be the correct one
-
+    assert(istep >= -1); // -1 selects a fixed filename without the geometry suffix.
     std::string fname = "dm";
 
     if (!gamma_only)
@@ -133,26 +121,13 @@ std::string ModuleIO::dmk_gen_fname(const bool gamma_only, const int ispin, cons
         fname += "g" + std::to_string(istep + 1);
     }
 
-    fname += "_nao.txt";
-
-    return fname;
+    return fname + "_nao.txt";
 }
-
-
 
 bool ModuleIO::dmk_readData(std::ifstream& ifs, double& data)
 {
-    if (!(ifs >> data))
-    {
-        return false;
-    }
-    if (ifs.fail())
-    {
-        return false;
-    }
-    // The stream extractor accepts the literals "inf"/"nan" without setting
-    // failbit; a restart density must stay finite, so reject them here.
-    return std::isfinite(data);
+    // A restart density must be finite even if the stream accepts inf or nan.
+    return (ifs >> data) && std::isfinite(data);
 }
 
 bool ModuleIO::dmk_readData(std::ifstream& ifs, std::complex<double>& data)
@@ -304,7 +279,8 @@ bool ModuleIO::read_dmk(const int nspin,
 
                     // ---- header ----
                     int frame_step = -1;
-                    if (!read_data_line(ifs, line))
+                    DmkConvention convention = DmkConvention::Missing;
+                    if (!read_data_line(ifs, line, convention))
                     {
                         ofs_running << " Empty density matrix file " << fn << std::endl;
                         read_success = false;
@@ -314,7 +290,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     {
                         std::istringstream iss_step(line.substr(line.find("Ionic_Step") + 10));
                         iss_step >> frame_step;
-                        if (!read_data_line(ifs, line))
+                        if (!read_data_line(ifs, line, convention))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -350,7 +326,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     header[0] = line;
                     for (int ih = 1; ih < n_header; ++ih)
                     {
-                        if (!read_data_line(ifs, header[ih]))
+                        if (!read_data_line(ifs, header[ih], convention))
                         {
                             ofs_running << " Truncated density matrix file " << fn << std::endl;
                             read_success = false;
@@ -359,6 +335,17 @@ bool ModuleIO::read_dmk(const int nspin,
                     }
                     if (!read_success)
                     {
+                        break;
+                    }
+
+                    if (!gamma_only && convention != DmkConvention::Current)
+                    {
+                        const std::string message = "Missing or incompatible complex DMK convention in " + fn
+                            + ". Expected # " + convention_key + " " + dmk_convention
+                            + ". Regenerate the files with out_dmk 1 using this version of ABACUS.";
+                        ofs_running << message << std::endl;
+                        std::cout << message << std::endl;
+                        read_success = false;
                         break;
                     }
 
@@ -371,17 +358,15 @@ bool ModuleIO::read_dmk(const int nspin,
                     int nlocal_file = 0;
                     int nrow_file = 0;
                     int ncol_file = 0;
-                    bool header_ok = parse_leading_int(header[0], nspin_file);
-                    header_ok = header_ok && parse_leading_int(header[1], ispin_file);
-                    header_ok = header_ok && parse_leading_int(header[2], nkstot_nospin_file);
-                    header_ok = header_ok && parse_leading_int(header[3], nkstot_file);
-                    header_ok = header_ok && parse_leading_int(header[4], ik_file);
-                    header_ok = header_ok && parse_leading_double(header[8], ef_file);
-                    header_ok = header_ok && parse_leading_int(header[9], nlocal_file);
-                    {
-                        std::istringstream iss(header[10]);
-                        header_ok = header_ok && static_cast<bool>(iss >> nrow_file >> ncol_file);
-                    }
+                    std::istringstream dims(header[10]);
+                    const bool header_ok = parse_leading(header[0], nspin_file)
+                        && parse_leading(header[1], ispin_file)
+                        && parse_leading(header[2], nkstot_nospin_file)
+                        && parse_leading(header[3], nkstot_file)
+                        && parse_leading(header[4], ik_file)
+                        && parse_leading(header[8], ef_file)
+                        && parse_leading(header[9], nlocal_file)
+                        && (dims >> nrow_file >> ncol_file);
                     if (!header_ok)
                     {
                         ofs_running << " Malformed header in density matrix file " << fn << std::endl;
@@ -414,7 +399,8 @@ bool ModuleIO::read_dmk(const int nspin,
                     // (modulo a reciprocal lattice vector, which leaves the
                     // phase e^{ik·R} unchanged).
                     ModuleBase::Vector3<double> kvec_d_file;
-                    if (!parse_leading_vec3(header[6], kvec_d_file))
+                    std::istringstream coords(header[6]);
+                    if (!(coords >> kvec_d_file.x >> kvec_d_file.y >> kvec_d_file.z))
                     {
                         ofs_running << " Malformed k-point coordinates in density matrix file " << fn << std::endl;
                         read_success = false;
@@ -431,7 +417,7 @@ bool ModuleIO::read_dmk(const int nspin,
                     }
                     // Older DM(k) headers stored only six significant figures.
                     double weight = 0.0;
-                    if (ik >= kv.wk.size() || !parse_leading_double(header[7], weight) || !std::isfinite(weight) ||
+                    if (ik >= kv.wk.size() || !parse_leading(header[7], weight) || !std::isfinite(weight) ||
                         std::abs(weight - kv.wk[ik]) > 5e-6 * std::abs(kv.wk[ik]))
                     {
                         ofs_running << " k-point weight mismatch in density matrix file " << fn << std::endl;
@@ -653,7 +639,8 @@ void ModuleIO::write_dmk(const std::vector<std::vector<T>>& dmk,
                 ofs << " " << kv.wk[ik] << " # weight of this k point" << std::endl;
                 ofs.precision(header_precision);
                 ofs << " " << efs[ispin] << " # Fermi energy in Ry " << std::endl;
-                ofs << "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)" << std::endl;
+                ofs << "# " << convention_key << ' ' << dmk_convention
+                    << " | D(i,j) = sum_n w_n * c_n,i * conj(c_n,j)" << std::endl;
                 ofs << " " << nlocal << " # number of localized basis " << std::endl;
                 ofs << " " << nlocal << " " << nlocal << " # size of this matrix " << std::endl;
                 ofs << std::endl;

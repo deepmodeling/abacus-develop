@@ -7,6 +7,7 @@
 #define RI_2D_COMM_HPP
 #include "ri_2d_comm.h"
 #include "ri_util.h"
+#include "ri_util_bvk.h"
 #include "source_base/tool_title.h"
 #include "source_base/timer.h"
 #include "source_lcao/lcao_domain.h"
@@ -356,39 +357,24 @@ void RI_2D_Comm::add_HexxR(
     ModuleBase::timer::end("RI_2D_Comm", "add_HexxR");
 }
 
-// DM(R) format conversion: HContainer<TR> -> Ds (atom-pair / cell map).
-// This is the real-space (DM(R)) counterpart of split_m2D_ktoR (which converts DM(k)),
-// and the inverse of add_HexxR (which converts Ds -> HContainer); it therefore reuses the
-// exact same atom/orbital/spin-block index mapping as add_HexxR.
-// dm_container is the DM(R) vector returned by DensityMatrix::get_dmr_vec():
-//   nspin==1 : size 1 (container 0  -> spin-block 0)
-//   nspin==2 : size 2 (container is -> spin-block is)
-//   nspin==4 : size 1 (container 0 holds the 2x2 npol blocks -> spin-blocks 0,1,2,3)
 template <typename TR, typename Tdata>
 auto RI_2D_Comm::dm_container_to_Ds(
     const std::vector<hamilt::HContainer<TR>*>& dm_container,
     const UnitCell& ucell,
     const Parallel_Orbitals& pv,
-    const int nspin)
+    const TC& period)
 -> std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>
 {
     ModuleBase::TITLE("RI_2D_Comm", "dm_container_to_Ds");
     ModuleBase::timer::start("RI_2D_Comm", "dm_container_to_Ds");
 
-    const int npol = (nspin == 4) ? 2 : 1;
-    // same spin prefactor as split_m2D_ktoR: DM(R) carries the full (spin-summed) occupation,
-    // while Ds is the single-spin-channel density matrix
-    const double SPIN_multiple = std::map<int, double>{ {1, 0.5}, {2, 1}, {4, 1} }.at(nspin);
-
+    const int nspin = static_cast<int>(dm_container.size());
+    // Callers must exclude nspin=4. A single container here holds both spins, so LibRI takes half.
+    const double spin_weight = nspin == 1 ? 0.5 : 1.0;
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds(nspin);
-
-    for (int ic = 0; ic < static_cast<int>(dm_container.size()); ++ic)
+    for (int ic = 0; ic < nspin; ++ic)
     {
         const hamilt::HContainer<TR>& dmR = *dm_container[ic];
-        // spin-blocks carried by this container (cf. add_HexxR's is_list)
-        const std::vector<int> is_list = (nspin == 4)
-            ? std::vector<int>{ 0, 1, 2, 3 }
-            : std::vector<int>{ ic };
         for (int iap = 0; iap < static_cast<int>(dmR.size_atom_pairs()); ++iap)
         {
             const hamilt::AtomPair<TR>& ap = dmR.get_atom_pair(iap);
@@ -401,30 +387,30 @@ auto RI_2D_Comm::dm_container_to_Ds(
             for (int iR = 0; iR < ap.get_R_size(); ++iR)
             {
                 const ModuleBase::Vector3<int> R_index = ap.get_R_index(iR);
-                const TC cell = { R_index.x, R_index.y, R_index.z };
+                const TC cell = {RI_Util::fold_cell_centered(R_index.x, period[0]),
+                                 RI_Util::fold_cell_centered(R_index.y, period[1]),
+                                 RI_Util::fold_cell_centered(R_index.z, period[2])};
                 const hamilt::BaseMatrix<TR>* const dm_mat = ap.find_matrix(R_index);
-                if (dm_mat == nullptr) { continue; }
-                for (const int is_b : is_list)
+                if (dm_mat == nullptr)
                 {
-                    int is0_b = 0, is1_b = 0;
-                    std::tie(is0_b, is1_b) = RI_2D_Comm::split_is_block(is_b);
-                    RI::Tensor<Tdata>& D = Ds[is_b][iat0][{iat1, cell}];
-                    if (D.empty())
+                    continue;
+                }
+                // LibRI sums equivalent images. Merge their sparse entries here
+                // so a shorter mesh does not multiply the density at restart.
+                RI::Tensor<Tdata>& D = Ds[ic][iat0][{iat1, cell}];
+                if (D.empty())
+                {
+                    D = RI::Tensor<Tdata>({static_cast<size_t>(ucell.atoms[it0].nw),
+                                           static_cast<size_t>(ucell.atoms[it1].nw)});
+                }
+                for (int row = 0; row < static_cast<int>(row_indexes.size()); ++row)
+                {
+                    for (int col = 0; col < static_cast<int>(col_indexes.size()); ++col)
                     {
-                        D = RI::Tensor<Tdata>(
-                            { static_cast<size_t>(ucell.atoms[it0].nw),
-                              static_cast<size_t>(ucell.atoms[it1].nw) });
-                    }
-                    for (int lw0_b = 0; lw0_b < static_cast<int>(row_indexes.size()); lw0_b += npol)
-                    {
-                        const int gw0 = row_indexes[lw0_b] / npol;
-                        const int lw0 = (npol == 2) ? (lw0_b + is0_b) : lw0_b;
-                        for (int lw1_b = 0; lw1_b < static_cast<int>(col_indexes.size()); lw1_b += npol)
+                        const TR value = dm_mat->get_value(row, col);
+                        if (value != TR(0))
                         {
-                            const int gw1 = col_indexes[lw1_b] / npol;
-                            const int lw1 = (npol == 2) ? (lw1_b + is1_b) : lw1_b;
-                            D(gw0, gw1) = RI::Global_Func::convert<Tdata>(
-                                SPIN_multiple * dm_mat->get_value(lw0, lw1));
+                            D(row_indexes[row], col_indexes[col]) = spin_weight * value;
                         }
                     }
                 }

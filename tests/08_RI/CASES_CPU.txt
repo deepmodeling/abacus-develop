@@ -22,6 +22,7 @@ lr_nacv_hf_h2
 lr_nacv_h3_pbe0_cg
 lr_nacv_h3_pbe0_direct
 lr_tddft_hf_ulr_gamma
+lr_tddft_lda_single_k
 lr_tddft_multik
 lr_tddft_velocity_comm
 lr_tddft_velocity_comm_csr_spin2
@@ -32,6 +33,7 @@ rt_tddft_hse_spin2
 rt_tddft_hse_current_spin2_up
 bse_lr_multik
 nscf_hse_multik
+nscf_hse_dmr_short
 
 lr_relax_lda_beh2
 lr_relax_lda_ch4

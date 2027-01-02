@@ -1,0 +1,5 @@
+LR-TDDFT for distorted Si at a single non-Gamma point, k = (0, 1/4, 0).
+Both components of the complex transition density enter the Hxc action.
+The first two singlet excitations agree for scalapack_gvx and genelpa
+when both components are retained. Discarding the imaginary part makes
+the result depend on the phases chosen by the ground-state solver.

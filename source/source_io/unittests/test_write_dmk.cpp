@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 #include <map>
 
@@ -1398,26 +1399,22 @@ TEST_F(DMKTest, ReadDMKMode0AcceptsFilesWithoutStepMarker) {
     ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, /*column_major=*/true,
                         out_dir, /*istep=*/0, /*out_app_flag=*/0, ofs_log);
 
-    // Strip the "Ionic_Step" marker line to mimic a pre-marker writer.
+    // A real Gamma-only file needs neither the step marker nor the coefficient order.
     if (on_io_rank())
     {
         const std::string fn = out_dir + "dm_nao.txt";
         std::ifstream ifs(fn.c_str());
-        std::vector<std::string> lines;
+        std::ostringstream unmarked;
         std::string line;
         while (std::getline(ifs, line))
         {
-            if (line.find("Ionic_Step") == std::string::npos)
+            if (line.find("Ionic_Step") == std::string::npos && line.find("dmk_convention") == std::string::npos)
             {
-                lines.push_back(line);
+                unmarked << line << "\n";
             }
         }
         ifs.close();
-        std::ofstream ofs(fn.c_str());
-        for (const std::string& out_line : lines)
-        {
-            ofs << out_line << "\n";
-        }
+        std::ofstream(fn.c_str()) << unmarked.str();
     }
 
     std::vector<std::vector<double>> dmk_read;
@@ -1446,7 +1443,8 @@ TEST_F(DMKTest, DenseBufferIndexSelectsLayout) {
 }
 
 // Check the coefficient order in the header and round-trip the matrix unchanged.
-TEST_F(DMKTest, HeaderStatesConjLastConvention) {
+void check_complex_dmk_restart(UnitCell* ucell, bool column_major)
+{
     const int nspin = 1;
     const int nk = 1;
     const int nlocal = 2;
@@ -1454,9 +1452,7 @@ TEST_F(DMKTest, HeaderStatesConjLastConvention) {
     init_pv(nlocal, pv);
 
     // A nonsymmetric probe distinguishes transposition from element-wise conjugation.
-    const std::vector<std::complex<double>> probe
-        = {std::complex<double>(1.0, 0.0), std::complex<double>(2.0, 3.0),
-           std::complex<double>(4.0, 5.0), std::complex<double>(6.0, 0.0)};
+    const std::vector<std::complex<double>> probe = {{1, 0}, {2, 3}, {4, 5}, {6, 0}};
     std::vector<std::vector<std::complex<double>>> dmk;
     fill_local_dmk(probe, nlocal, pv, dmk);
 
@@ -1466,66 +1462,59 @@ TEST_F(DMKTest, HeaderStatesConjLastConvention) {
 
     const std::string out_dir = testing::TempDir();
     std::ofstream ofs_log;
-    ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, /*column_major=*/true,
+    ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, column_major,
                         out_dir, /*istep=*/0, /*out_app_flag=*/0, ofs_log);
 
+    const std::string filename = out_dir + "dmk1_nao.txt";
     if (on_io_rank())
     {
-        const std::string fn = out_dir + "dmk1_nao.txt";
-        std::ifstream ifs(fn.c_str());
-        const std::string str((std::istreambuf_iterator<char>(ifs)),
-                              std::istreambuf_iterator<char>());
-        ifs.close();
-        EXPECT_THAT(str, testing::HasSubstr(
-            "# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)"));
+        std::ifstream ifs(filename.c_str());
+        std::string line;
+        for (int i = 0; i <= 10; ++i)
+        {
+            EXPECT_TRUE(std::getline(ifs, line));
+        }
+        EXPECT_EQ(line, "# dmk_convention conj_j | D(i,j) = sum_n w_n * c_n,i * conj(c_n,j)");
     }
 
-    // The '#' comment line inside the header must not disturb the round trip.
-    std::vector<std::vector<std::complex<double>>> dmk_read;
-    EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/true, out_dir,
-                                   /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
-    expect_dmk_eq(dmk_read, dmk);
-
+    // Keep the original header for the first read. Only the identifier is significant.
+    const std::pair<std::string, bool> cases[] = {
+        {"", true},
+        {"#  dmk_convention  conj_j | D(i,j)=sum_n w_n*c_n,i*conj(c_n,j)", true},
+        {"# dmk_convention conj_j", true},
+        {"# matrix element (i,j) = sum_n w_n * c_n,i * conj(c_n,j)", false},
+        {"# dmk_convention conj_i", false},
+        {"# dmk_convention conj_j_extra", false},
+        {"# dmk_convention", false},
+        {"# dmk_convention conj_i\n# dmk_convention conj_j", false}};
+    for (const std::pair<std::string, bool>& probe_case : cases)
+    {
+        SCOPED_TRACE(probe_case.first);
+        if (on_io_rank() && !probe_case.first.empty())
+        {
+            EXPECT_TRUE(rewrite_line(filename, 10, probe_case.first));
+        }
+        std::vector<std::vector<std::complex<double>>> dmk_read;
+        EXPECT_EQ(ModuleIO::read_dmk(nspin, nk, kv, pv, column_major, out_dir, 0, 0, dmk_read, ofs_log),
+                  probe_case.second);
+        if (probe_case.second) { expect_dmk_eq(dmk_read, dmk); }
+        else { EXPECT_TRUE(dmk_read.empty()); }
+    }
     if (on_io_rank())
     {
-        remove((out_dir + "dmk1_nao.txt").c_str());
+        remove(filename.c_str());
     }
 }
 
-// With column_major = false the reader and the writer must still agree on the
-// same layout, otherwise a restart would read a transposed matrix. No current
-// LCAO solver takes this branch, so this only pins their mutual consistency.
-TEST_F(DMKTest, ReadDMKRoundTripRowMajorFlag) {
-    const int nspin = 1;
-    const int nk = 1;
-    const int nlocal = 2;
-    Parallel_Blkcyclic pv;
-    init_pv(nlocal, pv);
+TEST_F(DMKTest, HeaderStatesConjLastConvention)
+{
+    check_complex_dmk_restart(ucell, true);
+}
 
-    const std::vector<std::complex<double>> probe
-        = {std::complex<double>(1.0, 0.0), std::complex<double>(2.0, 3.0),
-           std::complex<double>(4.0, 5.0), std::complex<double>(6.0, 0.0)};
-    std::vector<std::vector<std::complex<double>>> dmk;
-    fill_local_dmk(probe, nlocal, pv, dmk);
-
-    const std::vector<double> efs(nspin, 0.0);
-    K_Vectors kv;
-    init_kv(kv, 1.0);
-
-    const std::string out_dir = testing::TempDir();
-    std::ofstream ofs_log;
-    ModuleIO::write_dmk(dmk, kv, /*precision=*/12, efs, ucell, pv, /*column_major=*/false,
-                        out_dir, /*istep=*/0, /*out_app_flag=*/0, ofs_log);
-
-    std::vector<std::vector<std::complex<double>>> dmk_read;
-    EXPECT_TRUE(ModuleIO::read_dmk(nspin, nk, kv, pv, /*column_major=*/false, out_dir,
-                                   /*istep=*/0, /*out_app_flag=*/0, dmk_read, ofs_log));
-    expect_dmk_eq(dmk_read, dmk);
-
-    if (on_io_rank())
-    {
-        std::remove((out_dir + "dmk1_nao.txt").c_str());
-    }
+// Exercise the alternative row-major buffer layout with the same probes.
+TEST_F(DMKTest, ReadDMKRoundTripRowMajorFlag)
+{
+    check_complex_dmk_restart(ucell, false);
 }
 
 // The reader must reject non-finite matrix components: strtod reports an

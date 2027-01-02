@@ -42,8 +42,15 @@ TEST(DeePKSCollectHMat, ComplexHermitianTriangle)
     using Complex = std::complex<double>;
     Parallel_Orbitals pv;
     pv.para_2d().set_serial(2, 2);
-    const Complex offdiag(0.25, 0.75);
-    const std::vector<std::vector<Complex>> input = {{1.0, offdiag, std::conj(offdiag), 2.0}};
+    const Complex upper(0.25, -0.75);
+    const Complex lower(0.25, 0.75);
+#ifdef __MPI
+    Test_Deepks::ScopedLayout layout("scalapack_gvx", 2);
+    const std::vector<std::vector<Complex>> input = {{1.0, lower, upper, 2.0}};
+#else
+    // The serial collector always reads a row-major buffer.
+    const std::vector<std::vector<Complex>> input = {{1.0, upper, lower, 2.0}};
+#endif
     std::vector<ModuleBase::ComplexMatrix> output(1);
     output[0].create(2, 2);
 
@@ -51,6 +58,6 @@ TEST(DeePKSCollectHMat, ComplexHermitianTriangle)
 
     EXPECT_EQ(output[0](0, 0), Complex(1.0, 0.0));
     EXPECT_EQ(output[0](1, 1), Complex(2.0, 0.0));
-    EXPECT_DOUBLE_EQ(std::abs(output[0](0, 1).imag()), 0.75);
-    EXPECT_EQ(output[0](1, 0), std::conj(output[0](0, 1)));
+    EXPECT_EQ(output[0](0, 1), upper);
+    EXPECT_EQ(output[0](1, 0), lower);
 }

@@ -8,6 +8,12 @@
 
 run_tddft_props() {
 
+  # A later SCF iteration can mask an incorrect initial density.
+  if [ -f result.ref ] && grep -q '^td_initial_energy ' result.ref; then
+    awk '$1 == "E_KohnSham" && NF >= 3 { print "td_initial_energy", $3; found=1; exit }
+         END { if (!found) exit 1 }' "$running_path" >> "$props_result_file"
+  fi
+
   #--------------------------------------------
   # Check spin observables in rt-TDDFT
   #--------------------------------------------

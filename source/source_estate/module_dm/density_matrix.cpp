@@ -1,6 +1,10 @@
 #include "density_matrix.h"
 
+#include <cassert>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
+#include <utility>
 
 #include "source_io/module_parameter/parameter.h"
 #include "source_base/libm/libm.h"
@@ -56,6 +60,33 @@ DensityMatrix<TK, TR>::DensityMatrix(const Parallel_Orbitals* paraV_in,
         this->dmk[ik].resize(local_size);
     }
     ModuleBase::Memory::record("DensityMatrix::DMK", this->dmk.size() * local_size * sizeof(TK));
+}
+
+template <typename TK, typename TR>
+DensityMatrix<TK, TR>::DensityMatrix(const Parallel_Orbitals* paraV_in,
+                                     const int nspin_in,
+                                     const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                                     std::vector<std::vector<TK>>&& blocks)
+    : _kvec_d(kvec_d), pv(paraV_in), nspin(nspin_in)
+{
+    assert(nspin == 1 || nspin == 2 || nspin == 4);
+    spin_mult = nspin == 2 ? 2 : 1;
+    if (blocks.size() != spin_mult * kvec_d.size())
+    {
+        throw std::invalid_argument("DensityMatrix: DMK count does not match the k points and spin setting");
+    }
+    assert(blocks.size() <= std::numeric_limits<int>::max());
+    _nk = static_cast<int>(kvec_d.size());
+    const std::size_t local_size = dmk_element_count(pv);
+    for (const std::vector<TK>& block : blocks)
+    {
+        if (block.size() != local_size)
+        {
+            throw std::invalid_argument("DensityMatrix: DMK block does not match the local orbital layout");
+        }
+    }
+    dmk = std::move(blocks);
+    ModuleBase::Memory::record("DensityMatrix::DMK", dmk.size() * local_size * sizeof(TK));
 }
 
 template <typename TK, typename TR>

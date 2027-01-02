@@ -203,9 +203,6 @@ class DensityMatrix
     using TRShift = typename ShiftRealComplex<TR>::type;
 
     public:
-    /**
-     * @brief Destructor of class DensityMatrix
-     */
     ~DensityMatrix();
 
     /**
@@ -227,12 +224,12 @@ class DensityMatrix
             const int nk,
             const int nspin = 0);
 
-    /**
-     * @brief Constructor of class DensityMatrix for gamma-only calculation, where kvector is not required
-     * @param pv pointer of Parallel_Orbitals object
-     * @param spin_mult spin multiplicity of the density matrix (1 or 2); NOT the physical nspin
-     * @param nspin the global physical nspin from INPUT (1/2/4); defaults to spin_mult.
-     */
+    /// Adopt spin-major local DMK blocks, with one coordinate per k point (no spin duplication).
+    DensityMatrix(const Parallel_Orbitals* pv, int nspin,
+                  const std::vector<ModuleBase::Vector3<double>>& kvec_d,
+                  std::vector<std::vector<TK>>&& blocks);
+
+    /// Gamma-only. For spinors pass spin_mult=1 and nspin=4.
     DensityMatrix(const Parallel_Orbitals* pv, const int spin_mult, const int nspin = 0);
 
     /**

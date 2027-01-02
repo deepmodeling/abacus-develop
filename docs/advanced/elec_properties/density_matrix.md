@@ -14,6 +14,8 @@ With `out_app_flag = 2`, a one-based ionic-step suffix `g{ionic_step}` is insert
 
 To restart from DM(k), set `init_chg dmk` and point `read_file_dir` to the source output directory. Match the original k points, spin setup and `out_app_flag`. For `out_app_flag 2`, ABACUS looks in the `MAT/` subdirectory.
 
+For complex DM(k) files, each selected frame must include `# dmk_convention conj_j` in its header. Regenerate these files with `out_dmk 1` using the current version of ABACUS.
+
 For 3.10-LTS, the corresponding keyword is `out_dm`, and file names follow the legacy style such as `SPIN1_DM` and `SPIN2_DM`.
 
 The file content looks like:
@@ -80,4 +82,4 @@ For NPZ output the same naming pattern applies with the `.npz` suffix, for examp
 
 For 3.10-LTS, the corresponding keyword is `out_dm1`, and the file names are `data-DMR-sparse_SPIN0.csr` and `data-DMR-sparse_SPIN1.csr`, etc.
 
-To restart from DM(R), set `init_chg dmr` and point `read_file_dir` to the directory containing the CSR files for all spin channels.
+To restart from DM(R), set `init_chg dmr` and point `read_file_dir` to the directory containing the CSR files for all spin channels. For LCAO NSCF calculations with exact exchange, only `nspin 1` or `2` and the same uniform Γ-centered k mesh as the source calculation are supported. DMR files without matching k-mesh and spin information are rejected for this workflow.

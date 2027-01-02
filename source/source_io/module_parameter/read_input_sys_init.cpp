@@ -146,7 +146,7 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
 * file: the density will be read in from a binary file charge-density.dat first. If it does not exist, the charge density will be read in from cube files.
 * wfc: the density will be calculated by wavefunctions and occupations.
 * dmk (LCAO only): read the density matrices written by out_dmk from read_file_dir and transform DM(k) to DM(R). Match the k points, spin setup and out_app_flag of the source calculation.
-* dmr (LCAO only): read the density matrices written by out_dmr from CSR files in read_file_dir. Use this option for a density matrix restart in NSCF calculations with exact exchange.
+* dmr (LCAO only): read the density matrices written by out_dmr from CSR files in read_file_dir. For EXX NSCF, use nspin 1 or 2 and the same uniform Gamma-centered mesh recorded in the source files.
 * hr (LCAO only): read the real-space Hamiltonian from hrs1_nao.csr in read_file_dir and diagonalize it to construct the initial charge density. For nspin=2, also supply hrs2_nao.csr.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
         item.default_value = "atomic";
@@ -166,15 +166,25 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
         };
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
-            if (para.inp.calculation == "nscf" && para.inp.init_chg == "dmk")
+            if (para.inp.calculation != "nscf" || (para.inp.init_chg != "dmk" && para.inp.init_chg != "dmr"))
             {
-                const std::string functional = FmtCore::lower(para.inp.dft_functional);
-                if (xc_uses_exact_exchange(functional))
-                {
-                    ModuleBase::WARNING_QUIT(
-                        "ReadInput", "EXX NSCF cannot use init_chg=dmk. Set init_chg=dmr and supply "
-                                     "the DM(R) CSR files written by out_dmr in read_file_dir.");
-                }
+                return;
+            }
+            const std::string functional = FmtCore::lower(para.inp.dft_functional);
+            if (!xc_uses_exact_exchange(functional))
+            {
+                return;
+            }
+            if (para.inp.init_chg == "dmk")
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "EXX NSCF cannot use init_chg=dmk. Use init_chg=dmr on "
+                                                      "a matching Gamma-centered mesh for nspin=1 or 2, or use "
+                                                      "init_chg=file with saved charge and exchange matrices.");
+            }
+            if (para.inp.nspin == 4)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "EXX NSCF cannot reconstruct spinor exchange from real DM(R) "
+                                                      "for nspin=4. Use saved EXX matrices and init_chg file.");
             }
         };
         this->add_item(item);

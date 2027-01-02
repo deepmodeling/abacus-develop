@@ -63,9 +63,6 @@ void ModuleIO::write_current(
         }
     }
     double omega = ucell.omega;
-    // construct a DensityMatrix object
-    // Since the function dm_from_psi do not suport DMR in complex type, I replace it with two DMR in double type.
-    // Should be refactored in the future.
     const int nspin0 = PARAM.inp.nspin;
     const int nspin_dm = std::map<int, int>({{1, 1}, {2, 2}, {4, 1}})[nspin0];
     module_dm::DensityMatrix<std::complex<double>, std::complex<double>> tmp_dm(
@@ -84,8 +81,8 @@ void ModuleIO::write_current(
     {
         tmp_dm.cal_dmr_td(td_p->get_phase_hybrid(), td_p->endpoint_A(), -1);
     }
-    // DM_real.sum_DMR_spin();
-    // DM_imag.sum_DMR_spin();
+    // The contraction below reads the first DMR, so sum both collinear spin channels.
+    tmp_dm.switch_dmr(1);
 
     double current_total[3] = {0.0, 0.0, 0.0};
 #ifdef _OPENMP

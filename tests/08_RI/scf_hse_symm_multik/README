@@ -1,1 +1,3 @@
-scf HSE on H2O, multik, symmetry=1, exx_separate_loop=1.
+Si HSE, 2x2x2 reduced to three representatives. Check the exported s-s DM(R)
+on three equivalent translations against an unreduced (symmetry -1) SCF.
+The 1e-3 tolerance allows for the short, three-step EXX outer loop.

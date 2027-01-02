@@ -1,0 +1,5 @@
+HSE NSCF on an H2 chain using a frozen scalar DM(R) on a 1x1x3 Gamma mesh.
+The CSR file contains Rz = -2 through 2. The images at -2 and +1 represent
+the same density, as do +2 and -1. Counting them twice changes exchange.
+To regenerate, use calculation scf, scf_nmax 140 and out_dmr 1 14 with
+this input, omitting init_chg and read_file_dir.
