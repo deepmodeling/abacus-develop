@@ -585,7 +585,7 @@ TEST(ModuleIOTest, WriteWfcNaoBinaryOpenFail)
                 ::testing::ExitedWithCode(1),
                 "");
     std::string output = testing::internal::GetCapturedStdout();
-    EXPECT_THAT(output, testing::HasSubstr("TIME STATISTICS"));
+    EXPECT_THAT(output, testing::HasSubstr("Can't write local orbital wave functions."));
 }
 
 TEST(ModuleIOTest, WriteWfcNaoComplexBinaryOpenFail)
@@ -616,7 +616,7 @@ TEST(ModuleIOTest, WriteWfcNaoComplexBinaryOpenFail)
                 ::testing::ExitedWithCode(1),
                 "");
     std::string output = testing::internal::GetCapturedStdout();
-    EXPECT_THAT(output, testing::HasSubstr("TIME STATISTICS"));
+    EXPECT_THAT(output, testing::HasSubstr("Can't write local orbital wave functions."));
 }
 
 int main(int argc, char** argv)

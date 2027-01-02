@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+from bisect import bisect_right
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -758,6 +759,102 @@ def _has_default_arg_in_parens(stripped: str) -> bool:
             return True
         i += 1
     return False
+
+
+# Compare simple declarations/definitions only. Nested declarators, defaults and
+# preprocessor branches need human review. Keep the terminator in the key so a
+# declaration cannot be paired with a definition.
+CPP_SIGNATURE_RE = re.compile(
+    r"^[ \t]*(?P<instantiation>(?:extern\s+)?template\s+)?"
+    r"(?P<header>[A-Za-z_][\w:<>*,& \t]*\w)\s*\((?P<params>[^(){};#=]+)\)"
+    r"\s*(?P<tail>(?:(?:const|volatile|noexcept|override|final)\s*)*(?:=\s*0\s*)?[;{])",
+    re.MULTILINE,
+)
+
+
+def _has_parameter_name(tokens: Sequence[str]) -> bool:
+    """Distinguish a trailing identifier from types like 'const Device' or 'unsigned long'."""
+    qualifiers = {"const", "volatile", "struct", "class", "enum", "typename"}
+    type_words = {"int", "long", "short", "char", "double", "signed", "unsigned"}
+    return (
+        len(tokens) >= 2
+        and tokens[-2] != "::"
+        and tokens[-1].isidentifier()
+        and tokens[-1] not in qualifiers | type_words
+        and any(t not in qualifiers for t in tokens[:-1])
+    )
+
+
+def _parameter_signatures(raw: bytes) -> dict:
+    """Map unambiguous signatures to (parameter name, line) pairs."""
+    code = strip_cpp_comments_and_strings(raw.decode("utf-8", errors="replace"))
+    newlines = [m.start() for m in re.finditer("\n", code)]
+    signatures = {}
+    for match in CPP_SIGNATURE_RE.finditer(code):
+        header = match["header"].split()
+        if match["instantiation"] or header[0] in {"return", "throw", "typedef", "using", "case"}:
+            continue
+        if len(header) < 2:
+            continue
+
+        types = []
+        names = []
+        offset = match.start("params")
+        for part in match["params"].split(","):
+            # Skip ambiguous types such as nested template argument lists.
+            if part.count("<") != part.count(">") or not part.strip():
+                break
+            tokens = re.findall(r"\w+|::|\S", part)
+            name = tokens.pop() if _has_parameter_name(tokens) else None
+            types.append(tuple(tokens))
+            last_char = offset + len(part.rstrip()) - 1
+            names.append((name, bisect_right(newlines, last_char) + 1))
+            offset += len(part) + 1
+        else:
+            key = (tuple(header), tuple(types), tuple(match["tail"].split()))
+            # Repeated prototypes or identical member signatures in different
+            # classes cannot be paired reliably without a C++ parser.
+            signatures[key] = None if key in signatures else names
+    return signatures
+
+
+def check_parameter_names(
+    findings: List[Finding],
+    root: Path,
+    args: argparse.Namespace,
+    removed: Iterable[DiffLine],
+    statuses: Dict[str, str],
+    rename_sources: Dict[str, str],
+) -> None:
+    removed_by_path: Dict[str, set] = {}
+    for line in removed:
+        if is_cpp_review_path(line.path):
+            removed_by_path.setdefault(line.path, set()).add(line.line)
+    for path, status in statuses.items():
+        old_path = rename_sources.get(path, path)
+        changed = removed_by_path.get(old_path)
+        if not changed or not is_cpp_review_path(path) or status.startswith("D"):
+            continue
+        before = read_base_file_bytes(root, old_path, args)
+        if not before:
+            continue
+        previous = _parameter_signatures(before)
+        current = _parameter_signatures(read_changed_file_bytes(root, path, args))
+        for key, params in current.items():
+            old_params = previous.get(key)
+            if not old_params or not params:
+                continue
+            for (name, old_line), (new_name, line) in zip(old_params, params):
+                if name and not new_name and old_line in changed:
+                    add_finding(
+                        findings,
+                        "Preserve parameter names",
+                        WARN,
+                        path,
+                        line,
+                        f"Parameter `{name}` was made anonymous in `{key[0][-1]}`.",
+                        "Keep the name. If unused, mark it explicitly in the function body.",
+                    )
 
 
 def check_default_parameters(findings: List[Finding], lines: Iterable[DiffLine]) -> None:
@@ -1544,6 +1641,7 @@ def collect_findings(root: Path, args: argparse.Namespace) -> List[Finding]:
     check_no_auto(findings, root, args, lines)
     check_file_length(findings, root, changed, statuses, rename_sources, args)
     check_default_parameters(findings, lines)
+    check_parameter_names(findings, root, args, removed_lines, statuses, rename_sources)
     check_hpp_warnings(findings, statuses, lines)
     check_header_include_warnings(findings, lines)
     check_cmake_linkage(findings, statuses, changed)

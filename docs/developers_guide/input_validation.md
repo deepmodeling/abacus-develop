@@ -37,9 +37,9 @@ the user's requested values and validates the final values and their dependencie
 Keep checks that need the structure, build capabilities or calculation state
 where that information is available.
 
-Return input errors to `read_parameters` so all MPI ranks receive the same
-diagnostic. Shared validation reports the offending value, the expected values
-or rule, and a link to the parameter manual.
+Return input errors to `read_parameters` so rank 0 can report them before
+`WARNING_QUIT` aborts the MPI job. Shared validation reports the offending
+value, the expected values or rule, and a link to the parameter manual.
 
 ## Staged default declarations
 
