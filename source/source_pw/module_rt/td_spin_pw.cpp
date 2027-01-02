@@ -218,9 +218,7 @@ template <typename Real, typename Device>
 void TDSpinPW<Real, Device>::cal_soc_torque(
     const psi::Psi<Complex, Device> &psi,
     const ModuleBase::matrix &weights,
-    const ModuleBase::Vector3<double> &a,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-    const hamilt::NLOrbData<Real, Device> *nl_orbs,
+    const hamilt::NLOrbData &nl_orbs,
     TDSpinResultPW *result)
 {
     const UnitCell &cell = *cell_;
@@ -234,12 +232,7 @@ void TDSpinPW<Real, Device>::cal_soc_torque(
     const int nbands = psi.get_nbands();
     // Projection kernels count spin-component columns, not physical bands.
     const int ncols = 2 * nbands;
-    const bool reuse =
-        nl_orbs != nullptr && nl_orbs->matches(cell, a, ion_vel, basis.nks, basis.npwk_max, ncols, pp.nkb, 0);
-    if (nl_orbs != nullptr && !reuse)
-    {
-        ModuleBase::WARNING_QUIT("RT observables", "Shared products belong to another endpoint.");
-    }
+    const bool reuse = nl_orbs.has_overlaps();
     const int ld_psi = psi.get_nbasis();
     Complex *beta = nullptr;
     if (!reuse)
@@ -262,7 +255,7 @@ void TDSpinPW<Real, Device>::cal_soc_torque(
         const int npw = basis.npwk[ik];
         if (!reuse && npw > 0)
         {
-            pp.getvnl(context, cell, ik, a, ion_vel, beta, basis.npwk_max);
+            pp.getvnl(context, cell, ik, nl_orbs.shift(), nl_orbs.velocities(), beta, basis.npwk_max);
         }
         if (!reuse)
         {
@@ -277,8 +270,8 @@ void TDSpinPW<Real, Device>::cal_soc_torque(
         const Complex *db = nonlocal_.contracted();
         if (reuse)
         {
-            proj = nl_orbs->proj(ik);
-            db = nl_orbs->dproj(ik);
+            proj = nl_orbs.proj<Complex>(ik);
+            db = nl_orbs.dproj<Complex>(ik);
         }
         base_device::memory::synchronize_memory_op<Complex, base_device::DEVICE_CPU, Device>()(
             projections_.data(), proj, count);
@@ -415,9 +408,7 @@ TDSpinResultPW TDSpinPW<Real, Device>::cal_mag_torque(
     const psi::Psi<Complex, Device> &psi,
     const elecstate::ElecState &state,
     const ModuleBase::Vector3<double> &a,
-    const ModuleBase::Vector3<double> &nonlocal_a,
-    const std::vector<ModuleBase::Vector3<double>> &ion_vel,
-    const hamilt::NLOrbData<Real, Device> *nl_orbs)
+    const hamilt::NLOrbData &nl_orbs)
 {
     ModuleBase::timer::start("TDSpinPW", "cal_mag_torque");
     if (cell_ == nullptr)
@@ -438,7 +429,7 @@ TDSpinResultPW TDSpinPW<Real, Device>::cal_mag_torque(
     }
     if (calc_torque_)
     {
-        cal_soc_torque(psi, state.wg, nonlocal_a, ion_vel, nl_orbs, &result);
+        cal_soc_torque(psi, state.wg, nl_orbs, &result);
     }
     // Observable evaluation must preserve the caller's k-point cursor.
     psi.fix_k(old_k);

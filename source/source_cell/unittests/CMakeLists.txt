@@ -75,7 +75,8 @@ addtest(
 addtest(
   TARGET MODULE_CELL_read_pp_upf201_so_test
   LIBS base device
-  SOURCES test_read_pp_upf201_so.cpp
+  SOURCES test_read_pp.cpp
+          test_read_pp_upf201_so.cpp
           ../atom_pseudo.cpp
           ../pseudo.cpp
           ../read_pp.cpp
@@ -102,6 +103,18 @@ addtest(
   SOURCES test_klist.cpp ../module_neighlist/neighbor_search.cpp
           ../module_neighlist/bin_manager.cpp
           ../module_neighlist/page_allocator.cpp)
+
+addtest(
+  TARGET MODULE_CELL_qlist_test
+  LIBS parameter
+       base
+       device
+       cell
+       domain_decomposition
+       neighbor
+       neighbor_search
+       symmetry
+  SOURCES test_qlist.cpp)
 
 addtest(
   TARGET MODULE_CELL_read_species_malformed_test
@@ -151,7 +164,7 @@ addtest(
        domain_decomposition
        neighbor
        symmetry
-  SOURCES test_cal_nwfc.cpp ../module_neighlist/neighbor_search.cpp
+  SOURCES test_cal_wfc.cpp ../module_neighlist/neighbor_search.cpp
           ../module_neighlist/bin_manager.cpp
           ../module_neighlist/page_allocator.cpp)
 

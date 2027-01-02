@@ -1,9 +1,17 @@
 #include "gtest/gtest.h"
 
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <string>
 
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "source_base/global_variable.h"
 #include "source_cell/read_pp_ucell.h"
 
 class CalNwfcTest : public ::testing::Test
@@ -11,12 +19,24 @@ class CalNwfcTest : public ::testing::Test
   protected:
     UnitCell ucell;
     std::ofstream ofs;
-    std::string log_path;
+    std::ofstream& warning_log = GlobalV::ofs_warning;
+    std::ofstream saved_warning_log;
+    std::string warning_path;
 
     void SetUp() override
     {
-        log_path = testing::TempDir() + "test_cal_nwfc.log";
-        ofs.open(log_path);
+#ifdef _WIN32
+        const int pid = _getpid();
+#else
+        const pid_t pid = getpid();
+#endif
+        const std::chrono::steady_clock::rep stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        warning_path = testing::TempDir() + "test_cal_wfc_" + std::to_string(pid) + "_" + std::to_string(stamp)
+                       + ".warning.log";
+        // AUTO_SET writes to the warning stream, independently of cal_nwfc's log argument.
+        saved_warning_log.swap(warning_log);
+        warning_log.open(warning_path);
+        ASSERT_TRUE(warning_log.is_open()) << warning_path;
 
         ucell.ntype = 2;
         ucell.nat = 3;
@@ -42,19 +62,39 @@ class CalNwfcTest : public ::testing::Test
 
     void TearDown() override
     {
-        ofs.close();
-        std::remove(log_path.c_str());
+        saved_warning_log.swap(warning_log);
+        if (saved_warning_log.is_open())
+        {
+            saved_warning_log.close();
+            EXPECT_FALSE(saved_warning_log.fail()) << warning_path;
+            EXPECT_EQ(std::remove(warning_path.c_str()), 0) << warning_path;
+        }
+    }
+
+    void expect_no_auto_set()
+    {
+        warning_log.flush();
+        ASSERT_TRUE(warning_log.good()) << warning_path;
+        std::ifstream warnings(warning_path);
+        ASSERT_TRUE(warnings.is_open()) << warning_path;
+        std::string line;
+        while (std::getline(warnings, line))
+        {
+            EXPECT_EQ(line.find("AUTO_SET"), std::string::npos) << line;
+        }
+        EXPECT_TRUE(warnings.eof() && !warnings.bad()) << warning_path;
     }
 };
 
-TEST_F(CalNwfcTest, ComputesLocalBasisIndexingForLcaoWithoutMutatingNbands)
+TEST_F(CalNwfcTest, ComputesLocalBasisIndexingForLcaoWithoutAutoSet)
 {
     const int nspin = 1;
     const int nlocal = 2 * 5 + 1 * 9; // 19
     const int npol = 1;
 
-    // Pass nbands = 0 (uninitialized default INPUT value) with lcao basis, matching read_pseudo()
+    // read_pseudo passes the original INPUT value even after cal_nbands sets the band count.
     unitcell::cal_nwfc(ofs, ucell, ucell.atoms, nspin, nlocal, npol, "lcao", "ksdft", "atomic", 0);
+    expect_no_auto_set();
 
     EXPECT_EQ(ucell.namax, 2);
     EXPECT_EQ(ucell.nwmax, 9);
@@ -73,6 +113,13 @@ TEST_F(CalNwfcTest, ComputesLocalBasisIndexingForLcaoWithoutMutatingNbands)
     EXPECT_EQ(ucell.iwt2iw[18], 8);
 }
 
+TEST_F(CalNwfcTest, DoesNotLogAutoSetForLcaoInPw)
+{
+    const int nlocal = 2 * 5 + 1 * 9;
+    unitcell::cal_nwfc(ofs, ucell, ucell.atoms, 1, nlocal, 1, "lcao_in_pw", "ksdft", "atomic", 0);
+    expect_no_auto_set();
+}
+
 TEST_F(CalNwfcTest, ComputesNoncollinearIndexingForNspin4)
 {
     const int nspin = 4;
@@ -80,6 +127,7 @@ TEST_F(CalNwfcTest, ComputesNoncollinearIndexingForNspin4)
     const int nlocal = (2 * 5 + 1 * 9) * 2; // 38
 
     unitcell::cal_nwfc(ofs, ucell, ucell.atoms, nspin, nlocal, npol, "pw", "ksdft", "nao", 0);
+    expect_no_auto_set();
 
     EXPECT_EQ(ucell.atoms[0].stapos_wf, 0);
     EXPECT_EQ(ucell.atoms[1].stapos_wf, 20);

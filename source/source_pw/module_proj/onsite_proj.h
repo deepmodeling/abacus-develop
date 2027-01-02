@@ -4,6 +4,7 @@
 #include "source_base/module_device/device.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/stru_fac.h"
+#include "source_io/module_parameter/input_parameter.h"
 #include "source_psi/psi.h"
 #include "source_pw/module_proj/onsite_proj_tools.h"
 #include "source_pw/module_pwdft/dftu_base.h"
@@ -13,6 +14,9 @@
 #include <vector>
 namespace projectors
 {
+//! Spinor RT-TDDFT evaluates atomic moments with its own endpoint projectors.
+bool use_static_onsite(const Input_para &inp);
+
 template <typename T, typename Device>
 class OnsiteProjector
 {

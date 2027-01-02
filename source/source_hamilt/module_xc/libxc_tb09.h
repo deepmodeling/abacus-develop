@@ -21,6 +21,10 @@ double tb09_c_from_gradient(double average_gradient);
 // come from independently pseudized or mixed fields. Atomic units, Libxc tau.
 double tb09_kinetic_density(double density, double gradient_squared, double tau);
 
+// Convert ABACUS kinetic densities to Libxc tau, with an optional closed-shell core.
+// Rows of kin_r are spin components. The result interleaves them at each grid point.
+std::vector<double> tb09_tau_grid(int nspin, int nrxx, const double *const *kin_r, const std::vector<double> &core_tau);
+
 // Local TB09 exchange + PW92 LDA correlation in Libxc's grid layout.
 // nspin is 1 (total density) or 2 (collinear up/down densities).
 // Grid points interleave the two spin components, and polarized sigma contains

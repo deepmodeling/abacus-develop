@@ -18,7 +18,6 @@ list(
   module_energy/write_bands.cpp
   module_energy/write_eig_occ.cpp
   module_energy/td_eij_io.cpp
-  module_energy/td_eij_pw.cpp
   module_bessel/numerical_basis.cpp
   module_bessel/numerical_basis_overlap.cpp
   module_bessel/numerical_basis_output.cpp
@@ -146,6 +145,7 @@ add_library(
   module_parameter/read_input_tddft_efield.cpp
   module_parameter/read_input_tddft_waveform.cpp
   module_parameter/read_input_lr_tddft.cpp
+  module_parameter/nacv_input.cpp
   module_parameter/read_input_bse.cpp
   module_parameter/read_input_dfpt.cpp
   module_parameter/read_input_deepks.cpp

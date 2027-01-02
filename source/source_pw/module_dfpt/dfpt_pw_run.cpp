@@ -15,21 +15,19 @@ namespace ModuleDFPT
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
 {
-    // C7 note: the uniform E-field / position-operator responses of the
-    // periodic crystal are ill-defined as bare matrix elements, so they
-    // are obtained instead as the well-defined periodic commutator
-    // [H_SCf, r] (QE dfpt_kernel / dfpt_tetra / dvpsi_e layout). The
-    // compute_q0_response kernel stashes the irrep info consumed by the
-    // per-direction solves below.
-    if (data_.get_compute_q0())
+    if (!wired())
     {
-        q0_.compute_q0_response(data_);
+        return ResponseResult::success();
     }
-    if (wired())
+    // The basis is borrowed and polar response can be enabled after init.
+    // Check its bounds before the projector first indexes the Gamma states.
+    const bool polar = q_idx == 0 && data_.get_compute_q0();
+    if (polar && !q0_.valid_basis(wg_, &gs_psi_))
     {
-        proj_gamma_occ(q_idx);
+        return ResponseResult::failure("Inconsistent ground-state basis for polar response");
     }
-    if (q_idx != 0 || !data_.get_compute_q0() || !wired())
+    proj_gamma_occ(q_idx);
+    if (!polar)
     {
         return ResponseResult::success();
     }
@@ -50,7 +48,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_pre(int q_idx)
     {
         return field;
     }
-    q0_.compute_eps(wg_, data_);
+    if (!q0_.compute_eps(wg_, data_))
+    {
+        return ResponseResult::failure("Incomplete or nonfinite dielectric response");
+    }
     return ResponseResult::success();
 }
 
@@ -150,11 +151,13 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
     }
     phon_.set_dvxc_core_table(nullptr);
     data_.add_residual(q_idx, irrep, worst);
-    data_.set_converged(q_idx, irrep, worst < data_.get_conv_thr());
+    const double outer_thr = data_.get_conv_thr();
+    const bool converged = outer_converged(worst, outer_thr);
+    data_.set_converged(q_idx, irrep, converged);
     return {true, worst, {}};
 }
 
-void DFPT_PW::Impl::run_q0_post(int q_idx)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_q0_post(int q_idx)
 {
     // Screened Born charges: the Gonze-Lee 2n+1 form consumes the
     // converged (screened) dpsi of every q = 0 displacement stashed by
@@ -162,10 +165,14 @@ void DFPT_PW::Impl::run_q0_post(int q_idx)
     // above and before the LO-TO term below consumes it.
     if (q_idx != 0 || !data_.get_compute_q0() || !wired())
     {
-        return;
+        return ResponseResult::success();
     }
-    q0_.compute_born(gs_psi_, wg_, eig_, data_);
+    if (!q0_.compute_born(gs_psi_, wg_, data_))
+    {
+        return ResponseResult::failure("Incomplete or nonfinite Born-charge response");
+    }
     symmetrize_q0_tensors();
+    return ResponseResult::success();
 }
 
 void DFPT_PW::Impl::symmetrize_q0_tensors()
@@ -288,7 +295,7 @@ bool DFPT_PW::Impl::init_orbit_projection()
     return true;
 }
 
-void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
+DFPT_PW::ResponseResult DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
 {
     phon_.assemble(q_idx, data_);
     const bool symmetrize_q = kq_orbits != nullptr && !kq_orbits->ops.empty();
@@ -334,31 +341,36 @@ void DFPT_PW::Impl::run_assemble(int q_idx, const QResponsePlan *kq_orbits)
     // diagnostics; the loto-corrected matrix is audited separately below).
     // The raw audit does not consume frequencies, so the ordinary
     // eigensolve runs once after any applicable ASR correction
-    if (asr_type_ != "no")
+    const bool apply_asr = asr_type_ != "no";
+    if (apply_asr)
     {
         phon_.audit_asr("raw", q_idx, data_);
-        // enforce the sum rule on the raw matrix (with the Z* sum rule),
-        // diagonalize once and audit; the LO-TO term below then consumes
-        // the corrected Born charges (QE dynmat set_asr order)
+        // Correct the Born charges before applying the non-analytic term.
         phon_.apply_asr(asr_type_, q_idx, data_);
-        phon_.diagonalize(q_idx, data_);
-        phon_.audit_asr("asr", q_idx, data_);
     }
-    else
+    const std::string phon_error = phon_.diagonalize(q_idx, data_);
+    if (!phon_error.empty())
     {
-        phon_.diagonalize(q_idx, data_);
-        phon_.audit_asr("raw", q_idx, data_);
+        const std::string message =
+            "DFPT response failure: stage=phonon_spectrum q_index=" + std::to_string(q_idx) + " " + phon_error;
+        return ResponseResult::failure(message);
     }
+    const char *asr_stage = apply_asr ? "asr" : "raw";
+    phon_.audit_asr(asr_stage, q_idx, data_);
     if (q_idx != 0 || !data_.get_loto())
     {
-        return;
+        return ResponseResult::success();
     }
-    // non-analytic LO-TO correction along the data-layer direction
-    // (default isotropic (1,1,1)/sqrt(3) for cubic crystals;
-    // set_loto_dir overrides, e.g. per irrep direction in stage A)
+    // Non-analytic LO-TO correction along the requested Gamma direction.
     phon_.add_loto(data_.get_loto_dir(), data_);
-    phon_.diagonalize_loto(data_);
+    const std::string loto_error = phon_.diagonalize_loto(data_);
+    if (!loto_error.empty())
+    {
+        const std::string message = "DFPT response failure: stage=loto_spectrum q_index=0 " + loto_error;
+        return ResponseResult::failure(message);
+    }
     phon_.audit_asr("loto", q_idx, data_);
+    return ResponseResult::success();
 }
 
 DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponsePlan *kq_orbits)
@@ -381,9 +393,12 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_prepared_q(int q_idx, const QResponse
     {
         return disp_status;
     }
-    run_q0_post(q_idx);
-    run_assemble(q_idx, kq_orbits);
-    return ResponseResult::success();
+    const ResponseResult polar_status = run_q0_post(q_idx);
+    if (!polar_status.ok)
+    {
+        return polar_status;
+    }
+    return run_assemble(q_idx, kq_orbits);
 }
 
 DFPT_PW::ResponseResult DFPT_PW::run_report()
@@ -403,7 +418,11 @@ DFPT_PW::ResponseResult DFPT_PW::run_report()
         const ModuleBase::Vector3<double> q_frac = pimpl_->data_.get_qvec(q_idx);
         const bool use_finite_q = pimpl_->wired() && !is_gamma_q(q_frac);
         ResponseResult q_status = ResponseResult::success();
-        if (use_finite_q)
+        if (use_finite_q && q_idx == 0 && pimpl_->data_.get_compute_q0())
+        {
+            q_status = ResponseResult::failure("Polar response requires Gamma as the first q point");
+        }
+        else if (use_finite_q)
         {
             q_status = pimpl_->run_non_gamma(q_idx);
         }

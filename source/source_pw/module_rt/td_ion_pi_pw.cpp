@@ -12,14 +12,16 @@ void TDIonPiPW<Real, Device>::begin(
     const UnitCell &cell,
     const std::vector<ModuleBase::Vector3<double>> &ion_vel,
     const ModuleBase::matrix &wg,
-    const bool &phase_rate,
-    const bool &need_inertia,
-    const bool &pool_root,
-    const int &ld,
-    const int &nkb,
-    const int &cols)
+    bool need_inertia)
 {
-    const int meta_size = cell.nat + 1 + (phase_rate ? nkb : 0);
+    inertia_ = need_inertia;
+    phase_rate_ = inertia_ && std::any_of(
+                                  ion_vel.begin(), ion_vel.end(),
+                                  [](const ModuleBase::Vector3<double> &v) { return v.norm2() != 0.0; });
+    const int nkb = pp_.nkb;
+    const int ld = basis_.npwk_max;
+    const int cols = wg.nc * cell.get_npol();
+    const int meta_size = cell.nat + 1 + (phase_rate_ ? nkb : 0);
     ct::reserve_buffer<int, Device>(&offsets_, meta_size);
 
     // Each pool rank needs atom metadata for its local RT-TDDFT projector phase derivatives.
@@ -34,7 +36,7 @@ void TDIonPiPW<Real, Device>::begin(
             indices[atom] = proj;
             for (int p = 0; p < cell.atoms[it].ncpp.nh; ++p, ++proj)
             {
-                if (phase_rate)
+                if (phase_rate_)
                 {
                     indices[cell.nat + 1 + proj] = atom;
                 }
@@ -45,7 +47,7 @@ void TDIonPiPW<Real, Device>::begin(
     base_device::memory::synchronize_memory_op<int, Device, base_device::DEVICE_CPU>()(
         offsets_.template data<int>(), indices.data(), indices.size());
 
-    if (phase_rate)
+    if (phase_rate_)
     {
         ct::reserve_buffer<Real, Device>(&phase_q_, 3 * ld);
         ct::reserve_buffer<Real, Device>(&phase_vel_, 3 * cell.nat);
@@ -55,8 +57,8 @@ void TDIonPiPW<Real, Device>::begin(
         phase_host_.resize(3 * ld);
     }
 
-    const std::int64_t sum_size = (need_inertia ? 12 : 3) * static_cast<std::int64_t>(cell.nat);
-    if (pool_root)
+    const std::int64_t sum_size = (inertia_ ? 12 : 3) * static_cast<std::int64_t>(cell.nat);
+    if (basis_.poolrank == 0)
     {
         // Only the pool root accumulates RT-TDDFT ionic derivatives from the reduced overlaps.
         const std::int64_t weight_size = static_cast<std::int64_t>(wg.nr) * wg.nc;
@@ -75,26 +77,23 @@ void TDIonPiPW<Real, Device>::begin(
 template <typename Real, typename Device>
 void TDIonPiPW<Real, Device>::accum_k(
     const UnitCell &cell,
-    const ModulePW::PW_Basis_K &basis,
-    const pseudopot_cell_vnl &pp,
-    const int &ik,
-    const int &spin,
-    const int &cols,
-    const int &npol,
-    const bool &phase_rate,
-    const bool &need_inertia,
-    const Complex *wave,
+    int spin,
+    const psi::Psi<Complex, Device> &orbitals,
     const Complex *hp,
-    const Complex *sample_beta,
-    const Complex *grad,
-    Complex *deriv_scratch,
-    const Complex *coeff)
+    const hamilt::NLOrbData &orbs,
+    Complex *grad)
 {
+    const ModulePW::PW_Basis_K &basis = basis_;
+    const pseudopot_cell_vnl &pp = pp_;
+    const int ik = orbitals.get_current_k();
+    const int npol = orbitals.get_npol();
+    const int cols = orbitals.get_nbands() * npol;
+    const Complex *wave = orbitals.get_pointer();
     const int nkb = pp.nkb;
     const int ld = basis.npwk_max;
     const int npw = basis.npwk[ik];
     const int64_t proj_size = static_cast<int64_t>(ld) * nkb;
-    const int64_t sum_size = (need_inertia ? 12 : 3) * static_cast<int64_t>(cell.nat);
+    const int64_t sum_size = (inertia_ ? 12 : 3) * static_cast<int64_t>(cell.nat);
     const bool pool_root = basis.poolrank == 0;
     const int *offsets = offsets_.template data<int>();
     const int *atoms = offsets + cell.nat + 1;
@@ -102,8 +101,10 @@ void TDIonPiPW<Real, Device>::accum_k(
     double *partial = pool_root ? sums + sum_size : nullptr;
     std::vector<Real> &q = phase_host_;
 
-    if (need_inertia)
+    if (inertia_)
     {
+        const Complex *sample_beta = orbs.beta<Complex>(ik);
+        Complex *deriv_scratch = grad + 3 * proj_size;
         Complex *hc = h_work_.project(sample_beta, grad, hp, npw, ld, nkb, cols, 3, 0, nullptr);
         h_work_.contract(cell, pp, spin, cols, npol, 3, 0, Real(1), basis, hc, false);
 
@@ -116,7 +117,7 @@ void TDIonPiPW<Real, Device>::accum_k(
         // Stationary nuclei have no translation-phase rate, while Hpsi and the velocity Hessian remain active in
         // RT-TDDFT.
         Complex *rc = nullptr;
-        if (phase_rate)
+        if (phase_rate_)
         {
             // The retained translation phase depends on G+k, while A-v shifts only the projector's radial and angular
             // factors.
@@ -144,36 +145,32 @@ void TDIonPiPW<Real, Device>::accum_k(
 
         if (pool_root)
         {
-            const int bands = cols / npol;
-            const double *weights = weights_.template data<double>() + static_cast<int64_t>(ik) * bands;
-            ion_deriv_op<Real, Device>()(cell.nat, nkb, cols, npol, offsets, weights, coeff, hc, rc, qc, partial, sums);
+            const double *weights = weights_.template data<double>() + static_cast<int64_t>(ik) * orbitals.get_nbands();
+            ion_deriv_op<Real, Device>()(
+                cell.nat, nkb, cols, npol, offsets, weights, orbs.grad<Complex>(ik), orbs.dproj<Complex>(ik),
+                orbs.dgrad<Complex>(ik), hc, rc, qc, partial, sums);
         }
     }
 
     // Pi is required for the endpoint energy even when the inertia and rate were not requested.
     if (pool_root)
     {
-        const int bands = cols / npol;
-        const double *weights = weights_.template data<double>() + static_cast<int64_t>(ik) * bands;
-        const int64_t block = static_cast<int64_t>(nkb) * cols;
-        const Complex *grad_b = coeff + block;
-        const Complex *db = coeff + 4 * block;
-        double *pi_sum = sums + (need_inertia ? 9 * cell.nat : 0);
-        ion_pi_op<Real, Device>()(cell.nat, nkb, cols, npol, offsets, weights, grad_b, db, partial, pi_sum);
+        const double *weights = weights_.template data<double>() + static_cast<int64_t>(ik) * orbitals.get_nbands();
+        double *pi_sum = sums + (inertia_ ? 9 * cell.nat : 0);
+        ion_pi_op<Real, Device>()(
+            cell.nat, nkb, cols, npol, offsets, weights, orbs.grad<Complex>(ik), orbs.dproj<Complex>(ik), partial,
+            pi_sum);
     }
 }
 
 template <typename Real, typename Device>
-void TDIonPiPW<Real, Device>::reduce_pi(
-    const UnitCell &cell,
-    const ModuleBase::Vector3<double> &adot,
-    const bool &need_inertia,
-    const bool &pool_root,
-    PiDerivs *result)
+PiDerivs TDIonPiPW<Real, Device>::reduce_pi(const UnitCell &cell, const ModuleBase::Vector3<double> &adot)
 {
-    const int64_t sum_size = (need_inertia ? 12 : 3) * static_cast<int64_t>(cell.nat);
+    PiDerivs result;
+    const bool pool_root = basis_.poolrank == 0;
+    const int components = inertia_ ? 12 : 3;
+    const int64_t sum_size = static_cast<int64_t>(components) * cell.nat;
     const double *sums = pool_root ? sums_.template data<double>() : nullptr;
-    const int components = need_inertia ? 12 : 3;
     ModuleBase::matrix packed(cell.nat, components);
 
     // Each pool contributes once because overlaps have already been reduced within that pool.
@@ -183,16 +180,19 @@ void TDIonPiPW<Real, Device>::reduce_pi(
     }
     Parallel_Reduce::reduce_all(packed.c, sum_size);
 
-    if (!need_inertia)
+    result.pi.create(cell.nat, 3, false);
+    if (!inertia_)
     {
-        std::copy(packed.c, packed.c + 3 * cell.nat, result->pi.c);
-        return;
+        std::copy(packed.c, packed.c + 3 * cell.nat, result.pi.c);
+        return result;
     }
 
     // Unpack six symmetric Hessian entries and three rate entries per atom, followed by all Pi vectors.
-    ModuleBase::matrix &pi = result->pi;
-    ModuleBase::matrix &hess = result->hess;
-    ModuleBase::matrix &rate = result->rate;
+    ModuleBase::matrix &pi = result.pi;
+    ModuleBase::matrix &hess = result.hess;
+    ModuleBase::matrix &rate = result.rate;
+    hess.create(cell.nat, 6, false);
+    rate.create(cell.nat, 3, false);
     constexpr int component[3][3] = {{0, 1, 2}, {1, 3, 4}, {2, 4, 5}};
     for (int ia = 0; ia < cell.nat; ++ia)
     {
@@ -212,6 +212,7 @@ void TDIonPiPW<Real, Device>::reduce_pi(
             }
         }
     }
+    return result;
 }
 
 template class TDIonPiPW<float, base_device::DEVICE_CPU>;

@@ -121,11 +121,6 @@ addtest(
   SOURCES reciprocal_grid_test.cpp ../reciprocal_grid.cpp)
 
 addtest(
-  TARGET MODULE_CELL_qlist_test
-  LIBS base device symmetry
-  SOURCES qlist_test.cpp ../qlist.cpp ../reciprocal_grid.cpp)
-
-addtest(
   TARGET MODULE_CELL_little_group_test
   LIBS base device symmetry
   SOURCES little_group_test.cpp)

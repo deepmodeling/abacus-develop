@@ -8,6 +8,7 @@
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_estate/module_charge/charge.h"
+#include "source_hamilt/module_vdw/nonlocal_xc.h"
 #include "xc_functional.h"
 
 #include <algorithm>
@@ -24,23 +25,6 @@
 
 namespace
 {
-std::vector<double> pack_kinetic_density(const int nspin, const int nrxx, const Charge *const chr)
-{
-    // Libxc uses half the orbital gradient norm squared for tau.
-    std::vector<double> kin_r(nrxx * nspin);
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2) schedule(static, 1024)
-#endif
-    for (int is = 0; is < nspin; ++is)
-    {
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            kin_r[ir * nspin + is] = chr->kin_r[is][ir] / 2.0;
-        }
-    }
-    return kin_r;
-}
-
 double tb09_cell_c(
     const int density_spins,
     const std::vector<double> &rho,
@@ -114,25 +98,8 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> evaluate_tb09
     std::vector<double> lapl;
     XC_Functional_Libxc::cal_gdr_and_lapl(nspin, nrxx, rho, tpiba, chr, gdr, lapl, need_laplacian);
 
-    std::vector<double> kin_r = pack_kinetic_density(nspin, nrxx, chr);
-    if (!chr->tb09_core_tau.empty())
-    {
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            // A closed frozen shell contributes only charge in the Pauli representation.
-            const double core = chr->tb09_core_tau[ir];
-            if (nspin == 2)
-            {
-                kin_r[2 * ir] += 0.5 * core;
-                kin_r[2 * ir + 1] += 0.5 * core;
-            }
-            else
-            {
-                kin_r[nspin * ir] += core;
-            }
-        }
-    }
-
+    std::vector<double> kin_r =
+        XC_Functional_Libxc::tb09_tau_grid(nspin, nrxx, chr->kin_r, chr->tb09_core_tau);
     std::vector<double> sigma;
     std::vector<std::array<double, 3>> spin_direction;
     if (spinor)
@@ -189,35 +156,39 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> evaluate_tb09
 
     // TB09 supplies a multiplicative potential with no XC energy or kinetic operator.
     ModuleBase::matrix vofk(nspin, nrxx);
-    return std::make_tuple(0.0, vtxc, std::move(v), std::move(vofk));
+    double etxc = 0.0;
+    vdw::add_rvv10(XC_Functional::get_runtime_parameters(), *chr, etxc, vtxc, v);
+    return std::make_tuple(etxc, vtxc, std::move(v), std::move(vofk));
 }
 } // namespace
 
-// Evaluate a meta-GGA over the FFT grid. For energy functionals, v contains
-// the density, gradient and Laplacian contributions, and vofk holds dE/dtau.
+// Libxc returns derivatives with respect to rho, sigma, laplacian and tau.
+// Combine the first three into v and return the kinetic derivative in vofk.
 std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional_Libxc::v_xc_meta(
     const std::vector<int> &func_id,
     const int &nrxx,     // number of real-space grid
     const double &omega, // volume of cell
     const double tpiba,
     const Charge *const chr,
-    const int nspin,
+    const int nspin_in,
     const double hybrid_alpha,
     const double hse_omega)
 {
     ModuleBase::TITLE("XC_Functional_Libxc", "v_xc_meta");
     ModuleBase::timer::start("XC_Functional_Libxc", "v_xc_meta");
 
-    const bool need_laplacian = XC_Functional::get_need_laplacian();
     if (XC_Functional::is_tb09())
     {
+        const bool need_laplacian = XC_Functional::get_need_laplacian();
         const std::vector<double> &params = XC_Functional::get_runtime_parameters().xc_exch_ext;
-        std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> result =
-            evaluate_tb09_grid(nrxx, omega, tpiba, chr, nspin, need_laplacian, params);
+        std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> tb09_pot =
+            evaluate_tb09_grid(nrxx, omega, tpiba, chr, nspin_in, need_laplacian, params);
         ModuleBase::timer::end("XC_Functional_Libxc", "v_xc_meta");
-        return result;
+        return tb09_pot;
     }
 
+    const int nspin = nspin_in == 4 ? 2 : nspin_in;
+    constexpr double vanishing_mag = 1.0e-10;
     double etxc = 0.0;
     double vtxc = 0.0;
     ModuleBase::matrix v(nspin, nrxx);
@@ -225,14 +196,53 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
     ModuleBase::matrix voflapl(nspin, nrxx);
 
     const int polarization = nspin == 1 ? XC_UNPOLARIZED : XC_POLARIZED;
-    std::vector<xc_func_type> funcs = XC_Functional_Libxc::init_func(func_id, polarization, hybrid_alpha, hse_omega);
+    std::vector<xc_func_type> funcs = XC_Functional_Libxc::init_func(
+        func_id, polarization, hybrid_alpha, hse_omega);
 
-    const std::vector<double> rho = XC_Functional_Libxc::convert_rho(nspin, nrxx, chr);
+    std::vector<double> rho;
+    std::vector<double> amag;
+    if (nspin_in == 4)
+    {
+        std::tie(rho, amag) = XC_Functional_Libxc::convert_rho_amag_nspin4(nspin, nrxx, chr);
+    }
+    else
+    {
+        rho = XC_Functional_Libxc::convert_rho(nspin, nrxx, chr);
+    }
+    const bool need_laplacian = XC_Functional::get_need_laplacian();
     std::vector<std::vector<ModuleBase::Vector3<double>>> gdr;
     std::vector<double> lapl;
     XC_Functional_Libxc::cal_gdr_and_lapl(nspin, nrxx, rho, tpiba, chr, gdr, lapl, need_laplacian);
     const std::vector<double> sigma = XC_Functional_Libxc::convert_sigma(gdr);
-    const std::vector<double> kin_r = pack_kinetic_density(nspin, nrxx, chr);
+
+    std::vector<double> kin_r(nrxx * nspin);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+    for (int ir = 0; ir < nrxx; ++ir)
+    {
+        if (nspin_in == 4)
+        {
+            // Project onto the local magnetization axis, then convert Ry to Ha.
+            double parallel = 0.0;
+            if (amag[ir] > vanishing_mag)
+            {
+                for (int is = 1; is < 4; ++is)
+                {
+                    parallel += chr->rho[is][ir] * chr->kin_r[is][ir] / amag[ir];
+                }
+            }
+            kin_r[2 * ir] = (chr->kin_r[0][ir] + parallel) / 4.0;
+            kin_r[2 * ir + 1] = (chr->kin_r[0][ir] - parallel) / 4.0;
+        }
+        else
+        {
+            for (int is = 0; is < nspin; ++is)
+            {
+                kin_r[ir * nspin + is] = chr->kin_r[is][ir] / 2.0;
+            }
+        }
+    }
 
     std::vector<double> exc(nrxx);
     std::vector<double> vrho(nrxx * nspin);
@@ -243,44 +253,19 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
     constexpr double rho_th = 1e-8;
     constexpr double grho_th = 1e-12;
     constexpr double tau_th = 1e-8;
-    // sgn for threshold mask
-    std::vector<double> sgn(nrxx * nspin);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static, 1024)
-#endif
-    for (int i = 0; i < nrxx * nspin; ++i)
-    {
-        sgn[i] = 1.0;
-    }
-
-    if (nspin == 1)
-    {
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static, 1024)
-#endif
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            if (rho[ir] < rho_th || sqrt(std::abs(sigma[ir])) < grho_th || std::abs(kin_r[ir]) < tau_th)
-            {
-                sgn[ir] = 0.0;
-            }
-        }
-    }
-    else
-    {
+    std::vector<double> sgn(nrxx * nspin, 1.0);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 512)
 #endif
-        for (int ir = 0; ir < nrxx; ++ir)
+    for (int ir = 0; ir < nrxx; ++ir)
+    {
+        for (int is = 0; is < nspin; ++is)
         {
-            if (rho[ir * 2] < rho_th || sqrt(std::abs(sigma[ir * 3])) < grho_th || std::abs(kin_r[ir * 2]) < tau_th)
+            const int index = ir * nspin + is;
+            const int diagonal = nspin == 1 ? ir : 3 * ir + 2 * is;
+            if (rho[index] < rho_th || sqrt(std::abs(sigma[diagonal])) < grho_th || std::abs(kin_r[index]) < tau_th)
             {
-                sgn[ir * 2] = 0.0;
-            }
-            if (rho[ir * 2 + 1] < rho_th || sqrt(std::abs(sigma[ir * 3 + 2])) < grho_th ||
-                std::abs(kin_r[ir * 2 + 1]) < tau_th)
-            {
-                sgn[ir * 2 + 1] = 0.0;
+                sgn[index] = 0.0;
             }
         }
     }
@@ -324,9 +309,9 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
             }
         }
 
-        // process vtxc
+        // process vrho
 #ifdef _OPENMP
-#pragma omp parallel for collapse(2) reduction(+ : vtxc) schedule(static, 256)
+#pragma omp parallel for collapse(2) schedule(static, 256)
 #endif
         for (int is = 0; is < nspin; ++is)
         {
@@ -340,7 +325,6 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
 #endif
                 const double v_tmp = ModuleBase::e2 * vrho[ir * nspin + is] * sgn[ir * nspin + is];
                 v(is, ir) += v_tmp;
-                vtxc += v_tmp * chr->rho[is][ir];
             }
         }
 
@@ -384,32 +368,22 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
             }
         }
 
-        // define two dimensional array dh [ nspin, nrxx ]
         std::vector<std::vector<double>> dh(nspin, std::vector<double>(nrxx));
         for (int is = 0; is != nspin; ++is)
         {
             XC_Functional::grad_dot(h[is].data(), dh[is].data(), chr->rhopw, tpiba);
         }
 
-        double rvtxc = 0.0;
 #ifdef _OPENMP
-#pragma omp parallel for collapse(2) reduction(+ : rvtxc) schedule(static, 256)
+#pragma omp parallel for collapse(2) schedule(static, 256)
 #endif
         for (int is = 0; is < nspin; ++is)
         {
             for (int ir = 0; ir < nrxx; ++ir)
             {
-                // Use valence-only density (chr->rho), not the total density
-                // (rho, which includes the NLCC core charge). vtxc must be
-                // \int v_xc * rho_valence so that the stress decomposition
-                // -(etxc - vtxc)/omega + stress_cc is consistent; including
-                // the core charge here double-counts the core contribution
-                // in the diagonal analytical stress.
-                rvtxc += dh[is][ir] * chr->rho[is][ir];
                 v(is, ir) -= dh[is][ir];
             }
         }
-        vtxc -= rvtxc;
 
         // process vtau and vlapl
 #ifdef _OPENMP
@@ -460,14 +434,44 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
             {
                 double vlapl_corr = ModuleBase::e2 * lapl_r[ir];
                 v(is, ir) += vlapl_corr;
-                vtxc += vlapl_corr * chr->rho[is][ir];
             }
         }
     }
 
-    //-------------------------------------------------
-    // for MPI, reduce the exchange-correlation energy
-    //-------------------------------------------------
+    if (nspin_in == 4)
+    {
+        v = XC_Functional_Libxc::convert_v_nspin4(nrxx, chr, amag, v, true);
+        // The projection axis m/|m| also varies with the magnetization.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 512)
+#endif
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            if (amag[ir] > vanishing_mag)
+            {
+                const double parallel = 2.0 * (kin_r[2 * ir] - kin_r[2 * ir + 1]);
+                const double factor = 0.5 * (vofk(0, ir) - vofk(1, ir)) / amag[ir];
+                for (int is = 1; is < 4; ++is)
+                {
+                    v(is, ir) += factor * (chr->kin_r[is][ir] - parallel * chr->rho[is][ir] / amag[ir]);
+                }
+            }
+        }
+        vofk = XC_Functional_Libxc::convert_v_nspin4(nrxx, chr, amag, vofk, true);
+    }
+
+    // Contract in the original spin basis with valence density only (exclude NLCC).
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) reduction(+ : vtxc) schedule(static, 256)
+#endif
+    for (int is = 0; is < nspin_in; ++is)
+    {
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            vtxc += v(is, ir) * chr->rho[is][ir];
+        }
+    }
+
 #ifdef __MPI
     Parallel_Reduce::reduce_pool(etxc);
     Parallel_Reduce::reduce_pool(vtxc);
@@ -475,6 +479,7 @@ std::tuple<double, double, ModuleBase::matrix, ModuleBase::matrix> XC_Functional
 
     etxc *= omega / chr->rhopw->nxyz;
     vtxc *= omega / chr->rhopw->nxyz;
+    vdw::add_rvv10(XC_Functional::get_runtime_parameters(), *chr, etxc, vtxc, v);
 
     XC_Functional_Libxc::finish_func(funcs);
 

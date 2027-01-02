@@ -11,8 +11,10 @@
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <complex>
 #include <iostream>
 #include <streambuf>
+#include <vector>
 
 // ctor/dtor stubs for the cell/spepot link closures live in the shared
 // dfpt_test_mocks.cpp compiled into every DFPT test binary.
@@ -24,6 +26,8 @@
 
 /**
  * - Tested Functions:
+ *   - DFPT_PW_Data::position_leg() / field_leg() / disp_leg()
+ *     - borrow response bands and distinguish missing bands from zero local width
  *   - DFPT_PW_Data::get_nq() / get_nirr() / get_irrep_modes()
  *     - delegates to the QList irrep data
  *   - DFPT_PW_Data::set/get_dpsi, drho_r, drho_g, dv_r
@@ -32,6 +36,48 @@
  *     set/get_current_iter
  *     - per-(q, irrep) SCF ledger (B4: sunk from DFPT_IrrepData)
  */
+
+TEST(DFPTGammaTest, CanonicalizesOnlyFractionalGamma)
+{
+    const ModuleBase::Vector3<double> q_tiny(3e-11, 4e-11, 0);
+    const ModuleBase::Vector3<double> q_diag(8e-11, 8e-11, 0);
+    const ModuleBase::Vector3<double> q_boundary(0, 0, 1e-10);
+    const ModuleBase::Vector3<double> q_finite(0, 0, 1e-8);
+    ModuleCell::QList qlist;
+    qlist.kvec_d = {q_tiny, q_diag, q_boundary, q_finite};
+    qlist.nkstot = 4;
+    const int nk = 1;
+    const int nbands = 1;
+    const int npw_max = 1;
+    const int nrxx = 1;
+    const int nspin = 1;
+    const int nat = 1;
+    ModuleDFPT::DFPT_PW_Data response;
+    response.init(&qlist, nk, nbands, npw_max, nrxx, nspin, nat, nullptr);
+    const int first_q = 0;
+    const ModuleBase::Vector3<double> q_raw = qlist.get_q(first_q);
+    EXPECT_EQ(q_raw, q_tiny);
+    const ModuleBase::Vector3<double> gamma;
+    const ModuleBase::Vector3<double> canonical_q[] = {gamma, q_diag, q_boundary, q_finite};
+    for (int iq = 0; iq < qlist.nkstot; ++iq)
+    {
+        const ModuleBase::Vector3<double> q_frac = response.get_qvec(iq);
+        EXPECT_EQ(q_frac, canonical_q[iq]);
+    }
+    const bool compute_q0 = true;
+    EXPECT_NO_THROW(ModuleDFPT::validate_q_ordering(qlist, compute_q0));
+
+    qlist.kvec_d[first_q] = q_boundary;
+    const int exit_code = 1;
+    const ::testing::ExitedWithCode failed(exit_code);
+    EXPECT_EXIT(
+        {
+            std::streambuf *diagnostic = std::cerr.rdbuf();
+            std::cout.rdbuf(diagnostic);
+            ModuleDFPT::validate_q_ordering(qlist, compute_q0);
+        },
+        failed, "requires Gamma .* as the FIRST q point");
+}
 
 class DFPT_PW_DataTest : public ::testing::Test
 {
@@ -266,4 +312,48 @@ TEST_F(DFPT_PW_DataTest, DftuReservationProviderUsability)
     EXPECT_TRUE(data.with_u());
 
     clear_qlist();
+}
+
+TEST(DFPTPolarData, BorrowsResponseColumnsUntilDiscarded)
+{
+    ModuleDFPT::DFPT_PW_Data response;
+    const int x = 0;
+    const int y = 1;
+    const int z = 2;
+    const int atom = 1;
+    const std::vector<std::vector<std::vector<std::complex<double>>>> position = {{{{1.0, 2.0}}}};
+    const std::vector<std::vector<std::vector<std::complex<double>>>> field = {{{{3.0, 4.0}}}, {{}}};
+    const std::vector<std::vector<std::vector<std::complex<double>>>> displacement = {{{{5.0, 6.0}}}};
+    response.set_pos_resp(y, position);
+    response.set_dpsi_efield(z, field);
+    response.set_dpsi_disp(atom, x, displacement);
+
+    const ModuleDFPT::DFPT_PW_Data &polar = response;
+    const ModuleDFPT::DFPT_PW_Data::DpsiView field_view = polar.field_leg(z);
+    const std::vector<std::complex<double>> *pos_band = polar.position_leg(y).band(0, 0);
+    const std::vector<std::complex<double>> *field_band = field_view.band(0, 0);
+    const std::vector<std::complex<double>> *disp_band = polar.disp_leg(atom, x).band(0, 0);
+    EXPECT_THAT(pos_band, ::testing::Pointee(position[0][0]));
+    EXPECT_THAT(field_band, ::testing::Pointee(field[0][0]));
+    EXPECT_THAT(disp_band, ::testing::Pointee(displacement[0][0]));
+    EXPECT_EQ(pos_band, polar.position_leg(y).band(0, 0));
+    EXPECT_EQ(field_band, polar.field_leg(z).band(0, 0));
+    EXPECT_EQ(disp_band, polar.disp_leg(atom, x).band(0, 0));
+
+    EXPECT_FALSE(polar.position_leg(z).has_shape(1, 1));
+    EXPECT_EQ(polar.field_leg(x).band(0, 0), nullptr);
+    EXPECT_EQ(polar.disp_leg(0, x).band(0, 0), nullptr);
+    EXPECT_EQ(polar.disp_leg(0, 3).band(0, 0), nullptr); // Must not alias atom 1, direction x.
+    EXPECT_TRUE(field_view.has_shape(2, 1));
+    EXPECT_FALSE(field_view.has_shape(2, 2));
+    EXPECT_THAT(field_view.band(1, 0), ::testing::Pointee(::testing::IsEmpty()));
+    EXPECT_EQ(field_view.band(2, 0), nullptr);
+    EXPECT_EQ(field_view.band(0, -1), nullptr);
+
+    const std::vector<std::vector<std::vector<std::complex<double>>>> snapshot = response.get_pos_resp(y);
+    response.discard_responses();
+    EXPECT_EQ(polar.position_leg(y).band(0, 0), nullptr);
+    EXPECT_EQ(polar.field_leg(z).band(0, 0), nullptr);
+    EXPECT_EQ(polar.disp_leg(atom, x).band(0, 0), nullptr);
+    EXPECT_EQ(snapshot, position);
 }

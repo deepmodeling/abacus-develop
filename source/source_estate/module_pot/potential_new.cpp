@@ -1,9 +1,9 @@
 #include "potential_new.h"
-#include "pot_pcc.h"
 #include "pot_sccs.h"
 #include "sol_grid_field.h"
 
 #include "pot_ml_exx.h"
+#include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
 #include "source_base/memory_recorder.h"
@@ -13,6 +13,7 @@
 #include "source_hamilt/module_xc/xc_functional.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <cmath>
 #include <map>
 
 namespace elecstate
@@ -367,46 +368,61 @@ double Potential::get_ml_exx_energy() const
 #endif
 }
 
-const PotPcc* Potential::pcc_component() const
+const PotBase* Potential::isolated_component() const
 {
     for (const PotBase* component : this->components)
     {
-        const PotPcc* pcc = dynamic_cast<const PotPcc*>(component);
-        if (pcc != nullptr)
+        if (component->isolated_potential() != nullptr)
         {
-            return pcc;
+            return component;
         }
     }
     return nullptr;
 }
 
-double Potential::pcc_energy_rydberg() const
+double Potential::isolated_energy_rydberg() const
 {
-    const PotPcc* pcc = this->pcc_component();
-    if (pcc == nullptr)
-    {
-        return 0.0;
-    }
-    return pcc->get_energy();
+    const PotBase* correction = this->isolated_component();
+    return correction ? correction->get_energy() : 0.0;
 }
 
-const std::vector<double>* Potential::pcc_electron_potential() const
+const std::vector<double>* Potential::isolated_electron_potential() const
 {
-    const PotPcc* pcc = this->pcc_component();
-    if (pcc == nullptr)
-    {
-        return nullptr;
-    }
-    return &pcc->electron_potential();
+    const PotBase* correction = this->isolated_component();
+    return correction ? correction->isolated_potential() : nullptr;
 }
 
-void Potential::add_pcc_force(const UnitCell& cell, ModuleBase::matrix& force) const
+void Potential::add_isolated_force(const UnitCell& cell, ModuleBase::matrix& force) const
 {
-    const PotPcc* pcc = this->pcc_component();
-    if (pcc != nullptr)
+    const PotBase* correction = this->isolated_component();
+    if (correction)
     {
-        pcc->add_force(cell, force);
+        correction->add_force(cell, force);
     }
+}
+
+void Potential::correct_isolated_stress(ModuleBase::matrix& stress) const
+{
+    const PotBase* correction = this->isolated_component();
+    if (correction)
+    {
+        correction->correct_stress(stress);
+    }
+}
+
+void Potential::subtract_external_pressure(const Input_para& input, ModuleBase::matrix& stress) const
+{
+    const double to_kbar = ModuleBase::RYDBERG_SI / std::pow(ModuleBase::BOHR_RADIUS_SI, 3) * 1.0e-8;
+    ModuleBase::matrix pressure(3, 3);
+    pressure(0, 0) = input.press1 / to_kbar;
+    pressure(1, 1) = input.press2 / to_kbar;
+    pressure(2, 2) = input.press3 / to_kbar;
+    const PotBase* correction = this->isolated_component();
+    if (correction)
+    {
+        correction->project_stress(pressure);
+    }
+    stress -= pressure;
 }
 
 void Potential::sum_sol_force(const UnitCell& cell, ModuleBase::matrix& force) const

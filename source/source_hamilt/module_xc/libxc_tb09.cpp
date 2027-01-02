@@ -177,6 +177,40 @@ std::array<double, 4> XC_Functional_Libxc::tb09_pauli_potential(
     return {{scalar, spin * direction[0], spin * direction[1], spin * direction[2]}};
 }
 
+std::vector<double> XC_Functional_Libxc::tb09_tau_grid(
+    int nspin, int nrxx, const double *const *kin_r, const std::vector<double> &core_tau)
+{
+    if (!core_tau.empty() && core_tau.size() != static_cast<std::size_t>(nrxx))
+    {
+        throw std::invalid_argument("TB09 core and valence kinetic densities must share the FFT grid");
+    }
+    std::vector<double> tau(nrxx * nspin);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+    for (int ir = 0; ir < nrxx; ++ir)
+    {
+        for (int is = 0; is < nspin; ++is)
+        {
+            tau[ir * nspin + is] = 0.5 * kin_r[is][ir];
+        }
+        if (!core_tau.empty())
+        {
+            // In the Pauli basis only the scalar component carries a closed shell.
+            if (nspin == 2)
+            {
+                tau[2 * ir] += 0.5 * core_tau[ir];
+                tau[2 * ir + 1] += 0.5 * core_tau[ir];
+            }
+            else
+            {
+                tau[nspin * ir] += core_tau[ir];
+            }
+        }
+    }
+    return tau;
+}
+
 double XC_Functional_Libxc::tb09_kinetic_density(double density, double gradient_squared, double tau)
 {
     // Libxc screens TB09 densities below this threshold. Avoid divisions at

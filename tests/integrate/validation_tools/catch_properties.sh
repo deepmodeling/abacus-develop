@@ -26,6 +26,19 @@ case "$props_result_file" in
 esac
 props_init "$props_result_file"
 
+if [ -f nacv_components.ref ]; then
+  if [ ! -s nacv_components.ref ]; then
+    echo "Empty nacv_components.ref" >&2
+    exit 1
+  fi
+  run_and_record_status "$props_result_file" CompareOutputRecords_pass \
+    python3 "$COMPARE_SCRIPT" nacv_components.ref \
+    <(awk '$1 == "NACV_BEGIN" {pair = sprintf("%d-%d", $3, $4); print pair, "BEGIN"}
+           $1 == "NACV_COMPONENT" {print pair, $2, $3, $4, $5}
+           $1 == "NACV_END" {print pair, "END"; pair = ""}' "$running_path") -tol 1e-5 -group-sign 4
+  exit 0
+fi
+
 source "$PROPS_SCRIPT_DIR/props_lr.sh"
 if run_lr_tracking_props; then
   exit 0

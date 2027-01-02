@@ -66,9 +66,19 @@ run_basic_props() {
 
   # Opt-in solver checks use native output; no iteration count is prescribed.
   if [ -f scf_converged.ref ]; then
-    awk '/SCF IS / {converged = ($0 ~ /#SCF IS CONVERGED#/)}
-         END {print converged + 0}' "$running_path" > scf_converged.out
+    awk 'BEGIN {converged = -1}
+         /#SCF IS CONVERGED#/ {converged = 1}
+         /!!SCF IS NOT CONVERGED!!/ {converged = 0}
+         END {print converged}' "$running_path" > scf_converged.out
     record_compare_result "$props_result_file" "CompareScfConvergence_pass" scf_converged.ref scf_converged.out 8
+  fi
+  if [ -f result.ref ] && grep -q '^CompareExxEarlyStop_pass ' result.ref; then
+    run_and_record_status "$props_result_file" "CompareExxEarlyStop_pass" awk -v nmax="$(get_input_key_value scf_nmax INPUT)" '
+      /#ELEC ITER#/ {last = $NF}
+      /^# Iteration / {niter = $3}
+      /EXX outer loop reached exx_hybrid_step/ {warning_iter = $NF + 0}
+      END {exit !(last > 0 && last < nmax && niter == last && warning_iter == last)}
+    ' "$running_path" OUT.autotest/eig_occ.txt log.txt
   fi
   if [ -f uramping.ref ]; then
     # U-ramping notices are written to stdout (log.txt in Autotest), not

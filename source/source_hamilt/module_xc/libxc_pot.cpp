@@ -10,6 +10,7 @@
 #ifdef __EXX
 #include "source_hamilt/module_xc/exx_info.h"
 #endif
+#include "source_hamilt/module_vdw/nonlocal_xc.h"
 
 #include <xc.h>
 
@@ -528,9 +529,6 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional_Libxc::v_xc_libxc( 
         }
     }
 
-//-------------------------------------------------
-// for MPI, reduce the exchange-correlation energy
-//-------------------------------------------------
 #ifdef __MPI
     Parallel_Reduce::reduce_pool(etxc);
     Parallel_Reduce::reduce_pool(vtxc);
@@ -538,6 +536,7 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional_Libxc::v_xc_libxc( 
 
     etxc *= omega / chr->rhopw->nxyz;
     vtxc *= omega / chr->rhopw->nxyz;
+    vdw::add_rvv10(XC_Functional::get_runtime_parameters(), *chr, etxc, vtxc, v);
 
     XC_Functional_Libxc::finish_func(funcs);
 

@@ -2,14 +2,15 @@
 #define TD_TEST_UTILS_H
 
 #include "source_base/parallel_global.h"
+#include "source_cell/ionic_state.h"
 #include "source_cell/read_pp.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_pw/module_pwdft/nl_orb_data.h"
-#include "source_pw/module_pwdft/proj_derivs_pw.h"
-#include "source_pw/module_pwdft/velocity_workspace.h"
+#include "source_pw/module_pwdft/nl_proj_pw.h"
 #include "source_pw/module_rt/td_currents_pw.h"
 #include "source_pw/module_rt/td_spin_pw.h"
 
+#include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <utility>
@@ -168,29 +169,15 @@ class Observables : public testing::Test
         return beta;
     }
 
-    /** @brief Compute shared overlaps with the production kernels; the caller retains the borrowed beta buffer. */
-    hamilt::NLOrbData<double, Device> project_orbs(
-        const ModuleBase::Vector3<double> &a, const std::vector<ModuleBase::Vector3<double>> &vel, const Vector &beta)
+    /** @brief Compute shared overlaps with the production kernels and retain the sampled projectors. */
+    hamilt::NLOrbData project_orbs(
+        const ModuleBase::Vector3<double> &a, const std::vector<ModuleBase::Vector3<double>> &vel)
     {
-        const int ld = basis_.npwk_max;
-        const int npol = psi_->get_npol();
-        const int cols = psi_->get_nbands() * npol;
-        Vector deriv(3 * pp_.nkb * ld);
-        hamilt::ProjectorDerivs<double, Device> gradients;
-        gradients.cal_proj_derivs(&pp_, cell_, basis_, 0, a, vel, 1, deriv.data());
-
-        hamilt::VelocityWorkspace<double, Device> products;
-        Complex *coeff = products.project(
-            beta.data(), deriv.data(), psi_->get_pointer(), basis_.npwk[0], ld, pp_.nkb, cols, 3, 4, nullptr);
-        // Endpoint sampling stores D-weighted overlaps in Hartree units.
-        products.contract(cell_, pp_, 0, cols, npol, 3, 4, 0.5, basis_, coeff, false);
-
-        hamilt::NLOrbData<double, Device> orbs;
-        orbs.begin(cell_, basis_.nks, ld, cols, pp_.nkb, 3, a, vel);
-        // B, three gradient overlaps, D*B and three D-weighted gradient overlaps.
-        const int64_t count = 8 * static_cast<int64_t>(pp_.nkb) * cols;
-        orbs.save(0, count, coeff, beta.data());
-        orbs.publish();
+        hamilt::NLProjPW<double, Device> cache(cell_, basis_, pp_);
+        cache.select(unitcell::cell_positions(cell_), vel, a);
+        hamilt::NLOrbProjector<double, Device> projector(basis_, pp_);
+        hamilt::NLOrbData orbs = hamilt::NLOrbData::sample(hamilt::NLCoupling(2), a, vel);
+        projector.project_k(cell_, cache, 0, *psi_, nullptr, 1, &orbs);
         return orbs;
     }
 

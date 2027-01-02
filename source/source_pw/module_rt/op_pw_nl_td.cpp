@@ -11,9 +11,7 @@ TDNonlocalPW<T, Device>::TDNonlocalPW(
     const int *isk_in,
     const pseudopot_cell_vnl *ppcell_in,
     const UnitCell *ucell_in,
-    const ModulePW::PW_Basis_K *wfc_basis,
-    const bool &nonlocal_field)
-    : nonlocal_field_(nonlocal_field)
+    const ModulePW::PW_Basis_K *wfc_basis)
 {
     if (isk_in == nullptr || ppcell_in == nullptr || ucell_in == nullptr || wfc_basis == nullptr)
     {
@@ -39,7 +37,7 @@ void TDNonlocalPW<T, Device>::init(const int ik_in)
     if (this->ppcell_->nkb > 0 && this->wfcpw_->npwk[ik_in] > 0)
     {
         // Density correctors share the projectors of this physical sampling point.
-        this->vkb_td_ = projectors_->beta(ik_in);
+        this->vkb_td_ = projectors_->beta(ik_in).template data<T>();
     }
 
     if (this->next_op != nullptr)

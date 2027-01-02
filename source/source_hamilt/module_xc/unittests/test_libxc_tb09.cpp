@@ -10,6 +10,23 @@
 
 #include "gtest/gtest.h"
 
+TEST(LibxcTb09, ClosedShellCoreContributesOnlyToScalarTau)
+{
+    const double tau0[] = {8.0, 12.0};
+    const double taux[] = {2.0, -2.0};
+    const double tauy[] = {-4.0, 4.0};
+    const double tauz[] = {0.0, 2.0};
+    const double *const pauli[] = {tau0, taux, tauy, tauz};
+    const double *const collinear[] = {tau0, tau0};
+    const std::vector<double> core_tau{2.0, 1.0};
+    using XC_Functional_Libxc::tb09_tau_grid;
+    EXPECT_EQ(tb09_tau_grid(1, 2, pauli, {}), (std::vector<double>{4.0, 6.0}));
+    EXPECT_EQ(tb09_tau_grid(1, 2, pauli, core_tau), (std::vector<double>{6.0, 7.0}));
+    EXPECT_EQ(tb09_tau_grid(2, 2, collinear, core_tau), (std::vector<double>{5.0, 5.0, 6.5, 6.5}));
+    EXPECT_EQ(tb09_tau_grid(4, 2, pauli, core_tau), (std::vector<double>{6.0, 1.0, -2.0, 0.0, 7.0, -1.0, 2.0, 1.0}));
+    EXPECT_THROW(tb09_tau_grid(4, 1, pauli, core_tau), std::invalid_argument);
+}
+
 TEST(LibxcTb09, MatchesDirectLibxcForTwoValuesOfC)
 {
     const std::vector<double> rho{0.025, 0.1, 0.4, 0.07, 0.6};

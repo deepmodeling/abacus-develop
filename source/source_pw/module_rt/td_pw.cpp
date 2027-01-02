@@ -30,9 +30,9 @@ void check_td_input(const Input_para &input, int xc_type, bool cal_exx)
     {
         ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT does not support hybrid functional.");
     }
-    if ((input.nspin != 1 && input.nspin != 2 && input.nspin != 4) || input.bndpar != 1)
+    if (input.bndpar != 1)
     {
-        ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT requires nspin=1, 2 or 4 and bndpar=1.");
+        ModuleBase::WARNING_QUIT("ESolver_KS_PW_TDDFT", "PW RT-TDDFT requires bndpar=1.");
     }
     if (input.nspin == 4 && !input.noncolin)
     {
@@ -86,16 +86,12 @@ double td_momentum_bound(const ModulePW::PW_Basis_K &basis, const double tpiba)
 
 double td_sample_bound(
     const double &qmax,
-    const ModuleBase::Vector3<double> &a_left,
-    const ModuleBase::Vector3<double> &a_right,
-    const ModuleBase::Vector3<double> &a_prop,
-    const bool &shift_a,
+    double amax,
     const std::vector<ModuleBase::Vector3<double>> &vel,
     const unitcell::IonicState &prop,
     const unitcell::IonicState &left,
     const bool &sample_vel)
 {
-    const double amax = shift_a ? std::max({a_left.norm(), a_right.norm(), a_prop.norm()}) : 0.0;
     double vmax = 0.0;
     for (const ModuleBase::Vector3<double> &v : vel)
     {

@@ -8,7 +8,7 @@ target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
 target_sources(
   MODULE_IO_read_item_serial
   PRIVATE test_read_input_exx.cpp test_read_input_dftu.cpp
-          test_read_input_estruc_mix.cpp)
+          test_read_input_estruc_mix.cpp test_read_input_sys_cell.cpp)
 
 if(ENABLE_LIBRI_GPU)
   # Exercise the real device probe while keeping DeviceContext free of MPI.
@@ -72,6 +72,7 @@ foreach(
         duplicate_string_eof
         invalid_value
         invalid_dependency
+        rvv10_lr_relax
         md_force_conflict
         bse_requirement_conflict
         md_force_default
@@ -147,6 +148,15 @@ addtest(
   LIBS parameter base device io_input
   SOURCES
     test_read_input_parallel.cpp
+    # io_input references stru_frame_io::extract_last_frame without linking cell.
+    ../../source_cell/stru_frame_io.cpp)
+
+addtest(
+  TARGET MODULE_IO_test_read_input_vdw
+  LIBS parameter base device io_input
+  SOURCES
+    test_read_input_vdw.cpp
+    ../../source_base/test/mpi_test_main.cpp
     # io_input references stru_frame_io::extract_last_frame without linking cell.
     ../../source_cell/stru_frame_io.cpp)
 
