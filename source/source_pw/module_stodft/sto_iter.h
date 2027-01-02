@@ -121,7 +121,7 @@ class Stochastic_Iter
      * @param iter scf iteration index
      * @param stowf stochastic wave functions
      */
-    void checkemm(const int& ik, const int istep, const int iter, Stochastic_WF<T, Device>& stowf);
+    void checkemm(const int& ik, const int istep, const int iter, Stochastic_WF<T, Device>& stowf, const double lowest_ks, const double highest_ks);
 
     /**
      * @brief check precision of Chebyshev expansion
@@ -153,12 +153,13 @@ class Stochastic_Iter
     // cal shchi = \sqrt{f(\hat{H})}|\chi>
     void calHsqrtchi(Stochastic_WF<T, Device>& stowf);
     // cal Pn = \sum_\chi <\chi|Tn(\hat{h})|\chi>
-    void calPn(const int& ik, Stochastic_WF<T, Device>& stowf);
+    double calPn(const int& ik, Stochastic_WF<T, Device>& stowf);
     // cal Tnchi = \sum_n C_n*T_n(\hat{h})|\chi>
     void calTnchi_ik(const int& ik, Stochastic_WF<T, Device>& stowf);
 
   private:
     K_Vectors* pkv=nullptr;
+    double negative_trace_mass = 0.0; // magnitude of negative-weight T0 contributions on this rank
     /**
      * @brief return cpu dot result
      * @param x [Device]

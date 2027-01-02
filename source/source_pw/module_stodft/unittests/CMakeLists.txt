@@ -6,6 +6,19 @@ abacus_disable_feature_definitions(__ROCM)
 # Sto_Func is a scalar CPU utility; its tests also run in serial builds.
 addtest(TARGET MODULE_PW_sto_func SOURCES test_sto_func.cpp ../sto_func.cpp)
 
+# Physical stochastic DOS is a CPU spectral measure in both serial and MPI.
+if(ENABLE_MPI)
+  addtest(TARGET MODULE_PW_sto_dos_lanczos LIBS base device MPI::MPI_CXX
+    SOURCES test_sto_dos_lanczos.cpp KEEP_FEATURE_DEFINITIONS __MPI)
+  foreach(ranks 2 4)
+    add_test(NAME MODULE_PW_sto_dos_lanczos_mpi${ranks}
+      COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
+              $<TARGET_FILE:MODULE_PW_sto_dos_lanczos> ${MPIEXEC_POSTFLAGS})
+  endforeach()
+else()
+  addtest(TARGET MODULE_PW_sto_dos_lanczos LIBS base device SOURCES test_sto_dos_lanczos.cpp)
+endif()
+
 # Preserve the existing MPI-build requirement of the remaining tests.
 if(ENABLE_MPI)
   addtest(

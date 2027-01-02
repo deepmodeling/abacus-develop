@@ -234,6 +234,7 @@ void Stochastic_Iter<T, Device>::itermu(const int iter, elecstate::ElecState* pe
     pes->eferm.ef = this->stofunc.mu = mu0 = mu3;
     GlobalV::ofs_running << "Converge fermi energy = " << mu3 << " Ry in " << count << " steps." << std::endl;
     check_precision(targetne, 10 * PARAM.inp.scf_thr, "Ne", method, p_che, spolyv, GlobalV::ofs_running);
+    report_scalar_precision(ne3, method, p_che, spolyv, negative_trace_mass, stofunc, false, GlobalV::ofs_running);
 
     // Set wf.wg
     const int nbands_l = PARAM.globalv.nbands_l;
@@ -253,7 +254,7 @@ void Stochastic_Iter<T, Device>::itermu(const int iter, elecstate::ElecState* pe
 }
 
 template <typename T, typename Device>
-void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& stowf)
+double Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& stowf)
 {
     ModuleBase::TITLE("Stochastic_Iter", "calPn");
     ModuleBase::timer::start("Stochastic_Iter", "calPn");
@@ -264,6 +265,7 @@ void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& 
     const int npwx = stowf.npwx;
     if (ik == 0)
     {
+        negative_trace_mass = 0;
         if (this->method == 1)
         {
             ModuleBase::GlobalFunc::ZEROS(spolyv_cpu, norder);
@@ -282,7 +284,7 @@ void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& 
             syncmem_var_h2d_op()(spolyv, spolyv_cpu, norder);
         }
         ModuleBase::timer::end("Stochastic_Iter", "calPn");
-        return;
+        return 0;
     }
     T* pchi = nullptr;
     if (PARAM.globalv.nbands_l > 0)
@@ -301,12 +303,21 @@ void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& 
                                std::placeholders::_1,
                                std::placeholders::_2,
                                std::placeholders::_3);
+    const double radius = (*p_hamilt_sto->emax - *p_hamilt_sto->emin) / 2;
+    double padding = 0;
     if (this->method == 1)
     {
-        p_che->tracepolyA(hchi_norm, pchi, npw, npwx, nchip_ik);
+        padding = p_che->tracepolyA_checked(hchi_norm, pchi, npw, npwx, nchip_ik, radius, 5.0);
+        if (padding > 0)
+        {
+            ModuleBase::timer::end("Stochastic_Iter", "calPn");
+            return padding;
+        }
+        const double kweight = this->pkv->wk[ik];
+        if (kweight < 0) { negative_trace_mass -= kweight * p_che->polytrace[0]; }
         for (int i = 0; i < norder; ++i)
         {
-            spolyv_cpu[i] += p_che->polytrace[i] * this->pkv->wk[ik];
+            spolyv_cpu[i] += p_che->polytrace[i] * kweight;
         }
         if(ik == this->pkv->get_nks() - 1)
         {
@@ -316,6 +327,12 @@ void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& 
     else
     {
         p_che->calpolyvec_complex(hchi_norm, pchi, stowf.chiallorder[ik].get_pointer(), npw, npwx, nchip_ik);
+        padding = p_che->polyvec_padding(stowf.chiallorder[ik].get_pointer(), npw, npwx, nchip_ik, radius, 5.0);
+        if (padding > 0)
+        {
+            ModuleBase::timer::end("Stochastic_Iter", "calPn");
+            return padding;
+        }
         const Real* vec_all = (Real*)stowf.chiallorder[ik].get_pointer();
         const char trans = 'T';
         const char normal = 'N';
@@ -324,12 +341,11 @@ void Stochastic_Iter<T, Device>::calPn(const int& ik, Stochastic_WF<T, Device>& 
         const int M = npwx * nchip_ik * 2; // Do not use kv.ngk[ik]
         const int N = norder;
         const Real kweight = this->pkv->wk[ik];
-        
+        if (kweight < 0 && M > 0) { negative_trace_mass -= kweight * sto_dot<Device>(M, vec_all, 1, vec_all, 1); }
         ModuleBase::gemm_op<Real, Device>()(trans, normal, N, N, M, &kweight, vec_all, LDA, vec_all, LDA, &one, spolyv, N);
-        // dgemm_(&trans, &normal, &N, &N, &M, &kweight, vec_all, &LDA, vec_all, &LDA, &one, spolyv, &N);
     }
     ModuleBase::timer::end("Stochastic_Iter", "calPn");
-    return;
+    return padding;
 }
 
 template <typename T, typename Device>
@@ -403,7 +419,7 @@ void Stochastic_Iter<T, Device>::sum_stoeband(Stochastic_WF<T, Device>& stowf,
 {
     ::sum_stoeband(stowf, pes, pHamilt, wfc_basis, pkv, nchip, p_che, stofunc, method, spolyv, p_hamilt_sto,
                    PARAM.globalv.nbands_l, PARAM.globalv.all_ks_run, GlobalV::NPROC_IN_POOL,
-                   Occupy::gaussian_parameter, GlobalV::ofs_running);
+                   Occupy::gaussian_parameter, negative_trace_mass, GlobalV::ofs_running);
 }
 
 template <typename T, typename Device>

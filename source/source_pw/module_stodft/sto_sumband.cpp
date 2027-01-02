@@ -37,6 +37,7 @@ void sum_stoeband(
     const bool all_ks_run,
     const int nproc_in_pool,
     const double gaussian_parameter,
+    const double negative_trace_mass,
     std::ofstream &ofs_running)
 {
     using Real = typename GetTypeReal<T>::type;
@@ -93,6 +94,7 @@ void sum_stoeband(
 #endif
     pes->f_en.demet += stodemet;
     check_precision(pes->f_en.demet, 1e-4, "TS", method, p_che, spolyv, ofs_running);
+    report_scalar_precision(pes->f_en.demet, method, p_che, spolyv, negative_trace_mass, stofunc, true, ofs_running);
     pes->f_en.demet *= gaussian_parameter;
 
     //--------------------cal eband------------------------
@@ -154,6 +156,7 @@ template void sum_stoeband<std::complex<double>, base_device::DEVICE_CPU>(
     const bool,
     const int,
     const double,
+    const double,
     std::ofstream &);
 
 #if defined(__CUDA) || defined(__ROCM)
@@ -172,6 +175,7 @@ template void sum_stoeband<std::complex<double>, base_device::DEVICE_GPU>(
     const int,
     const bool,
     const int,
+    const double,
     const double,
     std::ofstream &);
 #endif

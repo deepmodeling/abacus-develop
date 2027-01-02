@@ -10,6 +10,8 @@
 #include "source_hamilt/hamilt_hs_adapter.h"
 
 #include <algorithm>
+#include <limits>
+#include "source_base/parallel_reduce.h"
 
 template <typename T, typename Device>
 void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
@@ -79,20 +81,36 @@ void StoHSolverPW<T, Device>::solve(const UnitCell& ucell,
 #endif
         ModuleBase::timer::end("StoHSolverPW", "solve_KS");
         stoiter.orthog(ik, psi, stowf);
-        stoiter.checkemm(ik, istep, iter, stowf); // check and reset emax & emin
+        const double lowest_ks = nbands > 0 ? pes->ekb(ik, 0) : std::numeric_limits<double>::infinity();
+        const double highest_ks = nbands > 0 ? pes->ekb(ik, nbands - 1) : -std::numeric_limits<double>::infinity();
+        stoiter.checkemm(ik, istep, iter, stowf, lowest_ks, highest_ks); // check and reset emax & emin
     }
 
     this->output_iterInfo(log);
 
-    for (int ik = 0; ik < nks; ik++)
+    // All moments must use one normalization, including different k-points
+    // and stochastic band groups. If any actual polynomial recurrence grows,
+    // enlarge the common interval and recompute every moment from its input.
+    double padding;
+    do
     {
-        // init k
-        if (nks > 1)
+        padding = 0;
+        for (int ik = 0; ik < nks; ++ik)
         {
-            pHamilt->updateHk(ik); // necessary , because emax and emin should be decided first
+            if (nks > 1) { pHamilt->updateHk(ik); }
+            padding = std::max(padding, stoiter.calPn(ik, stowf));
         }
-        stoiter.calPn(ik, stowf);
-    }
+#ifdef __MPI
+        Parallel_Reduce::reduce_max(padding);
+#endif
+        if (padding > 0)
+        {
+            *stoiter.p_hamilt_sto->emin -= padding;
+            *stoiter.p_hamilt_sto->emax += padding;
+            log << "New Emax Ry" << *stoiter.p_hamilt_sto->emax << " ; new Emin "
+                << *stoiter.p_hamilt_sto->emin << " Ry (actual recurrence)" << std::endl;
+        }
+    } while (padding > 0);
 
     // iterate to get mu
     stoiter.itermu(iter, pes);

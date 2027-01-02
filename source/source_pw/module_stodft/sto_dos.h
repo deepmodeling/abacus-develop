@@ -22,7 +22,7 @@ class Sto_DOS
     /**
      * @brief decide the parameters for the DOS calculation
      *
-     * @param dos_nche Number of Chebyshev orders
+     * @param dos_nche Stochastic DOS order (Chebyshev for method 1, Lanczos for method 2)
      * @param emin_sto Emin input for sdft
      * @param emax_sto Emax input for sdft
      * @param dos_setemin whether to set the minimum energy
@@ -52,10 +52,21 @@ class Sto_DOS
     void caldos(const double sigmain, const double de, const int npart,
                 const std::string& out_dir, const int istep, const int out_app_flag);
 
+  private:
+    void update_output_range();
+    void caldos_lanczos(double sigma, double de, int npart, const std::string& out_dir,
+                        int istep, int out_app_flag, bool writer, int pool_size, bool all_ks_run, std::ofstream& log);
+    double write_dos(const std::vector<double>& dos, const std::vector<double>& error,
+                     double de, const std::string& out_dir, int istep, int out_app_flag,
+                     const char* estimate);
+    bool set_emin = false;
+    bool set_emax = false;
+    double scale = 0;
+
   protected:
-    int nbands_ks = 0;                               ///< number of KS bands
+    int nbands_ks = 0;                               ///< number of locally owned KS bands
     int nbands_sto = 0;                              ///< number of stochastic bands
-    int dos_nche = 0;                                ///< number of Chebyshev orders for DOS
+    int dos_nche = 0;                                ///< stochastic DOS expansion order
     int method_sto = 1;                              ///< method for sDFT
     double emax = 0.0;                               ///< maximum energy
     double emin = 0.0;                               ///< minimum energy

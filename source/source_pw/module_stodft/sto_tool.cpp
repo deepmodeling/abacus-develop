@@ -29,19 +29,6 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
     int ntest0 = 5;
     *p_hamilt_sto->emax = try_emax;
     *p_hamilt_sto->emin = try_emin;
-    // if (PARAM.inp.nbands > 0)
-    // {
-    //     double tmpemin = 1e10;
-    //     for (int ik = 0; ik < nk; ++ik)
-    //     {
-    //         tmpemin = std::min(tmpemin, this->pelec->ekb(ik, PARAM.inp.nbands - 1));
-    //     }
-    //     *p_hamilt_sto->emin = tmpemin;
-    // }
-    // else
-    // {
-    //     *p_hamilt_sto->emin = 0;
-    // }
     for (int ik = 0; ik < nk; ++ik)
     {
         p_hamilt_sto->updateHk(ik);
@@ -66,10 +53,6 @@ void check_che_op<FPTYPE, Device>::operator()(const int& nche_in,
                 }
                 syncmem_complex_h2d_op()(randchi_d.get_pointer(), randchi.data(), npw);
                 pchi = randchi_d.get_pointer();
-            }
-            else if (PARAM.inp.nbands > 0)
-            {
-                pchi = &p_stowf->chiortho[0](ik, i, 0);
             }
             else
             {
