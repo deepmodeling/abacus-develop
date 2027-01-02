@@ -52,6 +52,7 @@ addtest(
           test_dftu_base_read.cpp
           test_dftu_base_write.cpp
           test_dftu_base_io.cpp
+          test_yukawa_screening.cpp
           ../dftu_base.cpp
           ../dftu_base_uramping.cpp
           ../dftu_base_io.cpp
