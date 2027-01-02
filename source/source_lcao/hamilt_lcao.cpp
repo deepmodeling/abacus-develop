@@ -20,10 +20,38 @@
 
 #include "module_operator_lcao/operator_lcao.h"
 #include "module_operator_lcao/overlap.h"
+#include "module_operator_lcao/overlap_fold.h"
 
 
 namespace hamilt
 {
+
+template <typename TK, typename TR>
+void HamiltLCAO<TK, TR>::initialize_SR(const UnitCell& ucell, const Parallel_Orbitals* paraV)
+{
+    const int npol = ucell.get_npol();
+    if (npol == 1)
+    {
+        this->sR.reset(new HContainer<double>(paraV));
+        return;
+    }
+
+    const int nbasis = paraV->para_2d().nrglb() / npol;
+    const int block_size = paraV->para_2d().nb() / npol;
+#ifdef __MPI
+    const int blacs_context = paraV->para_2d().ictxt();
+    this->sR_paraV.para_2d().set(nbasis, nbasis, block_size, blacs_context);
+#else
+    this->sR_paraV.para_2d().set_serial(nbasis, nbasis);
+#endif
+    this->sR_iat2iwt.resize(ucell.nat);
+    for (int iat = 0; iat < ucell.nat; ++iat)
+    {
+        this->sR_iat2iwt[iat] = ucell.get_iat2iwt()[iat] / npol;
+    }
+    this->sR_paraV.set_atomic_trace(this->sR_iat2iwt.data(), ucell.nat, nbasis);
+    this->sR.reset(new HContainer<double>(&this->sR_paraV));
+}
 
 template <typename TK, typename TR>
 HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
@@ -44,7 +72,7 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
     // hR is also allocated so the Overlap node never receives a null hR_in
     // (hsk stays null: this vacuum path has no k-space matrix and never calls init())
     this->hR.reset(new HContainer<TR>(paraV));
-    this->sR.reset(new HContainer<TR>(paraV));
+    this->initialize_SR(ucell, paraV);
 
     this->getOperator() = new Overlap<OperatorLCAO<TK, TR>>(this->hsk.get(),
                                                                this->kv->kvec_d, this->hR.get(), this->sR.get(),
@@ -85,7 +113,7 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
 
     // Real space Hamiltonian is inited with template TR
     this->hR.reset(new HContainer<TR>(paraV));
-    this->sR.reset(new HContainer<TR>(paraV));
+    this->initialize_SR(ucell, paraV);
     this->hsk.reset(new HS_Matrix_K<TK>(paraV));
 
     // Effective potential term (\sum_r <psi(r)|Veff(r)|psi(r)>) is registered without template
@@ -292,15 +320,16 @@ void HamiltLCAO<TK, TR>::updateSk(
 
     ModuleBase::GlobalFunc::ZEROS(this->getSk(), this->hsk->get_size());
 
+    const int npol = this->nspin == 4 ? 2 : 1;
     if (hk_type == 1) // collumn-major matrix for SK
     {
         const int nrow = this->hsk->get_pv()->para_2d().nrloc();
-        hamilt::folding_HR(*this->sR, this->getSk(), this->kv->kvec_d[ik], nrow, 1);
+        hamilt::folding_overlap(*this->sR, npol, this->getSk(), this->kv->kvec_d[ik], nrow, 1);
     }
     else if (hk_type == 0) // row-major matrix for SK
     {
         const int ncol = this->hsk->get_pv()->para_2d().ncloc();
-        hamilt::folding_HR(*this->sR, this->getSk(), this->kv->kvec_d[ik], ncol, 0);
+        hamilt::folding_overlap(*this->sR, npol, this->getSk(), this->kv->kvec_d[ik], ncol, 0);
     }
     else
     {

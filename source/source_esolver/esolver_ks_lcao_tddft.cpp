@@ -376,7 +376,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(
     {
         hamilt::HamiltLCAO<std::complex<double>, TR> *hamilt_lcao =
             dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR> *>(this->p_hamilt);
-        const hamilt::HContainer<TR> *sR_template = hamilt_lcao->getSR();
+        const hamilt::HContainer<double> *sR_template = hamilt_lcao->getSR();
         this->td_mg_->init_DR(
             sR_template, &ucell, *(this->basis_index_), this->pv.para_2d(), this->two_center_bundle_.overlap_orb.get());
     }

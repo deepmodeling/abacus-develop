@@ -51,7 +51,7 @@ void ctrl_output_td(const UnitCell& ucell,
     }
     else if (TD_info::out_current == 2)
     {
-        const hamilt::HContainer<TR>* sR = p_hamilt->getSR();
+        const hamilt::HContainer<double>* sR = p_hamilt->getSR();
         const std::vector<hamilt::HContainer<TR>*> spin_hR = p_hamilt->getHR_vector();
         ModuleIO::write_current(ucell, grid, istep, psi, pelec, kv, pv, orb, td_p, sR, spin_hR, exx_nao, exx_info);
     }

@@ -140,7 +140,7 @@ LcaoOpsBundle<TK, TR> build_gamma_ops(const UnitCell& ucell,
                                       const K_Vectors* kv,
                                       HS_Matrix_K<TK>* hsk,
                                       HContainer<TR>* hR,
-                                      HContainer<TR>* sR)
+                                      HContainer<double>* sR)
 {
     LcaoOpsBundle<TK, TR> bundle;
 
@@ -233,7 +233,7 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
                                        const K_Vectors* kv,
                                        HS_Matrix_K<TK>* hsk,
                                        HContainer<TR>* hR,
-                                       HContainer<TR>* sR,
+                                       HContainer<double>* sR,
                                        TD_info* td_info)
 {
     LcaoOpsBundle<TK, TR> bundle;
@@ -418,7 +418,7 @@ build_gamma_ops<std::complex<double>, std::complex<double>>(
     Setup_DeePKS<std::complex<double>>&, const Input_para&,
     const std::vector<std::string>&, const K_Vectors*,
     HS_Matrix_K<std::complex<double>>*, HContainer<std::complex<double>>*,
-    HContainer<std::complex<double>>*);
+    HContainer<double>*);
 
 template LcaoOpsBundle<std::complex<double>, std::complex<double>>
 build_multik_ops<std::complex<double>, std::complex<double>>(
@@ -429,6 +429,6 @@ build_multik_ops<std::complex<double>, std::complex<double>>(
     Setup_DeePKS<std::complex<double>>&, const Input_para&,
     const std::vector<std::string>&, const K_Vectors*,
     HS_Matrix_K<std::complex<double>>*, HContainer<std::complex<double>>*,
-    HContainer<std::complex<double>>*, TD_info*);
+    HContainer<double>*, TD_info*);
 
 } // namespace hamilt

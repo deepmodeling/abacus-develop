@@ -11,6 +11,7 @@
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_hamilt/module_hcontainer/atom_pair.h"
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
+#include "source_lcao/module_operator_lcao/overlap_fold.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -170,7 +171,8 @@ void toW90_LCAO::write_spn(const psi::Psi<TK>& psi, const hamilt::HContainer<TR>
 
         // Each rank contracts its own S(k) block. Spin is the fast index within each orbital.
         ComplexMatrix overlap(layout.nrloc(), layout.ncloc());
-        hamilt::folding_HR(sr, overlap.c, kv.kvec_d[ik], overlap.nc, 0);
+        const int npol = psi.get_npol();
+        hamilt::folding_overlap(sr, npol, overlap.c, kv.kvec_d[ik], overlap.nc, 0);
         ComplexMatrix ket(overlap.nc, num_bands);
         ComplexMatrix bra(num_spin_rows, overlap.nr);
         for (int ib = 0; ib < num_bands; ++ib)

@@ -12,6 +12,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 #include "source_io/module_output/write_notice.h"
 #include "source_io/module_parameter/parameter.h"
+#include "source_lcao/module_operator_lcao/overlap_fold.h"
 #include "source_lcao/module_rt/td_folding.h"
 #include "source_lcao/module_rt/td_info.h"
 #include "td_current_io.h"
@@ -317,13 +318,14 @@ void ModuleIO::cal_velocity_basis_k(
         }
         // 1.2 set S(k)
         std::fill(sk_storage.begin(), sk_storage.end(), zero_complex);
+        const int npol = ucell.get_npol();
         if (hybrid_gauge)
         {
-            module_rt::folding_HR_td(sR, sk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), nrow, 1);
+            hamilt::folding_overlap_hybrid(sR, npol, sk, kv.kvec_d[ik], td_p->get_phase_hybrid(), nrow, 1);
         }
         else
         {
-            hamilt::folding_HR(sR, sk, kv.kvec_d[ik], nrow, 1);
+            hamilt::folding_overlap(sR, npol, sk, kv.kvec_d[ik], nrow, 1);
         }
         // 2. set inverse S(k) -> sk will be changed to sk_inv
         const int pivot_count = nrow + layout.nb();
@@ -361,7 +363,6 @@ void ModuleIO::cal_velocity_basis_k(
         }
         for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
         {
-            // 3. set partial_H(k), partial_S(k) and r(k)
             // 3.1 set partial_H(k)
             std::fill(partial_hk_storage.begin(), partial_hk_storage.end(), zero_complex);
             if (hybrid_gauge)
@@ -378,13 +379,14 @@ void ModuleIO::cal_velocity_basis_k(
             std::fill(partial_sk_storage.begin(), partial_sk_storage.end(), zero_complex);
             if (hybrid_gauge)
             {
-                module_rt::folding_partial_HR_td(
-                    ucell, sR, partial_sk, kv.kvec_d[ik], td_p->endpoint_A(), td_p->get_phase_hybrid(), i_alpha, nrow,
-                    1);
+                hamilt::folding_partial_overlap_hybrid(
+                    sR, ucell.latvec, ucell.lat0, npol, partial_sk, kv.kvec_d[ik], td_p->get_phase_hybrid(), i_alpha,
+                    nrow, 1);
             }
             else
             {
-                module_rt::folding_partial_HR(ucell, sR, partial_sk, kv.kvec_d[ik], i_alpha, nrow, 1);
+                hamilt::folding_partial_overlap(
+                    sR, ucell.latvec, ucell.lat0, npol, partial_sk, kv.kvec_d[ik], i_alpha, nrow, 1);
             }
             // 3.3 set r(k)
             std::fill(rk_storage.begin(), rk_storage.end(), zero_complex);
@@ -442,8 +444,7 @@ void ModuleIO::cal_velocity_basis_k(
     ModuleBase::timer::end("ModuleIO", "cal_velocity_basis_k");
 }
 
-template void ModuleIO::cal_velocity_basis_k<double, double>(
-    const UnitCell &,
+template void ModuleIO::cal_velocity_basis_k<double, double>(const UnitCell &,
     const TD_info *,
     const Parallel_Blkcyclic &,
     const K_Vectors &,
@@ -512,7 +513,6 @@ void ModuleIO::cal_velocity_matrix(
 #endif //__MPI
     ModuleBase::timer::end("ModuleIO", "cal_velocity_matrix");
 }
-template <typename TR>
 void ModuleIO::cal_current_comm_k(
     const UnitCell &ucell,
     const Grid_Driver &GridD,
@@ -520,7 +520,7 @@ void ModuleIO::cal_current_comm_k(
     const Parallel_Orbitals *pv,
     const K_Vectors &kv,
     TD_info *td_p,
-    const hamilt::HContainer<TR> &sR,
+    const hamilt::HContainer<double> &sR,
     const std::vector<const hamilt::HContainer<std::complex<double>> *> &spin_hR,
     const psi::Psi<std::complex<double>> *psi,
     const elecstate::ElecState *pelec,
@@ -596,7 +596,7 @@ void ModuleIO::write_current(
     const Parallel_Orbitals *pv,
     const LCAO_Orbitals &orb,
     TD_info *td_p,
-    const hamilt::HContainer<TR> *sR,
+    const hamilt::HContainer<double> *sR,
     const std::vector<hamilt::HContainer<TR> *> &spin_hR,
     const Exx_NAO<std::complex<double>> &exx_nao,
     const Exx_Info &exx_info)
@@ -728,7 +728,7 @@ template void ModuleIO::write_current<std::complex<double>>(
     const Parallel_Orbitals *pv,
     const LCAO_Orbitals &orb,
     TD_info *td_p,
-    const hamilt::HContainer<std::complex<double>> *sR,
+    const hamilt::HContainer<double> *sR,
     const std::vector<hamilt::HContainer<std::complex<double>> *> &spin_hR,
     const Exx_NAO<std::complex<double>> &exx_nao,
     const Exx_Info &exx_info);

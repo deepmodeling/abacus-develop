@@ -1,12 +1,14 @@
 #include "spar_st.h"
 
 #include "force_stress_arrays.h"
+#include "module_operator_lcao/overlap_fold.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/lcao_domain.h"
 #include "spar_dh.h"
 #include "spar_hsr.h"
 
 #include <complex>
+#include <memory>
 
 template <typename TK>
 void sparse_format::cal_SR(
@@ -36,8 +38,9 @@ void sparse_format::cal_SR(
     {
         hamilt::HamiltLCAO<std::complex<double>, std::complex<double>>* p_ham_lcao
             = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, std::complex<double>>*>(p_ham);
-        const int cspin = 0;
-        sparse_format::cal_HContainer<std::complex<double>>(pv, sparse_thr, *(p_ham_lcao->getSR()), SR_soc_sparse);
+        std::unique_ptr<hamilt::HContainer<std::complex<double>>> sr_spinor
+            = hamilt::make_output_overlap<std::complex<double>>(*p_ham_lcao->getSR(), &pv);
+        sparse_format::cal_HContainer<std::complex<double>>(pv, sparse_thr, *sr_spinor, SR_soc_sparse);
     }
 
     return;

@@ -43,7 +43,7 @@ class Overlap<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     Overlap<OperatorLCAO<TK, TR>>(HS_Matrix_K<TK>* hsk_in,
                                      const std::vector<ModuleBase::Vector3<double>>& kvec_d_in,
                                      hamilt::HContainer<TR>* hR_in,
-                                     hamilt::HContainer<TR>* SR_in,
+                                     hamilt::HContainer<double>* SR_in,
                                      const BasisFlattenedIndexing& basis,
                                      const Parallel_Blkcyclic& para_layout,
                                      const UnitCell* ucell_in,
@@ -78,7 +78,7 @@ class Overlap<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     std::vector<double> orb_cutoff_;
 
-    hamilt::HContainer<TR>* SR = nullptr;
+    hamilt::HContainer<double>* SR = nullptr;
 
     const BasisFlattenedIndexing& basis_;
     const Parallel_Blkcyclic& para_layout_;
@@ -143,7 +143,7 @@ class Overlap<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
      * @param paraV parallel orbitals object for matrix distribution
      * @return pointer to the created SR_async container (caller must delete)
      */
-    hamilt::HContainer<TR>* calculate_SR_async(const UnitCell& ucell, const double md_dt, const Parallel_Orbitals* paraV);
+    hamilt::HContainer<double>* calculate_SR_async(const UnitCell& ucell, const double md_dt, const Parallel_Orbitals* paraV);
 
     /**
      * @brief output asynchronous overlap matrix in CSR format
@@ -151,7 +151,7 @@ class Overlap<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
      * @param SR_async pointer to the asynchronous overlap matrix container
      * @param precision output precision for floating point numbers
      */
-    void output_SR_async_csr(const int istep, hamilt::HContainer<TR>* SR_async, const int precision = 8);
+    void output_SR_async_csr(const int istep, hamilt::HContainer<double>* SR_async, const int precision = 8);
 };
 
 } // namespace hamilt

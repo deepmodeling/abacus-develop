@@ -65,7 +65,7 @@ LcaoOpsBundle<TK, TR> build_gamma_ops(const UnitCell& ucell,
                                       const K_Vectors* kv,
                                       HS_Matrix_K<TK>* hsk,
                                       HContainer<TR>* hR,
-                                      HContainer<TR>* sR);
+                                      HContainer<double>* sR);
 
 /**
  * @brief build the operator chain for the multi-k case (TK == complex<double>).
@@ -96,7 +96,7 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
                                        const K_Vectors* kv,
                                        HS_Matrix_K<TK>* hsk,
                                        HContainer<TR>* hR,
-                                       HContainer<TR>* sR,
+                                       HContainer<double>* sR,
                                        TD_info* td_info);
 
 } // namespace hamilt
