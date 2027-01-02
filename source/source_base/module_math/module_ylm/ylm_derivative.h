@@ -3,6 +3,7 @@
 
 #include "source_base/module_math/module_ylm/generated/ylm_gradient.h"
 #include "source_base/module_math/module_ylm/generated/ylm_hessian.h"
+#include "source_base/module_math/module_ylm/generated/ylm_reduced.h"
 #include "source_base/module_math/module_ylm/ylm_angular.h"
 #include "source_base/module_math/module_ylm/ylm_coeff.h"
 #include "source_base/module_math/module_ylm/ylm_recurrence.h"
@@ -114,11 +115,15 @@ void scaled_shells(int limit, const double *q, Store store)
                     }
                 }
             }
+            const int lm = l * l + i;
             if (Angular)
             {
                 scaled_angular<Order>(l, p, radius, axis, f);
             }
-            const int lm = l * l + i;
+            else
+            {
+                reduced_derivs<Order, HessOnly>(lm, p, f);
+            }
             store(lm, f);
         }
         Scaled *tmp = older;

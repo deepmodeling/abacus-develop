@@ -418,31 +418,36 @@ TEST(NonlocalAngularGradientTest, ProjectorRange)
 
 TEST(NonlocalAngularGradientTest, LowDegreeProjectorRange)
 {
-    hamilt::ProjectorRange<float> grid;
-    for (int k = 0; k < 256; ++k)
+    for (float radius : {1.0f, 0.01f})
     {
-        const double t = 0.025 * k;
-        grid.include(static_cast<float>(0.006 * std::cos(t)), static_cast<float>(0.006 * std::sin(t)), 0.008f);
+        hamilt::ProjectorRange<float> grid;
+        grid.include(0.0f, 0.0f, 0.0f);
+        for (int k = 0; k < 4096; ++k)
+        {
+            const double t = 0.025 * k;
+            grid.include(radius * 0.6 * std::cos(t), radius * 0.6 * std::sin(t), radius * 0.8);
+            if (k == 255 || k == 4095)
+            {
+                for (int l = 1; l <= 6; ++l)
+                {
+                    EXPECT_FALSE(grid.extended(l, 1.0f, 0.0f)) << "l=" << l << " radius=" << radius << " k=" << k;
+                }
+            }
+        }
+        EXPECT_TRUE(grid.extended(7, 1.0f, 0.0f));
     }
-    EXPECT_FALSE(grid.extended(5, 1.0f, 0.0f));
-    EXPECT_FALSE(grid.extended(6, 1.0f, 0.0f));
-    EXPECT_TRUE(grid.extended(7, 1.0f, 0.0f));
-    grid.include(0.0f, 0.0f, 0.0f);
-    EXPECT_FALSE(grid.extended(6, 1.0f, 0.0f));
 
-    // Leave room for rounding when bounding the shifted momentum.
-    const float lower = std::ldexp(1.0f, -16);
-    const float above = lower * (1.0f + 32 * std::numeric_limits<float>::epsilon());
-    hamilt::ProjectorRange<float> solid;
-    solid.include(above, 0.0f, 0.008f);
-    EXPECT_FALSE(solid.extended(6, 1.0f, 0.0f));
-    solid.include(std::nextafter(lower, 0.0f), 0.0f, 0.008f);
-    EXPECT_TRUE(solid.extended(6, 1.0f, 0.0f));
-
-    // The Cartesian components are safe, but the x direction cosine is too small.
-    hamilt::ProjectorRange<float> angular;
-    angular.include(above, 0.0f, 0.5f);
-    EXPECT_TRUE(angular.extended(6, 1.0f, 0.0f));
+    // At z=1/2 the bound on the direction cosine dominates. At z=1/256 the solid bound dominates.
+    for (float z : {0.5f, 1.0f / 256})
+    {
+        const float lower = std::ldexp(1.0f, z == 0.5f ? -14 : -20);
+        const float above = lower * (1.0f + 64 * std::numeric_limits<float>::epsilon());
+        hamilt::ProjectorRange<float> grid;
+        grid.include(above, 0.0f, z);
+        EXPECT_FALSE(grid.extended(6, 1.0f, 0.0f));
+        grid.include(std::nextafter(lower, 0.0f), 0.0f, z);
+        EXPECT_TRUE(grid.extended(6, 1.0f, 0.0f));
+    }
 }
 
 TEST(NonlocalAngularGradientTest, ProjectorAcrossOriginExpansion)

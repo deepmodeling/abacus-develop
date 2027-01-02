@@ -120,7 +120,8 @@ __host__ __device__
     // With float output, low-degree terms lost below the double exponent
     // range remain below the float rounding threshold after normalization.
     constexpr bool check_range = L < 0 || (L > 1 && sizeof(Output) == sizeof(double));
-    if (check_range && wide_direction(L < 0 ? limit : L, q, u))
+    const int degree = L < 0 ? limit : L;
+    if (check_range && wide_direction<0>(degree, q, u))
     {
         return wide_batch(limit, q, table, stride, out);
     }
@@ -152,7 +153,7 @@ void batch_point(
     }
     double u[3] = {};
     batch_direction(q, u);
-    if (wide_direction(limit, q, u))
+    if (wide_direction<0>(limit, q, u))
     {
         return wide_batch(limit, q, table, stride, out);
     }

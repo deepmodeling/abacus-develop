@@ -174,9 +174,9 @@ void grad_4(
     store_grad<Axis, Angular>(4, 18, 1, d18_1, v, u, inv, stride, pitch, out);
     const Real d18_2 = Real(4.3915503282684) * v[11];
     store_grad<Axis, Angular>(4, 18, 2, d18_2, v, u, inv, stride, pitch, out);
-    const Real d19_0 = (Real(-3.105295017040594) * v[10] + Real(0.8017837257372732) * v[14]);
+    const Real d19_0 = Real(-16.22311470389445) * v[2] * (Real(3.0) * (v[1] * v[1]) - (v[2] * v[2]));
     store_grad<Axis, Angular>(4, 19, 0, d19_0, v, u, inv, stride, pitch, out);
-    const Real d19_1 = (Real(3.105295017040594) * v[11] + Real(0.8017837257372732) * v[15]);
+    const Real d19_1 = Real(16.22311470389445) * v[3] * (Real(3.0) * (v[1] * v[1]) - (v[3] * v[3]));
     store_grad<Axis, Angular>(4, 19, 1, d19_1, v, u, inv, stride, pitch, out);
     const Real d19_2 = Real(3.927922024247863) * v[12];
     store_grad<Axis, Angular>(4, 19, 2, d19_2, v, u, inv, stride, pitch, out);
@@ -239,9 +239,9 @@ void grad_5(
     store_grad<Axis, Angular>(5, 27, 1, d27_1, v, u, inv, stride, pitch, out);
     const Real d27_2 = Real(5.41602560309064) * v[18];
     store_grad<Axis, Angular>(5, 27, 2, d27_2, v, u, inv, stride, pitch, out);
-    const Real d28_0 = (Real(-3.582364210034113) * v[17] + Real(1.35400640077266) * v[21]);
+    const Real d28_0 = Real(-168.21444177691183) * v[1] * v[2] * (v[1] + v[2]) * (v[1] - v[2]);
     store_grad<Axis, Angular>(5, 28, 0, d28_0, v, u, inv, stride, pitch, out);
-    const Real d28_1 = (Real(3.582364210034113) * v[18] + Real(1.35400640077266) * v[22]);
+    const Real d28_1 = Real(168.21444177691183) * v[1] * v[3] * (v[1] + v[3]) * (v[1] - v[3]);
     store_grad<Axis, Angular>(5, 28, 1, d28_1, v, u, inv, stride, pitch, out);
     const Real d28_2 = Real(5.066228051190222) * v[19];
     store_grad<Axis, Angular>(5, 28, 2, d28_2, v, u, inv, stride, pitch, out);

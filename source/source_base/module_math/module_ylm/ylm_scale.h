@@ -13,10 +13,14 @@ namespace harmonics
 //! Degree limits for the fixed range checks, allowing two extra powers for projection.
 constexpr int fp32_safe_lmax = 10;
 constexpr int fp64_safe_lmax = 48;
-//! Float recurrence and unit directions use [2^-10, 2^10] for nonzero magnitudes.
+//! Upper bound for direct single-precision Cartesian products.
 constexpr double fp32_coord_max = 1024.0;
-//! At this lower bound the smallest nonzero sixth-degree monomial is 2^-96.
-constexpr float fp32_solid_min = 1.0f / 65536;
+//! Through l=6 the minimum nonzero products are 2^-120 for six Cartesian
+//! factors and 2^-112 for eight direction factors in the angular Hessian.
+constexpr float fp32_solid_min = 1.0f / 1048576;
+constexpr float fp32_unit_min = 1.0f / 16384;
+//! 2^160 leaves at least 62 exponent bits for coefficients in products of six doubles.
+constexpr double fp64_solid_max = 1.4615016373309029e48;
 
 //! For r <= 2, the two product bounds imply |u_i| > 2^-34 and 2^-18, respectively.
 constexpr int fp64_low_lmax = 24;
@@ -27,7 +31,7 @@ constexpr double unit_product_min = 1.0 / 262144;
 
 //! Leave room for the column coefficients and two Cartesian derivatives.
 //! A zero coordinate contributes no small nonzero products.
-template <typename Real>
+template <bool Angular, typename Real>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
@@ -37,12 +41,14 @@ __host__ __device__
     const Real y = std::fabs(q[1]);
     const Real z = std::fabs(q[2]);
     // In double, |q_i| in [2^-9,2^9] gives |u_i| > 2^-19, so even
-    // 50 direction factors stay normal. Float inputs here are already
-    // Cartesian polynomials or unit directions, never raw angular inputs.
-    if (l <= (sizeof(Real) == sizeof(float) ? fp32_safe_lmax : fp64_safe_lmax))
+    // 50 direction factors stay normal. Only low-degree unit directions
+    // reach this check in float. Higher degrees use wide_column.
+    constexpr bool single = sizeof(Real) == sizeof(float);
+    if (single || l <= fp64_safe_lmax)
     {
-        const Real hi = sizeof(Real) == sizeof(float) ? Real(fp32_coord_max) : (l <= low_lmax ? Real(1e18) : Real(512));
-        const Real lo = 1 / hi;
+        constexpr double low_max = Angular ? 1e18 : fp64_solid_max;
+        const Real hi = single ? Real(fp32_coord_max) : (l <= low_lmax ? Real(low_max) : Real(512));
+        const Real lo = single ? Real(fp32_unit_min) : 1 / hi;
         if (x > hi || y > hi || z > hi)
         {
             return true;
@@ -53,9 +59,8 @@ __host__ __device__
         }
         return (x != 0 && x < lo) || (y != 0 && y < lo) || (z != 0 && z < lo);
     }
-    constexpr int bits = sizeof(Real) == sizeof(float) ? FLT_MAX_EXP : DBL_MAX_EXP;
     // A radial column can grow by sqrt((2l+1) binom(l+m,2m)) at a pole.
-    const int bound = (bits - 20) / l - 2;
+    const int bound = (DBL_MAX_EXP - 20) / l - 2;
     if (bound < 1)
     {
         return true;
@@ -104,16 +109,18 @@ __host__ __device__
 }
 
 //! Consult the original input if a component vanished during normalization.
+template <int Order>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline bool wide_direction(int l, const double *q, const double *u)
 {
-    if (l <= 1)
+    // The l=1 values are linear, but their angular gradients contain products of two direction cosines.
+    if (Order == 0 && l <= 1)
     {
         return false;
     }
-    return !regular_unit(l, u) && wide_range(l, q);
+    return !regular_unit(l, u) && wide_range<true>(l, q);
 }
 
 //! Bound all neighboring columns before using a common float exponent.

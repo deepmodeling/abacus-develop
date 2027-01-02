@@ -73,7 +73,7 @@ void point_grad(
     double u[3] = {0, 1, 0};
     int exponent = 0;
     const double inv = zero ? 0.0 : 1.0 / harmonics::direction(q, u, &exponent);
-    if (!zero && (exponent != 0 || harmonics::wide_direction(lmax, q, u)))
+    if (!zero && (exponent != 0 || harmonics::wide_direction<1>(lmax, q, u)))
     {
         return harmonics::scaled_shells<1, true, false>(
             lmax, q,
@@ -180,7 +180,7 @@ void batch_grad(
                     double p[3] = {};
                     int exponent = 0;
                     inv[j] = 1.0 / harmonics::direction(q, p, &exponent);
-                    if (exponent != 0 || harmonics::wide_direction(lmax, q, p) || harmonics::polar_axis(p) >= 0)
+                    if (exponent != 0 || harmonics::wide_direction<1>(lmax, q, p) || harmonics::polar_axis(p) >= 0)
                     {
                         wide |= 1u << j;
                         continue;

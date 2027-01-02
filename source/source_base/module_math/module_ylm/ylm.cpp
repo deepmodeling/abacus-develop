@@ -103,7 +103,7 @@ void Ylm::harmonic_values(
         return harmonics::low_values<double, Angular, 1>(lmax, x, y, z, 1, values.data());
     }
     const double point[3] = {x, y, z};
-    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, point))
+    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range<Angular>(lmax, point))
     {
         const harmonics::Scaled p[3] = {harmonics::scaled(x), harmonics::scaled(y), harmonics::scaled(z)};
         const harmonics::Scaled r2 = Angular ? harmonics::scaled(1) : harmonics::squared_norm(p);
@@ -146,7 +146,7 @@ void Ylm::grad_solid(
     double *grad)
 {
     const double q[3] = {x, y, z};
-    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, q))
+    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range<false>(lmax, q))
     {
         return wide_derivatives<1, false>(lmax, q, values, grad, nullptr);
     }
@@ -177,7 +177,7 @@ void Ylm::solid_harmonics(
         WARNING_QUIT("Ylm::solid_harmonics", "Missing value, gradient or Hessian output.");
     }
     const double q[3] = {x, y, z};
-    if (lmax > 1 && !harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, q))
+    if (lmax > 1 && !harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range<false>(lmax, q))
     {
         return wide_derivatives<2, false>(lmax, q, values, grad, hess);
     }
@@ -208,19 +208,20 @@ void Ylm::hes_rl_sph_harm(
         }
         return;
     }
-    if (lmax > 3 && !harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax - 2, q))
+    const int degree = lmax - 2;
+    if (lmax > 3 && !harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range<false>(degree, q))
     {
         return wide_hessian(lmax, q, hess);
     }
     if (lmax <= harmonics::low_lmax)
     {
         double v[harmonics::hess_count];
-        harmonics::low_values<double, false, -1>(lmax - 2, x, y, z, 1, v);
+        harmonics::low_values<double, false, -1>(degree, x, y, z, 1, v);
         harmonics::low_hess(lmax, v, hess);
         return;
     }
     std::vector<double> v((dim - 2) * (dim - 2));
-    harmonics::shells<double, false>(lmax - 2, q, v.data());
+    harmonics::shells<double, false>(degree, q, v.data());
     harmonics::hessians(lmax, v.data(), hess);
 }
 
@@ -256,7 +257,7 @@ void angular_derivatives(
         return;
     }
     const double q[3] = {x, y, z};
-    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range(lmax, q))
+    if (!harmonics::regular_point(lmax, x, y, z) && harmonics::wide_range<true>(lmax, q))
     {
         return wide_derivatives<Order, true>(lmax, q, values, grad, hess);
     }

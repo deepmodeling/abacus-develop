@@ -177,6 +177,41 @@ void compare_joint(int l, int n)
         EXPECT_NEAR(grad[i], g[i], tol * (1 + std::abs(g[i])));
     }
 }
+TEST(YlmBatch, FirstDegreePolarGradient)
+{
+    // The square of the direction cosine underflows before division by the radius.
+    const double norm = std::sqrt(3.0 / (4.0 * std::acos(-1.0)));
+    const double expected = std::ldexp(norm, -840);
+    for (int n : {1, 16, 17})
+    {
+        std::vector<double> q(3 * n, 0.5);
+        for (int i = 0; i < n; i += 16)
+        {
+            q[3 * i] = std::ldexp(1.0, -870);
+            q[3 * i + 1] = 0;
+            q[3 * i + 2] = std::ldexp(1.0, -300);
+        }
+        for (int count : {4, 9})
+        {
+            const int size = count * n;
+            std::vector<double> values(size);
+            std::vector<double> dz(size);
+            std::vector<double> grad(3 * size);
+            std::vector<double> joint(3 * size);
+            YlmReal::grad_sph_harm(count, n, q.data(), dz.data(), 2);
+            YlmReal::grad_sph_harm(count, n, q.data(), grad.data(), 3);
+            YlmReal::value_grad(count, n, q.data(), values.data(), joint.data());
+            for (int i = 0; i < n; i += 16)
+            {
+                const int pos = 2 * size + n + i;
+                EXPECT_NEAR(dz[n + i], expected, 1e-13 * expected);
+                EXPECT_NEAR(grad[pos], expected, 1e-13 * expected);
+                EXPECT_NEAR(joint[pos], expected, 1e-13 * expected);
+            }
+        }
+    }
+}
+
 TEST(YlmBatch, BatchValueGradientBlocks)
 {
     for (int l : {1, 3, 6, 7, 19})

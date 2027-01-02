@@ -71,10 +71,10 @@ class ProjectorRange
         const int bits = (std::numeric_limits<Real>::max_exponent - 28) / (lmax + 2);
         const Real bound = std::ldexp(Real(1), std::min(bits, 60));
         // Bound solid monomials and direction cosines separately. The radius is at most 2 * high.
-        const Real min_unit = Real(1) / bound;
-        const Real min_solid = sizeof(Real) == sizeof(float) && lmax <= ModuleBase::harmonics::low_lmax
-                                   ? std::min(min_unit, Real(ModuleBase::harmonics::fp32_solid_min))
-                                   : min_unit;
+        const Real lower = Real(1) / bound;
+        const bool explicit_float = sizeof(Real) == sizeof(float) && lmax <= ModuleBase::harmonics::low_lmax;
+        const Real min_unit = explicit_float ? std::min(lower, Real(ModuleBase::harmonics::fp32_unit_min)) : lower;
+        const Real min_solid = explicit_float ? std::min(lower, Real(ModuleBase::harmonics::fp32_solid_min)) : lower;
         return lmax > ModuleBase::harmonics::fp64_safe_lmax || high > bound ||
                low < std::max(min_solid, Real(2) * high * min_unit);
     }

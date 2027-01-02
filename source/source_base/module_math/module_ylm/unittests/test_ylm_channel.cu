@@ -187,7 +187,7 @@ TEST(SphericalHarmonicsCuda, LowDegreeFloatScaling)
 
     // On the positive z axis, R(6,0) = sqrt(13/(4*pi)) z^6.
     const double c = std::sqrt(13.0 / (4.0 * std::acos(-1.0)));
-    for (float bound : {std::ldexp(1.0f, -16), 1024.0f})
+    for (float bound : {std::ldexp(1.0f, -20), std::ldexp(1.0f, -16), 1024.0f})
     {
         for (float z : {std::nextafter(bound, 0.0f), bound, std::nextafter(bound, 2.0f * bound)})
         {
@@ -198,6 +198,47 @@ TEST(SphericalHarmonicsCuda, LowDegreeFloatScaling)
             EXPECT_FLOAT_EQ(f[3], static_cast<float>(6 * c * z4 * z));
             EXPECT_FLOAT_EQ(f[9], static_cast<float>(30 * c * z4));
         }
+    }
+}
+
+TEST(SphericalHarmonicsCuda, LowDegreeDoubleScaling)
+{
+    double out[49 * 10] = {};
+    for (int exponent : {65, 160, 161})
+    {
+        const double large = std::ldexp(1.0, exponent);
+        for (int axis : {0, 1})
+        {
+            for (double x : {0.0, 0.25, 1.0})
+            {
+                const double z = 1 - x;
+                double q[3] = {large, large, z};
+                q[axis] = x;
+                evaluate<double, 2, false>(49, q[0], q[1], z, false, out);
+                for (int l : {4, 5, 6})
+                {
+                    const int lm = l * l + 3;
+                    const double *grad = out + 10 * lm + 1;
+                    const double *hess = out + 10 * lm + 4;
+                    ylm_ref::check_reduced(l, axis, q, grad, hess);
+                }
+            }
+        }
+    }
+}
+
+TEST(SphericalHarmonicsCuda, NearOriginRecurrence)
+{
+    const float q[3] = {1.33e-6f, -0.006f, 0.008f};
+    float v[64] = {};
+    float g[64 * 4] = {};
+    float h[64 * 10] = {};
+    evaluate<float, 0, false>(64, q[0], q[1], q[2], false, v);
+    evaluate<float, 1, false>(64, q[0], q[1], q[2], false, g);
+    evaluate<float, 2, false>(64, q[0], q[1], q[2], false, h);
+    for (int lm = 49; lm < 64; ++lm)
+    {
+        ylm_ref::check_seventh(lm, q, v + lm, g + 4 * lm, h + 10 * lm);
     }
 }
 

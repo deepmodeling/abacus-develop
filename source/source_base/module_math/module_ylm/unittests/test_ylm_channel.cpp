@@ -60,7 +60,7 @@ TEST(SolidHarmonics, LowDegreeFloatScaling)
 
     // On the positive z axis, R(6,0) = sqrt(13/(4*pi)) z^6.
     const double c = std::sqrt(13.0 / (4.0 * static_cast<double>(pi)));
-    for (float bound : {std::ldexp(1.0f, -16), 1024.0f})
+    for (float bound : {std::ldexp(1.0f, -20), std::ldexp(1.0f, -16), 1024.0f})
     {
         for (float z : {std::nextafter(bound, 0.0f), bound, std::nextafter(bound, 2.0f * bound)})
         {
@@ -71,6 +71,62 @@ TEST(SolidHarmonics, LowDegreeFloatScaling)
             EXPECT_FLOAT_EQ(out[3], static_cast<float>(6 * c * z4 * z));
             EXPECT_FLOAT_EQ(out[9], static_cast<float>(30 * c * z4));
         }
+    }
+}
+
+TEST(SolidHarmonics, LowDegreeDoubleScaling)
+{
+    double v[64] = {};
+    double g[3 * 64] = {};
+    double h[6 * 64] = {};
+    std::vector<std::vector<double>> rows;
+    for (int exponent : {0, 40, 65, 160, 161})
+    {
+        const double large = std::ldexp(1.0, exponent);
+        for (int axis : {0, 1})
+        {
+            for (double x : {0.0, 0.25, 1.0})
+            {
+                const double z = 1 - x;
+                double q[3] = {large, large, z};
+                q[axis] = x;
+                SCOPED_TRACE(::testing::Message() << exponent << " axis=" << axis << " x=" << x);
+                for (int l : {4, 5, 6})
+                {
+                    const int lm = l * l + 3;
+                    double out[10] = {};
+                    sh::channel<double, 2, false>(l, lm, q, out);
+                    const double *grad = out + 1;
+                    const double *hess = out + 4;
+                    ylm_ref::check_reduced(l, axis, q, grad, hess);
+                    for (int limit : {l, 7})
+                    {
+                        Ylm::solid_harmonics(limit, q[0], q[1], z, v, g, h);
+                        const double *joint_grad = g + 3 * lm;
+                        const double *joint_hess = h + 6 * lm;
+                        ylm_ref::check_reduced(l, axis, q, joint_grad, joint_hess);
+                        Ylm::grad_rl_sph_harm(limit, q[0], q[1], z, v, g);
+                        Ylm::hes_rl_sph_harm(limit, q[0], q[1], z, rows);
+                        ylm_ref::check_reduced(l, axis, q, joint_grad, rows[lm].data());
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(SolidHarmonics, NearOriginRecurrence)
+{
+    const float q[3] = {1.33e-6f, -0.006f, 0.008f};
+    for (int lm = 49; lm < 64; ++lm)
+    {
+        float v[1] = {};
+        float g[4] = {};
+        float h[10] = {};
+        sh::channel<float, 0, false>(7, lm, q, v);
+        sh::channel<float, 1, false>(7, lm, q, g);
+        sh::channel<float, 2, false>(7, lm, q, h);
+        ylm_ref::check_seventh(lm, q, v, g, h);
     }
 }
 

@@ -93,7 +93,7 @@ void batch(
                     {
                         harmonics::batch_direction(q, p);
                     }
-                    if (!low_float && harmonics::wide_direction(lmax, q, p))
+                    if (!low_float && harmonics::wide_direction<0>(lmax, q, p))
                     {
                         wide |= 1u << j;
                         continue;

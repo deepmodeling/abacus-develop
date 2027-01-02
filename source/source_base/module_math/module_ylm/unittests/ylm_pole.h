@@ -42,6 +42,60 @@ __host__ __device__
     sh::channel<float, 2, false>(l, lm, q, solid + 5);
 }
 
+//! The indicated derivatives of R(l,+2) do not depend on the other transverse coordinate.
+void check_reduced(
+    int l,
+    int axis,
+    const double *q,
+    const double *g,
+    const double *h)
+{
+    double point[3] = {q[0], q[1], q[2]};
+    point[1 - axis] = 0;
+    long double ref[10] = {};
+    reference(l, 2, point, false, ref);
+    if (l <= 5)
+    {
+        const double grad = static_cast<double>(ref[1 + axis]);
+        const int diag = 3 * axis;
+        const double second = static_cast<double>(ref[4 + diag]);
+        EXPECT_NEAR(g[axis], grad, 2e-13 * std::abs(grad));
+        EXPECT_NEAR(h[diag], second, 2e-13 * std::abs(second));
+    }
+    if (l >= 5)
+    {
+        const int mixed = 2 + 2 * axis;
+        const double second = static_cast<double>(ref[4 + mixed]);
+        EXPECT_NEAR(h[mixed], second, 2e-13 * std::abs(second));
+    }
+}
+
+//! Compare all three derivative orders with the Legendre polynomial near zero momentum.
+void check_seventh(
+    int lm,
+    const float *q,
+    const float *v,
+    const float *g,
+    const float *h)
+{
+    const double point[3] = {q[0], q[1], q[2]};
+    const int index = lm - 49;
+    const int m = index % 2 ? (index + 1) / 2 : -index / 2;
+    long double ref[10] = {};
+    reference(7, m, point, false, ref);
+    const float *out[] = {v, g, h};
+    const int count[] = {1, 4, 10};
+    for (int order = 0; order <= 2; ++order)
+    {
+        for (int i = 0; i < count[order]; ++i)
+        {
+            const double expected = static_cast<double>(ref[i]);
+            EXPECT_NEAR(out[order][i], expected, 5e-5 * std::abs(expected))
+                << "m=" << m << " order=" << order << " component=" << i;
+        }
+    }
+}
+
 void check_pole_channels(void (*evaluate)(int, int, float, float *))
 {
     for (int l : {32, 48, 64, 65})

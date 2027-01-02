@@ -9,6 +9,7 @@
 #include "source_base/module_math/module_ylm/generated/ylm_channel_l5.h"
 #include "source_base/module_math/module_ylm/generated/ylm_channel_l6a.h"
 #include "source_base/module_math/module_ylm/generated/ylm_channel_l6b.h"
+#include "source_base/module_math/module_ylm/generated/ylm_reduced.h"
 #include "source_base/module_math/module_ylm/ylm_angular.h"
 #include "source_base/module_math/module_ylm/ylm_coeff.h"
 #include "source_base/module_math/module_ylm/ylm_ladder.h"
@@ -219,6 +220,11 @@ __host__ __device__ __noinline__
         const int axis = Order == 0 ? -1 : scaled_axis(p);
         scaled_angular<Order>(l, p, r, axis, f);
     }
+    else if (Order > 0 && sizeof(Real) == sizeof(double))
+    {
+        // Low-degree float solids already use the direct Cartesian polynomials.
+        reduced_derivs<Order, false>(lm, p, f);
+    }
     for (int i = 0; i < width<Order>(); ++i)
     {
         out[i] = static_cast<Real>(value(f[i]));
@@ -363,14 +369,13 @@ __host__ __device__
     {
         return scaled_channel<Real, Order, Angular>(l, lm, q, radius, normalize, out);
     }
-    if (l > fp32_safe_lmax && sizeof(Real) == sizeof(float))
+    if (l > low_lmax && sizeof(Real) == sizeof(float))
     {
         if (l > device_lmax)
         {
             return scaled_channel<Real, Order, Angular>(l, lm, q, radius, normalize, out);
         }
-        // Keep powers of small Cartesian coordinates in range. Use this exact
-        // common shift only when every participating factor retains its precision.
+        // A common binary shift must retain every factor in the neighboring columns.
         const Real x = std::fabs(q[0]);
         const Real y = std::fabs(q[1]);
         const Real z = std::fabs(q[2]);
@@ -394,7 +399,7 @@ __host__ __device__
     }
     else if (l > 1 || (Angular && Order > 0 && l > 0))
     {
-        if (!(Angular && regular_unit(l, q)) && wide_range(l, q))
+        if (!(Angular && regular_unit(l, q)) && wide_range<Angular>(l, q))
         {
             return scaled_channel<Real, Order, Angular>(l, lm, q, radius, normalize, out);
         }
