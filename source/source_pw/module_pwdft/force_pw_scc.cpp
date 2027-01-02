@@ -88,7 +88,8 @@ void Forces<FPTYPE, Device>::cal_force_scc(
         igg0 = 1;
     }
 
-    double fact = 2.0;
+    // Full +-G complex FFT spectrum is already summed over both +G and -G.
+    double fact = 1.0;
     for (int nt = 0; nt < ucell_in.ntype; nt++)
     {
         //		Here we compute the G.ne.0 term
