@@ -100,6 +100,9 @@ focused cleanup.
   sites), and do not pack multiple logical operations into a single statement.
   Use standard `.cpp`/`.h` extensions rather than `.inc` for C++ source
   fragments.
+- **Preserve parameter names.** Keep names consistent between function
+  declarations and definitions, including unused parameters retained for
+  compatibility. See [unused parameters](#unused-parameters).
 - **Runtime error exit:** Prefer `ModuleBase::WARNING_QUIT` over raw `throw
   std::runtime_error` or local `abort` in new or modified runtime error paths,
   so MPI runs terminate cleanly instead of hanging other ranks.
@@ -171,6 +174,33 @@ Generic infrastructure can use generic terms, such as `key` in a map. Keep
 lower-level utilities independent of upper-layer module names. Neither a
 word match nor the character count alone blocks a change.
 
+## Unused Parameters
+
+When a refactor stops using a parameter, keep its name visible in the
+definition so readers can still identify its role. For example, a CPU
+implementation can retain the device context required by a shared interface.
+
+```cpp
+void project(Device *ctx, const int ibeta)
+{
+    static_cast<void>(ctx);
+    project_on_cpu(ibeta);
+}
+```
+
+Use the cast when needed to silence an unused-parameter warning. Avoid
+replacing `Device *ctx` with `Device *` or `Device * /*ctx*/`. Removing an
+unnecessary parameter from the interface and updating all callers is a
+separate design decision. Function types and explicit template instantiations
+can list types alone.
+
+The checker compares simple C/C++ and CUDA signatures in the old and new
+versions of a file. It warns when a named parameter becomes anonymous in
+the same position with the same type. It leaves new interfaces, existing
+anonymous parameters and changes to another nonempty name to review.
+Inspect ambiguous overloads, macros, default arguments and nested declarators
+manually.
+
 ## Rule Grading Matrix
 
 The first implementation phase separates deterministic mechanical checks from
@@ -201,6 +231,7 @@ decisions.
 | Unit test directory layout | New unit tests go in a flat `unittests/`; legacy test directories accept no new files | phase-one mechanical | hook + CI | high | block | added, renamed, copied, and modified paths under `source/` | Added files in legacy test directories block; modified `.c`/`.cc`/`.cpp`/`.cxx`/`.cu` there block; code files in `unittests/` subdirectories block; deletions never block |
 | Unit test file naming | Sources in `unittests/` start with `test_` | phase-one mechanical + AI review | hook + CI + AI review | medium | block | added, renamed, copied, and modified sources directly in `unittests/` | Only the prefix is checked. Reviewers confirm one-to-one source mapping and prefer fixtures in the matching test file unless shared across files. Header names are exempt. |
 | Domain/physics-specific naming | Preserve domain names and types | review-only | human confirmation | medium | warn | names and types | No mechanical blocker |
+| Preserve parameter names | Keep parameter names in declarations and definitions | phase-one mechanical warning + AI review | hook + CI + AI review | medium | warn | removed names in matched signatures | Review complex signatures manually |
 | Clean signatures and statements | Keep signatures and operations clear | review-only | human confirmation | medium | warn | C++ changes | No mechanical blocker |
 | Runtime error exit | Prefer `ModuleBase::WARNING_QUIT` | review-only | human confirmation | medium | warn | runtime errors | No mechanical blocker |
 | Minimal unit-test CMake and renames | Leave execution settings to top-level CMake and use `git mv` | review-only | human confirmation | medium | warn | unit tests | No mechanical blocker |

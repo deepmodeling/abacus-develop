@@ -134,6 +134,11 @@ rules. Read the complete governance documents before making or reviewing changes
       projectors (`ibeta`, `jbeta`). Avoid placeholders such as `first`,
       `second`, or `out` when they hide that distinction. Aim for 15 characters
       or fewer when the meaning stays clear. Review names in context.
+  28. Keep meaningful parameter names in function declarations and definitions,
+      including parameters retained for compatibility. If a definition leaves
+      a parameter unused, keep its name and use `static_cast<void>(ctx);` in
+      the body when needed. Function types and explicit template instantiations
+      may omit names. The governance checker warns on detected name removals.
 - Use LF line endings for text files. Only `.bat` and `.cmd` files may use CRLF.
 - Keep source file additions deterministic: update the relevant `CMakeLists.txt`
   or explain why the file is generated or included indirectly.
