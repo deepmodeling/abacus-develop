@@ -1057,6 +1057,8 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       symm_rot_out.o\
       gaussian_abfs.o\
       gaussian_abfs_2d.o\
+      direct_2d_coulomb_grid.o\
+      direct_2d_coulomb_matrix.o\
       gaussian_abfs_strain.o\
       exx_lri_detail.o\
       exx_workspace.o\
@@ -1071,6 +1073,7 @@ OBJS_MODULE_RPA=rpa_lri.o\
       rpa_lri_wfc_mpi.o\
       rpa_lri_bz_io.o\
       rpa_lri_coulomb.o\
+      rpa_lri_direct_2d.o\
       rpa_lri_coulomb_io.o\
       rpa_lri_overlap.o\
       rpa_lri_overlap_io.o\

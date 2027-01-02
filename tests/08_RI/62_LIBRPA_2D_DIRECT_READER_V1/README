@@ -1,0 +1,4 @@
+Reader-v1 RPA output of a two-atom H slab with `out_librpa_2d_coulomb_method direct_mixed_fourier`, including `librpa_2d_coulomb_method.txt`.
+Each `ref<file>` is compared with `<file>` in the RPA output directory: text by numbers, reader-v1 binaries with an absolute tolerance of 1e-7; `refKPT.info` with `OUT.autotest/KPT.info`.
+The `coulomb_iq<iq>.dat.ref` files hold the independent dense Gamma and non-Gamma Coulomb matrices. The rank shards `V_full_<iq>_r<rank>.dat` are assembled into dense matrices before comparison, so each upper-triangular atom pair must appear exactly once across ranks and the result does not depend on the number of ranks.
+The KS wavefunction and the velocity matrix have no stored reference because the eigenvectors of nearly degenerate bands depend on the eigensolver, the number of ranks and the number of threads.

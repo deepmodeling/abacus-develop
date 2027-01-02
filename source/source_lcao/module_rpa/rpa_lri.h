@@ -131,6 +131,9 @@ template <typename T, typename Tdata> class RPA_LRI
                           std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>& Vs,
                           std::string filename,
                           Exx_LRI<double>* exx_lri);
+    void output_direct_2d_coulomb_v1(const UnitCell& ucell,
+                                    const K_Vectors& kv,
+                                    const LCAO_Orbitals& orb);
     void out_librpa_basis_v1(const UnitCell& ucell,
                              Exx_LRI<double>* exx_lri,
                              const std::string& aux_filename,

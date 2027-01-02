@@ -679,11 +679,9 @@ struct Input_para
                                                             ///< evaluation of Fock exchange using lcao_in_pw method
     std::vector<std::string> exx_erfc_alpha = {"default"};  ///< fraction of exchange erfc(wr)/r in hybrid functionals
     std::vector<std::string> exx_erfc_omega = {"default"};  ///< range-separation parameter in HSE functional
-    bool exx_separate_loop = true;                          ///< if 1, a two-step method is employed, else it will start
-                                                            ///< with a GGA-Loop, and then Hybrid-Loop
+    bool exx_separate_loop = true;                          ///< if 1: two-step method, else GGA-Loop then Hybrid-Loop
     std::string exx_singularity_correction = "default";     ///< set the scheme of Coulomb singularity correction
-    int exx_hybrid_step = 100;                              ///< the maximal electronic iteration number in
-                                                            ///< the evaluation of Fock exchange
+    int exx_hybrid_step = 100;                              ///< maximal electronic iterations in the Fock evaluation
     double exx_mixing_beta = 1.0;                           ///< mixing_beta for outer-loop when exx_separate_loop=1
     double exx_ewald_lambda = 1.0;               ///< Gaussian decay coefficient for Ewald full Coulomb in RI-EXX
     int exx_ewald_dim = 3;                      ///< number of periodic directions in the Ewald sums, 2 or 3
@@ -704,8 +702,7 @@ struct Input_para
     double exx_opt_orb_tolerence = 0.0;                     ///< the threshold when solving for the zeros of spherical Bessel
                                                             ///< functions for opt ABFs
     bool exx_symmetry_realspace = true;    ///< whether to reduce the real-space sector in when using symmetry=1 in EXX calculation
-    double rpa_ccp_rmesh_times = 10.0;     ///< how many times larger the radial mesh required for
-                                           ///< calculating Columb potential is to that of atomic orbitals
+    double rpa_ccp_rmesh_times = 10.0;     ///< radial mesh multiplier of the Coulomb potential
     std::string rpa_cut_coulomb = "hard";  ///< post-SCF cut kernel: hard or log_erfc
     std::string rpa_cut_radius = "legacy"; ///< legacy radius or BvK inscribed radius
     double rpa_cut_width = 1.091868692359; ///< multiplicative log-erfc width
@@ -715,6 +712,9 @@ struct Input_para
     bool out_ri_cv = false;          ///< Whether to output the coefficient tensor C and ABFs-representation Coulomb matrix V
     bool out_unshrinked_v = false;   ///< whether to output the large Vq matrix in unshrinked auxiliary basis
     int out_librpa_ver = 0;          ///< 0: legacy ABACUS LibRPA text files; 1: LibRPA reader-v1 binary files
+    std::string out_librpa_2d_coulomb_method = "ewald"; ///< ewald or direct_mixed_fourier for reader-v1 full V
+    double out_librpa_2d_direct_ecut = 0.0; ///< reciprocal cutoff in Ry of the direct mixed-Fourier 2D Coulomb
+    int out_librpa_2d_direct_kz_order = 0; ///< kz quadrature order, converged independently of the cutoff
     bool exx_coul_moment = false;    ///< whether to use moment method for Coulomb calculation
     bool exx_rotate_abfs = false;    ///< whether to rotate auxiliary basis for Coulomb calculation
     double exx_multip_moments_threshold = 1e-10; ///< threshold to screen multipole moments in Coulomb calculation

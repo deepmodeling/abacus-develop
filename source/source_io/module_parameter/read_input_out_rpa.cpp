@@ -71,5 +71,92 @@ void ReadInput::item_output_rpa()
         read_sync_int(input.out_librpa_ver);
         this->add_item(item);
     }
+    {
+        Input_Item item("out_librpa_2d_coulomb_method");
+        item.domain.set_choices({"ewald", "direct_mixed_fourier"});
+        item.annotation = "reader-v1 full Coulomb kernel of a slab";
+        item.category = "Output information";
+        item.type = "String";
+        item.description = "Select the reader-v1 full Coulomb output of a slab: ewald uses the "
+                          "strict-2D Ewald sums, direct_mixed_fourier uses a direct mixed-Fourier "
+                          "evaluation with its own convergence controls. "
+                          "direct_mixed_fourier requires rpa 1, out_librpa_ver 1, exx_ewald_dim 2 and "
+                          "exx_singularity_correction massidda. The slab has to lie in the xy plane "
+                          "with a Gamma-centered Monkhorst-Pack mesh. Mixed Coulomb kernels and "
+                          "out_ri_cv are not supported by this output.";
+        item.default_value = "ewald";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        read_sync_string(input.out_librpa_2d_coulomb_method);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_librpa_2d_coulomb_method != "direct_mixed_fourier")
+            {
+                return;
+            }
+            if (!para.input.rpa)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_librpa_2d_coulomb_method=direct_mixed_fourier needs rpa=1");
+            }
+            if (para.input.out_librpa_ver != 1 || para.input.exx_ewald_dim != 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_librpa_2d_coulomb_method=direct_mixed_fourier needs "
+                                         "out_librpa_ver=1 and exx_ewald_dim=2");
+            }
+            if (para.input.out_ri_cv)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_librpa_2d_coulomb_method=direct_mixed_fourier is "
+                                         "incompatible with out_ri_cv");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_librpa_2d_direct_ecut");
+        item.annotation = "reciprocal cutoff of the direct mixed-Fourier 2D Coulomb output";
+        item.category = "Output information";
+        item.type = "Real";
+        item.description = "Reciprocal cutoff in Ry of the direct mixed-Fourier slab Coulomb output. "
+                          "It sets both the in-plane G-vector sphere and the kz integration limit, "
+                          "and must be converged for each auxiliary basis.";
+        item.default_value = "0";
+        item.unit = "Ry";
+        item.set_availability("basis_type==lcao");
+        read_sync_double(input.out_librpa_2d_direct_ecut);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_librpa_2d_coulomb_method == "direct_mixed_fourier"
+                && !(para.input.out_librpa_2d_direct_ecut > 0.0))
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_librpa_2d_coulomb_method=direct_mixed_fourier needs "
+                                         "a positive out_librpa_2d_direct_ecut");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("out_librpa_2d_direct_kz_order");
+        item.annotation = "kz quadrature order of the direct mixed-Fourier 2D Coulomb output";
+        item.category = "Output information";
+        item.type = "Integer";
+        item.description = "Positive transformed-kz Gauss-Legendre order of the direct mixed-Fourier "
+                          "slab Coulomb output. It must be converged independently of the reciprocal cutoff.";
+        item.default_value = "0";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        read_sync_int(input.out_librpa_2d_direct_kz_order);
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_librpa_2d_coulomb_method == "direct_mixed_fourier"
+                && para.input.out_librpa_2d_direct_kz_order <= 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_librpa_2d_coulomb_method=direct_mixed_fourier needs "
+                                         "a positive out_librpa_2d_direct_kz_order");
+            }
+        };
+        this->add_item(item);
+    }
 }
 } // namespace ModuleIO

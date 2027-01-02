@@ -146,6 +146,11 @@ addtest(TARGET MODULE_RI_ewald_gamma_g0 SOURCES test_ewald_gamma_g0.cpp)
 addtest(TARGET MODULE_RI_gaussian_abfs_2d_integrals
         SOURCES test_gaussian_abfs_2d_integrals.cpp)
 addtest(
+  TARGET MODULE_RI_direct_2d_coulomb
+  LIBS base parameter device module_ri_libri_usage
+  SOURCES test_direct_2d_coulomb.cpp ../direct_2d_coulomb_grid.cpp
+          ../direct_2d_coulomb_matrix.cpp)
+addtest(
   TARGET MODULE_RI_ewald_tail_utils
   LIBS base device
   SOURCES test_ewald_tail_utils.cpp ../ewald_tail_utils.cpp

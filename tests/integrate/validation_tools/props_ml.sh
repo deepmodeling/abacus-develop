@@ -64,6 +64,14 @@ run_ml_rpa_props() {
         fi
       done
     fi
+    # Independent dense Coulomb matrices are assembled from the rank shards,
+    # so the check does not depend on the number of MPI ranks. The helper also
+    # requires every upper-triangular atom pair to appear exactly once.
+    coulomb_refs=(coulomb_iq*.dat.ref)
+    if [ ${#coulomb_refs[@]} -gt 0 ]; then
+      run_and_record_status "$props_result_file" "CompareRPA_coulomb_matrices_pass" \
+        python3 "$CHECK_LIBRPA_COULOMB" "$rpa_outdir" "${coulomb_refs[@]}"
+    fi
     shopt -u nullglob
   fi
 

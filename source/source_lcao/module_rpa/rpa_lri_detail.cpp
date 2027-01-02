@@ -1,5 +1,7 @@
 #include "rpa_lri_detail.h"
 #include "source_base/tool_quit.h"
+#include "librpa_2d_coulomb_head.h"
+#include "source_cell/unitcell.h"
 
 #include <RI/global/Tensor.h>
 #include <algorithm>
@@ -168,6 +170,47 @@ bool has_valid_matrix_shape(const RI::Tensor<double>& tensor)
     ModuleBase::WARNING_QUIT("RPA_LRI", message);
 #endif
 }
+void write_head_2d(const UnitCell& ucell,
+                   const std::vector<std::vector<std::vector<double>>>& multipoles,
+                   const std::string& rpa_outdir)
+{
+    std::vector<std::vector<double>> s_multipoles_by_type(static_cast<std::size_t>(ucell.ntype));
+    std::vector<int> atoms_per_type(static_cast<std::size_t>(ucell.ntype), 0);
+    for (int it = 0; it != ucell.ntype; ++it)
+    {
+        const std::size_t type = static_cast<std::size_t>(it);
+        if (type < multipoles.size() && !multipoles[type].empty())
+        {
+            s_multipoles_by_type[type] = multipoles[type][0];
+        }
+        atoms_per_type[type] = ucell.atoms[it].na;
+    }
+    const ModuleBase::Vector3<double> a1_bohr = ucell.a1 * ucell.lat0;
+    const ModuleBase::Vector3<double> a2_bohr = ucell.a2 * ucell.lat0;
+    const Head2dNorm normalization
+        = head_2d_norm((a1_bohr ^ a2_bohr).norm(), s_multipoles_by_type, atoms_per_type);
+
+    const std::string filename = rpa_outdir + "librpa_2d_coulomb_head.txt";
+    std::ofstream ofs(filename.c_str(), std::ios::out | std::ios::trunc);
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to open " + filename);
+    }
+    ofs << format_head_2d(normalization);
+    ofs.close();
+    if (!ofs.good())
+    {
+        throw std::runtime_error("Failed to write " + filename);
+    }
+    const std::ios::fmtflags saved_flags = std::cout.flags();
+    const std::streamsize saved_precision = std::cout.precision();
+    std::cout << "Wrote strict 2D Coulomb head normalization to " << filename << ": head coefficient="
+              << std::setprecision(17) << normalization.raw_head_coefficient
+              << ", sheet_to_raw_scale=" << normalization.sheet_to_raw_scale << std::endl;
+    std::cout.flags(saved_flags);
+    std::cout.precision(saved_precision);
+}
+
 template void write_scalar<std::int32_t>(std::ofstream&, const std::int32_t&, const std::string&);
 template void write_scalar<std::int64_t>(std::ofstream&, const std::int64_t&, const std::string&);
 template void write_scalar<double>(std::ofstream&, const double&, const std::string&);

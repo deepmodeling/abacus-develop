@@ -15,9 +15,11 @@
 #include "source_cell/klist.h"
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_lcao/module_ri/conv_coulomb_pot_k.h"
+#include "source_lcao/module_ri/direct_2d_coulomb.h"
 
 #include <RI/global/Tensor.h>
 #include <array>
+#include <functional>
 #include <map>
 #include <mpi.h>
 
@@ -65,6 +67,17 @@ class Ewald_Vq
               const Exx_Info_RI& info);
 
     void init_ions(const UnitCell& ucell, const TC& period_Vs_NAO, const ExxDistribution::Lists& partition);
+
+    /// Evaluate the strict-2D full Coulomb matrix by the direct mixed-Fourier
+    /// method. Each q point is handed to write_q; the metadata returned on
+    /// every rank describes the convergence controls that were used.
+    Direct2dCoulomb::MethodMetadata output_direct_2d_coulomb(
+        const UnitCell& ucell,
+        double ecut_ry,
+        int kz_order,
+        int gamma_order,
+        int nq_in,
+        const std::function<void(const Direct2dCoulomb::QResult&)>& write_q);
 
     /// Optionally differentiate the singularity correction at fixed fractional k.
     double get_singular_chi(const UnitCell& ucell, const std::vector<std::map<std::string,std::string>>& param_list,

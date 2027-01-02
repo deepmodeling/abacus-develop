@@ -39,3 +39,4 @@ lr_relax_lda_ch4
 63_librpa_soc_symmetry
 64_LIBRPA_NSPIN2
 61_LIBRPA_2D_RPA_READER_V1
+62_LIBRPA_2D_DIRECT_READER_V1
