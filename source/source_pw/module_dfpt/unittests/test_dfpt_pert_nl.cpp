@@ -4,6 +4,7 @@
 #include "source_pw/module_dfpt/dfpt_pert.h"
 
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <iostream>
@@ -34,6 +35,9 @@ class NonlocalPerturbation : public ::testing::Test
     ModulePW::PW_Basis_K wfc;
     Structure_Factor sf;
     ModuleDFPT::DFPT_Pert pert;
+    ModuleDFPT::DFPT_KQ_Basis kq_basis;
+    ModuleCell::QList qlist;
+    ModuleDFPT::DFPT_PW_Data q_response;
     Vec q_cart;
     std::vector<Vec> gk;
     std::vector<Vec> gkq;
@@ -41,13 +45,10 @@ class NonlocalPerturbation : public ::testing::Test
     void SetUp() override
     {
         dfpt_test::setup_cell(cell, lattice);
-        ModuleCell::QList qlist;
-        ModuleDFPT::DFPT_PW_Data q_response;
         const Vec k_frac(-.13, 0, -.07);
         const Vec q_frac(.13, 0, .07);
         dfpt_test::setup_bases(rho, wfc, qlist, q_response, cell, k_frac, q_frac, two_bands, q_cart);
         pert.init(cell, &rho, &wfc, sf);
-        ModuleDFPT::DFPT_KQ_Basis kq_basis;
         kq_basis.init(&wfc, &rho, q_cart, ik);
         gk.resize(wfc.npwk[ik]);
         for (int ig = 0; ig < wfc.npwk[ik]; ++ig)
@@ -208,6 +209,52 @@ TEST_F(NonlocalPerturbation, DVnlDtauMatchesOperatorFiniteDifference)
             EXPECT_NEAR(dvnl_im, fd_im, disp_tol);
         }
     }
+}
+
+TEST_F(NonlocalPerturbation, InvalidIncomingKClearsNonlocalAction)
+{
+    const int dir_y = 1;
+    const int invalid_k = wfc.nks;
+    const int npw = wfc.npwk[ik];
+    const psi::Psi<std::complex<double>> psi_k(nk, one_band, npw, npw, k_first);
+    std::vector<std::vector<std::complex<double>>> dvnl_psi(one_band);
+    pert.dVnl_dtau(atom_idx, dir_y, q_cart, psi_k, invalid_k, dvnl_psi);
+    EXPECT_TRUE(dvnl_psi.empty());
+}
+
+TEST_F(NonlocalPerturbation, BareActionUsesShiftedProjectors)
+{
+    dfpt_test::make_nc_atom(cell);
+    const int iq = 0;
+    const int band = 0;
+    const int dir_y = 1;
+    const int npw = wfc.npwk[ik];
+    psi::Psi<std::complex<double>> psi_g(nk, one_band, npw, npw, k_first);
+    psi_g.zero_out();
+    const int first_g = 0;
+    psi_g(ik, band, first_g) = std::complex<double>(0.6, -0.8);
+
+    // Isolate the projector derivative inside the full finite-q action.
+    ModuleDFPT::DFPT_Pert::BareDV displacement = pert.build_dv(iq, atom_idx, dir_y, q_response);
+    const std::complex<double> zero;
+    displacement.dv_loc_r.assign(rho.nrxx, zero);
+    const std::vector<std::vector<std::complex<double>>> bare = pert.bare_dv_psi(displacement, kq_basis, ik, psi_g);
+    const size_t bands = bare.size();
+    ASSERT_EQ(bands, one_band);
+    const std::vector<std::complex<double>> &bare_g = bare[band];
+    const std::vector<std::vector<std::complex<double>>> fd_g = fd_dvnl_dtau(psi_g, dir_y);
+    const size_t nout = bare_g.size();
+    const size_t nref = fd_g[band].size();
+    ASSERT_EQ(nout, nref);
+    double peak = 0.0;
+    for (size_t ig = 0; ig < nout; ++ig)
+    {
+        const double error = std::abs(bare_g[ig] - fd_g[band][ig]);
+        const double magnitude = std::abs(fd_g[band][ig]);
+        peak = std::max(peak, magnitude);
+        EXPECT_LT(error, disp_tol);
+    }
+    EXPECT_GT(peak, disp_tol);
 }
 
 TEST_F(NonlocalPerturbation, CoupledFDisplacementMatchesTheDisplacedOperator)

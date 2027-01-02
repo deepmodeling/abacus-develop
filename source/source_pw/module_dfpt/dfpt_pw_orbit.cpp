@@ -97,13 +97,12 @@ void mix_orbit(
 }
 } // namespace
 
-void DFPT_PW::Impl::prepare_orbit_mode(int q_idx, int mode, bool electric_field)
+void DFPT_PW::Impl::orbit_core(int q_idx, int mode, bool electric_field)
 {
     if (!electric_field)
     {
         const int atom = mode / 3;
         const int direction = mode % 3;
-        pert_.build_dv(q_idx, atom, direction, data_);
         rho_.compute_drhoc(*ucell_, atom, direction, q_idx, data_);
     }
 }
@@ -114,7 +113,6 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_orbit_mode(
     bool electric_field,
     const std::vector<Complex> &potential)
 {
-    const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
     const int nk = gs_psi_.get_nk();
     const int nbands = gs_psi_.get_nbands();
     const int lin_max = data_.get_lin_max_iter();
@@ -128,6 +126,13 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_orbit_mode(
             return ResponseResult::failure("missing position-response legs");
         }
     }
+    DFPT_Pert::BareDV bare{};
+    if (!electric_field)
+    {
+        const int atom = mode / 3;
+        const int dir = mode % 3;
+        bare = pert_.build_dv(q_idx, atom, dir, data_);
+    }
     for (int ik = 0; ik < nk; ++ik)
     {
         const ResponseResult projector = require_projector(q_idx, ik);
@@ -139,14 +144,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_orbit_mode(
         {
             continue;
         }
-        if (last_q_ != q_idx || last_ik_ != ik)
-        {
-            hamilt_->set_context(q_cart, ik);
-            last_q_ = q_idx;
-            last_ik_ = ik;
-        }
+        select_kq(q_idx, ik);
         std::vector<std::vector<Complex>> induced;
-        pert_.apply_vr(q_idx, ik, potential, gs_psi_, q_cart, induced);
+        const DFPT_KQ_Basis &kq = hamilt_->basis();
+        pert_.apply_vr(ik, potential, gs_psi_, kq, induced);
         if (electric_field)
         {
             const ResponseResult field = efield_per_band_solve(ik, mode, nbands, lin_max, lin_thr, position, induced);
@@ -157,14 +158,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_orbit_mode(
         }
         else
         {
-            pert_.apply_dv(q_idx, ik, gs_psi_, data_);
-            for (int ib = 0; ib < nbands; ++ib)
+            const ResponseResult disp_k = solve_disp_k(bare, ik, induced, lin_max, lin_thr);
+            if (!disp_k.ok)
             {
-                const ResponseResult band = sternheimer_per_band(ik, ib, induced, nbands, lin_max, lin_thr);
-                if (!band.ok)
-                {
-                    return band;
-                }
+                return disp_k;
             }
         }
     }
@@ -240,7 +237,6 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
         std::vector<std::vector<Complex>> drho_g(nmodes);
         for (int mode = 0; mode < nmodes; ++mode)
         {
-            prepare_orbit_mode(q_idx, mode, electric_field);
             const int offset = mode * stride;
             const std::vector<Complex>::const_iterator seed_begin = scf_seed.cbegin() + offset;
             const std::vector<Complex>::const_iterator seed_end = seed_begin + stride;
@@ -252,6 +248,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
             }
             else
             {
+                orbit_core(q_idx, mode, electric_field);
                 const int moved_atom = electric_field ? -1 : mode / 3;
                 const ResponseResult screening = assemble_v_sc(q_idx, moved_atom, q_cart, seed, potential);
                 if (!screening.ok)
@@ -291,7 +288,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
             }
             if (potential_mixing)
             {
-                prepare_orbit_mode(q_idx, mode, electric_field);
+                orbit_core(q_idx, mode, electric_field);
                 const int moved_atom = electric_field ? -1 : mode / 3;
                 const ResponseResult screening = assemble_v_sc(q_idx, moved_atom, q_cart, sym_drho_g[mode], next);
                 if (!screening.ok)

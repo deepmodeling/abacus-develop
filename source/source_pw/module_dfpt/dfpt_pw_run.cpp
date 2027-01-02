@@ -146,7 +146,17 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
         {
             const int mode = 3 * iat + idir;
             const std::vector<std::complex<double>> &dvxc_r = nlcc_any ? dvxc_modes_r[mode] : no_nlcc;
-            phon_.accumulate_electron(q_idx, iat, idir, gs_psi_, wg_, data_, dvxc_r);
+            const std::string row_error = phon_.accumulate_electron(q_idx, iat, idir, gs_psi_, wg_, data_, dvxc_r);
+            if (!row_error.empty())
+            {
+                phon_.set_dvxc_core_table(nullptr);
+                const int atom_number = iat + 1;
+                const char direction = static_cast<char>('x' + idir);
+                const std::string message = "DFPT response failure: stage=electronic q_index=" + std::to_string(q_idx) +
+                                            " atom=" + std::to_string(atom_number) + " direction=" + direction + " " +
+                                            row_error;
+                return ResponseResult::failure(message);
+            }
         }
     }
     phon_.set_dvxc_core_table(nullptr);

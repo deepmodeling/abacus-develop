@@ -101,6 +101,16 @@ std::vector<int> DFPT_PW_Data::get_irrep_modes(int q_idx, int irrep) const
     return qlist_->get_irrep_modes(q_idx, irrep);
 }
 
+bool has_pw_band(const std::vector<std::vector<std::complex<double>>> &bands_g, int ib, int npw_local)
+{
+    const bool has_band = ib >= 0 && static_cast<size_t>(ib) < bands_g.size();
+    if (!has_band || npw_local < 0)
+    {
+        return false;
+    }
+    return bands_g[ib].size() == static_cast<size_t>(npw_local);
+}
+
 void DFPT_PW_Data::set_dpsi(
     int q_idx,
     int k_idx,
@@ -353,8 +363,6 @@ void DFPT_PW_Data::deallocate_memory()
     born_.clear();
     docc_.clear();
     dv_r_.clear();
-    dv_recip_c_.clear();
-    dv_rc_.clear();
     dpsi_.clear();
     converged_.clear();
     residuals_.clear();

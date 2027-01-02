@@ -35,7 +35,7 @@ class DFPT_Pert;
  *                    the k+q center, cached per (k,q) context
  *   - shift          -eps_n fixed before each solve
  * All transforms are phase-free on the shared FFT grid (the same
- * convention as DFPT_Pert::real_space_dv), and the k+q scatter/gather
+ * convention as DFPT_Pert::apply_vr), and the k+q scatter/gather
  * goes through the (ix,iy,iz) FFT-cell reverse map (C1 finding: the rho
  * and wfc stick encodings are not interchangeable).
  */

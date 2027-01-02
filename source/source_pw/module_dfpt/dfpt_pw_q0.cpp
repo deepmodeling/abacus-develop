@@ -145,6 +145,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::pos_per_band_solve(
     double lin_thr,
     std::vector<std::vector<std::vector<std::complex<double>>>> &yvec)
 {
+    const int no_atom = -1;
+    const DFPT_Pert::Mode mode = {last_q_, no_atom, a};
     const bool dbg = (getenv("DFPT_DEBUG") != nullptr);
     const double tpiba = ucell_->tpiba;
     const int npwk = pw_wfc_->npwk[ik];
@@ -175,15 +177,16 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::pos_per_band_solve(
         {
             rhs[ig] = fac * vel[ib][ig];
         }
-        const ResponseResult result = solve_linear_response("position", ik, ib, a, lin_max, lin_thr, rhs, yvec[ik][ib]);
-        if (!result.ok)
+        const ResponseResult pos_band =
+            solve_linear_response("position", ik, ib, mode, lin_max, lin_thr, rhs, yvec[ik][ib]);
+        if (!pos_band.ok)
         {
-            return result;
+            return pos_band;
         }
         if (dbg)
         {
             std::cout << "DBG posresp a=" << a << " ik=" << ik << " ib=" << ib << " eps=" << eig_(ik, ib)
-                      << " res=" << result.residual << std::endl;
+                      << " res=" << pos_band.residual << std::endl;
         }
     }
     return ResponseResult::success();
@@ -198,6 +201,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::efield_per_band_solve(
     const std::vector<std::vector<std::vector<std::complex<double>>>> &yr,
     const std::vector<std::vector<std::complex<double>>> &dv_sc)
 {
+    const int no_atom = -1;
+    const DFPT_Pert::Mode mode = {last_q_, no_atom, a};
     for (int ib = 0; ib < nbands; ++ib)
     {
         if (!dfpt_band_occupied(wg_, ik, ib))
@@ -207,7 +212,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::efield_per_band_solve(
         if (static_cast<int>(yr[ik].size()) != nbands || yr[ik][ib].empty() ||
             static_cast<int>(dv_sc.size()) != nbands || yr[ik][ib].size() != dv_sc[ib].size())
         {
-            const std::string context = response_context("efield_inner", ik, ib, a);
+            const std::string context = response_context("efield_inner", ik, ib, mode);
             const std::string message =
                 "DFPT response failure: " + context + " reason=InvalidInput missing response leg";
             return ResponseResult::failure(message);
@@ -218,10 +223,11 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::efield_per_band_solve(
             rhs[i] = -(yr[ik][ib][i] + dv_sc[ib][i]);
         }
         std::vector<std::complex<double>> dpsi_out;
-        const ResponseResult result = solve_linear_response("efield_inner", ik, ib, a, lin_max, lin_thr, rhs, dpsi_out);
-        if (!result.ok)
+        const ResponseResult field_band =
+            solve_linear_response("efield_inner", ik, ib, mode, lin_max, lin_thr, rhs, dpsi_out);
+        if (!field_band.ok)
         {
-            return result;
+            return field_band;
         }
         data_.set_dpsi(last_q_, ik, ib, dpsi_out);
     }
@@ -265,7 +271,6 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_pos_resp(int q_idx)
     {
         return ResponseResult::success();
     }
-    const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
     const int nk = gs_psi_.get_nk();
     const int nbands = gs_psi_.get_nbands();
     const int lin_max = data_.get_lin_max_iter();
@@ -286,12 +291,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_pos_resp(int q_idx)
             {
                 continue; // matches the displacement solve guard
             }
-            if (last_q_ != q_idx || last_ik_ != ik)
-            {
-                hamilt_->set_context(q_cart, ik);
-                last_q_ = q_idx;
-                last_ik_ = ik;
-            }
+            select_kq(q_idx, ik);
             const ResponseResult position = pos_per_band_solve(ik, a, nbands, lin_max, lin_thr, yvec);
             if (!position.ok)
             {
@@ -366,14 +366,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_efield_resp(int q_idx)
                 {
                     continue;
                 }
+                select_kq(q_idx, ik);
+                const DFPT_KQ_Basis &kq = hamilt_->basis();
                 std::vector<std::vector<std::complex<double>>> dv_sc;
-                pert_.apply_vr(q_idx, ik, v_sc_r, gs_psi_, q_cart, dv_sc);
-                if (last_q_ != q_idx || last_ik_ != ik)
-                {
-                    hamilt_->set_context(q_cart, ik);
-                    last_q_ = q_idx;
-                    last_ik_ = ik;
-                }
+                pert_.apply_vr(ik, v_sc_r, gs_psi_, kq, dv_sc);
                 const ResponseResult field = efield_per_band_solve(ik, a, nbands, lin_max, lin_thr, yr, dv_sc);
                 if (!field.ok)
                 {

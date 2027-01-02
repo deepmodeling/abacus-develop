@@ -208,6 +208,23 @@ TEST_F(DFPT_PW_DataTest, PerIrrepScfLedger)
     clear_qlist();
 }
 
+TEST(DFPTBandShape, DistinguishesMissingBandsFromZeroCoefficientsAndEmptySlices)
+{
+    const int npw_local = 3;
+    const int first_band = 0;
+    const int second_band = 1;
+    const int empty_slice = 0;
+    const std::vector<std::complex<double>> zero_g(npw_local);
+    std::vector<std::vector<std::complex<double>>> bands_g{zero_g};
+    EXPECT_TRUE(ModuleDFPT::has_pw_band(bands_g, first_band, npw_local));
+    EXPECT_FALSE(ModuleDFPT::has_pw_band(bands_g, second_band, empty_slice));
+    bands_g.emplace_back();
+    EXPECT_TRUE(ModuleDFPT::has_pw_band(bands_g, second_band, empty_slice));
+    EXPECT_FALSE(ModuleDFPT::has_pw_band(bands_g, second_band, npw_local));
+    bands_g[first_band].pop_back();
+    EXPECT_FALSE(ModuleDFPT::has_pw_band(bands_g, first_band, npw_local));
+}
+
 TEST_F(DFPT_PW_DataTest, LinSolverKnobsInheritByDefault)
 {
     init_qlist();

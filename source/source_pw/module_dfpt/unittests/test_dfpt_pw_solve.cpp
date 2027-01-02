@@ -8,6 +8,13 @@
 
 namespace ModuleDFPT
 {
+namespace
+{
+const int gamma_q = 0;
+const int first_k = 0;
+const int occupied = 0;
+} // namespace
+
 TEST_F(DFPTResponseTest, DisplacementConvergesAndCachesAResponse)
 {
     const DFPT_PW::ResponseResult result = impl().solve_displacement(0, 0, 0);
@@ -15,6 +22,8 @@ TEST_F(DFPTResponseTest, DisplacementConvergesAndCachesAResponse)
     EXPECT_LT(result.residual, 1e-6);
     EXPECT_FALSE(data().get_vsc_r(0, 0).empty());
     EXPECT_FALSE(data().get_dpsi_disp(0, 0).empty());
+    const int unoccupied = 1;
+    EXPECT_TRUE(data().get_dpsi(gamma_q, first_k, unoccupied).empty());
 }
 
 TEST_F(DFPTResponseTest, JointDisplacementPassConvergesThroughTheRealDispatch)
@@ -48,14 +57,19 @@ TEST_F(DFPTResponseTest, JointDisplacementPassRejectsInnerFailure)
     expect_failure(result, "stage=displacement_inner");
     EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
     EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
+    EXPECT_TRUE(data().get_dpsi(gamma_q, first_k, occupied).empty());
 }
 
 TEST_F(DFPTResponseTest, DisplacementRejectsInnerFailureEvenWithALooseOuterThreshold)
 {
     driver_.set_lin_max_iter(1);
+    const int npw_k = wfc_.npwk[first_k];
+    const std::vector<std::complex<double>> prev_dpsi(npw_k, {0.25, -0.5});
+    data().set_dpsi(gamma_q, first_k, occupied, prev_dpsi);
     driver_.set_conv_thr(2.0);
     const DFPT_PW::ResponseResult result = impl().solve_displacement(0, 0, 0);
     expect_failure(result, "stage=displacement_inner");
+    EXPECT_EQ(data().get_dpsi(gamma_q, first_k, occupied), prev_dpsi);
     EXPECT_TRUE(data().get_dpsi_disp(0, 0).empty());
     EXPECT_TRUE(data().get_vsc_r(0, 0).empty());
 }

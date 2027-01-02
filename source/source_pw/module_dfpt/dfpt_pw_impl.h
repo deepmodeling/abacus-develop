@@ -127,7 +127,7 @@ class DFPT_PW::Impl
     // A null kq_orbits keeps the Gamma path. Finite q uses the same
     // k-pair representatives and projector throughout the joint SCF.
     ResponseResult solve_response_orbit(int q_idx, bool electric_field, const QResponsePlan *kq_orbits);
-    void prepare_orbit_mode(int q_idx, int mode, bool electric_field);
+    void orbit_core(int q_idx, int mode, bool electric_field);
     ResponseResult solve_orbit_mode(
         int q_idx,
         int mode,
@@ -155,21 +155,35 @@ class DFPT_PW::Impl
         const char *stage,
         int ik,
         int ib,
-        int direction) const;
+        const DFPT_Pert::Mode &mode) const;
     ResponseResult solve_linear_response(
         const char *stage,
         int ik,
         int ib,
-        int direction,
+        const DFPT_Pert::Mode &mode,
         int lin_max,
         double lin_thr,
         const std::vector<std::complex<double>> &rhs,
         std::vector<std::complex<double>> &solution);
-    ResponseResult sternheimer_per_band(
+    // Select the shifted Hamiltonian before borrowing its basis. The
+    // reference expires on the next change of k, q or response grids.
+    bool select_kq(int q_idx, int ik)
+    {
+        if (last_q_ == q_idx && last_ik_ == ik)
+        {
+            return false;
+        }
+        const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
+        hamilt_->set_context(q_cart, ik);
+        last_q_ = q_idx;
+        last_ik_ = ik;
+        return true;
+    }
+
+    ResponseResult solve_disp_k(
+        const DFPT_Pert::BareDV &bare,
         int ik,
-        int ib,
-        const std::vector<std::vector<std::complex<double>>> &dv_sc,
-        int nbands,
+        const std::vector<std::vector<std::complex<double>>> &induced_g,
         int lin_max,
         double lin_thr);
     void stash_converged_disp_response(

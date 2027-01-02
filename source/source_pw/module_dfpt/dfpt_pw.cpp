@@ -39,15 +39,15 @@ std::string DFPT_PW::Impl::response_context(
     const char *stage,
     int ik,
     int ib,
-    int direction) const
+    const DFPT_Pert::Mode &mode) const
 {
-    const ModuleBase::Vector3<double> q = data_.get_qvec(last_q_);
+    const ModuleBase::Vector3<double> q = data_.get_qvec(mode.q_idx);
     std::ostringstream context;
-    context << "stage=" << stage << " q_index=" << last_q_ << " q_direct=(" << q.x << "," << q.y << "," << q.z
-            << ") direction=" << static_cast<char>('x' + direction) << " k_index=" << ik << " band_index=" << ib;
-    if (std::string(stage) == "displacement_inner")
+    context << "stage=" << stage << " q_index=" << mode.q_idx << " q_direct=(" << q.x << "," << q.y << "," << q.z
+            << ") direction=" << static_cast<char>('x' + mode.dir) << " k_index=" << ik << " band_index=" << ib;
+    if (mode.atom >= 0)
     {
-        context << " atom=" << data_.get_pert_atom() + 1;
+        context << " atom=" << mode.atom + 1;
     }
     return context.str();
 }
@@ -70,7 +70,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_linear_response(
     const char *stage,
     int ik,
     int ib,
-    int direction,
+    const DFPT_Pert::Mode &mode,
     int lin_max,
     double lin_thr,
     const std::vector<std::complex<double>> &rhs,
@@ -80,7 +80,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_linear_response(
     const DFPT_Stern::Result result = stern_.solve_report(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, solution);
     if (!DFPT_Stern::is_converged(result))
     {
-        const std::string context = response_context(stage, ik, ib, direction);
+        const std::string context = response_context(stage, ik, ib, mode);
         const std::string message = DFPT_Stern::failure_message(result, context);
         return ResponseResult::failure(message);
     }

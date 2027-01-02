@@ -179,13 +179,33 @@ void DFPT_Pert::dVnl_dtau(
     std::vector<std::vector<std::complex<double>>> &dv_psi)
 {
     ModuleBase::TITLE("DFPT_Pert", "dVnl_dtau");
-    ModuleBase::timer::start("DFPT_Pert", "dVnl_dtau");
+    ModuleBase::timer::Scope timer("DFPT_Pert", "dVnl_dtau");
+    if (pw_rho_ == nullptr || !has_psi_k(k_idx, psi))
+    {
+        dv_psi.clear();
+        return;
+    }
+    DFPT_KQ_Basis kq;
+    kq.init(pw_wfc_, pw_rho_, q_cart, k_idx);
+    dVnl_on_kq(atom_idx, dir, kq, psi, k_idx, dv_psi);
+}
+
+void DFPT_Pert::dVnl_on_kq(
+    int atom_idx,
+    int dir,
+    const DFPT_KQ_Basis &kq,
+    const psi::Psi<std::complex<double>> &psi,
+    int k_idx,
+    std::vector<std::vector<std::complex<double>>> &dv_psi) const
+{
+    ModuleBase::TITLE("DFPT_Pert", "dVnl_on_kq");
+    ModuleBase::timer::Scope timer("DFPT_Pert", "dVnl_on_kq");
     int it = 0;
     int ia = 0;
     atom_index(atom_idx, it, ia);
-    if (ia < 0)
+    if (ia < 0 || dir < 0 || dir >= 3)
     {
-        ModuleBase::timer::end("DFPT_Pert", "dVnl_dtau");
+        dv_psi.clear();
         return;
     }
     const pseudo &ncpp = ucell_->atoms[it].ncpp;
@@ -212,8 +232,6 @@ void DFPT_Pert::dVnl_dtau(
     build_vkb(it, ia, gk_in, vkb_in);
 
     // outgoing k+q basis
-    DFPT_KQ_Basis kq;
-    kq.init(pw_wfc_, pw_rho_, q_cart, k_idx);
     const int npwk_kq = kq.get_npwk();
     std::vector<ModuleBase::Vector3<double>> gk_out(npwk_kq);
     for (int igl = 0; igl < npwk_kq; ++igl)
@@ -253,7 +271,6 @@ void DFPT_Pert::dVnl_dtau(
             dv_psi[iband][igl] = nl_sum_projectors(vkb_out, dcbecp_dpsi, nh, igl) - term_a[igl];
         }
     }
-    ModuleBase::timer::end("DFPT_Pert", "dVnl_dtau");
 }
 
 void DFPT_Pert::apply_d2vnl(
