@@ -68,32 +68,26 @@ void YukawaScreening::cal_lambda(double **rho, int nrxx, int nspin)
     double sum_rho = 0.0;
     double sum_rho_lambda = 0.0;
     double min_rho = std::numeric_limits<double>::max();
-    for (int is = 0; is < nspin; is++)
+    // The screening kernel depends on the total pseudo charge density.
+    for (int ir = 0; ir < nrxx; ++ir)
     {
-        if (nspin == 4 && is > 0)
+        const double rho_ir = nspin == 2 ? rho[0][ir] + rho[1][ir] : rho[0][ir];
+        if (rho_ir < min_rho)
         {
-            continue; // for non-collinear spin case, first spin contains the charge density
+            min_rho = rho_ir;
         }
-        for (int ir = 0; ir < nrxx; ir++)
-        {
-            const double rho_ir = rho[is][ir];
-            if (rho_ir < min_rho)
-            {
-                min_rho = rho_ir;
-            }
-            sum_rho += rho_ir;
+        sum_rho += rho_ir;
 
-            // Clamp rho to 0 before pow(3*rho/PI, 1/6): pow(negative, 1/6)
-            // returns NaN in C++ and would silently poison sum_rho_lambda,
-            // lambda, U/J and the Hamiltonian. Negative rho here is a
-            // numerical artifact of superposing atomic densities onto the
-            // FFT grid; the physical charge density is non-negative, and
-            // the contribution of these near-boundary points to the
-            // Thomas-Fermi-like integral is negligible.
-            const double rho_safe = std::max(rho_ir, 0.0);
-            const double lambda_ir = 2 * pow(3 * rho_safe / ModuleBase::PI, (double)1.0 / 6.0);
-            sum_rho_lambda += lambda_ir * rho_ir;
-        }
+        // Clamp rho to 0 before pow(3*rho/PI, 1/6): pow(negative, 1/6)
+        // returns NaN in C++ and would silently poison sum_rho_lambda,
+        // lambda, U/J and the Hamiltonian. Negative rho here is a
+        // numerical artifact of superposing atomic densities onto the
+        // FFT grid; the physical charge density is non-negative, and
+        // the contribution of these near-boundary points to the
+        // Thomas-Fermi-like integral is negligible.
+        const double rho_safe = std::max(rho_ir, 0.0);
+        const double lambda_ir = 2 * pow(3 * rho_safe / ModuleBase::PI, (double)1.0 / 6.0);
+        sum_rho_lambda += lambda_ir * rho_ir;
     }
 
     double val1 = 0.0;
