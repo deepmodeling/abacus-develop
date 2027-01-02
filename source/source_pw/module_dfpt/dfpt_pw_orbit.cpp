@@ -232,8 +232,10 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
         const int element_size = sizeof(Complex);
         mixer.init_mixing_data(history, size, element_size);
     }
+    const int outer_max = data_.get_max_iter();
+    const double outer_thr = data_.get_conv_thr();
     double residual = std::numeric_limits<double>::max();
-    for (int iter = 0; iter < max_iter_; ++iter)
+    for (int iter = 0; iter < outer_max; ++iter)
     {
         std::vector<std::vector<Complex>> drho_g(nmodes);
         for (int mode = 0; mode < nmodes; ++mode)
@@ -307,7 +309,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
         trace << "DFPT " << (electric_field ? "efield" : "displacement") << " orbit iter=" << iter + 1
               << " residual=" << std::scientific << std::setprecision(6) << residual << std::endl;
         std::cout << trace.str();
-        if (residual < conv_thr_)
+        if (outer_converged(residual, outer_thr))
         {
             return {true, residual, {}};
         }
@@ -317,8 +319,8 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_response_orbit(
     const char *stage = electric_field ? "efield" : "displacement";
     std::ostringstream message;
     message << "DFPT response failure: stage=" << stage << " q_index=" << q_idx
-            << " joint response did not converge within dfpt_max_iter=" << max_iter_ << " residual=" << residual
-            << " threshold=" << conv_thr_;
+            << " joint response did not converge within dfpt_max_iter=" << outer_max << " residual=" << residual
+            << " threshold=" << outer_thr;
     const std::string reason = message.str();
     return ResponseResult::failure(reason);
 }

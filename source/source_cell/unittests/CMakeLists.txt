@@ -105,6 +105,18 @@ addtest(
           ../module_neighlist/page_allocator.cpp)
 
 addtest(
+  TARGET MODULE_CELL_qlist_test
+  LIBS parameter
+       base
+       device
+       cell
+       domain_decomposition
+       neighbor
+       neighbor_search
+       symmetry
+  SOURCES test_qlist.cpp)
+
+addtest(
   TARGET MODULE_CELL_read_species_malformed_test
   LIBS parameter
        base
