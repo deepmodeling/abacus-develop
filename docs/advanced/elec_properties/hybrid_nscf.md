@@ -56,7 +56,7 @@ PW screened hybrid NSCF supports `nspin 1`, `2` and `4` on CPU and CUDA. For SOC
 
 Use `kpar` to distribute the target k points across pools independently of the source SCF. Each pool stores a complete copy of the frozen source. With one MPI process per pool, ABACUS can use batched FFTs and a smaller exchange grid.
 
-Set `symmetry -1`: input `0` is accepted but PW EXX resets it to `-1` at runtime.
+Set `symmetry -1` for both the source SCF and hybrid NSCF runs: collinear PW EXX SCF supports `symmetry 0` and `symmetry 1` (with `poolnproc = 1` on CPU or CUDA), whereas hybrid NSCF requires an unreduced full-mesh source and resets `symmetry` to `-1` at runtime.
 
 HSE defaults to `exx_singularity_correction limits`, as in LCAO. Set `gygi` to retain the historical PW correction, which can produce jumps at source K points.
 

@@ -11,6 +11,7 @@
 #include "source_cell/klist.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_psi/psi.h"
+#include "source_pw/module_pwdft/exx_fft_grid_policy.h"
 #include "source_pw/module_pwdft/op_pw.h"
 #ifdef __MPI
 #include "source_pw/module_pwdft/exx_slab.h"
@@ -135,10 +136,14 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     const Real hybrid_alpha_;
     std::vector<CoulombTerm> terms_;
 
-    //! Global q mesh cached for distributed sources, shared by both spin channels.
+    //! Global q mesh cached for distributed or symmetry-reduced sources, shared by both spin channels.
     mutable std::vector<ModuleBase::Vector3<double>> qvec_c_;
     mutable std::vector<ModuleBase::Vector3<double>> qvec_d_;
     mutable std::vector<double> q_weights_; //!< Gygi quadrature weights per spin.
+    mutable std::vector<ExxQPoint> full_q_; //!< Full-BZ q-points reconstructed from IBZ stars.
+    mutable bool has_reduced_q_ = false;
+    mutable bool has_kstars_q_ = false;
+    mutable bool pool_grid_init_ = false;
 #ifdef __MPI
     mutable std::unique_ptr<exx_grid::SlabExchange<T, Device>> slabs_;
     mutable std::vector<T> bcast_host_; //!< Host staging for one orbital when MPI needs it.
@@ -190,6 +195,16 @@ class OperatorEXXPW : public OperatorPW<T, Device>
 
     //! Set up the global q mesh and inter-pool FFT redistribution on first use.
     void init_pool_grid() const;
+    //! Reconstruct full-BZ q-point descriptors from IBZ stars when symmetry reduction is active.
+    void init_full_q() const;
+    //! Compute the aliasing-free minimum FFT box covering rotated full-BZ source orbitals.
+    void symm_grid_shape(int *shape) const;
+    //! Choose a symmetry-compatible EXX FFT box (returning true when handled for reduced-k).
+    bool set_symm_grid() const;
+    //! Materialize one real-space source orbital for a q-point (unrotated when qp is null or identity).
+    T *rot_src_wfc(const ExxQPoint *qp, int rep_local_spin, const T *source_pw) const;
+    //! Symmetrize the exchange stress tensor when computed from IBZ target k-points.
+    void symm_exx_stress(ModuleBase::matrix *sigma) const;
 
     //! Evaluate the potential at Q=0 once per target geometry.
     void init_zero_pot();
@@ -305,6 +320,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         const int width,
         const std::vector<int> &bands,
         const double *source_wg,
+        const double source_scale,
+        const ExxQPoint *qpoint,
         const int count,
         const double *target_wg,
         double *rho2) const;
@@ -347,7 +364,8 @@ class OperatorEXXPW : public OperatorPW<T, Device>
         T *tmhpsi) const;
 
     // real space memory
-    T *psi_mq_real = nullptr;
+    mutable T *psi_mq_real = nullptr;
+    mutable ct::Tensor psi_rot_real_{dtype_, device_, {0}};
     //! Real-space orbitals, indexed by component, physical band and local grid point.
     mutable ct::Tensor targets_{dtype_, device_, {0, 0, 0}};
     mutable ct::Tensor fock_real_{dtype_, device_, {0, 0, 0}};
@@ -379,7 +397,7 @@ class OperatorEXXPW : public OperatorPW<T, Device>
     //! Transform one source band using its own plane-wave stride.
     void wfc_to_real_exx(const T *source, const int iq) const;
     //! Accumulate one weighted source into all real-space target bands.
-    void add_source(const int nbands, const Real weight) const;
+    void add_source(const int nbands, const Real weight, const T *source_real) const;
     //! Reuse the construction states and accumulate both directions of each same-k pair.
     void add_same_k(const int ik, const std::vector<int> &bands, const double spin_deg) const;
     //! Convolve one cached source with the target bands in [begin, end).

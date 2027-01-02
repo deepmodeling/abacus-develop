@@ -284,7 +284,8 @@ bool OperatorEXXPW<T, Device>::gather_bands(
     const Parallel_Kpoints &pools = source_points_->para_k;
     const int m = wg.nc;
     const bool multi = pools.kpar > 1;
-    const int nq = multi ? source_points_->get_nkstot_nospin() : wg.nr / source_points_->get_spin_mult();
+    const int nq = multi ? (source_points_->get_nkstot() / source_points_->get_spin_mult())
+                         : (wg.nr / source_points_->get_spin_mult());
     if (multi)
     {
         weights->create(nq, m, false);
@@ -340,39 +341,54 @@ void OperatorEXXPW<T, Device>::act_op_kpar(
         fock_real_.zero();
     }
 
-    for (int iq = 0; iq < weights.nr; ++iq)
+    const int nq_loop = has_reduced_q_ ? static_cast<int>(full_q_.size()) : weights.nr;
+    for (int idx = 0; idx < nq_loop; ++idx)
     {
-        if (bands[iq].empty())
+        const ExxQPoint *qp = has_reduced_q_ ? &full_q_[idx] : nullptr;
+        const int rep = has_reduced_q_ ? qp->rep_global : idx;
+        if (bands[rep].empty())
         {
             continue;
         }
-        const int owner = pools.whichpool[iq];
-        const int local_q = iq - pools.startk_pool[owner] + spin * pools.nks_np;
+        const int owner = has_reduced_q_ ? qp->rep_pool : pools.whichpool[rep];
+        const int local_q = (has_reduced_q_ ? qp->rep_local : (rep - pools.startk_pool[owner]))
+                            + spin * pools.nks_np;
         const bool owns_q = owner == pools.my_pool;
+        const double wscale = has_reduced_q_ ? qp->weight_scale : 1.0;
         if (active)
         {
-            get_exx_potential(ik, qvec_c_[iq], qvec_d_[iq]);
+            const ModuleBase::Vector3<double> &qc_i = has_reduced_q_ ? qp->qvec_c : qvec_c_[rep];
+            const ModuleBase::Vector3<double> &qd_i = has_reduced_q_ ? qp->qvec_d : qvec_d_[rep];
+            get_exx_potential(ik, qc_i, qd_i);
             prepare_kernel();
-            if (owns_q && local_q == ik)
+            if (owns_q && local_q == ik && (qp == nullptr || qp->identity))
             {
-                add_same_k(ik, bands[iq], spin_deg);
+                const double eff_deg = spin_deg / wscale;
+                add_same_k(ik, bands[rep], eff_deg);
                 continue;
             }
         }
-        // Even an idle pool can own a source needed by the other pools.
-        for (const int ib : bands[iq])
+        const bool needs_rot = qp != nullptr && !qp->identity && !qp->conjugate_only;
+        if (needs_rot)
         {
+            psi_rot_real_.resize({grid});
+        }
+        // Even an idle pool can own a source needed by the other pools.
+        for (const int ib : bands[rep])
+        {
+            T *xfer_buf = needs_rot ? psi_rot_real_.data<T>() : psi_mq_real;
             if (owns_q)
             {
-                wfc_to_real_exx(get_pw(local_q, ib), local_q);
+                const T *source = get_pw(local_q, ib);
+                xfer_buf = rot_src_wfc(qp, local_q, source);
             }
 #ifdef __MPI
-            transfer_source(owner, psi_mq_real, grid);
+            transfer_source(owner, xfer_buf, grid);
 #endif
             if (active)
             {
-                const Real weight = weights(iq, ib) / spin_deg;
-                add_source(m, weight);
+                const Real weight = static_cast<Real>(weights(rep, ib) * wscale / spin_deg);
+                add_source(m, weight, xfer_buf);
             }
         }
     }

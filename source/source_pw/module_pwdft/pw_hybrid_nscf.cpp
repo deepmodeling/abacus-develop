@@ -5,6 +5,7 @@
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
+#include "source_cell/reciprocal_grid.h"
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_xc/general_exx_info.h"
 #include "source_io/module_parameter/input_parameter.h"
@@ -131,6 +132,50 @@ bool source_parameter_matches(const std::string &key, std::string source_value, 
     const double scale = std::max(std::abs(source_number), std::abs(target_number));
     return std::isfinite(source_number) && std::isfinite(target_number) &&
            std::abs(source_number - target_number) <= 5e-6 * scale;
+}
+
+void validate_unreduced_source_mesh(const K_Vectors &points, const int nq)
+{
+    if (nq <= 0)
+    {
+        return;
+    }
+    const double weight_tol = 1.0e-6;
+    const double kpt_tol = 1.0e-5;
+    double min_wk = points.wk[0];
+    double max_wk = points.wk[0];
+    for (int iq = 1; iq < nq; ++iq)
+    {
+        min_wk = std::min(min_wk, points.wk[iq]);
+        max_wk = std::max(max_wk, points.wk[iq]);
+    }
+    const double wk_scale = std::max(1.0, max_wk);
+    const bool unequal_weights = (max_wk - min_wk) > weight_tol * wk_scale;
+    bool missing_neg_k = false;
+    for (int iq = 0; iq < nq && !missing_neg_k; ++iq)
+    {
+        ModuleBase::Vector3<double> neg_k = -points.kvec_d[iq];
+        ModuleCell::restrict_kpt(neg_k, kpt_tol);
+        bool found = false;
+        for (int jq = 0; jq < nq; ++jq)
+        {
+            if (ModuleCell::kpoints_equivalent(neg_k, points.kvec_d[jq], kpt_tol))
+            {
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            missing_neg_k = true;
+        }
+    }
+    if (unequal_weights || missing_neg_k)
+    {
+        ModuleBase::WARNING_QUIT(
+            "PW_Hybrid_NSCF",
+            "Hybrid NSCF requires an unreduced SCF EXX source; re-run the source SCF with symmetry = -1.");
+    }
 }
 
 // Read the source file layout and smearing while comparing the two Hamiltonians.
@@ -355,6 +400,8 @@ void prepare_exx_nscf(
     }
     const int nks = headers.size();
     init_source_points(headers, spin_mult, inp, ucell, *pw_wfc, source_points.get());
+    const int nq = nks / spin_mult;
+    validate_unreduced_source_mesh(*source_points, nq);
     std::unique_ptr<ModulePW::PW_Basis_K> source_basis(new ModulePW::PW_Basis_K(inp.device, inp.precision));
 #ifdef __MPI
     source_basis->initmpi(pw_wfc->poolnproc, pw_wfc->poolrank, pw_wfc->pool_world);

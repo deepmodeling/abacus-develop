@@ -82,16 +82,24 @@ void OperatorEXXPW<T, Device>::cal_kq_rho2(
     const int width,
     const std::vector<int> &bands,
     const double *source_wg,
+    const double source_scale,
+    const ExxQPoint *qpoint,
     const int count,
     const double *target_wg,
     double *rho2) const
 {
     const int grid = exx_grid_size();
-    const bool cached = local_q >= 0 && local_q == ik;
+    const bool is_identity = (qpoint == nullptr || qpoint->identity);
+    const bool cached = local_q >= 0 && local_q == ik && is_identity;
+    const bool needs_rot = qpoint != nullptr && !qpoint->identity && !qpoint->conjugate_only;
+    if (needs_rot)
+    {
+        psi_rot_real_.resize({grid});
+    }
     for (std::size_t j = 0; j < bands.size(); ++j)
     {
         const int jb = bands[j];
-        T *orbital = psi_mq_real;
+        T *orbital = needs_rot ? psi_rot_real_.data<T>() : psi_mq_real;
         if (cached)
         {
             orbital = targets_.data<T>() + j * grid;
@@ -99,7 +107,7 @@ void OperatorEXXPW<T, Device>::cal_kq_rho2(
         else if (local_q >= 0)
         {
             const T *source = psi_q + static_cast<std::size_t>(jb) * width;
-            wfc_to_real_exx(source, local_q);
+            orbital = rot_src_wfc(qpoint, local_q, source);
         }
 #ifdef __MPI
         if (send_pool >= 0)
@@ -109,7 +117,8 @@ void OperatorEXXPW<T, Device>::cal_kq_rho2(
 #endif
         if (count > 0)
         {
-            add_pair_rho2(count, target_wg, orbital, source_wg[jb], rho2);
+            const double scaled_source_wg = source_wg[jb] * source_scale;
+            add_pair_rho2(count, target_wg, orbital, scaled_source_wg, rho2);
         }
     }
 }
@@ -135,7 +144,8 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
     const Parallel_Kpoints &pools = kv.para_k;
     const bool multi = pools.kpar > 1;
     const int nk = wfcpw->nks / kv.get_spin_mult();
-    const int nq = multi ? kv.get_nkstot_nospin() : nk;
+    const int nq_ibz = multi ? (kv.get_nkstot() / kv.get_spin_mult()) : nk;
+    const int nq_loop = has_reduced_q_ ? static_cast<int>(full_q_.size()) : nq_ibz;
     const int first = multi ? pools.startk_pool[pools.my_pool] : 0;
     const int rounds = multi ? pools.get_max_nks_pool() : nk;
     const int nbands = psi.get_nbands();
@@ -211,15 +221,17 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
                 continue;
             }
             // Idle pools participate whenever another pool needs a remote source.
-            for (int iq = 0; iq < nq; ++iq)
+            for (int idx = 0; idx < nq_loop; ++idx)
             {
-                if (bands[iq].empty())
+                const ExxQPoint *qp = has_reduced_q_ ? &full_q_[idx] : nullptr;
+                const int rep = has_reduced_q_ ? qp->rep_global : idx;
+                if (bands[rep].empty())
                 {
                     continue;
                 }
-                const int owner = multi ? pools.whichpool[iq] : 0;
+                const int owner = has_reduced_q_ ? qp->rep_pool : (multi ? pools.whichpool[rep] : 0);
                 const bool owns_q = !multi || owner == pools.my_pool;
-                const int local_q = owns_q ? offset + iq - first : -1;
+                const int local_q = owns_q ? (offset + (has_reduced_q_ ? qp->rep_local : (rep - first))) : -1;
                 const bool transfer = multi && (receivers.size() > 1 || receivers.front() != owner);
                 if (count == 0 && !transfer)
                 {
@@ -230,10 +242,12 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
                     rho2.zero();
                 }
                 const T *psi_q = owns_q ? orbitals + local_q * k_stride : nullptr;
-                const int wg_idx = multi ? iq : local_q;
+                const int wg_idx = multi ? rep : local_q;
                 const double *wg_q = &source_wg(wg_idx, 0);
+                const double wscale = has_reduced_q_ ? qp->weight_scale : 1.0;
                 const int send_pool = transfer ? owner : -1;
-                cal_kq_rho2(ik, local_q, send_pool, psi_q, width, bands[iq], wg_q, count, weights_dev, rho2_dev);
+                cal_kq_rho2(
+                    ik, local_q, send_pool, psi_q, width, bands[rep], wg_q, wscale, qp, count, weights_dev, rho2_dev);
                 if (count == 0)
                 {
                     continue;
@@ -245,7 +259,9 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
                     stress_q0_cache[round] = stress_q0(round);
                     q0_ready[round] = true;
                 }
-                stress_kernel(ik, qc[iq], qd[iq], stress_q0_cache[round], host);
+                const ModuleBase::Vector3<double> &qc_i = has_reduced_q_ ? qp->qvec_c : qc[rep];
+                const ModuleBase::Vector3<double> &qd_i = has_reduced_q_ ? qp->qvec_d : qd[rep];
+                stress_kernel(ik, qc_i, qd_i, stress_q0_cache[round], host);
                 if (gpu)
                 {
                     Copy()(kernel_dev, host, kernel_size);
@@ -258,6 +274,7 @@ ModuleBase::matrix OperatorEXXPW<T, Device>::cal_exx_stress(
     Tensor sum = {};
     base_device::memory::synchronize_memory_op<double, Cpu, Device>()(sum.data(), stress_dev, 6);
     ModuleBase::matrix sigma = reduce_stress(sum.data());
+    symm_exx_stress(&sigma);
     ModuleBase::timer::end("OperatorEXXPW", "cal_exx_stress");
     return sigma;
 }
