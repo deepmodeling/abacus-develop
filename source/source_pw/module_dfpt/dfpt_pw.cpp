@@ -77,14 +77,15 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::solve_linear_response(
     std::vector<std::complex<double>> &solution)
 {
     hamilt_->set_shift(eig_(ik, ib));
-    const DFPT_Stern::Result result = stern_.solve_report(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, solution);
-    if (!DFPT_Stern::is_converged(result))
+    const DFPT_Stern stern(*pw_wfc_);
+    const DFPT_Stern::Result cg = stern.solve_report(*hamilt_, occ_kq_[ik], rhs, lin_max, lin_thr, solution);
+    if (!DFPT_Stern::is_converged(cg))
     {
         const std::string context = response_context(stage, ik, ib, direction);
-        const std::string message = DFPT_Stern::failure_message(result, context);
+        const std::string message = DFPT_Stern::failure_message(cg, context);
         return ResponseResult::failure(message);
     }
-    return {true, result.residual, {}};
+    return {true, cg.residual, {}};
 }
 
 bool DFPT_PW::Impl::outer_converged(const double residual, const double threshold)

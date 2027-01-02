@@ -1,9 +1,16 @@
 #ifndef DFPT_STERN_H
 #define DFPT_STERN_H
 
+#include "source_base/module_parallel/para_world.h"
 #include <complex>
+#include <memory>
 #include <string>
 #include <vector>
+
+namespace ModulePW
+{
+class PW_Basis;
+}
 
 namespace ModuleDFPT
 {
@@ -27,7 +34,10 @@ namespace ModuleDFPT
 class DFPT_Stern
 {
   public:
+    /// Local analytic operator with complete vectors.
     DFPT_Stern();
+    /// Distributed operator with G shards in the wavefunction pool.
+    explicit DFPT_Stern(const ModulePW::PW_Basis &wfc);
     ~DFPT_Stern();
 
     /// Hermitian linear action y = (H(k+q) - eps) x on the k+q basis; the
@@ -36,6 +46,7 @@ class DFPT_Stern
     {
       public:
         virtual ~LinearOperator() = default;
+        /// Local G count. Empty shards still participate in collective actions.
         virtual int dimension() const = 0;
         virtual void apply(const std::complex<double> *x, std::complex<double> *y) const = 0;
     };
@@ -98,6 +109,12 @@ class DFPT_Stern
         double &residual) const;
 
   private:
+    std::unique_ptr<Parallel::ParaWorld> pw_;
+    bool finite_step(
+        const std::vector<std::complex<double>> &residual_g, const std::vector<std::complex<double>> &dpsi,
+        double &rnorm2) const;
+    double vector_norm(const std::vector<std::complex<double>> &field_g, double norm2) const;
+
     Result solve_impl(
         const LinearOperator &aop,
         const std::vector<std::vector<std::complex<double>>> &occ_kq,

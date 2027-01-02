@@ -4,6 +4,7 @@
 #include "source_pw/module_dfpt/dfpt_pert.h"
 
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <iostream>
@@ -241,6 +242,62 @@ TEST_F(NonlocalPerturbation, CoupledFDisplacementMatchesTheDisplacedOperator)
             EXPECT_NEAR(error, 0., disp_tol);
         }
     }
+}
+
+TEST_F(NonlocalPerturbation, MixedDerivativeOfSinglePlaneWave)
+{
+    dfpt_test::make_nc_atom(cell);
+    // With zero net momentum transfer the two projector tables share the k basis.
+    gkq = gk;
+    const ModuleBase::Vector3<double> gamma;
+    const int npw = wfc.npwk[ik];
+    psi::Psi<std::complex<double>> psi_k(nk, one_band, npw, npw, k_first);
+    psi_k.zero_out();
+    const int band = 0;
+    const int incoming = 0;
+    psi_k(ik, band, incoming) = std::complex<double>(0.75, -0.25);
+    const ModuleBase::Vector3<double> &tau = cell.atoms[atom_type].tau[atom_in_type];
+    const std::vector<std::vector<std::complex<double>>> vnl_psi = vnl_at_tau(psi_k, tau);
+    const int dir_x = 0;
+    const int dir_z = 2;
+    std::vector<std::vector<std::complex<double>>> d2vnl_psi;
+    pert.apply_d2vnl(atom_idx, dir_x, dir_z, gamma, psi_k, ik, d2vnl_psi);
+    const int nbands = static_cast<int>(d2vnl_psi.size());
+    ASSERT_EQ(nbands, one_band);
+    const int n_coeffs = static_cast<int>(d2vnl_psi[band].size());
+    ASSERT_EQ(n_coeffs, npw);
+    // Differentiate the net atomic phase of the undifferentiated matrix element.
+    const double tol = 2e-12;
+    double peak_d2 = 0.0;
+    for (int ig = 0; ig < npw; ++ig)
+    {
+        const ModuleBase::Vector3<double> dk = (gk[incoming] - gk[ig]) * cell.tpiba;
+        const std::complex<double> ref_d2 = -dk.x * dk.z * vnl_psi[band][ig];
+        const std::complex<double> delta = d2vnl_psi[band][ig] - ref_d2;
+        const double error = std::abs(delta);
+        EXPECT_LT(error, tol);
+        const double magnitude = std::abs(ref_d2);
+        peak_d2 = std::max(peak_d2, magnitude);
+    }
+    EXPECT_GT(peak_d2, tol);
+}
+
+TEST_F(NonlocalPerturbation, MissingAtomClearsBothDerivatives)
+{
+    const int npw = wfc.npwk[ik];
+    psi::Psi<std::complex<double>> psi_k(nk, one_band, npw, npw, k_first);
+    psi_k.zero_out();
+    const int dir_x = 0;
+    const int missing_atom = cell.nat;
+    const ModuleBase::Vector3<double> gamma;
+    std::vector<std::vector<std::complex<double>>> dvnl_psi(one_band);
+    std::vector<std::vector<std::complex<double>>> d2vnl_psi(one_band);
+    pert.dVnl_dtau(missing_atom, dir_x, q_cart, psi_k, ik, dvnl_psi);
+    pert.apply_d2vnl(missing_atom, dir_x, dir_x, gamma, psi_k, ik, d2vnl_psi);
+    const bool no_dvnl = dvnl_psi.empty();
+    const bool no_d2vnl = d2vnl_psi.empty();
+    EXPECT_TRUE(no_dvnl);
+    EXPECT_TRUE(no_d2vnl);
 }
 
 TEST_F(NonlocalPerturbation, NonlocalPathRejectsUltrasoft)
