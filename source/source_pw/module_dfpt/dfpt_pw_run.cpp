@@ -66,6 +66,7 @@ DFPT_PW::ResponseResult DFPT_PW::Impl::run_displacement_irrep_pass(int q_idx, in
         data_.set_converged(q_idx, irrep, true);
         return ResponseResult::success();
     }
+    data_.clear_disp();
     const int nat = ucell_->nat;
     // two passes over the 3N displacement basis: first solve every
     // displacement to convergence (the 2n+1 accumulation of
