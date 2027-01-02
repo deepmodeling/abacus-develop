@@ -15,6 +15,7 @@ set(SOURCES
     dfpt_pert_vkb.cpp
     dfpt_pert_nl.cpp
     dfpt_run_session.cpp
+    dfpt_overlap.cpp
     dfpt_stern.cpp
     dfpt_symm.cpp
     dfpt_symm_modes.cpp
@@ -43,6 +44,7 @@ set(HEADERS
     dfpt_pert.h
     dfpt_convergence.h
     dfpt_run_session.h
+    dfpt_overlap.h
     dfpt_stern.h
     dfpt_nscf.h
     dfpt_symm_q.h

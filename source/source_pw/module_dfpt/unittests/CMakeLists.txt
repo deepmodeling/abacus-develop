@@ -67,17 +67,20 @@ set(serial_kernels
 dfpt_test_objects(dfpt_ut_config_mocks test_dfpt_mocks.cpp)
 dfpt_test_objects(dfpt_ut_config_kq ../dfpt_kq_basis.cpp)
 dfpt_test_objects(dfpt_ut_config_stern ../dfpt_stern.cpp)
+dfpt_test_objects(dfpt_ut_config_overlap ../dfpt_overlap.cpp)
 # The shared fixture header exposes a GoogleTest base class.
 dfpt_test_objects(dfpt_ut_fixture test_dfpt_fixture.cpp)
 target_link_libraries(dfpt_ut_fixture PUBLIC GTest::gtest)
 if(ENABLE_MPI)
+  set(dfpt_mpi_main ../../../source_base/test/mpi_test_main.cpp)
   dfpt_test_objects(dfpt_ut_serial_data ${data_sources} test_dfpt_mocks.cpp)
   dfpt_test_objects(dfpt_ut_serial_kq ../dfpt_kq_basis.cpp)
   dfpt_test_objects(dfpt_ut_config_data ${data_sources} ../dfpt_validation.cpp
                     test_dfpt_stru_fixture.cpp)
   set_property(
     TARGET dfpt_ut_config_data dfpt_ut_config_mocks dfpt_ut_config_kq
-           dfpt_ut_config_stern PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS __MPI)
+           dfpt_ut_config_stern dfpt_ut_config_overlap
+    PROPERTY ABACUS_KEPT_FEATURE_DEFINITIONS __MPI)
   set(serial_data dfpt_ut_serial_data dfpt_ut_fixture)
   set(serial_basis ${serial_data} dfpt_ut_serial_kq)
   set(config_data dfpt_ut_config_data)
@@ -183,6 +186,12 @@ addtest(
   KEEP_FEATURE_DEFINITIONS __MPI
   LIBS dfpt_ut_config_kq ${config_libs} planewave
   SOURCES test_dfpt_kq_basis.cpp)
+
+addtest(
+  TARGET MODULE_DFPT_overlap_test
+  KEEP_FEATURE_DEFINITIONS __MPI
+  LIBS dfpt_ut_config_overlap ${core_libs} planewave
+  SOURCES test_dfpt_overlap.cpp ${dfpt_mpi_main})
 
 addtest(
   TARGET MODULE_DFPT_stern_test
