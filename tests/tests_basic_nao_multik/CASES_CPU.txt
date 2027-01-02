@@ -5,6 +5,7 @@ scf_pp_gth
 scf_angle_spin4
 scf_gga_grad2_spin4
 scf_u_spin1
+scf_u_yukawa_dftu2
 scf_u_spin2
 scf_u_spin4
 scf_u_ramp

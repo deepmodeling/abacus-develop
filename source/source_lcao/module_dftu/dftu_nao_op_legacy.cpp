@@ -13,10 +13,11 @@ template class DFTU_firstzeta<OperatorLCAO<std::complex<double>, double>>;
 template class DFTU_firstzeta<OperatorLCAO<std::complex<double>, std::complex<double>>>;
 
 template<typename TK, typename TR>
-void DFTU_firstzeta<OperatorLCAO<TK, TR>>::contributeHR()
+void DFTU_firstzeta<OperatorLCAO<TK, TR>>::init(int ik)
 {
-    //no calculation of HR yet for DFTU operator
-    return;
+    // The chain folds H(R) first; the Mulliken projector depends directly on S(k).
+    OperatorLCAO<TK, TR>::init(ik);
+    this->contributeHk(ik);
 }
 
 template<typename TK, typename TR>

@@ -177,7 +177,8 @@ void DFTU_LCAO::cal_pot_uterm(Plus_U_Base& dftu,
     }
 
 #ifdef __MPI
-    ScalapackConnector::tranu(nlocal, nlocal,
+    // Both terms of (V S + S V) / 2 are needed, including the Bloch phase.
+    ScalapackConnector::tranc(nlocal, nlocal,
             one,
             &pot_onsite[0], one_int, one_int, pv->para_2d().desc(),
             one,

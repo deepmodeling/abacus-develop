@@ -931,6 +931,19 @@ if(BUILD_TESTING)
       MODULE_DFTU_op_mpi4 PROPERTIES PROCESSORS 4 ENVIRONMENT
                                      "OMP_NUM_THREADS=1")
   endif()
+  if(TARGET MODULE_DFTU_op_legacy
+     AND MPIEXEC_EXECUTABLE
+     AND MPIEXEC_MAX_NUMPROCS GREATER_EQUAL 2)
+    add_test(
+      NAME MODULE_DFTU_op_legacy_mpi2
+      COMMAND
+        ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:MODULE_DFTU_op_legacy> ${MPIEXEC_POSTFLAGS}
+        --gtest_filter=FirstZetaChain.*)
+    set_tests_properties(
+      MODULE_DFTU_op_legacy_mpi2 PROPERTIES PROCESSORS 2 ENVIRONMENT
+                                            "OMP_NUM_THREADS=1")
+  endif()
   add_subdirectory("${ABACUS_TEST_DIR}" "${PROJECT_BINARY_DIR}/tests")
   add_subdirectory("${PROJECT_SOURCE_DIR}/interfaces/Wannier90_interface"
                    "${PROJECT_BINARY_DIR}/interfaces/Wannier90_interface")

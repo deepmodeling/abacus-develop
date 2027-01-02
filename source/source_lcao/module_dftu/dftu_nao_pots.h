@@ -135,7 +135,7 @@ extern template void cal_pot_onsite<std::complex<double>>(const Plus_U_Base& dft
 /// DFT+U effective potential in the LCAO basis, with V = pot_onsite (the
 /// on-site Hubbard correction potential in the full basis) and S the overlap
 /// matrix. Returns the symmetrized k-space U-term potential:
-///   pot_uterm = (V*S + (V*S)^T) / 2
+///   pot_uterm = (V*S + (V*S)^H) / 2
 
 /// @brief Compute the LCAO-basis U-term effective potential matrix.
 ///

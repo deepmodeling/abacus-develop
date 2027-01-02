@@ -1,4 +1,9 @@
 #include "gtest/gtest.h"
+#include "source_cell/unitcell.h"
+#include "source_lcao/module_dftu/dftu_nao_op_legacy.h"
+#include "source_pw/module_pwdft/dftu_types.h"
+
+#include <array>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -147,3 +152,114 @@ TEST_F(Transferpot_onsiteTest, SigmaX_Y_Combined)
     EXPECT_NEAR(pot_onsite[1].real(), 0.5, 1e-15); EXPECT_NEAR(pot_onsite[1].imag(), -0.5, 1e-15);
     EXPECT_NEAR(pot_onsite[2].real(), 0.5, 1e-15); EXPECT_NEAR(pot_onsite[2].imag(), 0.5, 1e-15);
 }
+
+namespace
+{
+// Two s orbitals. Only the first carries a Hubbard potential; the other is half filled.
+template <typename T>
+void check_first_zeta(const double q, const T s12, const T s21)
+{
+    Atom species;
+    species.na = 2;
+    species.nw = 1;
+    species.nwl = 0;
+    species.iw2n = {0};
+    species.iw2l = {0};
+    species.iw2m = {0};
+    UnitCell cell;
+    cell.nat = 2;
+    cell.ntype = 1;
+    cell.atoms = &species;
+    cell.itia2iat.create(1, 2);
+    cell.itia2iat(0, 0) = 0;
+    cell.itia2iat(0, 1) = 1;
+    cell.set_iat2itia();
+    cell.set_iat2iwt(1);
+
+    Parallel_Orbitals pv;
+    Parallel_Blkcyclic& grid = pv.para_2d();
+    grid.init(2, 2, 1, MPI_COMM_WORLD, false);
+    pv.set_atomic_trace(cell.get_iat2iwt(), 2, 2);
+    Plus_U_Base state;
+    state.init_base(cell, 1, 2, {0}, false, 0., "", "", "atomic", "cpu", {2.}, 0., 0, 0,
+                    DFTU_BASE::SOC_LAYOUT_SPIN_BASIS_REAL);
+
+    typedef ModuleBase::Vector3<double> KPoint;
+    const KPoint positive(q, 0., 0.);
+    const KPoint negative(-q, 0., 0.);
+    const std::vector<KPoint> kpoints{positive, positive, negative, negative};
+    const std::vector<int> spin{1, 0, 0, 1};
+    hamilt::HContainer<double> hr(&pv);
+    hamilt::HS_Matrix_K<T> hs(&pv);
+    typedef hamilt::OperatorLCAO<T, double> LcaoOperator;
+    hamilt::DFTU_firstzeta<LcaoOperator> first_zeta(&hs, kpoints, &hr, cell, &state, spin);
+    LcaoOperator& chain = first_zeta;
+
+    const int nr = grid.nrloc();
+    const int size = grid.size();
+    const std::array<T, 4> sq{1., s21, s12, 1.};
+    const std::array<T, 4> smq{1., s12, s21, 1.};
+    struct State
+    {
+        const char* label;
+        bool ready;
+        double u;
+        double nup;
+        double ndown;
+        std::array<double, 2> v;
+    };
+    const State cases[] = {
+        {"not ready", false, 2., 0.25, 0.75, {0., 0.}},
+        {"polarized", true, 2., 0.25, 0.75, {0.5, -0.5}},
+        {"no U", true, 0., 0.25, 0.75, {0., 0.}},
+        {"half filled", true, 2., 0.5, 0.5, {0., 0.}},
+    };
+    const std::array<int, 6> visits{2, 0, 3, 1, 0, 2};
+    state.occmat().set(1, 0, 0, 0, 0, 0.5);
+    state.occmat().set(1, 0, 1, 0, 0, 0.5);
+    for (const State& example : cases)
+    {
+        state.set_u_current(0, example.u);
+        if (example.ready)
+        {
+            state.set_occmat_ready();
+        }
+        else
+        {
+            state.set_occmat_stale();
+        }
+        state.occmat().set(0, 0, 0, 0, 0, example.nup);
+        state.occmat().set(0, 0, 1, 0, 0, example.ndown);
+        for (const int ik : visits)
+        {
+            SCOPED_TRACE(testing::Message() << "case=" << example.label << " k=" << ik);
+            const std::array<T, 4>& overlap = ik < 2 ? sq : smq;
+            for (int p = 0; p < size; ++p)
+            {
+                const int ij = grid.irglb(p % nr) + 2 * grid.icglb(p / nr);
+                hs.get_sk()[p] = overlap[ij];
+            }
+            chain.init(ik);
+            const double v0 = example.v[spin[ik]];
+            // With V=diag(v0,0), (VS+SV)/2 has the following four known entries.
+            const std::array<T, 4> expected{v0, 0.5 * v0 * overlap[1], 0.5 * v0 * overlap[2], 0.};
+            for (int p = 0; p < size; ++p)
+            {
+                const int ij = grid.irglb(p % nr) + 2 * grid.icglb(p / nr);
+                EXPECT_NEAR(std::abs(hs.get_hk()[p] - expected[ij]), 0., 1e-12) << "element=" << ij;
+            }
+        }
+    }
+}
+
+TEST(FirstZetaChain, RealOverlap)
+{
+    check_first_zeta(0., 0.125, 0.125);
+}
+TEST(FirstZetaChain, ComplexOverlap)
+{
+    const std::complex<double> upper(0.125, 0.25);
+    const std::complex<double> lower = std::conj(upper);
+    check_first_zeta(0.25, upper, lower);
+}
+} // namespace

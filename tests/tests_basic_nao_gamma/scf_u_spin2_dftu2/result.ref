@@ -1,3 +1,5 @@
-etotref -6304.2288715910550000
-etotperatomref -1576.0572178978
-totaltimeref 1.17
+etotref -6356.803837118242
+etotperatomref -1589.2009592796
+CompareScfConvergence_pass 0
+CompareOnsiteOccupations_pass 0
+totaltimeref 22.81

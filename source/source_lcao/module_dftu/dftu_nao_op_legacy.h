@@ -29,7 +29,7 @@ class DFTU_firstzeta<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
         this->ucell = &ucell_in;
     }
 
-    virtual void contributeHR() override;
+    void init(int ik) override;
 
     virtual void contributeHk(int ik) override;
 
