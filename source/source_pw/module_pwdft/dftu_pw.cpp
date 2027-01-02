@@ -102,6 +102,20 @@ void cal_occ_pw(
 
     // reduce occ_mat across k-pools
     pw::reduce_occ_mat(cell, nspin, kpar, l_channel, occmat);
+    // For nonmagnetic projections wg includes both spins. The scalar
+    // Hubbard potential and mixing history use a per-spin occupation.
+    if (nspin == 1)
+    {
+        for (int iat = 0; iat < cell.nat; ++iat)
+        {
+            const int it = cell.iat2it[iat];
+            const int l = l_channel[it];
+            if (l >= 0)
+            {
+                occmat.mat(iat, l, 0) *= 0.5;
+            }
+        }
+    }
 
     // mixing: flatten the fresh occ, mix against the saved one, write back
     if (occ_mixer != nullptr && p_chgmix != nullptr)
