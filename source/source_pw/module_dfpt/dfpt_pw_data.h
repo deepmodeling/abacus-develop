@@ -32,6 +32,9 @@ namespace ModuleDFPT
 /// finite-difference references follow.
 inline bool dfpt_band_occupied(const ModuleBase::matrix &wg, int ik, int ib) { return wg(ik, ib) > 0.5 * wg(ik, 0); }
 
+/// A [band][G] block must contain the requested band even on an empty local slice.
+bool has_pw_band(const std::vector<std::vector<std::complex<double>>> &bands_g, int ib, int npw_local);
+
 /// Validate the q-point ordering for the polar (dfpt_compute_q0)
 /// pipeline: when compute_q0 is on, Gamma must be the FIRST q point
 /// (the E-field response, dielectric tensor and Born charges are
@@ -89,18 +92,6 @@ class DFPT_PW_Data
     void set_dv_r(int q_idx, int spin, const std::vector<double> &v);
     std::vector<double> get_dv_r(int q_idx, int spin) const;
 
-    /// First-order perturbation potential dV stored as complex plane-wave
-    /// coefficients (indexed by the rho-grid ig) and as the corresponding
-    /// complex real-space array on the shared FFT grid (C1).
-    /// The reciprocal coefficients already carry the -i(Delta+q) prefactor
-    /// and the atomic phase exp(i(Delta+q).tau); the real-space array is
-    /// their inverse Fourier transform, so that dV.psi is a plain cyclic
-    /// convolution on the shared grid (apply_dv needs no extra q-phase).
-    void set_dv_recip_c(int q_idx, int spin, const std::vector<std::complex<double>> &v);
-    std::vector<std::complex<double>> get_dv_recip_c(int q_idx, int spin) const;
-    void set_dv_rc(int q_idx, int spin, const std::vector<std::complex<double>> &v);
-    std::vector<std::complex<double>> get_dv_rc(int q_idx, int spin) const;
-
     /// The dynamical matrix at a generic q is complex Hermitian; stored as a
     /// ModuleBase::ComplexMatrix (C5), consumed by DFPT_Phon::diagonalize
     /// through the LapackConnector::zheev wrapper.
@@ -152,16 +143,6 @@ class DFPT_PW_Data
     /// along loto_dir_; empty until add_loto + diagonalize_loto have run
     void set_phon_freq_loto(const std::vector<double> &freq) { phon_freq_loto_ = freq; }
     std::vector<double> get_phon_freq_loto() const { return phon_freq_loto_; }
-
-    /// The perturbation currently being solved: displacement of which linear
-    /// atom index (over all atoms) and along which cartesian direction.
-    /// Set by DFPT_Pert::build_dv and consumed by DFPT_Pert::apply_dv so the
-    /// Stern solver can keep applying the same perturbation per irrep without
-    /// re-passing (atom,dir) on every matrix-vector product.
-    void set_pert_atom(int atom_idx) { pert_atom_ = atom_idx; }
-    int get_pert_atom() const { return pert_atom_; }
-    void set_pert_dir(int dir) { pert_dir_ = dir; }
-    int get_pert_dir() const { return pert_dir_; }
 
     void set_is_metal(bool flag) { is_metal_ = flag; }
     bool get_is_metal() const { return is_metal_; }
@@ -359,9 +340,6 @@ class DFPT_PW_Data
 
     std::vector<std::vector<std::vector<double>>> dv_r_;
 
-    std::vector<std::vector<std::vector<std::complex<double>>>> dv_recip_c_;
-    std::vector<std::vector<std::vector<std::complex<double>>>> dv_rc_;
-
     std::vector<ModuleBase::ComplexMatrix> dynmat_;
     /// pre-ASR / pre-LO-TO copies for the dyn file output ([q])
     std::vector<ModuleBase::ComplexMatrix> dynmat_raw_;
@@ -371,8 +349,6 @@ class DFPT_PW_Data
     bool loto_ = false;
     ModuleBase::Vector3<double> loto_dir_{1.0 / std::sqrt(3.0), 1.0 / std::sqrt(3.0), 1.0 / std::sqrt(3.0)};
     std::vector<double> phon_freq_loto_;
-    int pert_atom_ = -1;
-    int pert_dir_ = -1;
     ModuleBase::matrix dielectric_;
     std::vector<ModuleBase::matrix> born_;
 

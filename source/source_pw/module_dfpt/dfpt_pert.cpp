@@ -180,95 +180,60 @@ void DFPT_Pert::dvloc_frac(
     ModuleBase::timer::end("DFPT_Pert", "dvloc_frac");
 }
 
-void DFPT_Pert::build_dv(
+DFPT_Pert::BareDV DFPT_Pert::build_dv(
     int q_idx,
     int atom_idx,
     int dir,
-    DFPT_PW_Data &data)
+    const DFPT_PW_Data &response) const
 {
     ModuleBase::TITLE("DFPT_Pert", "build_dv");
-    ModuleBase::timer::start("DFPT_Pert", "build_dv");
-    // the local first-order potential is assembled on the rho grid in reciprocal
-    // space (reciprocal coefficients indexed by the rho-basis ig), then brought
-    // to the shared real-space grid where apply_dv performs the convolution.
-    if (pw_rho_ == nullptr)
+    ModuleBase::timer::Scope timer("DFPT_Pert", "build_dv");
+    BareDV bare{};
+    bare.mode = {q_idx, atom_idx, dir};
+    if (pw_rho_ == nullptr || ucell_ == nullptr || atom_idx < 0 || atom_idx >= ucell_->nat || dir < 0 || dir >= 3)
     {
-        ModuleBase::timer::end("DFPT_Pert", "build_dv");
-        return;
+        return bare;
     }
-    const ModuleBase::Vector3<double> q_frac = data.get_qvec(q_idx);
-    std::vector<std::complex<double>> dv_recip;
-    dvloc_frac(atom_idx, dir, q_frac, dv_recip);
-    data.set_dv_recip_c(q_idx, 0, dv_recip);
-
-    std::vector<std::complex<double>> dv_real(pw_rho_->nrxx);
-    pw_rho_->recip2real(dv_recip.data(), dv_real.data());
-    data.set_dv_rc(q_idx, 0, dv_real);
-    data.set_pert_atom(atom_idx);
-    data.set_pert_dir(dir);
-
-    // DFT+U perturbation reservation (U0): append the first-order Hubbard
-    // potential dV_U when a DFT+U provider is wired. Physical implementation
-    // lands in C1 (frozen projector term) and C3 (occupation response).
-    if (data.with_u())
+    const ModuleBase::Vector3<double> q_frac = response.get_qvec(q_idx);
+    bare.q_cart = q_frac * ucell_->G;
+    std::vector<std::complex<double>> dv_loc_g;
+    dvloc_frac(atom_idx, dir, q_frac, dv_loc_g);
+    bare.dv_loc_r.resize(pw_rho_->nrxx);
+    const std::complex<double> *coeff_g = dv_loc_g.data();
+    std::complex<double> *field_r = bare.dv_loc_r.data();
+    pw_rho_->recip2real(coeff_g, field_r);
+    if (response.with_u())
     {
-        build_dv_u(q_idx, atom_idx, dir, data);
+        build_dv_u(q_idx, atom_idx, dir, response);
     }
-    ModuleBase::timer::end("DFPT_Pert", "build_dv");
+    return bare;
 }
 
-void DFPT_Pert::real_space_dv(
-    int q_idx,
-    int k_idx,
-    const psi::Psi<std::complex<double>> &psi,
-    DFPT_PW_Data &data,
-    const DFPT_KQ_Basis &kq,
-    std::vector<std::vector<std::complex<double>>> &dv_psi) const
+bool DFPT_Pert::has_psi_k(int ik, const psi::Psi<std::complex<double>> &psi_g) const
 {
-    ModuleBase::TITLE("DFPT_Pert", "real_space_dv");
-    ModuleBase::timer::start("DFPT_Pert", "real_space_dv");
-    const std::vector<std::complex<double>> dv_rc = data.get_dv_rc(q_idx, 0);
-    if (dv_rc.empty() || dv_rc.size() != static_cast<size_t>(pw_rho_->nrxx))
+    if (pw_wfc_ == nullptr || pw_wfc_->npwk == nullptr || ik < 0 || ik >= pw_wfc_->nks || ik >= psi_g.get_nk())
     {
-        ModuleBase::timer::end("DFPT_Pert", "real_space_dv");
-        return;
+        return false;
     }
-    apply_vr_core(k_idx, dv_rc, psi, kq, dv_psi);
-    ModuleBase::timer::end("DFPT_Pert", "real_space_dv");
+    const int npw_k = pw_wfc_->npwk[ik];
+    return npw_k > 0 && npw_k <= psi_g.get_nbasis();
 }
 
 void DFPT_Pert::apply_vr(
-    int q_idx,
-    int k_idx,
-    const std::vector<std::complex<double>> &v_rc,
-    const psi::Psi<std::complex<double>> &psi,
-    const ModuleBase::Vector3<double> &q_cart,
-    std::vector<std::vector<std::complex<double>>> &dv_psi) const
-{
-    ModuleBase::TITLE("DFPT_Pert", "apply_vr");
-    ModuleBase::timer::start("DFPT_Pert", "apply_vr");
-    (void)q_idx;
-    if (pw_rho_ == nullptr || pw_wfc_ == nullptr || v_rc.size() != static_cast<size_t>(pw_rho_->nrxx))
-    {
-        dv_psi.clear();
-        ModuleBase::timer::end("DFPT_Pert", "apply_vr");
-        return;
-    }
-    DFPT_KQ_Basis kq;
-    kq.init(pw_wfc_, pw_rho_, q_cart, k_idx);
-    apply_vr_core(k_idx, v_rc, psi, kq, dv_psi);
-    ModuleBase::timer::end("DFPT_Pert", "apply_vr");
-}
-
-void DFPT_Pert::apply_vr_core(
     int k_idx,
     const std::vector<std::complex<double>> &v_rc,
     const psi::Psi<std::complex<double>> &psi,
     const DFPT_KQ_Basis &kq,
     std::vector<std::vector<std::complex<double>>> &dv_psi) const
 {
-    ModuleBase::TITLE("DFPT_Pert", "apply_vr_core");
-    ModuleBase::timer::start("DFPT_Pert", "apply_vr_core");
+    ModuleBase::TITLE("DFPT_Pert", "apply_vr");
+    ModuleBase::timer::Scope timer("DFPT_Pert", "apply_vr");
+    const bool field_ok = pw_rho_ != nullptr && v_rc.size() == static_cast<size_t>(pw_rho_->nrxx);
+    if (!field_ok || !has_psi_k(k_idx, psi) || !kq.is_valid())
+    {
+        dv_psi.clear();
+        return;
+    }
     const int nbands = psi.get_nbands();
     const int npwk_kq = kq.get_npwk();
     std::vector<std::complex<double>> u_r(pw_rho_->nrxx);
@@ -294,63 +259,54 @@ void DFPT_Pert::apply_vr_core(
         }
         dv_psi[iband] = dpsi;
     }
-    ModuleBase::timer::end("DFPT_Pert", "apply_vr_core");
 }
 
-void DFPT_Pert::apply_dv(
-    int q_idx,
+std::vector<std::vector<std::complex<double>>> DFPT_Pert::bare_dv_psi(
+    const BareDV &bare,
+    const DFPT_KQ_Basis &kq,
     int k_idx,
-    const psi::Psi<std::complex<double>> &psi,
-    DFPT_PW_Data &data)
+    const psi::Psi<std::complex<double>> &psi_g) const
 {
-    ModuleBase::TITLE("DFPT_Pert", "apply_dv");
-    ModuleBase::timer::start("DFPT_Pert", "apply_dv");
-    const int atom_idx = data.get_pert_atom();
-    const int dir = data.get_pert_dir();
-    const ModuleBase::Vector3<double> q_cart = data.get_qvec(q_idx) * ucell_->G;
-
-    DFPT_KQ_Basis kq;
-    kq.init(pw_wfc_, pw_rho_, q_cart, k_idx);
-
-    const int nbands = psi.get_nbands();
-    std::vector<std::vector<std::complex<double>>> dv_psi(nbands);
-
-    // local contribution: dVloc(r) * psi on the shared real-space grid
-    real_space_dv(q_idx, k_idx, psi, data, kq, dv_psi);
-
-    // nonlocal contribution: dVnl/dtau |psi> (per displaced atom)
-    std::vector<std::vector<std::complex<double>>> dv_psi_nl;
-    dVnl_dtau(atom_idx, dir, q_cart, psi, k_idx, dv_psi_nl);
-    if (dv_psi_nl.size() == static_cast<size_t>(nbands))
+    ModuleBase::TITLE("DFPT_Pert", "bare_dv_psi");
+    ModuleBase::timer::Scope timer("DFPT_Pert", "bare_dv_psi");
+    const int nbands = psi_g.get_nbands();
+    std::vector<std::vector<std::complex<double>>> dv_psi;
+    apply_vr(k_idx, bare.dv_loc_r, psi_g, kq, dv_psi);
+    // Preserve band indices even if the local action is missing.
+    if (dv_psi.empty())
     {
-        for (int iband = 0; iband < nbands; ++iband)
+        dv_psi.resize(nbands);
+        return dv_psi;
+    }
+    std::vector<std::vector<std::complex<double>>> dv_psi_nl;
+    dVnl_on_kq(bare.mode.atom, bare.mode.dir, kq, psi_g, k_idx, dv_psi_nl);
+    const int npw_kq = kq.get_npwk();
+    for (int ib = 0; ib < nbands; ++ib)
+    {
+        const bool local_ok = has_pw_band(dv_psi, ib, npw_kq);
+        const bool nonlocal_ok = has_pw_band(dv_psi_nl, ib, npw_kq);
+        if (!local_ok || !nonlocal_ok)
         {
-            if (dv_psi[iband].size() != dv_psi_nl[iband].size())
-            {
-                continue;
-            }
-            for (size_t i = 0; i < dv_psi[iband].size(); ++i)
-            {
-                dv_psi[iband][i] += dv_psi_nl[iband][i];
-            }
+            // Occupations are known only to the consumer.
+            dv_psi[ib].clear();
+            continue;
+        }
+        for (int ig = 0; ig < npw_kq; ++ig)
+        {
+            dv_psi[ib][ig] += dv_psi_nl[ib][ig];
         }
     }
-
-    for (int iband = 0; iband < nbands; ++iband)
-    {
-        data.set_dpsi(q_idx, k_idx, iband, dv_psi[iband]);
-    }
-    ModuleBase::timer::end("DFPT_Pert", "apply_dv");
+    return dv_psi;
 }
 
 void DFPT_Pert::build_dv_u(
     int q_idx,
     int atom_idx,
     int dir,
-    DFPT_PW_Data &data)
+    const DFPT_PW_Data &response) const
 {
     ModuleBase::TITLE("DFPT_Pert", "build_dv_u");
-    ModuleBase::timer::start("DFPT_Pert", "build_dv_u");
+    ModuleBase::timer::Scope timer("DFPT_Pert", "build_dv_u");
     // C1 frozen term of the first-order Hubbard potential:
     //   |dphi(k+q)/dtau> V_eff <phi(k)|psi> + adjoint
     // The provider is only usable when its occupation matrices are
@@ -359,7 +315,7 @@ void DFPT_Pert::build_dv_u(
     // guard is defense in depth; the diamond DFT+U test (C7) will exercise
     // this path once OnsiteProjector integration on the DFPT k+q basis is
     // finalized.
-    if (!data.u_active())
+    if (!response.u_active())
     {
         return;
     }

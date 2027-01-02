@@ -129,7 +129,7 @@ void DFPT_HamiltShift::apply(const std::complex<double> *x, std::complex<double>
         y[igl] = (tpiba2_ * kq_.get_gk2(igl) - shift_) * x[igl];
     }
     // local effective potential: phase-free FFT convolution on the shared
-    // grid (the k+q Bloch phases cancel in the product, real_space_dv conv.)
+    // grid (the k+q Bloch phases cancel in the product)
     std::fill(x_recip_.begin(), x_recip_.end(), std::complex<double>(0.0, 0.0));
     for (int igl = 0; igl < npw; ++igl)
     {

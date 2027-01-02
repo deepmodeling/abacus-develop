@@ -239,38 +239,78 @@ TEST_F(DFPTPertSerialTest, DVlocDtauMatchesFiniteDifference)
     }
 }
 
-TEST_F(DFPTPertSerialTest, ApplyDvConvolutionMatchesAnalyticMatrixElement)
+TEST_F(DFPTPertSerialTest, RejectsIncomingKOutsideTheWavefunctionBasis)
 {
-    pert_.build_dv(0, 0, 0, data_); // atom 0 displaced along x, q = q_d_
-    EXPECT_EQ(data_.get_pert_atom(), 0);
-    EXPECT_EQ(data_.get_pert_dir(), 0);
+    const int iq = 0;
+    const int first_k = 0;
+    const int atom = 0;
+    const int x_dir = 0;
+    const int extra_k = pw_wfc_.nks;
+    const int nk = extra_k + 1;
+    const int nbands = 1;
+    const bool k_first = true;
+    const int npw_k = pw_wfc_.npwk[first_k];
+    const psi::Psi<std::complex<double>> psi_k(nk, nbands, npw_k, npw_k, k_first);
+    const ModuleDFPT::DFPT_Pert::BareDV bare = pert_.build_dv(iq, atom, x_dir, data_);
+    ModuleDFPT::DFPT_KQ_Basis kq;
+    kq.init(&pw_wfc_, &pw_rho_, q_cart_, first_k);
+    const std::vector<std::vector<std::complex<double>>> dv_psi = pert_.bare_dv_psi(bare, kq, extra_k, psi_k);
+    ASSERT_EQ(dv_psi.size(), nbands);
+    EXPECT_TRUE(dv_psi.front().empty());
+}
 
-    // stored reciprocal coefficients equal the analytic ones
-    const std::vector<std::complex<double>> dv_recip = data_.get_dv_recip_c(0, 0);
-    ASSERT_EQ(dv_recip.size(), static_cast<size_t>(pw_rho_.npw));
+TEST_F(DFPTPertSerialTest, BareActionMatchesAnalyticConvolutionWithoutChangingResponses)
+{
+    const int q_idx = 0;
+    const int k_idx = 0;
+    const int atom_idx = 0;
+    const int x_dir = 0;
+    const int y_dir = 1;
+    const ModuleDFPT::DFPT_Pert::BareDV dv_x = pert_.build_dv(q_idx, atom_idx, x_dir, data_);
+    const ModuleDFPT::DFPT_Pert::BareDV dv_y = pert_.build_dv(q_idx, atom_idx, y_dir, data_);
+    EXPECT_EQ(dv_x.mode.q_idx, q_idx);
+    EXPECT_EQ(dv_x.mode.atom, atom_idx);
+    EXPECT_EQ(dv_x.mode.dir, x_dir);
+    EXPECT_EQ(dv_y.mode.dir, y_dir);
+
+    // Read the first field after preparing a different column at the same q.
+    const size_t nrxx = pw_rho_.nrxx;
+    const size_t nfield = dv_x.dv_loc_r.size();
+    ASSERT_EQ(nfield, nrxx);
+    const double dv_tol = 1.0e-9;
+    std::vector<std::complex<double>> dv_recip(pw_rho_.npw);
+    const std::complex<double> *dv_r = dv_x.dv_loc_r.data();
+    std::complex<double> *dv_g = dv_recip.data();
+    pw_rho_.real2recip(dv_r, dv_g);
     for (int ig = 0; ig < pw_rho_.npw; ++ig)
     {
-        const std::complex<double> expect = dfpt_test::analytic_dvloc(ucell_, tau_, 0, pw_rho_.gcar[ig] + q_cart_);
-        EXPECT_NEAR(dv_recip[ig].real(), expect.real(), 1.0e-9);
-        EXPECT_NEAR(dv_recip[ig].imag(), expect.imag(), 1.0e-9);
+        const ModuleBase::Vector3<double> gq = pw_rho_.gcar[ig] + q_cart_;
+        const std::complex<double> dv_ref = dfpt_test::analytic_dvloc(ucell_, tau_, x_dir, gq);
+        EXPECT_NEAR(dv_recip[ig].real(), dv_ref.real(), dv_tol);
+        EXPECT_NEAR(dv_recip[ig].imag(), dv_ref.imag(), dv_tol);
     }
 
-    // wavefunctions: band 0 = single plane wave at k, band 1 = two components
-    const int npwk = pw_wfc_.npwk[0];
-    const ModuleBase::Vector3<double> kc = pw_wfc_.kvec_c[0];
-    int ig_zero = -1, ig_x = -1, ig_y = -1;
+    // Incoming waves at Miller indices (000), (100) and (010).
+    const int npwk = pw_wfc_.npwk[k_idx];
+    const long long hkl_zero = dfpt_test::fkey(0, 0, 0);
+    const long long hkl_x = dfpt_test::fkey(1, 0, 0);
+    const long long hkl_y = dfpt_test::fkey(0, 1, 0);
+    int ig_zero = -1;
+    int ig_x = -1;
+    int ig_y = -1;
     for (int ig = 0; ig < npwk; ++ig)
     {
-        const long long key = dfpt_test::gkey(pw_wfc_.getgpluskcar(0, ig) - kc, dfpt_test::cubic_edge);
-        if (key == dfpt_test::fkey(0, 0, 0))
+        const ModuleBase::Vector3<double> g_cart = pw_wfc_.getgcar(k_idx, ig);
+        const long long g_hkl = dfpt_test::gkey(g_cart, dfpt_test::cubic_edge);
+        if (g_hkl == hkl_zero)
         {
             ig_zero = ig;
         }
-        else if (key == dfpt_test::fkey(1, 0, 0))
+        else if (g_hkl == hkl_x)
         {
             ig_x = ig;
         }
-        else if (key == dfpt_test::fkey(0, 1, 0))
+        else if (g_hkl == hkl_y)
         {
             ig_y = ig;
         }
@@ -279,59 +319,85 @@ TEST_F(DFPTPertSerialTest, ApplyDvConvolutionMatchesAnalyticMatrixElement)
     ASSERT_GE(ig_x, 0);
     ASSERT_GE(ig_y, 0);
 
-    psi::Psi<std::complex<double>> psi(1, 2, npwk, npwk, true);
-    psi.zero_out();
-    psi(0, 0, ig_zero) = std::complex<double>(1.0, 0.0);
-    psi(0, 1, ig_x) = std::complex<double>(0.7, 0.0);
-    psi(0, 1, ig_y) = std::complex<double>(0.3, 0.2);
+    const int single_pw = 0;
+    const int mixed_pw = 1;
+    const int nk = 1;
+    const int nbands = 2;
+    const bool k_first = true;
+    psi::Psi<std::complex<double>> psi_g(nk, nbands, npwk, npwk, k_first);
+    psi_g.zero_out();
+    psi_g(k_idx, single_pw, ig_zero) = 1.0;
+    const std::complex<double> amp_x(0.7, 0.0);
+    const std::complex<double> amp_y(0.3, 0.2);
+    psi_g(k_idx, mixed_pw, ig_x) = amp_x;
+    psi_g(k_idx, mixed_pw, ig_y) = amp_y;
 
-    pert_.apply_dv(0, 0, psi, data_);
-
-    // expected: dpsi(G'') = sum_G' psi(G') c(G''-G'), c = analytic dVloc
     ModuleDFPT::DFPT_KQ_Basis kq;
-    kq.init(&pw_wfc_, &pw_rho_, q_cart_, 0);
-    const ModuleBase::Vector3<double> g1(0.1, 0.0, 0.0), g2(0.0, 0.1, 0.0);
-    const std::vector<std::complex<double>> d0 = data_.get_dpsi(0, 0, 0);
-    const std::vector<std::complex<double>> d1 = data_.get_dpsi(0, 0, 1);
-    ASSERT_EQ(d0.size(), static_cast<size_t>(kq.get_npwk()));
-    ASSERT_EQ(d1.size(), static_cast<size_t>(kq.get_npwk()));
-    for (int igl = 0; igl < kq.get_npwk(); ++igl)
+    kq.init(&pw_wfc_, &pw_rho_, q_cart_, k_idx);
+    const int npw_kq = kq.get_npwk();
+    ASSERT_GT(npw_kq, 0);
+    // An empty first slot and a solved second band must both survive the action.
+    const std::vector<std::complex<double>> prev_dpsi(npw_kq, {0.25, -0.5});
+    data_.set_dpsi(q_idx, k_idx, mixed_pw, prev_dpsi);
+    const ModuleDFPT::DFPT_PW_Data &response = data_;
+    const std::vector<std::vector<std::complex<double>>> dv_psi = pert_.bare_dv_psi(dv_x, kq, k_idx, psi_g);
+    EXPECT_TRUE(response.get_dpsi(q_idx, k_idx, single_pw).empty());
+    EXPECT_EQ(response.get_dpsi(q_idx, k_idx, mixed_pw), prev_dpsi);
+    ASSERT_EQ(dv_psi.size(), static_cast<size_t>(nbands));
+    ASSERT_EQ(dv_psi[single_pw].size(), static_cast<size_t>(npw_kq));
+    ASSERT_EQ(dv_psi[mixed_pw].size(), static_cast<size_t>(npw_kq));
+
+    // Each incoming plane wave shifts the analytic local potential by its G.
+    const double g_step = 1.0 / dfpt_test::cubic_edge;
+    const ModuleBase::Vector3<double> g_x(g_step, 0.0, 0.0);
+    const ModuleBase::Vector3<double> g_y(0.0, g_step, 0.0);
+    const double action_tol = 1.0e-8;
+    for (int ig = 0; ig < npw_kq; ++ig)
     {
-        const ModuleBase::Vector3<double> gpp = kq.get_gcar(igl);
-        const std::complex<double> e0 = dfpt_test::analytic_dvloc(ucell_, tau_, 0, gpp + q_cart_);
-        const std::complex<double> e1 =
-            0.7 * dfpt_test::analytic_dvloc(ucell_, tau_, 0, gpp - g1 + q_cart_) +
-            std::complex<double>(0.3, 0.2) * dfpt_test::analytic_dvloc(ucell_, tau_, 0, gpp - g2 + q_cart_);
-        EXPECT_NEAR(d0[igl].real(), e0.real(), 1.0e-8);
-        EXPECT_NEAR(d0[igl].imag(), e0.imag(), 1.0e-8);
-        EXPECT_NEAR(d1[igl].real(), e1.real(), 1.0e-8);
-        EXPECT_NEAR(d1[igl].imag(), e1.imag(), 1.0e-8);
+        const ModuleBase::Vector3<double> gq = kq.get_gcar(ig) + q_cart_;
+        const ModuleBase::Vector3<double> delta_x = gq - g_x;
+        const ModuleBase::Vector3<double> delta_y = gq - g_y;
+        const std::complex<double> dv_zero = dfpt_test::analytic_dvloc(ucell_, tau_, x_dir, gq);
+        const std::complex<double> dv_gx = dfpt_test::analytic_dvloc(ucell_, tau_, x_dir, delta_x);
+        const std::complex<double> dv_gy = dfpt_test::analytic_dvloc(ucell_, tau_, x_dir, delta_y);
+        const std::complex<double> dv_mixed = amp_x * dv_gx + amp_y * dv_gy;
+        EXPECT_NEAR(dv_psi[single_pw][ig].real(), dv_zero.real(), action_tol);
+        EXPECT_NEAR(dv_psi[single_pw][ig].imag(), dv_zero.imag(), action_tol);
+        EXPECT_NEAR(dv_psi[mixed_pw][ig].real(), dv_mixed.real(), action_tol);
+        EXPECT_NEAR(dv_psi[mixed_pw][ig].imag(), dv_mixed.imag(), action_tol);
     }
 }
 
 TEST_F(DFPTPertSerialTest, BuildDvWithInactiveDftuIsPurePW)
 {
-    // a wired but unusable provider (occupation matrices not initialized)
-    // must not change the assembled first-order potential (U0 reservation);
-    // DFPT_PW::init additionally rejects a wired provider outright
-    ModuleDFPT::DFPT_PW_Data data_plain;
-    data_plain.init(&qlist_, 1, 2, pw_wfc_.npwk_max, pw_rho_.nrxx, 1, 1, nullptr);
-    pert_.build_dv(0, 0, 1, data_plain);
+    // An inactive DFT+U provider must leave repeated PW perturbations unchanged.
+    const int q_idx = 0;
+    const int atom_idx = 0;
+    const int y_dir = 1;
+    const int nk = 1;
+    const int nbands = 2;
+    const int nat = 1;
+    const int nspin = 1;
+    ModuleDFPT::DFPT_PW_Data pw_response;
+    pw_response.init(&qlist_, nk, nbands, pw_wfc_.npwk_max, pw_rho_.nrxx, nspin, nat, nullptr);
+    const ModuleDFPT::DFPT_Pert::BareDV dv_pw = pert_.build_dv(q_idx, atom_idx, y_dir, pw_response);
+    const size_t grid_size = pw_rho_.nrxx;
+    const size_t pw_size = dv_pw.dv_loc_r.size();
+    ASSERT_EQ(pw_size, grid_size);
 
     Plus_U_Base dftu;
-    ModuleDFPT::DFPT_PW_Data data_u;
-    data_u.init(&qlist_, 1, 2, pw_wfc_.npwk_max, pw_rho_.nrxx, 1, 1, &dftu);
-    EXPECT_TRUE(data_u.with_u());
-    EXPECT_FALSE(data_u.u_active());
-    pert_.build_dv(0, 0, 1, data_u);
-
-    const std::vector<std::complex<double>> dv_a = data_plain.get_dv_rc(0, 0);
-    const std::vector<std::complex<double>> dv_b = data_u.get_dv_rc(0, 0);
-    ASSERT_EQ(dv_a.size(), static_cast<size_t>(pw_rho_.nrxx));
-    ASSERT_EQ(dv_a.size(), dv_b.size());
-    for (size_t i = 0; i < dv_a.size(); ++i)
+    ModuleDFPT::DFPT_PW_Data u_response;
+    u_response.init(&qlist_, nk, nbands, pw_wfc_.npwk_max, pw_rho_.nrxx, nspin, nat, &dftu);
+    const bool has_u = u_response.with_u();
+    const bool active_u = u_response.u_active();
+    ASSERT_TRUE(has_u);
+    ASSERT_FALSE(active_u);
+    const int rebuilds = 2;
+    for (int step = 0; step < rebuilds; ++step)
     {
-        EXPECT_DOUBLE_EQ(dv_a[i].real(), dv_b[i].real());
-        EXPECT_DOUBLE_EQ(dv_a[i].imag(), dv_b[i].imag());
+        const ModuleDFPT::DFPT_Pert::BareDV dv_u = pert_.build_dv(q_idx, atom_idx, y_dir, u_response);
+        const size_t u_size = dv_u.dv_loc_r.size();
+        ASSERT_EQ(u_size, pw_size);
+        EXPECT_EQ(dv_u.dv_loc_r, dv_pw.dv_loc_r);
     }
 }

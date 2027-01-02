@@ -30,17 +30,38 @@ class DFPT_Pert
     ModulePW::PW_Basis_K *get_pw_wfc() const { return pw_wfc_; }
     ModulePW::PW_Basis *get_pw_rho() const { return pw_rho_; }
 
-    void build_dv(
+    /// Identify the physical column in the solver and in failure reports.
+    /// A negative atom denotes a fixed-ion response.
+    struct Mode
+    {
+        int q_idx;
+        int atom;
+        int dir;
+    };
+
+    /// One displacement on the current FFT grid. The local field is the
+    /// periodic amplitude in Ry/bohr, with q_cart in units of 2 pi / lat0.
+    struct BareDV
+    {
+        Mode mode;
+        ModuleBase::Vector3<double> q_cart;
+        std::vector<std::complex<double>> dv_loc_r;
+    };
+
+    BareDV build_dv(
         int q_idx,
         int atom_idx,
         int dir,
-        DFPT_PW_Data &data);
+        const DFPT_PW_Data &response) const;
 
-    void apply_dv(
-        int q_idx,
+    /// Return the bare action in band and outgoing G order. The caller
+    /// decides whether a missing band is occupied. The outgoing basis
+    /// must be prepared for this k and bare.q_cart on the same FFT grids.
+    std::vector<std::vector<std::complex<double>>> bare_dv_psi(
+        const BareDV &bare,
+        const DFPT_KQ_Basis &kq,
         int k_idx,
-        const psi::Psi<std::complex<double>> &psi,
-        DFPT_PW_Data &data);
+        const psi::Psi<std::complex<double>> &psi_g) const;
 
     /// C5: real-space kernel of the same-atom second-order LOCAL potential
     /// d2V_loc(r) = d^2 V_loc / d tau_{da} d tau_{db} (both displacement
@@ -108,14 +129,14 @@ class DFPT_Pert
     /// C7: apply a complex real-space potential on the shared FFT grid to
     /// every band of psi (k basis), delivering |v psi> on the k+q basis.
     /// The potential is the q-shifted complex periodic amplitude (the same
-    /// convention as dv_rc); the DFPT self-consistent loop uses it for the
+    /// convention as dv_loc_r); the DFPT self-consistent loop uses it for the
     /// screened response potential (Hartree + XC) of the mixed density.
+    /// Borrow the outgoing basis for this k for the duration of the FFTs.
     void apply_vr(
-        int q_idx,
         int k_idx,
         const std::vector<std::complex<double>> &v_rc,
         const psi::Psi<std::complex<double>> &psi,
-        const ModuleBase::Vector3<double> &q_cart,
+        const DFPT_KQ_Basis &kq,
         std::vector<std::vector<std::complex<double>>> &dv_psi) const;
 
     /// Grid helper: reconstruct the cartesian reciprocal vector (in 2*pi/lat0
@@ -158,6 +179,17 @@ class DFPT_Pert
     ModulePW::PW_Basis_K *pw_wfc_ = nullptr;
     Structure_Factor *sf_ = nullptr;
 
+    bool has_psi_k(int ik, const psi::Psi<std::complex<double>> &psi_g) const;
+
+    /// Use exactly the outgoing G order of the local term in the same bare action.
+    void dVnl_on_kq(
+        int atom_idx,
+        int dir,
+        const DFPT_KQ_Basis &kq,
+        const psi::Psi<std::complex<double>> &psi,
+        int k_idx,
+        std::vector<std::vector<std::complex<double>>> &dv_psi) const;
+
     /// The local pseudopotential Vloc(g^2) at an arbitrary magnitude:
     ///  Coulomb atoms use the analytic form, numeric pseudopotentials reuse the
     ///  radial-mesh Fourier transform of vl_pw.cpp::vloc_of_g at |g| themselves.
@@ -165,33 +197,12 @@ class DFPT_Pert
     /// linear atom index -> (type, picture) of ucell_.
     void atom_index(int atom_idx, int &it, int &ia) const;
 
-    /// General (nonlocal and local) part of apply_dv for the compartments that
-    /// live in real space (local potential); the |psi> product requires the
-    /// shared real-space grid of pw_rho_/pw_wfc_.
-    void real_space_dv(
-        int q_idx,
-        int k_idx,
-        const psi::Psi<std::complex<double>> &psi,
-        DFPT_PW_Data &data,
-        const DFPT_KQ_Basis &kq,
-        std::vector<std::vector<std::complex<double>>> &dv_psi) const;
-
-    /// shared core of real_space_dv / apply_vr: phase-free cyclic convolution
-    /// of v_rc with every band of psi, scattered/gathered between the k+q
-    /// list and the rho grid through the FFT-cell triple.
-    void apply_vr_core(
-        int k_idx,
-        const std::vector<std::complex<double>> &v_rc,
-        const psi::Psi<std::complex<double>> &psi,
-        const DFPT_KQ_Basis &kq,
-        std::vector<std::vector<std::complex<double>>> &dv_psi) const;
-
     /// first-order Hubbard potential dV_U (U0 reservation, C1 frozen term).
     void build_dv_u(
         int q_idx,
         int atom_idx,
         int dir,
-        DFPT_PW_Data &data);
+        const DFPT_PW_Data &response) const;
 };
 
 } // namespace ModuleDFPT

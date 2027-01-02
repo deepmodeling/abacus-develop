@@ -26,90 +26,53 @@ namespace
 /// dpsi layout of one displacement: [k][band][G]
 using DpsiDisp = std::vector<std::vector<std::vector<std::complex<double>>>>;
 
-/// stash the converged dpsi of one displacement: prefer the per-displacement
-/// store of the two-pass flow; fall back to the working slots for the legacy
-/// interleaved call order
-DpsiDisp stash_dpsi(
-    DFPT_PW_Data &data,
-    int q_idx,
-    int atom_idx,
-    int dir,
-    int nk,
-    int nbands)
-{
-    DpsiDisp dpsib = data.get_dpsi_disp(atom_idx, dir);
-    if (dpsib.empty() || static_cast<int>(dpsib.size()) < nk || (nk > 0 && static_cast<int>(dpsib[0].size()) < nbands))
-    {
-        dpsib.assign(nk, std::vector<std::vector<std::complex<double>>>(nbands));
-        for (int ik = 0; ik < nk; ++ik)
-        {
-            for (int ib = 0; ib < nbands; ++ib)
-            {
-                dpsib[ik][ib] = data.get_dpsi(q_idx, ik, ib);
-            }
-        }
-    }
-    return dpsib;
-}
-
-/// restore the stashed converged dpsi after the accumulation touched the
-/// working slots (apply_dv reuses the slot of every k/band)
-void restore_dpsi(
-    DFPT_PW_Data &data,
-    int q_idx,
-    int nk,
-    int nbands,
-    const DpsiDisp &dpsib)
-{
-    for (int ik = 0; ik < nk; ++ik)
-    {
-        for (int ib = 0; ib < nbands; ++ib)
-        {
-            if (!dpsib[ik][ib].empty())
-            {
-                data.set_dpsi(q_idx, ik, ib, dpsib[ik][ib]);
-            }
-        }
-    }
-}
-
 /// bare-potential cross sum X_ba = sum_kn wg <dpsi^b | dV^a_ext | psi>;
 /// dV^a_ext must have been built (build_dv) before this call
-std::complex<double> cross_sum(
-    DFPT_Pert &pert,
-    DFPT_PW_Data &data,
-    int q_idx,
-    const DpsiDisp &dpsib,
-    const psi::Psi<std::complex<double>> &psi,
-    const ModuleBase::matrix &wg)
+std::string cross_sum(
+    const DFPT_Pert &pert,
+    const DFPT_Pert::BareDV &bare,
+    const DpsiDisp &dpsi_disp,
+    const psi::Psi<std::complex<double>> &psi_g,
+    const ModuleBase::matrix &wg,
+    std::complex<double> &cross)
 {
-    const int nk = psi.get_nk();
-    const int nbands = psi.get_nbands();
-    std::complex<double> cross(0.0, 0.0);
+    const int nk = psi_g.get_nk();
+    const int nbands = psi_g.get_nbands();
+    const ModulePW::PW_Basis_K *wfc = pert.get_pw_wfc();
+    const ModulePW::PW_Basis *rho = pert.get_pw_rho();
+    if (wfc == nullptr || rho == nullptr || nk > wfc->nks)
+    {
+        return "reason=InvalidInput missing incoming k basis";
+    }
+    DFPT_KQ_Basis kq;
     for (int ik = 0; ik < nk; ++ik)
     {
-        pert.apply_dv(q_idx, ik, psi, data);
+        kq.init(wfc, rho, bare.q_cart, ik);
+        const std::vector<std::vector<std::complex<double>>> dv_psi = pert.bare_dv_psi(bare, kq, ik, psi_g);
         for (int ib = 0; ib < nbands; ++ib)
         {
             if (!dfpt_band_occupied(wg, ik, ib))
             {
                 continue;
             }
-            const std::vector<std::complex<double>> rhs = data.get_dpsi(q_idx, ik, ib);
-            const std::vector<std::complex<double>> &sol = dpsib[ik][ib];
-            if (rhs.size() != sol.size() || sol.empty())
+            const std::vector<std::complex<double>> &bare_rhs = dv_psi[ib];
+            const int npw_kq = static_cast<int>(bare_rhs.size());
+            if (bare_rhs.empty() || !has_pw_band(dpsi_disp[ik], ib, npw_kq))
             {
-                continue;
+                const char *missing = bare_rhs.empty() ? "bare perturbation" : "displacement response";
+                return "k_index=" + std::to_string(ik) + " band_index=" + std::to_string(ib) +
+                       " reason=InvalidInput missing or malformed " + missing;
             }
-            std::complex<double> dot(0.0, 0.0);
-            for (size_t i = 0; i < sol.size(); ++i)
+            const std::vector<std::complex<double>> &dpsi_g = dpsi_disp[ik][ib];
+            std::complex<double> overlap(0.0, 0.0);
+            for (int ig = 0; ig < npw_kq; ++ig)
             {
-                dot += std::conj(sol[i]) * rhs[i];
+                overlap += std::conj(dpsi_g[ig]) * bare_rhs[ig];
             }
-            cross += wg(ik, ib) * dot;
+            cross += wg(ik, ib) * overlap;
         }
     }
-    return cross;
+    return {};
 }
 
 /// scatter the band-ib q-carrier chi from the k+q_eff G-shell onto the rho
@@ -145,24 +108,50 @@ void scatter_chi_to_r(
 
 } // namespace
 
-void DFPT_Phon::accumulate_electron(
+std::string DFPT_Phon::accumulate_electron(
     int q_idx,
     int atom_idx,
     int dir,
     const psi::Psi<std::complex<double>> &psi,
     const ModuleBase::matrix &wg,
     DFPT_PW_Data &data,
-    const std::vector<std::complex<double>> &dvxc_r)
+    const std::vector<std::vector<std::complex<double>>> &dvxc_modes_r)
 {
     ModuleBase::TITLE("DFPT_Phon", "accumulate_electron");
-    ModuleBase::timer::start("DFPT_Phon", "accumulate_electron");
+    ModuleBase::timer::Scope timer("DFPT_Phon", "accumulate_electron");
     if (pert_ == nullptr || pw_rho_ == nullptr || ucell_ == nullptr)
     {
-        ModuleBase::timer::end("DFPT_Phon", "accumulate_electron");
-        return;
+        return "reason=InvalidInput missing electronic response providers";
     }
     const int nat = ucell_->nat;
+    if (atom_idx < 0 || atom_idx >= nat || dir < 0 || dir >= 3)
+    {
+        return "reason=InvalidInput invalid displacement index";
+    }
     const int nat3 = 3 * nat;
+    bool nlcc_any = false;
+    for (int it = 0; it < ucell_->ntype; ++it)
+    {
+        if (ucell_->atoms[it].ncpp.nlcc)
+        {
+            nlcc_any = true;
+            break;
+        }
+    }
+    if (nlcc_any)
+    {
+        // The adjoint term needs every column, including valence-only ones.
+        const std::size_t nrxx = pw_rho_->nrxx;
+        bool full_table = dvxc_modes_r.size() == static_cast<std::size_t>(nat3);
+        for (const std::vector<std::complex<double>> &dvxc_r : dvxc_modes_r)
+        {
+            full_table = full_table && dvxc_r.size() == nrxx;
+        }
+        if (rho_ == nullptr || !full_table)
+        {
+            return "reason=InvalidInput incomplete NLCC density provider or response table";
+        }
+    }
     if (accum_q_ != q_idx || dynmat_accum_.nr != nat3)
     {
         dynmat_accum_ = ModuleBase::ComplexMatrix(nat3, nat3, true);
@@ -170,8 +159,13 @@ void DFPT_Phon::accumulate_electron(
     }
     const int rowb = 3 * atom_idx + dir;
 
-    // stash the converged dpsi of this displacement (apply_dv reuses the slot)
-    const DpsiDisp dpsib = stash_dpsi(data, q_idx, atom_idx, dir, psi.get_nk(), psi.get_nbands());
+    // The current working solution can belong to a different displacement.
+    const DpsiDisp dpsi_disp = data.get_dpsi_disp(atom_idx, dir);
+    const int nk_psi = psi.get_nk();
+    if (dpsi_disp.size() != static_cast<size_t>(nk_psi))
+    {
+        return "reason=InvalidInput incomplete displacement k list";
+    }
 
     for (int iat = 0; iat < nat; ++iat)
     {
@@ -185,8 +179,13 @@ void DFPT_Phon::accumulate_electron(
             // Hartree-xc kernel quadratic term cancels the <dpsi|dV_sc|psi>
             // cross terms by the variational identity, so only the bare
             // external perturbation appears here
-            pert_->build_dv(q_idx, iat, idir, data);
-            const std::complex<double> cross = cross_sum(*pert_, data, q_idx, dpsib, psi, wg);
+            const DFPT_Pert::BareDV bare = pert_->build_dv(q_idx, iat, idir, data);
+            std::complex<double> cross(0.0, 0.0);
+            const std::string row_error = cross_sum(*pert_, bare, dpsi_disp, psi, wg, cross);
+            if (!row_error.empty())
+            {
+                return row_error;
+            }
             const double mass_norm =
                 std::sqrt(ucell_->atoms[ucell_->iat2it[atom_idx]].mass * ucell_->atoms[ucell_->iat2it[iat]].mass);
             dynmat_accum_(rowb, cola) += cross / mass_norm;
@@ -201,17 +200,16 @@ void DFPT_Phon::accumulate_electron(
     }
 
     // ---- nlcc direct terms (QE dynmat_nlcc + dynmatcc) ----
-    accum_nlcc_kernel(atom_idx, dir, q_idx, data, dvxc_r);
-    if (dir == 0)
+    if (nlcc_any)
     {
-        // the diagonal block is direction-pair complete: add it once per
-        // atom (every accumulate_electron call would triple it)
-        accum_nlcc_diag(atom_idx, q_idx);
+        accum_nlcc_kernel(atom_idx, dir, q_idx, data, dvxc_modes_r);
+        // The diagonal block contains all six independent components.
+        if (dir == 0)
+        {
+            accum_nlcc_diag(atom_idx, q_idx);
+        }
     }
-
-    // restore the converged dpsi of this displacement
-    restore_dpsi(data, q_idx, psi.get_nk(), psi.get_nbands(), dpsib);
-    ModuleBase::timer::end("DFPT_Phon", "accumulate_electron");
+    return {};
 }
 
 void DFPT_Phon::accum_nlcc_kernel(
@@ -219,36 +217,17 @@ void DFPT_Phon::accum_nlcc_kernel(
     int dir,
     int q_idx,
     DFPT_PW_Data &data,
-    const std::vector<std::complex<double>> &dvxc_r)
+    const std::vector<std::vector<std::complex<double>>> &dvxc_modes_r)
 {
     ModuleBase::TITLE("DFPT_Phon", "accum_nlcc_kernel");
-    ModuleBase::timer::start("DFPT_Phon", "accum_nlcc_kernel");
+    ModuleBase::timer::Scope timer("DFPT_Phon", "accum_nlcc_kernel");
     const int nrxx = pw_rho_->nrxx;
-    if (rho_ == nullptr || ucell_ == nullptr || static_cast<int>(dvxc_r.size()) != nrxx)
-    {
-        ModuleBase::timer::end("DFPT_Phon", "accum_nlcc_kernel");
-        return;
-    }
-    // any nlcc atom at all?
-    bool nlcc_any = false;
-    for (int it = 0; it < ucell_->ntype; ++it)
-    {
-        if (ucell_->atoms[it].ncpp.nlcc)
-        {
-            nlcc_any = true;
-            break;
-        }
-    }
-    if (!nlcc_any)
-    {
-        ModuleBase::timer::end("DFPT_Phon", "accum_nlcc_kernel");
-        return;
-    }
+    const int rowb = 3 * atom_idx + dir;
+    const std::vector<std::complex<double>> &dvxc_r = dvxc_modes_r[rowb];
     const int nat = ucell_->nat;
     const ModuleBase::Vector3<double> q_cart = data.get_qvec(q_idx) * ucell_->G;
     // Sum local FFT slabs over the pool, normalizing by the global grid size.
     const double fac = ucell_->omega / static_cast<double>(pw_rho_->nxyz);
-    const int rowb = 3 * atom_idx + dir;
     const double mass_row = ucell_->atoms[ucell_->iat2it[atom_idx]].mass;
     // X_ab = (Omega/nxyz) sum_r conj(dvxc^a(r)) drhoc^b(r), where
     // dvxc^a = f_xc (drho_val^a + drhoc^a). Fill each row once with
@@ -266,7 +245,6 @@ void DFPT_Phon::accum_nlcc_kernel(
         drhoc_a_r.resize(nrxx);
         pw_rho_->recip2real(drhoc_g.data(), drhoc_a_r.data());
     }
-    const bool have_table = dvxc_core_ != nullptr;
     for (int iat2 = 0; iat2 < nat; ++iat2)
     {
         const bool col_has_core = ucell_->atoms[ucell_->iat2it[iat2]].ncpp.nlcc;
@@ -299,10 +277,9 @@ void DFPT_Phon::accum_nlcc_kernel(
             // core response; same conjugation swap
             std::complex<double> x_ba(0.0, 0.0);
             const int cola = 3 * iat2 + idir2;
-            if (row_has_core && have_table && cola < static_cast<int>(dvxc_core_->size()) &&
-                static_cast<int>((*dvxc_core_)[cola].size()) == nrxx)
+            if (row_has_core)
             {
-                const std::vector<std::complex<double>> &dvxc_b = (*dvxc_core_)[cola];
+                const std::vector<std::complex<double>> &dvxc_b = dvxc_modes_r[cola];
                 for (int ir = 0; ir < nrxx; ++ir)
                 {
                     x_ba += std::conj(dvxc_b[ir]) * drhoc_a_r[ir];
@@ -323,7 +300,6 @@ void DFPT_Phon::accum_nlcc_kernel(
             dynmat_accum_(rowb, cola) += s_ab / mass_norm;
         }
     }
-    ModuleBase::timer::end("DFPT_Phon", "accum_nlcc_kernel");
 }
 
 void DFPT_Phon::accum_nlcc_diag(int atom_idx, int q_idx)
