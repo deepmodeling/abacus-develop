@@ -36,12 +36,12 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
     }
     {
         Input_Item item("cal_stress");
-        item.domain.add_requirement("esolver_type==tddft and basis_type==lcao", "cal_stress==false");
+        item.domain.add_requirement("esolver_type==tddft", "cal_stress==false");
         item.annotation = "calculate the stress or not";
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
-LCAO RT-TDDFT stress is disabled until its formulation and implementation are complete and validated.
+Stress is disabled for both PW and LCAO RT-TDDFT until the time-dependent stress is implemented and validated.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
         item.default_rule = InputDefault(InputStage::Numerical, InputValue(false));
         read_sync_bool(input.cal_stress);

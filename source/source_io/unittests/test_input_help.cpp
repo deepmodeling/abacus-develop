@@ -49,9 +49,10 @@ TEST_F(ParameterHelpTest, GetMetadataKnownParameter) {
 
 TEST_F(ParameterHelpTest, RealTimeStressRestriction) {
     const ModuleIO::ParameterMetadata stress = ModuleIO::ParameterHelp::get_metadata("cal_stress");
-    EXPECT_NE(stress.requirements.find("When esolver_type==tddft and basis_type==lcao: require cal_stress==false"),
-              std::string::npos);
-    EXPECT_NE(stress.description.find("LCAO RT-TDDFT"), std::string::npos);
+    EXPECT_NE(stress.requirements.find("When esolver_type==tddft: require cal_stress==false"), std::string::npos);
+    EXPECT_NE(stress.description.find("PW and LCAO RT-TDDFT"), std::string::npos);
+    const ModuleIO::ParameterMetadata solver = ModuleIO::ParameterHelp::get_metadata("esolver_type");
+    EXPECT_NE(solver.description.find("`cal_stress=false`"), std::string::npos);
 }
 
 TEST_F(ParameterHelpTest, MovingGaugeModes) {
