@@ -151,6 +151,114 @@ class AgentGovernanceCheckTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_warns_when_definitions_drop_parameter_names(self):
+        path = "source/source_pw/projector.cpp"
+        before = (
+            "template <typename T, typename Device>\n"
+            "void Cell::radial_fft_q(\n"
+            "    Device *ctx,\n"
+            "    const int ng, T *qg) const\n"
+            "{ }\n"
+            "void Cell::init_vnl(UnitCell &cell, const ModulePW::PW_Basis *rho_basis) { }\n"
+        )
+        base = self.commit_baseline({path: before})
+        self.write(path, before.replace("*ctx", "*").replace("*rho_basis", "*"))
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assert_warns_with_success(result, "Preserve parameter names")
+        self.assertEqual(result.stdout.count("Preserve parameter names"), 2)
+        self.assertIn(f"{path}:3", result.stdout)
+        self.assertIn(f"{path}:6", result.stdout)
+        self.assertIn("ctx", result.stdout)
+        self.assertIn("rho_basis", result.stdout)
+
+    def test_parameter_names_use_the_index_and_match_overloads(self):
+        path = "source/source_base/solve.cuh"
+        before = "void solve(int n);\nvoid solve(const State &state, int spin);\n"
+        self.commit_baseline({path: before})
+        self.write(path, "void solve(int n);\nvoid solve(const State & /*state*/, int);\n")
+        self.git("add", path)
+        self.write(path, before)
+        result = self.run_checker("--staged")
+        self.assert_warns_with_success(result, "Preserve parameter names")
+        self.assertEqual(result.stdout.count("Preserve parameter names"), 2)
+        self.assertIn("`state`", result.stdout)
+        self.assertIn("`spin`", result.stdout)
+
+    def test_parameter_names_ignore_types_renames_and_unrelated_edits(self):
+        path = "source/source_base/sample.h"
+        before = (
+            "void legacy(const Device *, unsigned long);\n"
+            "void apply(int channel, double weight);\n"
+            "void apply(float scale);\n"
+            "template void eval<double>(double *buffer);\n"
+            "using Callback = void(int value);\n"
+            "typedef void Handler(int value);\n"
+            "void (*callback)(int value);\n"
+            "// void example(int value);\n"
+            'const char *s = R"(void example(int value);)";\n'
+        )
+        base = self.commit_baseline({path: before})
+        after = (
+            before.replace("channel", "ih")
+            .replace("float scale", "double")
+            .replace(" *buffer", " *")
+            .replace("int value", "int")
+            .replace("Device *", "Device*")
+        )
+        self.write(path, after + "void unrelated(int);\n")
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Preserve parameter names", result.stdout)
+
+    def test_parameter_names_follow_renamed_files_and_report_new_line(self):
+        old = "source/source_base/old.cu"
+        new = "source/source_base/new.cu"
+        before = (
+            "namespace kernels {\n"
+            "void project(const Device *ctx, int n);\n"
+            "void project(const Device *ctx, int n)\n"
+            "{\n    launch(n);\n}\n}\n"
+        )
+        base = self.commit_baseline({old: before})
+        self.git("mv", old, new)
+        self.write(new, before.replace("*ctx, int n)\n", "*ctx, int)\n"))
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head, "--format", "markdown")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"| warning | Preserve parameter names | `{new}:3` |", result.stdout)
+        self.assertEqual(result.stdout.count("Preserve parameter names"), 1)
+
+    def test_parameter_names_skip_explicit_instantiations_with_deduced_types(self):
+        path = "source/source_base/instantiate.cpp"
+        before = (
+            "extern template void eval(int value);\n"
+            "template void scale(double value);\n"
+            "extern template\nvoid normalize(float value);\n"
+        )
+        base = self.commit_baseline({path: before})
+        self.write(path, before.replace(" value", ""))
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Preserve parameter names", result.stdout)
+
+    def test_parameter_names_ignore_ambiguous_signatures_and_restorations(self):
+        path = "source/source_base/sample.hpp"
+        before = (
+            "struct A {\n    void eval(int i);\n};\n"
+            "struct B {\n    void eval(int j);\n};\n"
+            "void project(const Device *);\n"
+            "void foo(unsigned long, const Device &, const ns::State);\n"
+        )
+        base = self.commit_baseline({path: before})
+        self.write(path, before.replace("int i", "int").replace("Device *", "Device *ctx"))
+        head = self.commit_change()
+        result = self.run_checker("--base", base, "--head", head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Preserve parameter names", result.stdout)
+
     def test_warns_for_default_parameters_added_to_headers(self):
         self.write("source/source_base/defaults.h", "void update_solver(int step = 0);\n")
         head = self.commit_change()

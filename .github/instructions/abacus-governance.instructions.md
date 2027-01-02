@@ -39,6 +39,9 @@ Apply these instructions when reviewing or changing ABACUS code:
   If a name hides a quantity, operator, or index space, explain the ambiguity
   and suggest the established module name. Treat the 15-character target as
   guidance. Naming is advisory and requires context.
+- Flag removed parameter names in declarations and definitions as warnings.
+  Keep unused parameters named and mark them in the body when needed.
+  Function types and explicit template instantiations may omit names.
 - Flag new `auto` type-deduction usages in C++ variable, loop, or return-type
   declarations as a blocker-level governance issue (enforced by the governance
   checker); require explicit types instead.
