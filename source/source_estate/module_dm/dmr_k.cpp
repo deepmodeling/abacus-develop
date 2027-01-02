@@ -108,14 +108,14 @@ template <>
 void DensityMatrix<std::complex<double>, double>::cal_dmr(const int ik_in)
 {
     module_dm::cal_dmr(*this, this->dmr, ik_in);
-    this->_dmr_ready = true;
+    this->dmr_state_ = DmrState::folded;
 }
 
 template <>
 void DensityMatrix<std::complex<double>, std::complex<double>>::cal_dmr(const int ik_in)
 {
     module_dm::cal_dmr(*this, this->dmr, ik_in);
-    this->_dmr_ready = true;
+    this->dmr_state_ = DmrState::folded;
 }
 
 // explicit instantiations for accumulate_dmr (used by both cal_dmr here and

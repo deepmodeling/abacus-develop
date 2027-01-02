@@ -1,0 +1,3 @@
+Check the first post-restart onsite DFT+U occupation on Si2 (8 k points, 3 stars); this eight-step snapshot is not a converged energy.
+At step 8, each atom's 3p spin sum is 6 * (0.6 * 0.30447197 + 0.4 * 0.30559326) = 1.82952292. The raw density gives 1.83355958.
+The separate scf_u_occ case still runs to convergence.

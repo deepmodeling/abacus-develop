@@ -33,7 +33,7 @@ void DensityMatrix<TK, TR>::clear_dmr()
         delete it;
     }
     this->dmr.clear();
-    this->_dmr_ready = false;
+    this->dmr_state_ = DmrState::empty;
 }
 
 template <typename TK, typename TR>

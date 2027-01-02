@@ -151,8 +151,9 @@ hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::build_full_bz_kvectors(const 
 }
 
 template <typename TK, typename TR>
-void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_from_symmetric_dmr(
-    const Parallel_Orbitals& pv)
+std::unique_ptr<module_dm::DensityMatrix<TK, double>>
+hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::restored_dmr(
+    const module_dm::DensityMatrix<TK, double>& source, const Parallel_Orbitals& pv, int dmr_nspin)
 {
     this->ensure_symmetry_rotation(pv);
 
@@ -160,14 +161,25 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_from_symmetri
     const std::vector<ModuleBase::Vector3<double>> kvec_d_full
         = this->build_full_bz_kvectors(nspin0);
     const int nks_full = static_cast<int>(kvec_d_full.size());
-    module_dm::DensityMatrix<TK, double> dmr_sym(&pv, nspin0, kvec_d_full, nks_full);
-    dmr_sym.init_dmr(*this->dm_->get_dmr_ptr(1));
-    dmr_sym.get_dmk_vec()
-        = this->symrot_.restore_dm(*this->kv_, this->dm_->get_dmk_vec(), pv.para_2d());
-    dmr_sym.cal_dmr(-1);
+    std::unique_ptr<module_dm::DensityMatrix<TK, double>> full(
+        new module_dm::DensityMatrix<TK, double>(&pv, nspin0, kvec_d_full, nks_full, dmr_nspin));
+    full->init_dmr(*source.get_dmr_ptr(1));
+    full->get_dmk_vec() = this->symrot_.restore_dm(*this->kv_, source.get_dmk_vec(), pv.para_2d());
+    full->cal_dmr(-1);
+    return full;
+}
 
-    const hamilt::HContainer<double>* dmr = dmr_sym.get_dmr_ptr(this->current_spin + 1);
-    this->contribute_hubbard_atoms(pv, dmr);
+template <typename TK, typename TR>
+void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::prepare_dmr_for_mixing(
+    module_dm::DensityMatrix<TK, double>& dm)
+{
+    if (dm.is_dmr_ready() && !dm.is_full_star_dmr() && this->should_restore_symmetric_dmr())
+    {
+        const Parallel_Orbitals& pv = *this->hR->get_atom_pair(0).get_paraV();
+        // The live mixer uses Pauli components for spinors, not scalar real and imaginary blocks.
+        const std::unique_ptr<module_dm::DensityMatrix<TK, double>> full = this->restored_dmr(dm, pv, this->nspin);
+        dm.use_full_star_dmr(*full);
+    }
 }
 
 template <typename TK, typename TR>
@@ -262,9 +274,11 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
     const Parallel_Orbitals* pv = this->hR->get_atom_pair(0).get_paraV();
     // nlm_tot is precomputed in the constructor (structure snapshot)
 
-    if (this->should_restore_symmetric_dmr())
+    if (this->should_restore_symmetric_dmr() && !this->dm_->is_full_star_dmr())
     {
-        this->contribute_from_symmetric_dmr(*pv);
+        const std::unique_ptr<module_dm::DensityMatrix<TK, double>> full = this->restored_dmr(*this->dm_, *pv);
+        const hamilt::HContainer<double>* dmr = full->get_dmr_ptr(this->current_spin + 1);
+        this->contribute_hubbard_atoms(*pv, dmr);
     }
     else
     {

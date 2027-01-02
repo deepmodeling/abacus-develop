@@ -1,5 +1,7 @@
 #include "source_lcao/hamilt_lcao.h"
 #include "source_lcao/hamilt_lcao_factory.h"
+#include "source_lcao/module_dftu/dftu_nao_op.h"
+#include "source_estate/mixing_driver.h"
 #include "source_base/memory_recorder.h"
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/dftu_base.h"
@@ -198,6 +200,29 @@ void HamiltLCAO<TK, TR>::synchronize_spin_storage()
         this->hr_spin_up_.reset(new HContainer<TR>(*this->hR, up_data));
         this->hr_spin_dn_.reset(new HContainer<TR>(*this->hR, down_data));
     }
+}
+
+template <typename TK, typename TR>
+void HamiltLCAO<TK, TR>::finish_mixing_dmr(const int iter, const int limit, const bool converged,
+                                           Charge_Mixing& mix, module_dm::DensityMatrix<TK, double>& dm,
+                                           const Input_para& inp)
+{
+    // The first post-restart save must already be in the same full-star basis as
+    // every output it will mix. Do not change pre-restart or final raw densities.
+    if (inp.mixing_dmr && inp.dft_plus_u == 1 && !converged && iter != limit
+        && (iter + 1 == mix.mixing_restart_step || mix.mixing_restart_count > 0))
+    {
+        for (Operator<TK>* op = this->ops; op != nullptr; op = op->next_op)
+        {
+            DFTU_onsite<OperatorLCAO<TK, TR>>* onsite = dynamic_cast<DFTU_onsite<OperatorLCAO<TK, TR>>*>(op);
+            if (onsite != nullptr)
+            {
+                onsite->prepare_dmr_for_mixing(dm);
+                break;
+            }
+        }
+    }
+    mixing_driver::finish_mixing_lcao(iter, limit, converged, mix, dm, inp);
 }
 
 template <typename TK, typename TR>

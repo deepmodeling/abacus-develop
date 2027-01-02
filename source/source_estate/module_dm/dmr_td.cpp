@@ -30,7 +30,7 @@ void cal_dmr_td(
 
     ModuleBase::timer::start("DensityMatrix", "cal_dmr_td");
     accumulate_dmr(dm, dmR_out, phase_hybrid, ik_in, "module_dm::cal_dmr_td");
-    dm._dmr_ready = true;
+    dm.dmr_state_ = DensityMatrix<TK, TR_in>::DmrState::folded;
     ModuleBase::timer::end("DensityMatrix", "cal_dmr_td");
 }
 

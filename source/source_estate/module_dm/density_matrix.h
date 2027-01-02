@@ -312,17 +312,11 @@ class DensityMatrix
      */
     hamilt::HContainer<TR>* get_dmr_ptr(const int ispin) const;
 
-    /**
-     * @brief check whether the stored DMR is a valid density matrix calculated from DMK
-     * init_dmr() resets the flag and cal_dmr()/cal_dmr_td() set it, so a freshly
-     * allocated, zeroed or file-read DMR is reported as not ready until the first
-     * wavefunction-derived calculation
-     * @return true if DMR is ready for Hamiltonian construction
-     */
-    bool is_dmr_ready() const
-    {
-        return this->_dmr_ready;
-    }
+    /// A raw fold or a full-star fold is usable; allocated/file-read DMR alone is not.
+    bool is_dmr_ready() const { return dmr_state_ != DmrState::empty; }
+    bool is_full_star_dmr() const { return dmr_state_ == DmrState::full_star; }
+    /// Install the restored spin blocks without changing the sparsity layout or its pointers.
+    void use_full_star_dmr(const DensityMatrix& restored);
 
     /**
      * @brief get pointer vector of DMR
@@ -444,8 +438,8 @@ class DensityMatrix
     std::vector<hamilt::HContainer<TR>*> dmr;
     std::vector<std::vector<TR>> dmr_save;
 
-    /// @brief whether dmr holds a density matrix calculated from DMK (reset by init_dmr, set by cal_dmr)
-    bool _dmr_ready = false;
+    enum class DmrState : unsigned char { empty, folded, full_star };
+    DmrState dmr_state_ = DmrState::empty;
 
     /**
      * @brief HContainer for density matrix in real space for grid parallelization

@@ -2,6 +2,7 @@
 #include "source_estate/module_dm/density_matrix.h"
 #include "source_lcao/module_dftu/dftu_nao_op.h"
 
+#include <algorithm>
 #include <complex>
 #include <iostream>
 #include <vector>
@@ -185,6 +186,54 @@ TEST_F(DFTUTest, LinearOccupationFeedsHamiltonianAcrossReconstruction)
     check_onsite_linear_mixing<double>(1);
     check_onsite_linear_mixing<double>(2);
     check_onsite_linear_mixing<std::complex<double>>(4);
+}
+
+TEST_F(DFTUTest, FullStarMixedDensityFeedsOccupationAndHamiltonian)
+{
+    // The k-space density stays zero; give the real-space potential an independently
+    // restored density, then mix its existing buffers as the SCF driver does.
+    const std::vector<ModuleBase::Vector3<double>> kvec(1);
+    hamilt::HS_Matrix_K<double> hsk(paraV, true);
+    module_dm::DensityMatrix<double, double> dm(paraV, 1);
+    module_dm::DensityMatrix<double, double> restored(paraV, 1);
+    dm.init_dmr(*HR);
+    restored.init_dmr(*HR);
+    dm.cal_dmr(-1);
+    restored.cal_dmr(-1);
+    const double terms = test_nw * test_nw * test_size * test_size;
+    hamilt::HContainer<double>* const raw = restored.get_dmr_ptr(1);
+    std::fill_n(raw->get_wrapper(), raw->get_nnr(), 1.0 / terms);
+    double* const wrapper = dm.get_dmr_ptr(1)->get_wrapper();
+    dm.use_full_star_dmr(restored);
+    EXPECT_TRUE(dm.is_full_star_dmr());
+    EXPECT_EQ(wrapper, dm.get_dmr_ptr(1)->get_wrapper());
+    for (int i = 0; i < raw->get_nnr(); ++i)
+    {
+        wrapper[i] *= 0.4;
+    }
+
+    Grid_Driver grid(0, 0);
+    const std::vector<double> cutoffs = {1.0};
+    hamilt::DFTU_onsite<hamilt::OperatorLCAO<double, double>> op(
+        &hsk, kvec, HR, ucell, &grid, &intor_, cutoffs, &dftu, 1, onsite_radius_test, &dm);
+    dftu.set_occmat_stale();
+    HR->set_zero();
+    op.contributeHR();
+
+    // One spin-degenerate d shell: every occupation is 0.4/2.
+    for (int atom = 0; atom < test_size; ++atom)
+    {
+        for (int m = 0; m < 25; ++m)
+        {
+            EXPECT_NEAR(occ_mat_c(atom, 0, m), 0.2, 1e-11);
+        }
+    }
+    for (int i = 0; i < HR->get_nnr(); ++i)
+    {
+        EXPECT_NEAR(HR->get_wrapper()[i], U_test * test_size * (2.5 - 25 * 0.2), 1e-10);
+    }
+    dm.cal_dmr(-1);
+    EXPECT_FALSE(dm.is_full_star_dmr());
 }
 
 TEST_F(DFTUTest, LinearOccupationRejectsWrongStoredBlockSize)
