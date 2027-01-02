@@ -79,18 +79,36 @@ void ReadInput::item_output_rpa()
         item.type = "String";
         item.description = "Select the reader-v1 full Coulomb output of a slab: ewald uses the "
                           "strict-2D Ewald sums, direct_mixed_fourier uses a direct mixed-Fourier "
-                          "evaluation with its own convergence controls.";
+                          "evaluation with its own convergence controls. "
+                          "direct_mixed_fourier requires rpa 1, out_librpa_ver 1, exx_ewald_dim 2 and "
+                          "exx_singularity_correction massidda. The slab has to lie in the xy plane "
+                          "with a Gamma-centered Monkhorst-Pack mesh. Mixed Coulomb kernels and "
+                          "out_ri_cv are not supported by this output.";
         item.default_value = "ewald";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_string(input.out_librpa_2d_coulomb_method);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.out_librpa_2d_coulomb_method == "direct_mixed_fourier"
-                && (para.input.out_librpa_ver != 1 || para.input.exx_ewald_dim != 2))
+            if (para.input.out_librpa_2d_coulomb_method != "direct_mixed_fourier")
+            {
+                return;
+            }
+            if (!para.input.rpa)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_librpa_2d_coulomb_method=direct_mixed_fourier needs rpa=1");
+            }
+            if (para.input.out_librpa_ver != 1 || para.input.exx_ewald_dim != 2)
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
                                          "out_librpa_2d_coulomb_method=direct_mixed_fourier needs "
                                          "out_librpa_ver=1 and exx_ewald_dim=2");
+            }
+            if (para.input.out_ri_cv)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "out_librpa_2d_coulomb_method=direct_mixed_fourier is "
+                                         "incompatible with out_ri_cv");
             }
         };
         this->add_item(item);

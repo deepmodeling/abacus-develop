@@ -16,6 +16,8 @@ std::complex<double> minus_i_to_power(int l);
 double interpolate_radial(const RadialTable& radial, double k_bohr);
 double associated_legendre(int l, int m, double x);
 std::vector<double> real_spherical_harmonics(int lmax, const ModuleBase::Vector3<double>& direction);
+/// Strict weak ordering of reciprocal lines: exact length, then exact grid index.
+bool reciprocal_line_less(const ReciprocalLine2D& lhs, const ReciprocalLine2D& rhs);
 } // namespace detail
 } // namespace Direct2dCoulomb
 

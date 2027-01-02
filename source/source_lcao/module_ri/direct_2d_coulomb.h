@@ -15,8 +15,13 @@ namespace Direct2dCoulomb
 struct ReciprocalPoint
 {
     std::array<int, 3> g_direct{};
+    /// Momentum direction and magnitude used for the kernel and the spherical harmonics.
     ModuleBase::Vector3<double> q_plus_g_cart;
     double k_bohr = 0.0;
+    /// Bloch phase argument in Cartesian reciprocal units. For the Gamma zero
+    /// line the in-plane BZ samples are not lattice vectors, so only the
+    /// continuous kz component may enter the atomic phase.
+    ModuleBase::Vector3<double> bloch_cart;
 };
 
 struct QuadratureNode
@@ -120,6 +125,9 @@ struct Metadata
 ModuleBase::Vector3<double> cartesian_to_direct(
     const ModuleBase::Matrix3& reciprocal,
     const ModuleBase::Vector3<double>& cartesian);
+
+/// True when q reduced modulo the reciprocal lattice is Gamma in the slab plane.
+bool is_gamma_q_direct(const ModuleBase::Vector3<double>& q_direct);
 
 std::vector<QuadratureNode> gauss_legendre_interval(int order,
                                                     double lower_bohr,

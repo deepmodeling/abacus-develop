@@ -56,7 +56,7 @@ std::vector<std::complex<double>> fourier_coefficients(
         }
         const double radial_value = detail::interpolate_radial(function.radial, point.k_bohr);
         const std::size_t lm = static_cast<std::size_t>(function.radial.l * function.radial.l + function.m);
-        const double phase_arg = -ModuleBase::TWO_PI * (point.q_plus_g_cart * function.tau);
+        const double phase_arg = -ModuleBase::TWO_PI * (point.bloch_cart * function.tau);
         const std::complex<double> center_phase(std::cos(phase_arg), std::sin(phase_arg));
         coefficients[i] = normalization * detail::minus_i_to_power(function.radial.l) * harmonics[lm]
                           * radial_value * center_phase;

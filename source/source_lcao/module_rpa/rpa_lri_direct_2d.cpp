@@ -5,10 +5,12 @@
 #include "exx_abfs_ctor_orbs.h"
 
 #include "source_lcao/module_ri/direct_2d_coulomb.h"
+#include "source_base/tool_quit.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -67,7 +69,8 @@ std::vector<DirectBlock> make_blocks(const std::vector<int>& atom_naux, const in
 void write_direct_v1(const Direct2dCoulomb::QResult& q_result,
                      const std::string& outdir,
                      const int rank,
-                     const int nproc)
+                     const int nproc,
+                     std::ofstream& log)
 {
     const Direct2dCoulomb::DenseMatrix& matrix = q_result.result.matrix;
     const std::vector<int>& atom_naux = q_result.atom_naux;
@@ -153,9 +156,12 @@ void write_direct_v1(const Direct2dCoulomb::QResult& q_result,
     {
         throw std::runtime_error("Failed to write " + out_name);
     }
+    log << "Written " << out_name << std::endl;
 }
 
-void write_direct_method(const Direct2dCoulomb::MethodMetadata& metadata, const std::string& outdir)
+void write_direct_method(const Direct2dCoulomb::MethodMetadata& metadata,
+                         const std::string& outdir,
+                         std::ofstream& log)
 {
     const std::string text = Direct2dCoulomb::format_method_metadata(metadata);
     const std::string filename = outdir + "librpa_2d_coulomb_method.txt";
@@ -170,6 +176,7 @@ void write_direct_method(const Direct2dCoulomb::MethodMetadata& metadata, const 
     {
         throw std::runtime_error("Failed to write " + filename);
     }
+    log << "Written " << filename << std::endl;
 }
 } // namespace
 
@@ -193,6 +200,31 @@ void RPA_LRI<T, Tdata>::output_direct_2d_coulomb_v1(const UnitCell& ucell,
     else
         exx_full_coulomb->init(mpi_comm, ucell, kv, orb, this->abfs);
 
+    // cal_ewald_coulomb sums Vs over every Coulomb method, and ri_util.cpp
+    // routes Erfc kernels of mixed functionals to Center2. The direct
+    // evaluation only reconstructs the Ewald Fock term, so reject a kernel
+    // whose full matrix would contain an additional Center2 contribution.
+    const Exx_LRI<double>::CoulombSettings& settings = exx_full_coulomb->coulomb_settings;
+    if (settings.size() != 1
+        || settings.begin()->first != Conv_Coulomb_Pot_K::Coulomb_Method::Ewald)
+    {
+        ModuleBase::WARNING_QUIT("RPA_LRI::output_direct_2d_coulomb_v1",
+                                 "out_librpa_2d_coulomb_method=direct_mixed_fourier rejects mixed "
+                                 "Coulomb kernels; use a pure Ewald Fock kernel");
+    }
+    const std::map<Conv_Coulomb_Pot_K::Coulomb_Type,
+                   std::vector<std::map<std::string, std::string>>>& kernel_types
+        = settings.begin()->second.second;
+    const std::map<Conv_Coulomb_Pot_K::Coulomb_Type,
+                   std::vector<std::map<std::string, std::string>>>::const_iterator fock
+        = kernel_types.find(Conv_Coulomb_Pot_K::Coulomb_Type::Fock);
+    if (kernel_types.size() != 1 || fock == kernel_types.end() || fock->second.size() != 1)
+    {
+        ModuleBase::WARNING_QUIT("RPA_LRI::output_direct_2d_coulomb_v1",
+                                 "out_librpa_2d_coulomb_method=direct_mixed_fourier requires "
+                                 "a single Ewald Fock kernel");
+    }
+
     const bool use_shrink = this->info.shrink_abfs_pca_thr >= 0.0;
     const std::string aux_filename = use_shrink ? "aux_basis_s.txt" : "aux_basis.txt";
     const std::string legacy_filename = use_shrink ? "" : "basis_map.txt";
@@ -215,15 +247,25 @@ void RPA_LRI<T, Tdata>::output_direct_2d_coulomb_v1(const UnitCell& ucell,
         this->runtime.input.out_librpa_2d_direct_kz_order,
         8,
         nq,
-        [&outdir, rank, nproc](const Direct2dCoulomb::QResult& q_result) {
-            write_direct_v1(q_result, outdir, rank, nproc);
+        [&outdir, rank, nproc, this](const Direct2dCoulomb::QResult& q_result) {
+            write_direct_v1(q_result, outdir, rank, nproc, this->runtime.log);
+            if (rank == 0)
+            {
+                std::cout << "Direct mixed-Fourier Coulomb: iq=" << q_result.iq
+                          << " naux=" << q_result.result.matrix.dimension
+                          << " ecut_ry=" << this->runtime.input.out_librpa_2d_direct_ecut
+                          << " kz_order=" << this->runtime.input.out_librpa_2d_direct_kz_order
+                          << " hermitian_residual=" << q_result.result.hermitian_residual
+                          << std::endl;
+            }
         });
     if (rank == 0)
     {
-        write_direct_method(metadata, outdir);
+        write_direct_method(metadata, outdir, this->runtime.log);
         const std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>>& abfs_used
             = use_shrink ? this->abfs_shrink : this->abfs;
         RpaLriDetail::write_head_2d(ucell, Exx_Abfs::Construct_Orbs::get_multipole(abfs_used), outdir);
+        this->runtime.log << "Written " << outdir << "librpa_2d_coulomb_head.txt" << std::endl;
     }
 
     exx_full_coulomb.reset();

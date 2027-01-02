@@ -70,6 +70,18 @@ void remove_stale_head_2d(const std::string& rpa_outdir)
         throw std::runtime_error("Failed to remove stale " + filename);
     }
 }
+
+/// A reused output directory may describe the previous direct export. Only a
+/// direct reader-v1 slab run owns this sidecar; the Ewald, three-dimensional
+/// and legacy exports must not leave it behind.
+void remove_stale_direct_method(const std::string& rpa_outdir)
+{
+    const std::string filename = rpa_outdir + "librpa_2d_coulomb_method.txt";
+    if (std::remove(filename.c_str()) != 0 && errno != ENOENT)
+    {
+        throw std::runtime_error("Failed to remove stale " + filename);
+    }
+}
 } // namespace
 
 template <typename T, typename Tdata>
@@ -199,6 +211,13 @@ void RPA_LRI<T, Tdata>::output_ewald_coulomb(const UnitCell& ucell, const K_Vect
         this->output_direct_2d_coulomb_v1(ucell, kv, orb);
         ModuleBase::timer::end("RPA_LRI", "output_ewald_coulomb");
         return;
+    }
+    // Every non-direct path (reader-v1 and legacy, slab and three-dimensional)
+    // goes through here, so the direct method sidecar cannot survive a reuse
+    // of the output directory.
+    if (this->runtime.rank == 0)
+    {
+        remove_stale_direct_method(this->runtime.input.rpa_outdir);
     }
 
     Exx_Info_RI local_info = this->info;

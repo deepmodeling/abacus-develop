@@ -1,4 +1,6 @@
-#include "../direct_2d_coulomb.h"
+#include "../direct_2d_coulomb_detail.h"
+
+#include "source_base/constants.h"
 
 #include <algorithm>
 #include <array>
@@ -184,4 +186,124 @@ TEST(Direct2dCoulomb, AtomIndicesAreContiguousByAtom)
     {
         EXPECT_EQ(sorted[i], i);
     }
+}
+
+TEST(Direct2dCoulomb, GammaQDirectReducesReciprocalLatticeVectors)
+{
+    EXPECT_TRUE(Direct2dCoulomb::is_gamma_q_direct({0.0, 0.0, 0.0}));
+    EXPECT_TRUE(Direct2dCoulomb::is_gamma_q_direct({1.0, 0.0, 0.0}));
+    EXPECT_TRUE(Direct2dCoulomb::is_gamma_q_direct({-2.0, 3.0, 0.0}));
+    EXPECT_FALSE(Direct2dCoulomb::is_gamma_q_direct({0.25, 0.0, 0.0}));
+    EXPECT_FALSE(Direct2dCoulomb::is_gamma_q_direct({1.0, 0.0, 0.1}));
+}
+
+TEST(Direct2dCoulomb, ReciprocalLineOrderingIsTransitive)
+{
+    Direct2dCoulomb::ReciprocalLine2D first;
+    Direct2dCoulomb::ReciprocalLine2D second;
+    Direct2dCoulomb::ReciprocalLine2D third;
+    first.k_parallel_bohr = 1.0;
+    second.k_parallel_bohr = 1.0 + 7.0e-15;
+    third.k_parallel_bohr = 1.0 + 14.0e-15;
+    first.g_direct = {2, 0};
+    second.g_direct = {1, 0};
+    third.g_direct = {0, 0};
+    // Adjacent lengths differ by less than a tolerance tie-break would allow.
+    // Exact comparison keeps the ordering transitive for these three lines.
+    EXPECT_TRUE(Direct2dCoulomb::detail::reciprocal_line_less(first, second));
+    EXPECT_TRUE(Direct2dCoulomb::detail::reciprocal_line_less(second, third));
+    EXPECT_TRUE(Direct2dCoulomb::detail::reciprocal_line_less(first, third));
+    EXPECT_FALSE(Direct2dCoulomb::detail::reciprocal_line_less(second, first));
+    EXPECT_FALSE(Direct2dCoulomb::detail::reciprocal_line_less(first, first));
+
+    Direct2dCoulomb::ReciprocalLine2D tie = first;
+    tie.g_direct = {0, 0};
+    EXPECT_TRUE(Direct2dCoulomb::detail::reciprocal_line_less(tie, first));
+}
+
+namespace
+{
+std::vector<Direct2dCoulomb::MixedFourierPoint> gamma_zero_line_points()
+{
+    const std::array<int, 3> nmp{2, 2, 1};
+    const std::vector<Direct2dCoulomb::InPlaneQuadraturePoint> plane
+        = Direct2dCoulomb::gamma_plane_quadrature(test_reciprocal(), 1.0, nmp, 4, 3.25);
+    return Direct2dCoulomb::expand_gamma_zero_line(plane, 1.0, 36.0, 8);
+}
+
+std::vector<Direct2dCoulomb::BasisFunction> two_s_basis(std::vector<double>& radial,
+                                                        const double x0,
+                                                        const double x1)
+{
+    radial.assign(200, 1.0);
+    const Direct2dCoulomb::RadialTable table{0, 1.0, radial.data(), radial.size()};
+    return {{table, 0, 0, {x0, 0.0, 0.5}}, {table, 0, 1, {x1, 0.0, 0.5}}};
+}
+} // namespace
+
+TEST(Direct2dCoulomb, GammaZeroLineKeepsKzPhaseOnly)
+{
+    const std::vector<Direct2dCoulomb::MixedFourierPoint> points = gamma_zero_line_points();
+    ASSERT_FALSE(points.empty());
+    for (const Direct2dCoulomb::MixedFourierPoint& mixed : points)
+    {
+        EXPECT_GT(std::abs(mixed.point.q_plus_g_cart.x) + std::abs(mixed.point.q_plus_g_cart.y), 0.0);
+        EXPECT_DOUBLE_EQ(mixed.point.bloch_cart.x, 0.0);
+        EXPECT_DOUBLE_EQ(mixed.point.bloch_cart.y, 0.0);
+        EXPECT_DOUBLE_EQ(mixed.point.bloch_cart.z, mixed.point.q_plus_g_cart.z);
+    }
+}
+
+TEST(Direct2dCoulomb, WrappedTranslationsKeepGammaMatrixUnchanged)
+{
+    const std::vector<Direct2dCoulomb::MixedFourierPoint> points = gamma_zero_line_points();
+    std::vector<double> radial_a;
+    std::vector<double> radial_b;
+    // Both sets describe the same pair of s centers separated by 0.2; the
+    // second set wraps one center across the cell boundary.
+    const std::vector<Direct2dCoulomb::BasisFunction> basis_a = two_s_basis(radial_a, 0.1, 0.3);
+    const std::vector<Direct2dCoulomb::BasisFunction> basis_b = two_s_basis(radial_b, 0.9, 0.1);
+    const Direct2dCoulomb::Result matrix_a
+        = Direct2dCoulomb::build_gram_matrix(basis_a, points, 100.0, 10.0, 1.0);
+    const Direct2dCoulomb::Result matrix_b
+        = Direct2dCoulomb::build_gram_matrix(basis_b, points, 100.0, 10.0, 1.0);
+    EXPECT_LT(relative_frobenius(matrix_a.matrix, matrix_b.matrix), 1.0e-13);
+}
+
+TEST(Direct2dCoulomb, GramMatrixMatchesAnIndependentSum)
+{
+    const std::vector<Direct2dCoulomb::MixedFourierPoint> points = gamma_zero_line_points();
+    std::vector<double> radial;
+    const std::vector<Direct2dCoulomb::BasisFunction> basis = two_s_basis(radial, 0.1, 0.3);
+    const double omega = 100.0;
+    const double lz_bohr = 10.0;
+    const double alpha = 1.0;
+    const Direct2dCoulomb::Result result
+        = Direct2dCoulomb::build_gram_matrix(basis, points, omega, lz_bohr, alpha);
+    std::vector<std::vector<std::complex<double>>> expected(
+        basis.size(), std::vector<std::complex<double>>(basis.size(), {0.0, 0.0}));
+    for (const Direct2dCoulomb::MixedFourierPoint& mixed : points)
+    {
+        const std::vector<std::complex<double>> rho
+            = Direct2dCoulomb::fourier_coefficients(basis, mixed.point, omega);
+        const double continuum_weight = mixed.kz_weight_bohr * lz_bohr / ModuleBase::TWO_PI;
+        const double scale = std::sqrt(alpha * ModuleBase::FOUR_PI * continuum_weight
+                                       / (mixed.point.k_bohr * mixed.point.k_bohr));
+        for (std::size_t i = 0; i < basis.size(); ++i)
+        {
+            for (std::size_t j = 0; j < basis.size(); ++j)
+            {
+                expected[i][j] += scale * scale * std::conj(rho[i]) * rho[j];
+            }
+        }
+    }
+    double largest = 0.0;
+    for (std::size_t i = 0; i < basis.size(); ++i)
+    {
+        for (std::size_t j = 0; j < basis.size(); ++j)
+        {
+            largest = std::max(largest, std::abs(result.matrix(i, j) - expected[i][j]));
+        }
+    }
+    EXPECT_LT(largest, 1.0e-10);
 }

@@ -147,7 +147,29 @@ std::vector<double> real_spherical_harmonics(const int lmax,
     return result;
 }
 
+bool reciprocal_line_less(const ReciprocalLine2D& lhs, const ReciprocalLine2D& rhs)
+{
+    // A tolerance tie-break is not transitive: three lengths spaced by less
+    // than the tolerance can form a comparison cycle. Compare exact lengths
+    // and break exact ties by the grid index, which is a strict weak ordering.
+    if (lhs.k_parallel_bohr != rhs.k_parallel_bohr)
+    {
+        return lhs.k_parallel_bohr < rhs.k_parallel_bohr;
+    }
+    return lhs.g_direct < rhs.g_direct;
+}
+
 } // namespace detail
+
+bool is_gamma_q_direct(const ModuleBase::Vector3<double>& q_direct)
+{
+    const double tolerance = 1.0e-10;
+    const ModuleBase::Vector3<double> reduced(q_direct.x - std::round(q_direct.x),
+                                               q_direct.y - std::round(q_direct.y),
+                                               q_direct.z);
+    return std::abs(reduced.x) <= tolerance && std::abs(reduced.y) <= tolerance
+           && std::abs(reduced.z) <= tolerance;
+}
 
 ModuleBase::Vector3<double> cartesian_to_direct(
     const ModuleBase::Matrix3& reciprocal,
@@ -263,13 +285,7 @@ std::vector<ReciprocalLine2D> enumerate_reciprocal_lines(
             }
         }
     }
-    std::sort(result.begin(), result.end(), [](const ReciprocalLine2D& lhs, const ReciprocalLine2D& rhs) {
-        if (std::abs(lhs.k_parallel_bohr - rhs.k_parallel_bohr) > 1.0e-14)
-        {
-            return lhs.k_parallel_bohr < rhs.k_parallel_bohr;
-        }
-        return lhs.g_direct < rhs.g_direct;
-    });
+    std::sort(result.begin(), result.end(), detail::reciprocal_line_less);
     return result;
 }
 
@@ -301,8 +317,12 @@ std::vector<MixedFourierPoint> expand_mixed_fourier_points(
             ModuleBase::Vector3<double> k_cart = line.q_plus_g_parallel_cart;
             k_cart.z = kz_bohr / tpiba;
             const double k_bohr = line.k_parallel_bohr * std::sqrt(1.0 + tangent * tangent);
-            result.push_back({{{line.g_direct[0], line.g_direct[1], 0}, k_cart, k_bohr},
-                              node.weight_bohr * jacobian});
+            ReciprocalPoint point;
+            point.g_direct = {line.g_direct[0], line.g_direct[1], 0};
+            point.q_plus_g_cart = k_cart;
+            point.k_bohr = k_bohr;
+            point.bloch_cart = k_cart;
+            result.push_back({point, node.weight_bohr * jacobian});
         }
     }
     return result;
@@ -411,8 +431,16 @@ std::vector<MixedFourierPoint> expand_gamma_zero_line(
             ModuleBase::Vector3<double> k_cart = plane.q_parallel_cart;
             k_cart.z = kz_bohr / tpiba;
             const double k_bohr = plane.q_bohr * std::sqrt(1.0 + tangent * tangent);
-            result.push_back({{{0, 0, 0}, k_cart, k_bohr},
-                              plane.weight * node.weight_bohr * jacobian});
+            // The off-center in-plane samples only represent the Gamma head of
+            // the kernel. They are not reciprocal lattice vectors, so the
+            // atomic phase must stay at the Gamma in-plane phase and keep kz.
+            const ModuleBase::Vector3<double> bloch_cart(0.0, 0.0, k_cart.z);
+            ReciprocalPoint point;
+            point.g_direct = {0, 0, 0};
+            point.q_plus_g_cart = k_cart;
+            point.k_bohr = k_bohr;
+            point.bloch_cart = bloch_cart;
+            result.push_back({point, plane.weight * node.weight_bohr * jacobian});
         }
     }
     return result;

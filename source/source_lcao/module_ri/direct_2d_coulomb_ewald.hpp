@@ -11,9 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
-#include <iostream>
 #include <map>
-#include <mpi.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -112,8 +110,6 @@ Direct2dCoulomb::MethodMetadata Ewald_Vq<Tdata>::output_direct_2d_coulomb(
             = static_cast<int>(type_traversal_to_local[static_cast<std::size_t>(ucell.iat2it[atom])].size());
     }
 
-    int mpi_rank = 0;
-    MPI_Comm_rank(this->mpi_comm, &mpi_rank);
     // reader-v1 labels the q points by the local k index and the rank, as in
     // RPA_LRI::out_coulomb_k_v1. Use the same list so the direct and the Ewald
     // paths produce the same set of V_full_* files.
@@ -141,7 +137,10 @@ Direct2dCoulomb::MethodMetadata Ewald_Vq<Tdata>::output_direct_2d_coulomb(
         }
         std::vector<Direct2dCoulomb::MixedFourierPoint> points
             = Direct2dCoulomb::expand_mixed_fourier_points(regular_lines, ucell.tpiba, kz_order);
-        const bool is_gamma = q_cart.norm2() <= 1.0e-20;
+        // A q point that differs from Gamma by a reciprocal lattice vector is
+        // Gamma for the zero G_parallel line. Reduce q before deciding whether
+        // the singular replacement integral is needed.
+        const bool is_gamma = Direct2dCoulomb::is_gamma_q_direct(q_direct);
         if (is_gamma)
         {
             const std::vector<Direct2dCoulomb::InPlaneQuadraturePoint> gamma_plane
@@ -158,14 +157,6 @@ Direct2dCoulomb::MethodMetadata Ewald_Vq<Tdata>::output_direct_2d_coulomb(
         q_result.q_cart = q_cart;
         q_result.result = Direct2dCoulomb::build_gram_matrix(basis, points, ucell.omega, lz_bohr, alpha);
         write_q(q_result);
-        if (mpi_rank == 0)
-        {
-            std::cout << "Direct mixed-Fourier Coulomb: iq=" << q_result.iq
-                      << " naux=" << q_result.result.matrix.dimension
-                      << " ecut_ry=" << ecut_ry << " kz_order=" << kz_order
-                      << " hermitian_residual=" << q_result.result.hermitian_residual
-                      << std::endl;
-        }
     }
 
     Direct2dCoulomb::MethodMetadata metadata;
