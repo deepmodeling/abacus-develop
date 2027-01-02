@@ -66,19 +66,9 @@ class DFPT_Phon
 
     /// providers for the nlcc direct terms: the first-order core response
     /// (DFPT_Rho::compute_drhoc_g) and the ground-state XC potential on
-    /// the rho grid (for the diagonal term). Null/empty providers leave
-    /// the nlcc terms inert.
+    /// the rho grid (for the diagonal term). NLCC requires the core density provider.
     void set_rho(const DFPT_Rho *rho);
     void set_vxc_r(const std::vector<double> *vxc_r);
-
-    /// per-q table of dvxc^a = f_xc . (drho_val^a + drhoc^a) for every
-    /// displacement slot [3*nat]: the first-order XC potential of the
-    /// TOTAL response (valence + core) supplied by the solver's
-    /// accumulation loop; coreless atoms carry their valence-only dvxc
-    /// (the kernel term contracts it against the stashed valence
-    /// responses of the mixed piece). Set by the solver once per q,
-    /// before the accumulation pass; owned by the caller.
-    void set_dvxc_core_table(const std::vector<std::vector<std::complex<double>>> *table);
 
     void assemble(int q_idx, DFPT_PW_Data &data);
 
@@ -87,12 +77,11 @@ class DFPT_Phon
 
     /// Fill the D[b][*] row of the electronic dynamical-matrix contribution
     /// for the converged displacement (atom_idx, dir); psi/wg are the
-    /// ground-state wavefunctions and occupations. dvxc_r is the first-order
-    /// XC potential of this displacement's TOTAL density response (valence
-    /// + core), computed by the caller from the analytic kernel; it gates
-    /// the nlcc kernel term (empty = no nlcc). Requires a wired
-    /// DFPT_Pert (init). A missing occupied contribution returns a diagnostic
-    /// and the caller must stop before assembling the dynamical matrix.
+    /// ground-state wavefunctions and occupations. dvxc_modes_r[3*atom+dir]
+    /// contains the XC potential of the total density response on the local
+    /// grid, including valence-only columns for coreless atoms. The caller
+    /// owns the table. All 3N columns are required if any atom has NLCC.
+    /// A nonempty diagnostic stops assembly of the dynamical matrix.
     std::string accumulate_electron(
         int q_idx,
         int atom_idx,
@@ -100,7 +89,7 @@ class DFPT_Phon
         const psi::Psi<std::complex<double>> &psi,
         const ModuleBase::matrix &wg,
         DFPT_PW_Data &data,
-        const std::vector<std::complex<double>> &dvxc_r);
+        const std::vector<std::vector<std::complex<double>>> &dvxc_modes_r);
 
     /// Both solvers return an empty diagnostic on success. A failed solve
     /// invalidates the corresponding spectrum, including on a retry.
@@ -191,7 +180,6 @@ class DFPT_Phon
     DFPT_Pert *pert_ = nullptr;
     const DFPT_Rho *rho_ = nullptr;
     const std::vector<double> *vxc_r_ = nullptr;
-    const std::vector<std::vector<std::complex<double>>> *dvxc_core_ = nullptr;
 
     double ewald_alpha_ = 0.0;
     double ewald_alpha_override_ = 0.0; ///< test hook: >0 pins the screening alpha for one ion_ion call
@@ -209,17 +197,13 @@ class DFPT_Phon
         const psi::Psi<std::complex<double>> &psi,
         const ModuleBase::matrix &wg);
 
-    /// nlcc kernel term (QE dynmat_nlcc): for the converged displacement
-    /// (atom_idx, dir) with first-order XC potential dvxc_r, contract with
-    /// the core response of every displacement (iat2, idir2) and fill the
-    /// Hermitian pair (row, col) / (col, row). Gated on dvxc_r and the
-    /// providers set by set_rho.
+    /// The Hermitian NLCC term uses both the row and column XC fields.
     void accum_nlcc_kernel(
         int atom_idx,
         int dir,
         int q_idx,
         DFPT_PW_Data &data,
-        const std::vector<std::complex<double>> &dvxc_r);
+        const std::vector<std::vector<std::complex<double>>> &dvxc_modes_r);
 
     /// nlcc diagonal term (QE dynmatcc): q-independent same-atom block
     /// -Omega tpiba^2 sum_G G_i G_j rhoc~(|G|) exp(-i G tau_a)

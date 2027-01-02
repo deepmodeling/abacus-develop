@@ -37,7 +37,7 @@ class DFPTPhonElecTest : public ::testing::Test
     ModuleDFPT::DFPT_Pert pert_;
     ModuleDFPT::DFPT_Phon phon_;
     std::string row_error_;
-    const std::vector<std::complex<double>> no_core_;
+    const std::vector<std::vector<std::complex<double>>> no_core_;
     static const int first_q = 0;
     static const int first_k = 0;
     static const int first_atom = 0;
@@ -335,59 +335,61 @@ TEST_F(DFPTPhonElecTest, NlccDirectTermsFillSemantics)
     dfpt_test::make_nlcc_two_atom_cell(ucell_);
     SetupPhon(k_d_, q_d_);
 
-    ModuleDFPT::DFPT_Rho rho;
-    rho.init({1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, std::string("rho_plain"), 0.4, 1.0, 8});
-    phon_.set_rho(&rho);
-
     const int nrxx = pw_rho_.nrxx;
-    // Distinct complex XC fields for each displacement.
-    std::vector<std::vector<std::complex<double>>> table(6);
-    for (int slot = 0; slot < 6; ++slot)
-    {
-        const double re = 0.1 + 0.05 * slot;
-        const double im = 0.02 * slot - 0.05;
-        table[slot].assign(nrxx, std::complex<double>(re, im));
-    }
-    phon_.set_dvxc_core_table(&table);
-
-    // Zero the diagonal term to isolate the kernel.
+    ModuleDFPT::DFPT_Rho rho;
+    const ModuleDFPT::DFPT_Rho::Config config = {1, nrxx, &pw_rho_, &pw_wfc_, ucell_.G, "rho_plain", 0.4, 1.0, 8};
+    rho.init(config);
+    phon_.set_rho(&rho);
     const std::vector<double> vxc_zero(nrxx, 0.0);
     phon_.set_vxc_r(&vxc_zero);
 
-    const psi::Psi<std::complex<double>> psi = single_pw_psi();
-    ModuleBase::matrix wg = MakeOccWeights();
-    // A full zero solution isolates the core term without dropping an occupied band.
+    const int nmodes = 3 * ucell_.nat;
+    std::vector<std::vector<std::complex<double>>> dvxc_modes_r(nmodes);
+    for (int slot = 0; slot < nmodes; ++slot)
+    {
+        const double re = 0.1 + 0.05 * slot;
+        const double im = 0.02 * slot - 0.05;
+        const std::complex<double> dvxc(re, im);
+        dvxc_modes_r[slot].assign(nrxx, dvxc);
+    }
+
     const int core_atom = 1;
+    const psi::Psi<std::complex<double>> psi = single_pw_psi();
+    const ModuleBase::matrix wg = MakeOccWeights();
     const std::vector<std::complex<double>> zero_dpsi(kq_.get_npwk());
     data_.set_dpsi_disp(core_atom, x_dir, {{zero_dpsi}});
     data_.set_dpsi_disp(core_atom, y_dir, {{zero_dpsi}});
-    row_error_ = phon_.accumulate_electron(first_q, core_atom, x_dir, psi, wg, data_, table[3]);
+
+    row_error_ = phon_.accumulate_electron(first_q, ucell_.nat, x_dir, psi, wg, data_, dvxc_modes_r);
+    EXPECT_THAT(row_error_, testing::HasSubstr("invalid displacement index"));
+    std::vector<std::vector<std::complex<double>>> incomplete = dvxc_modes_r;
+    incomplete.front().clear();
+    row_error_ = phon_.accumulate_electron(first_q, core_atom, x_dir, psi, wg, data_, incomplete);
+    EXPECT_THAT(row_error_, testing::HasSubstr("incomplete NLCC"));
+    row_error_ = phon_.accumulate_electron(first_q, core_atom, x_dir, psi, wg, data_, dvxc_modes_r);
     ASSERT_TRUE(row_error_.empty()) << row_error_;
 
+    // For a constant XC column only the G=0 core derivative contributes.
+    // With a coreless column the adjoint half is the only nonzero term.
     const ModuleBase::ComplexMatrix &m = phon_.dynmat_accum();
-    // The coreless column contributes only through the adjoint term.
-    const double fac = ucell_.omega / nrxx;
     std::vector<std::complex<double>> drhoc_g;
-    rho.compute_drhoc_g(ucell_, 1, 0, q_cart_, drhoc_g);
+    rho.compute_drhoc_g(ucell_, core_atom, x_dir, q_cart_, drhoc_g);
     ASSERT_EQ(static_cast<int>(drhoc_g.size()), pw_rho_.npw);
-    std::vector<std::complex<double>> drhoc_r(nrxx);
-    pw_rho_.recip2real(drhoc_g.data(), drhoc_r.data());
-    const double m0 = std::sqrt(ucell_.atoms[0].mass);
-    const double m1 = std::sqrt(ucell_.atoms[1].mass);
+    const int g0 = pw_rho_.ig_gge0;
+    ASSERT_GE(g0, 0);
+    ASSERT_LT(g0, pw_rho_.npw);
+    const double mass_pair = ucell_.atoms[first_atom].mass * ucell_.atoms[core_atom].mass;
+    const std::complex<double> half_core = 0.5 * ucell_.omega * std::conj(drhoc_g[g0]) / std::sqrt(mass_pair);
     for (int j = 0; j < 3; ++j)
     {
-        std::complex<double> x_ba(0.0, 0.0);
-        for (int ir = 0; ir < nrxx; ++ir)
-        {
-            x_ba += std::conj(table[j][ir]) * drhoc_r[ir];
-        }
-        x_ba *= fac;
-        const std::complex<double> expect = 0.5 * std::conj(x_ba) / (m0 * m1);
-        EXPECT_NEAR(std::abs(m(3, j) - expect), 0.0, 1.0e-10 * (1.0 + std::abs(expect)))
-            << "j=" << j << " got " << m(3, j) << " expect " << expect;
+        const std::complex<double> expected = half_core * dvxc_modes_r[j].front();
+        const double tolerance = 1.0e-10 * (1.0 + std::abs(expected));
+        ASSERT_GT(std::abs(expected), tolerance);
+        const double abs_error = std::abs(m(3, j) - expected);
+        EXPECT_NEAR(abs_error, 0.0, tolerance) << "j=" << j << " got " << m(3, j) << " expect " << expected;
     }
 
-    row_error_ = phon_.accumulate_electron(first_q, core_atom, y_dir, psi, wg, data_, table[4]);
+    row_error_ = phon_.accumulate_electron(first_q, core_atom, y_dir, psi, wg, data_, dvxc_modes_r);
     ASSERT_TRUE(row_error_.empty()) << row_error_;
     const std::complex<double> e34 = m(3, 4);
     const std::complex<double> e43 = m(4, 3);
@@ -463,7 +465,10 @@ TEST_F(DFPTPhonElecTest, NlccDiagonalUsesUnshiftedCoreCutoff)
     const double shell_g2 = shell_g.norm2();
     const double between = 0.5 * (shifted_g.norm2() + shell_g2);
     const double below = 0.5 * shell_g2;
-    // A point XC potential and zero occupations isolate the core diagonal.
+    // A point potential, zero weights and zero XC response isolate the core diagonal.
+    const int nmodes = 3 * ucell_.nat;
+    const std::vector<std::complex<double>> zero_field(pw_rho_.nrxx);
+    const std::vector<std::vector<std::complex<double>>> zero_dvxc(nmodes, zero_field);
     std::vector<double> vxc_r(pw_rho_.nrxx, 0.0);
     vxc_r[0] = 1.0;
     const psi::Psi<std::complex<double>> psi_g = single_pw_psi();
@@ -473,16 +478,15 @@ TEST_F(DFPTPhonElecTest, NlccDiagonalUsesUnshiftedCoreCutoff)
     const ModuleDFPT::DFPT_Rho::Config config = {
         1, pw_rho_.nrxx, &pw_rho_, &pw_wfc_, ucell_.G, "rho_plain", 0.4, 0.0, 0};
     ModuleDFPT::DFPT_Rho rho;
+    phon_.set_rho(&rho);
+    phon_.set_vxc_r(&vxc_r);
     for (double cutoff : {below, between, shell_g2})
     {
         rho.init(config, cutoff);
-        ModuleDFPT::DFPT_Phon phon;
-        phon.init(ucell_, &pw_rho_, &pert_);
-        phon.set_rho(&rho);
-        phon.set_vxc_r(&vxc_r);
-        row_error_ = phon.accumulate_electron(first_q, core_atom, x_dir, psi_g, wg, data_, no_core_);
+        phon_.clear_elec_dyn();
+        row_error_ = phon_.accumulate_electron(first_q, core_atom, x_dir, psi_g, wg, data_, zero_dvxc);
         ASSERT_TRUE(row_error_.empty()) << row_error_;
-        const double diag_xx = phon.dynmat_accum()(core_x, core_x).real();
+        const double diag_xx = phon_.dynmat_accum()(core_x, core_x).real();
         if (cutoff < shell_g2)
         {
             EXPECT_NEAR(diag_xx, 0.0, 1.0e-13) << "cutoff " << cutoff;

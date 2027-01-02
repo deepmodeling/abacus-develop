@@ -121,8 +121,6 @@ void DFPT_Phon::set_rho(const DFPT_Rho *rho) { rho_ = rho; }
 
 void DFPT_Phon::set_vxc_r(const std::vector<double> *vxc_r) { vxc_r_ = vxc_r; }
 
-void DFPT_Phon::set_dvxc_core_table(const std::vector<std::vector<std::complex<double>>> *table) { dvxc_core_ = table; }
-
 // ---------------------------------------------------------------------------
 // assemble / diagonalize / LO-TO / sum rule
 // ---------------------------------------------------------------------------
