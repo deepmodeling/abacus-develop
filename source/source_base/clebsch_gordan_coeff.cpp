@@ -3,7 +3,7 @@
 #include "source_base/constants.h"
 #include "source_base/matrix.h"
 #include "source_base/module_math/math_integral.h"
-#include "source_base/module_math/math_ylmreal.h"
+#include "source_base/module_math/module_ylm/ylm_batch.h"
 #include "source_base/tool_quit.h"
 #include "source_base/vector3.h"
 

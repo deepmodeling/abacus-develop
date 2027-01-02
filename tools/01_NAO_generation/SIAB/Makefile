@@ -113,8 +113,13 @@ note :
 	@echo 'start index of band       : BANDS_START(count from 1, not 0) '
 	@echo 'end index of band         : BANDS_END '
 
+ABACUS_SOURCE := $(abspath ../../../source)
+YLM_DIR := $(ABACUS_SOURCE)/source_base/module_math/module_ylm
+src_pw/ylm_real.o: $(addprefix $(YLM_DIR)/,ylm_recurrence.h ylm_angular.h ylm_coeff.h ylm_scale.h) \
+                  $(addprefix $(YLM_DIR)/generated/,ylm_limits.h ylm_device_coeff.h ylm_unit_values.h ylm_values.h)
+
 .cpp.o:
-	${CPLUSPLUS} ${CXXFLAGS} -c $< -o $@
+	${CPLUSPLUS} -I$(CURDIR) -I$(ABACUS_SOURCE) ${CXXFLAGS} -c $< -o $@
 
 .PHONY:clean
 clean:

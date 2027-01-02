@@ -669,7 +669,8 @@ list(
   source_pw/module_pwdft/kernels/onsite_op.cpp
   source_cell/kernels/wf_op.cpp
   source_pw/module_pwdft/kernels/vnl_op.cpp
-  source_base/kernels/math_ylm_op.cpp
+  source_base/module_math/module_ylm/kernels/ylm_op.cpp
+  source_base/module_math/module_ylm/kernels/ylm_grad_op.cpp
   source_hamilt/module_xc/kernels/xc_functional_op.cpp
   source_pw/module_pwdft/kernels/cal_density_real_op.cpp
   source_pw/module_pwdft/kernels/mul_potential_op.cpp
@@ -705,7 +706,7 @@ if(USE_CUDA)
     source_cell/kernels/cuda/wf_op.cu
     source_pw/module_pwdft/kernels/cuda/vnl_op.cu
     source_base/module_device/cuda_compat.cpp
-    source_base/kernels/cuda/math_ylm_op.cu
+    source_base/module_math/module_ylm/kernels/cuda/ylm_op.cu
     source_base/kernels/cuda/math_kernel_op.cu
     source_base/kernels/cuda/math_kernel_op_vec.cu
     source_hamilt/module_xc/kernels/cuda/xc_functional_op.cu
@@ -751,7 +752,7 @@ if(USE_ROCM)
     source_pw/module_pwdft/kernels/rocm/vnl_op.hip.cu
     source_base/kernels/rocm/math_kernel_op.hip.cu
     source_base/kernels/rocm/math_kernel_op_vec.hip.cu
-    source_base/kernels/rocm/math_ylm_op.hip.cu
+    source_base/module_math/module_ylm/kernels/rocm/ylm_op.hip.cu
     source_hamilt/module_xc/kernels/rocm/xc_functional_op.hip.cu)
 endif()
 
@@ -768,7 +769,7 @@ elseif(USE_ROCM)
                                        hip::hipfft roc::hipblas roc::hipsolver)
 endif()
 
-# base uses symbols from device (memory_op and math_ylm_op).
+# base uses symbols from device (memory_op, ylm_op and ylm_grad_op).
 target_link_libraries(base PUBLIC device)
 
 if(ENABLE_COVERAGE)

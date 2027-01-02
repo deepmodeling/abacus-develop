@@ -27,7 +27,6 @@ add_library(
   module_math/math_sort.cpp
   module_math/math_sphbes.cpp
   module_math/math_erf_complex.cpp
-  module_math/math_ylmreal.cpp
   module_math/math_bspline.cpp
   module_math/math_chebyshev.cpp
   mathzone_add1.cpp
@@ -47,7 +46,6 @@ add_library(
   tool_check.cpp
   tool_quit.cpp
   tool_title.cpp
-  ylm.cpp
   parallel_common.cpp
   parallel_shared_memory.cpp
   parallel_cell.cpp
@@ -87,6 +85,7 @@ add_library(
 
 target_link_libraries(base PUBLIC container)
 add_subdirectory(module_container)
+add_subdirectory(module_math/module_ylm)
 
 if(ENABLE_COVERAGE)
   add_coverage(base)
@@ -128,6 +127,7 @@ if(BUILD_TESTING)
               module_mixing/unittests/test_mixing.cpp)
     add_subdirectory(module_device/test)
     add_subdirectory(module_grid/test)
+    add_subdirectory(module_grid/unittests)
     add_subdirectory(module_parallel/test)
     if(ENABLE_ABACUS_LIBM)
       add_subdirectory(libm/test)

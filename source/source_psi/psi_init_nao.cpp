@@ -9,7 +9,7 @@
 #include "source_base/module_math/math_integral.h" // for numerical integration
 // numerical algorithm support
 #include "source_base/module_math/math_polyint.h" // for polynomial interpolation
-#include "source_base/module_math/math_ylmreal.h" // for real spherical harmonics
+#include "source_base/module_math/module_ylm/ylm_batch.h" // for real spherical harmonics
 // basic functions support
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"

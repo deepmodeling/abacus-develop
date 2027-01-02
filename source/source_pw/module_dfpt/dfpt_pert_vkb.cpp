@@ -6,7 +6,7 @@
 #include "source_base/timer.h"
 #include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
-#include "source_base/ylm.h"
+#include "source_base/module_math/module_ylm/ylm.h"
 #include "source_cell/atom_pseudo.h"
 #include <cmath>
 #include <complex>
@@ -140,39 +140,6 @@ std::complex<double> atom_phase(const ModuleBase::Vector3<double> &g, const Modu
     return {phase_re, phase_im};
 }
 
-// Evaluate solid harmonics on the physical momentum near zero, otherwise on its unit vector.
-void projector_ylm(
-    int l,
-    const ModuleBase::Vector3<double> &g,
-    bool solid,
-    double *ylm,
-    double *grad_ylm)
-{
-    ModuleBase::Ylm::grad_rl_sph_harm(l, g.x, g.y, g.z, ylm, grad_ylm);
-    // The low-order closed forms use the same channel ordering as the
-    // solid-harmonic gradients and the f-channel values.
-    ylm[0] = ModuleBase::SQRT_INVERSE_FOUR_PI;
-    if (l == 1)
-    {
-        const double three_over_pi = 3.0 / ModuleBase::PI;
-        const double p_norm = .5 * std::sqrt(three_over_pi);
-        ylm[1] = p_norm * g.z;
-        ylm[2] = -p_norm * g.x;
-        ylm[3] = -p_norm * g.y;
-    }
-    else if (l == 2)
-    {
-        const double five_over_pi = 5.0 / ModuleBase::PI;
-        const double fifteen_over_pi = 15.0 / ModuleBase::PI;
-        const double d_norm = .5 * std::sqrt(fifteen_over_pi);
-        const double g2 = solid ? g * g : 1.0;
-        ylm[4] = .25 * std::sqrt(five_over_pi) * (3.0 * g.z * g.z - g2);
-        ylm[5] = -d_norm * g.z * g.x;
-        ylm[6] = -d_norm * g.z * g.y;
-        ylm[7] = .5 * d_norm * (g.x * g.x - g.y * g.y);
-        ylm[8] = d_norm * g.x * g.y;
-    }
-}
 } // namespace
 
 double DFPT_Pert::radial_vq(int it, int ib, double g) const
@@ -199,6 +166,7 @@ void DFPT_Pert::build_vkb(
     const size_t npw = gk.size();
     const std::vector<std::complex<double>> zero_channel(npw);
     vkb.assign(pp.nh, zero_channel);
+    std::vector<double> ylm(n_ylm);
     const double sqrt_volume = std::sqrt(ucell_->omega);
     constexpr bool need_dvkb = false;
     int offset = 0;
@@ -214,9 +182,14 @@ void DFPT_Pert::build_vkb(
             const double p = gnorm * ucell_->tpiba;
             const RadialProjector radial = radial_vkb(pp, ib, p, sqrt_volume, need_dvkb);
             const ModuleBase::Vector3<double> ylm_arg = radial.near_zero ? g * ucell_->tpiba : g / gnorm;
-            double ylm[n_ylm];
-            double grad_ylm[n_cart * n_ylm];
-            projector_ylm(l, ylm_arg, radial.near_zero, ylm, grad_ylm);
+            if (radial.near_zero)
+            {
+                ModuleBase::Ylm::rl_sph_harm(l, ylm_arg.x, ylm_arg.y, ylm_arg.z, ylm);
+            }
+            else
+            {
+                ModuleBase::Ylm::sph_harm(l, ylm_arg.x, ylm_arg.y, ylm_arg.z, ylm);
+            }
             const std::complex<double> phase = atom_phase(g, tau);
             const double radial_part = radial.near_zero ? radial.scaled_vl : radial.vl;
             for (int m = 0; m < 2 * l + 1; ++m)
@@ -274,9 +247,17 @@ void DFPT_Pert::build_vkb_dk(
             const double p = gnorm * ucell_->tpiba;
             const RadialProjector radial = radial_vkb(pp, ib, p, sqrt_volume, need_dvkb);
             const ModuleBase::Vector3<double> ylm_arg = radial.near_zero ? g * ucell_->tpiba : g / gnorm;
-            double ylm[n_ylm];
-            double grad_ylm[n_cart * n_ylm];
-            projector_ylm(l, ylm_arg, radial.near_zero, ylm, grad_ylm);
+            double ylm[n_ylm] = {};
+            double grad_ylm[n_cart * n_ylm] = {};
+            if (radial.near_zero)
+            {
+                ModuleBase::Ylm::grad_rl_sph_harm(l, ylm_arg.x, ylm_arg.y, ylm_arg.z, ylm, grad_ylm);
+            }
+            else
+            {
+                // Differentiate with respect to g, including the angular 1/|g| factor.
+                ModuleBase::Ylm::grad_sph_harm(l, g.x, g.y, g.z, ylm, grad_ylm);
+            }
             const std::complex<double> phase = phase_l * atom_phase(g, tau);
             for (int m = 0; m < 2 * l + 1; ++m)
             {
@@ -285,8 +266,7 @@ void DFPT_Pert::build_vkb_dk(
                 const double radial_ang_dk =
                     radial.near_zero
                         ? ucell_->tpiba * (radial.scaled_vl * dylm + radial.scaled_slope * ylm_arg[dir] * ylm[lm])
-                        : radial.vl * (dylm - l * ylm[lm] * ylm_arg[dir]) / gnorm +
-                              radial.dvl_dp * ucell_->tpiba * ylm_arg[dir] * ylm[lm];
+                        : radial.vl * dylm + radial.dvl_dp * ucell_->tpiba * ylm_arg[dir] * ylm[lm];
                 dvkb[offset + m][ig] = phase * radial_ang_dk - i_phase_slope * vkb[offset + m][ig];
             }
         }

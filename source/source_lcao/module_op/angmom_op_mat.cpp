@@ -64,7 +64,7 @@ constexpr double kLMatrixThreshold = 1e-10;
  * @brief Map a signed magnetic quantum number to its position inside one
  *        angular-momentum block.
  * @details ABACUS orders the real spherical harmonics as
- *          0, +1, -1, +2, -2, ... (see Ylm::get_ylm_real and
+ *          0, +1, -1, +2, -2, ... (see Ylm::sph_harm and
  *          TwoCenterIntegrator::snap), so the position is 0 for m = 0,
  *          2m - 1 for m > 0 and -2m for m < 0.
  * @param m Signed magnetic quantum number.
@@ -407,9 +407,6 @@ ModuleIO::Angmom_op::Angmom_op(
     
     this->calculator_ = std::unique_ptr<TwoCenterIntegrator>(new TwoCenterIntegrator);
     this->calculator_->tabulate(*orb_, *orb_, 'S', ngrid, cutoff);
-    
-    // Initialize Ylm coefficients
-    ModuleBase::Ylm::set_coefficients();
     
     // for neighbor list search
     double temp = -1.0;

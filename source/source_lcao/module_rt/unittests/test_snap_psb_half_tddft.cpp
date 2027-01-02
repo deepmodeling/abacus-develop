@@ -1,17 +1,18 @@
 #include "source_lcao/module_rt/snap_psb_half_tddft.h"
 
-#include "source_base/ylm.h"
+#include "source_basis/module_ao/orb_nonlocal_lm.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_cell/read_pp.h"
 #include "source_cell/unitcell.h"
 #include "source_lcao/module_op/pos_op_mat.h"
-#include "../../lcao_nonlocal_info.h"
+#include "source_lcao/lcao_nonlocal_info.h"
 
 #ifdef __CUDA
 #include "source_base/basis_flattened_indexing.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "source_lcao/module_rt/kernels/snap_psibeta_gpu.h"
 #include <cuda_runtime.h>
+#include <unordered_map>
 #endif
 
 #include <algorithm>
@@ -97,7 +98,7 @@ ComparisonStats compare_zero_vector_potential(const LCAO_Orbitals& orb,
     options.lebedev_grid_points = lebedev_grid_points;
 
     ComparisonStats stats;
-    const auto* lcao_nl = dynamic_cast<const LCAONonlocalInfo*>(ucell.infoNL.get());
+    const LCAONonlocalInfo *lcao_nl = dynamic_cast<const LCAONonlocalInfo *>(ucell.infoNL.get());
     EXPECT_NE(lcao_nl, nullptr);
     if (lcao_nl == nullptr)
     {
@@ -207,7 +208,7 @@ void compare_cpu_and_gpu_overlap(const LCAO_Orbitals& orb,
         1,
         std::vector<std::unordered_map<int, std::vector<std::complex<double>>>>(nlm_dim));
 
-    const auto* lcao_nl = dynamic_cast<const LCAONonlocalInfo*>(ucell.infoNL.get());
+    const LCAONonlocalInfo *lcao_nl = dynamic_cast<const LCAONonlocalInfo *>(ucell.infoNL.get());
     ASSERT_NE(lcao_nl, nullptr);
     const ModuleBase::Element_Basis_Index::Range range =
         ModuleBase::Element_Basis_Index::construct_range(orb);
@@ -251,7 +252,8 @@ void compare_cpu_and_gpu_overlap(const LCAO_Orbitals& orb,
         ASSERT_EQ(cpu_nlm.size(), static_cast<size_t>(nlm_dim));
         for (int dim = 0; dim < nlm_dim; ++dim)
         {
-            const auto gpu_entry = gpu_nlm[0][dim].find(iw);
+            const std::unordered_map<int, std::vector<std::complex<double>>>::iterator gpu_entry =
+                gpu_nlm[0][dim].find(iw);
             ASSERT_NE(gpu_entry, gpu_nlm[0][dim].end());
             ASSERT_EQ(gpu_entry->second.size(), cpu_nlm[dim].size());
             for (size_t i = 0; i < cpu_nlm[dim].size(); ++i)
@@ -277,8 +279,6 @@ class SnapPsibetaHalfTddftTest : public ::testing::Test
   protected:
     void SetUp() override
     {
-        ModuleBase::Ylm::set_coefficients();
-
         const std::string root = "../../../../../";
         const std::string orb_file = "tests/PP_ORB/Ti_gga_10au_100Ry_4s2p2d1f.orb";
         const std::string orbital_files[1] = {orb_file};
@@ -341,7 +341,7 @@ class SnapPsibetaHalfTddftTest : public ::testing::Test
         ASSERT_EQ(atom.ncpp.nh, 18);
         ASSERT_EQ(atom.ncpp.jjj.size(), 6);
 
-        auto* lcao_nl = new LCAONonlocalInfo();
+        LCAONonlocalInfo *lcao_nl = new LCAONonlocalInfo();
         lcao_nl->get_nonlocal().assign_nproj(1, 0);
         lcao_nl->get_nonlocal().resize_Beta(1);
         std::ofstream log("snap_psibeta_half_tddft_nonlocal.log");
@@ -384,8 +384,6 @@ class SnapPsibetaNonuniformHalfTddftTest : public ::testing::Test
   protected:
     void SetUp() override
     {
-        ModuleBase::Ylm::set_coefficients();
-
         const std::string root = "../../../../../";
         const std::string orbital_files[1] = {"tests/PP_ORB/Al_gga_10au_100Ry_3s3p2d.orb"};
         std::ofstream ofs("snap_psibeta_half_tddft_al_test.log");
@@ -427,7 +425,7 @@ class SnapPsibetaNonuniformHalfTddftTest : public ::testing::Test
         ASSERT_EQ(atom.ncpp.nbeta, 4);
         pseudo_reader.complete_default(atom.ncpp, 15.0);
 
-        auto* lcao_nl = new LCAONonlocalInfo();
+        LCAONonlocalInfo *lcao_nl = new LCAONonlocalInfo();
         lcao_nl->get_nonlocal().assign_nproj(1, 0);
         lcao_nl->get_nonlocal().resize_Beta(1);
         std::ofstream log("snap_psibeta_half_tddft_al_nonlocal.log");
@@ -498,13 +496,13 @@ TEST_F(SnapPsibetaHalfTddftTest, ZeroVectorPotentialHighOrderGridMatchesTwoCente
 
 TEST_F(SnapPsibetaNonuniformHalfTddftTest, NonuniformAlProjectorMatchesTwoCenterIntegral)
 {
-    const auto* lcao_nl = dynamic_cast<const LCAONonlocalInfo*>(ucell.infoNL.get());
+    const LCAONonlocalInfo *lcao_nl = dynamic_cast<const LCAONonlocalInfo *>(ucell.infoNL.get());
     ASSERT_NE(lcao_nl, nullptr);
 
     bool found_nonuniform_spacing = false;
     for (int ip = 0; ip < lcao_nl->get_nonlocal().get_nproj(0); ++ip)
     {
-        const auto& projector = lcao_nl->get_nonlocal().get_Beta(0).Proj[ip];
+        const Numerical_Nonlocal_Lm &projector = lcao_nl->get_nonlocal().get_Beta(0).Proj[ip];
         ASSERT_GT(projector.getNr(), 2);
         const double first_spacing = projector.getRadial(1) - projector.getRadial(0);
         for (int ir = 2; ir < projector.getNr(); ++ir)

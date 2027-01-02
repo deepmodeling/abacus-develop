@@ -2,7 +2,6 @@
 #define ABACUS_SOURCE_LCAO_MODULE_LR_UTILS_EXCITON_PLOTTER_H
 
 #include "source_base/tool_title.h"
-#include "source_base/ylm.h"
 #include "source_basis/module_ao/orb_read.h"
 #include "source_cell/atom_spec.h"
 #include "source_cell/klist.h"

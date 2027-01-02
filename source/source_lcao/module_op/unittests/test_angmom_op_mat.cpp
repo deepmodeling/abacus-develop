@@ -33,7 +33,6 @@
 #include "source_basis/module_nao/two_center_integrator.h"
 #include "source_basis/module_nao/radial_collection.h"
 #include "source_base/sph_bessel_tf.h"
-#include "source_base/ylm.h"
 #include "source_cell/unitcell.h"
 #include "source_cell/nonlocal_info_base.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -478,9 +477,6 @@ protected:
 
         this->calculator_ = std::unique_ptr<TwoCenterIntegrator>(new TwoCenterIntegrator);
         this->calculator_->tabulate(*orb_, *orb_, 'S', ngrid, cutoff);
-
-        // Initialize Ylm coefficients
-        ModuleBase::Ylm::set_coefficients();
     }
 
     void TearDown() override

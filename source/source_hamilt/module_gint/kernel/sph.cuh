@@ -1,7 +1,7 @@
 #ifndef ABACUS_SOURCE_HAMILT_MODULE_GINT_KERNEL_SPH_CUH
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_KERNEL_SPH_CUH
 
-#include "source_base/kernels/cuda/sph_harm_gpu.cuh"
+#include "source_base/module_math/module_ylm/kernels/cuda/sph_harm_gpu.cuh"
 
 namespace ModuleGint
 {

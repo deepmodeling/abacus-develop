@@ -5,7 +5,7 @@
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/parallel_common.h"
 #include "source_base/parallel_reduce.h"
-#include "source_base/ylm.h"
+#include "source_base/module_math/module_ylm/ylm.h"
 #include "source_cell/atom_spec.h"
 
 #include <algorithm>

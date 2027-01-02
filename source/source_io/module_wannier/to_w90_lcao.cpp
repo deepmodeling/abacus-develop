@@ -6,7 +6,6 @@
 #include "source_base/module_math/math_integral.h"
 #include "source_base/module_math/math_polyint.h"
 #include "source_base/module_math/math_sphbes.h"
-#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_hamilt/module_hcontainer/atom_pair.h"

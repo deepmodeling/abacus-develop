@@ -1,8 +1,9 @@
-#ifndef ABACUS_SOURCE_BASE_KERNELS_CUDA_SPH_HARM_GPU_CUH
-#define ABACUS_SOURCE_BASE_KERNELS_CUDA_SPH_HARM_GPU_CUH
+#ifndef MODULE_BASE_YLM_CUDA_SPH_HARM_GPU_CUH
+#define MODULE_BASE_YLM_CUDA_SPH_HARM_GPU_CUH
 
 
-#include "source_base/ylmcoef.h"
+#include "source_base/module_math/module_ylm/kernels/cuda/ylmcoef.h"
+#include <cmath>
 
 namespace ModuleBase {
 
@@ -129,7 +130,7 @@ __device__ static void sph_harm_direct(
 }
 
 /// Spherical harmonics computation (table lookup method)
-/// Directly uses constexpr ylmcoef, compiler auto-inlines
+/// Uses the CUDA coefficient table.
 /// @param nwl Maximum angular momentum L (0 <= nwl <= 5)
 /// @param x,y,z Direction vector (need not be normalized, normalization is done internally)
 /// @param ylma Output array, size (nwl+1)^2
@@ -398,4 +399,4 @@ __device__ static void grad_rl_sph_harm(
 
 } // namespace ModuleBase
 
-#endif // ABACUS_SOURCE_BASE_KERNELS_CUDA_SPH_HARM_GPU_CUH
+#endif // MODULE_BASE_YLM_CUDA_SPH_HARM_GPU_CUH

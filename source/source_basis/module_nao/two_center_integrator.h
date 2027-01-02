@@ -87,7 +87,6 @@ class TwoCenterIntegrator
      *                         hess_out is nullptr.
      *
      * @note At least one of out, grad_out, or hess_out must be non-nullptr.
-     * @note Hessian computation requires l1 + l2 <= 6 (limitation of hes_rl_sph_harm).
      *                                                                                  */
     void calculate(const int itype1,
                    const int l1,

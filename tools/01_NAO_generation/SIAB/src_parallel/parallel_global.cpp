@@ -21,10 +21,7 @@ void Parallel_Global::myProd(
 {
     for (int i = 0; i < *len; i++)
     {
-        (*inout).real() = (*inout).real() + (*in).real();
-        (*inout).imag() = (*inout).imag() + (*in).imag();
-        in++;
-        inout++;
+        inout[i] += in[i];
     }
     return;
 }

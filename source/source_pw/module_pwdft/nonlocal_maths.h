@@ -2,7 +2,6 @@
 #define HAMILTPW_NONLOCAL_MATHS_H
 
 #include "source_base/kernels/math_kernel_op.h"
-#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/module_device/device.h"
 #include "source_basis/module_pw/pw_basis_k.h"
 #include "source_cell/klist.h"
@@ -56,7 +55,14 @@ class Nonlocal_maths
         int npw,
         const FPTYPE *gk_in,
         FPTYPE *ylm);
-    /// calculate the derivate of the sperical bessel function for projections
+    //! Compute angular values and all Cartesian derivatives for nonlocal stress.
+    void cal_ylm_grad(
+        int lmax,
+        int npw,
+        const FPTYPE *q,
+        FPTYPE *values,
+        FPTYPE *grad);
+    //! Compute all Cartesian derivatives of the real spherical harmonics.
     void cal_ylm_deri(
         int lmax,
         int npw,
@@ -117,12 +123,6 @@ class Nonlocal_maths
         const int jpol,
         int *indexes);
 
-    static void dylmr2(
-        const int nylm,
-        const int ngy,
-        const FPTYPE *gk,
-        FPTYPE *dylm,
-        const int ipol);
     /// polynomial interpolation tool for calculate derivate of vq
     static FPTYPE Polynomial_Interpolation_nl(
         const ModuleBase::realArray &table,

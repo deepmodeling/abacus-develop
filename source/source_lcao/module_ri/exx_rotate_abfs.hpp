@@ -2,11 +2,11 @@
 #define EXX_ROTATE_ABFS_HPP
 #include "source_base/constants.h"
 #include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/module_ylm/ylm.h"
 #include "source_basis/module_ao/elem_basis_idx_orb.h"
 #include "exx_rotate_abfs.h"
 
 #include <stdexcept>
-
 #include <cmath> // For std::erfc function used in smooth truncation
 #include <vector>
 

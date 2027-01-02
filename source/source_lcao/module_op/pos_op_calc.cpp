@@ -1,7 +1,6 @@
 #include "pos_op_calc.h"
 
 #include "source_base/timer.h"
-#include "source_base/ylm.h"
 
 PosOpCalc::PosOpCalc(const PosOpBasis& basis) : basis_(basis)
 {

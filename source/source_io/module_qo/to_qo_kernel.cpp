@@ -1,5 +1,4 @@
 #include "source_base/libm/libm.h"
-#include "source_base/ylm.h"
 #include "source_basis/module_nao/two_center_integrator.h"
 #include "to_qo.h"
 #ifdef __MPI
@@ -95,10 +94,6 @@ void toQO::initialize(const std::string& out_dir,
     nao_->set_uniform_grid(true, ngrid, cutoff, 'i', true);
     ao_->set_uniform_grid(true, ngrid, cutoff, 'i', true);
     overlap_calculator_->tabulate(*ao_, *nao_, 'S', ngrid, cutoff);
-
-    // prepare for Ylm, if this is not called, the Ylm will not be available and always
-    // return 0.0
-    ModuleBase::Ylm::set_coefficients();
 
     // based on built RadialCollection(s), allocate memory for overlap integrals
     allocate_ovlp(true);

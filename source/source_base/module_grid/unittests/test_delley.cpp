@@ -1,5 +1,5 @@
 #include "source_base/module_grid/delley.h"
-#include "source_base/ylm.h"
+#include "source_base/module_math/module_ylm/ylm.h"
 
 #include "gtest/gtest.h"
 #include <numeric>
@@ -9,11 +9,6 @@
 #endif
 
 using namespace Grid::Angular;
-
-// mock the function to prevent unnecessary dependency
-namespace ModuleBase {
-void WARNING_QUIT(const std::string&, const std::string&) {}
-}
 
 class DelleyTest: public ::testing::Test {
 protected:

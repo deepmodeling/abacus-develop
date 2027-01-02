@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <sstream>
+#include <string>
 
 template <typename TK>
 class OutputMullikenTest : public testing::Test
@@ -290,23 +292,30 @@ TEST(OutputMullikenSpinTest, Nspin4ProductionPathPreservesMySign)
 
 TEST(OutputMullikenSpinTest, Nspin4ZeroMomentPrintsZeroAngles)
 {
-    const int nspin = 4;
-    const int nw = 52;
+    constexpr int nspin = 4;
+    // The overlap and density matrices contain the 13 spatial orbitals of one Si atom.
+    CellIndex cell_index({"Si"}, {1}, {{2, 2, 1}}, nspin);
+    const int nw = cell_index.get_nw();
     Parallel_Orbitals paraV;
     ASSERT_EQ(paraV.para_2d().init(nw, nw, 1, MPI_COMM_WORLD, 0), 0);
-    CellIndex cell_index({"Si"}, {2}, {{2, 2, 1}}, nspin);
     ModuleIO::Output_Sk<std::complex<double>> output_sk(nullptr, &paraV, nspin, 1);
     ModuleIO::Output_DMK<std::complex<double>> output_dmk(nullptr, &paraV, nspin, 1);
     ModuleIO::Output_Mulliken<std::complex<double>> mulliken(
         &output_sk, &output_dmk, &paraV, &cell_index, {0}, nspin);
 
-    // charge, Mx, My, Mz: the first atom has no moment, the second one points along -z
-    const std::vector<std::vector<double>> atom_chg = {{4.0, 0.0, 0.0, 0.0}, {4.0, 0.0, 0.0, -1.0}};
-    std::ostringstream os;
-    mulliken.print_atom_mag(atom_chg, os);
+    std::ostringstream zero;
+    mulliken.print_atom_mag({{4.0, 0.0, 0.0, 0.0}}, zero);
+    const std::string output = zero.str();
+    EXPECT_THAT(output, testing::Not(testing::HasSubstr("nan")));
+    // Skip the Cartesian table, which also contains three zeros.
+    const std::size_t polar = output.find("Polar (degree)");
+    ASSERT_NE(polar, std::string::npos);
+    EXPECT_THAT(output.substr(polar), testing::ContainsRegex(R"(Si1 +0\.0+ +0\.0+ +0\.0+\s)"));
 
-    EXPECT_THAT(os.str(), testing::Not(testing::HasSubstr("nan")));
-    EXPECT_THAT(os.str(), testing::HasSubstr("180.0000000000"));
+    std::ostringstream negative_z;
+    mulliken.print_atom_mag({{4.0, 0.0, 0.0, -1.0}}, negative_z);
+    EXPECT_THAT(negative_z.str(), testing::Not(testing::HasSubstr("nan")));
+    EXPECT_THAT(negative_z.str(), testing::ContainsRegex(R"(Si1 +1\.0+ +180\.0+\s)"));
 }
 
 #include "mpi.h"

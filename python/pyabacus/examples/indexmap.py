@@ -60,7 +60,7 @@ def _index_map(ntype, natom, lmax, nzeta=None):
 
                                   0, 1, -1, 2, -2, 3, -3, ..., l, -l
                     
-                    (see source_base/ylm.cpp and source_base/module_math/math_ylmreal.cpp
+                    (see ylm.cpp and ylm_batch.cpp under source_base/module_math/module_ylm/
                     for details)
 
                     '''
