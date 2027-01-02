@@ -198,22 +198,18 @@ void DiagoIterAssist<T, Device>::diag_subspace_init(const HSOperator<T, Device>&
     ModuleBase::TITLE("DiagoIterAssist", "diag_subspace_init");
     ModuleBase::timer::start("DiagoIterAssist", "diag_subspace_init");
 
-    // two case:
-    // 1. pw base: nstart = n_band, psi(nbands * npwx)
-    // 2. lcao_in_pw base: nstart >= n_band, psi(NLOCAL * npwx)
-
-    const int nstart = psi_nr;
+    const int nstart = psi_nr; // LCAO-in-PW can start with more orbitals than the requested bands.
     const int n_band = evc.get_nbands();
+    const int projected_size = nstart * nstart;
     const int dmax = evc.get_nbasis();
     const int dmin = evc.get_current_ngk();
-
     T *hcc = nullptr, *scc = nullptr, *vcc = nullptr;
-    resmem_complex_op()(hcc, nstart * nstart, "DiagSub::hcc");
-    resmem_complex_op()(scc, nstart * nstart, "DiagSub::scc");
-    resmem_complex_op()(vcc, nstart * nstart, "DiagSub::vcc");
-    setmem_complex_op()(hcc, 0, nstart * nstart);
-    setmem_complex_op()(scc, 0, nstart * nstart);
-    setmem_complex_op()(vcc, 0, nstart * nstart);
+    resmem_complex_op()(hcc, projected_size, "DiagSub::hcc");
+    resmem_complex_op()(scc, projected_size, "DiagSub::scc");
+    resmem_complex_op()(vcc, projected_size, "DiagSub::vcc");
+    setmem_complex_op()(hcc, 0, projected_size);
+    setmem_complex_op()(scc, 0, projected_size);
+    setmem_complex_op()(vcc, 0, projected_size);
 
     if (base_device::get_device_type(ctx) == base_device::GpuDevice)
     {
@@ -225,7 +221,6 @@ void DiagoIterAssist<T, Device>::diag_subspace_init(const HSOperator<T, Device>&
         T* hpsi = temp;
         for (int i = 0; i < nstart; i++)
         {
-            // H|Psi> to get hpsi for target band
             op.hpsi(psi + i * psi_nc, hpsi, psi_nc, 1);
 
             // calculate the related elements in hcc <Psi|H|Psi>
@@ -273,22 +268,29 @@ void DiagoIterAssist<T, Device>::diag_subspace_init(const HSOperator<T, Device>&
     // a Hamiltonian may carry a term hpsi() does not cover (EXX in lcao_in_pw)
     op.add_to_subspace_h(hcc, nstart);
 
+#ifdef __MPI
     if (diag_comm.nproc > 1)
     {
-#ifdef __MPI
-        Parallel_Common::reduce_dev<T, Device>(hcc, nstart * nstart, diag_comm.comm);
-        Parallel_Common::reduce_dev<T, Device>(scc, nstart * nstart, diag_comm.comm);
-#endif
+        Parallel_Common::reduce_dev_to_root<T, Device>(hcc, projected_size, diag_comm.comm, 0);
+        Parallel_Common::reduce_dev_to_root<T, Device>(scc, projected_size, diag_comm.comm, 0);
     }
-
-    // after generation of H and S matrix, diag them
-    DiagoIterAssist::diag_hegvd(nstart, n_band, hcc, scc, nstart, en, vcc);
-
+#endif
+    // FFT slabs must use one eigenbasis: independent solves may pick different
+    // phases, or rotate a degenerate eigenspace, even for identical H and S.
+    if (diag_comm.rank == 0)
+    {
+        DiagoIterAssist::diag_hegvd(nstart, n_band, hcc, scc, nstart, en, vcc);
+    }
+#ifdef __MPI
+    if (diag_comm.nproc > 1)
+    {
+        const int requested_size = nstart * n_band;
+        Parallel_Common::bcast_dev<T, Device>(vcc, requested_size, diag_comm.comm, 0);
+        Parallel_Common::bcast_data(en, n_band, diag_comm.comm, 0);
+    }
+#endif
     op.export_subspace_vec(vcc, nstart, n_band);
 
-    //=======================
-    // diagonize the H-matrix
-    //=======================
     if ((basis_type == "lcao" || basis_type == "lcao_in_pw") && calculation == "nscf")
     {
         // The caller requested eigenvalues only, so no wavefunction rotation is needed.
@@ -297,9 +299,6 @@ void DiagoIterAssist<T, Device>::diag_subspace_init(const HSOperator<T, Device>&
              && (calculation == "scf" || calculation == "md"
                  || calculation == "relax")) // pengfei 2014-10-13
     {
-        // because psi and evc are different here,
-        // I think if psi and evc are the same,
-        // there may be problems, mohan 2011-01-01
         ModuleBase::gemm_op<T, Device>()('N',
                                          'N',
                                          dmax,
