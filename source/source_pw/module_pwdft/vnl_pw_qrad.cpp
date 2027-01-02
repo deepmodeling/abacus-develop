@@ -14,10 +14,10 @@ namespace pw
 {
 namespace uspp
 {
-int radial_pair(const int first, const int second)
+int radial_pair(const int ibeta, const int jbeta)
 {
-    const int row = std::max(first, second);
-    const int column = std::min(first, second);
+    const int row = std::max(ibeta, jbeta);
+    const int column = std::min(ibeta, jbeta);
     return row * (row + 1) / 2 + column;
 }
 
@@ -37,13 +37,13 @@ RadialSample interpolate(
     const int start = static_cast<int>(position);
     const double t = position - start;
     const double *const y = samples + start;
-    const double first = y[1] - y[0];
-    const double middle = y[2] - y[1];
-    const double last = y[3] - y[2];
-    const double second = (middle - first) / 2.0;
-    const double third = (last - 2.0 * middle + first) / 6.0;
-    const double value = y[0] + t * (first + (t - 1.0) * (second + (t - 2.0) * third));
-    const double derivative = first + (2.0 * t - 1.0) * second + (3.0 * t * (t - 2.0) + 2.0) * third;
+    const double diff0 = y[1] - y[0];
+    const double diff1 = y[2] - y[1];
+    const double diff2 = y[3] - y[2];
+    const double coeff2 = (diff1 - diff0) / 2.0;
+    const double coeff3 = (diff2 - 2.0 * diff1 + diff0) / 6.0;
+    const double value = y[0] + t * (diff0 + (t - 1.0) * (coeff2 + (t - 2.0) * coeff3));
+    const double derivative = diff0 + (2.0 * t - 1.0) * coeff2 + (3.0 * t * (t - 2.0) + 2.0) * coeff3;
     return {value, derivative / spacing};
 }
 
@@ -51,44 +51,44 @@ AugmentationGrid::AugmentationGrid(
     const pseudopot_cell_vnl &projectors,
     const int npw,
     const double tpiba,
-    const ModuleBase::Vector3<double> *g)
-    : npw(npw), tpiba(tpiba), g(g)
+    const ModuleBase::Vector3<double> *gcar)
+    : npw(npw), tpiba(tpiba), gcar(gcar)
 {
-    lengths.resize(npw);
-    for (int k = 0; k < npw; ++k)
+    qnorm.resize(npw);
+    for (int ig = 0; ig < npw; ++ig)
     {
-        lengths[k] = tpiba * g[k].norm();
+        qnorm[ig] = tpiba * gcar[ig].norm();
     }
     const int count = projectors.qrad.getBound4();
     const double spacing = projectors.table_dq();
-    if (!radial_table_covers_pool(count, spacing, lengths))
+    if (!radial_table_covers_pool(count, spacing, qnorm))
     {
         ModuleBase::WARNING_QUIT("USPP", "Radial Q table too short for the density grid. Increase cell_factor.");
     }
     const int rows = projectors.lmaxq * projectors.lmaxq;
-    harmonics.create(rows, npw);
+    ylm.create(rows, npw);
     if (npw > 0)
     {
-        ModuleBase::YlmReal::Ylm_Real(rows, npw, g, harmonics);
+        ModuleBase::YlmReal::Ylm_Real(rows, npw, gcar, ylm);
     }
 }
 
 void AugmentationGrid::transform_pairs(
     const pseudopot_cell_vnl &projectors,
-    const int type,
+    const int itype,
     const int nh,
-    ModuleBase::ComplexMatrix &q) const
+    ModuleBase::ComplexMatrix &qg) const
 {
-    const double *const norms = lengths.data();
+    const double *const qnorm_ptr = qnorm.data();
     base_device::DEVICE_CPU *const cpu = nullptr;
-    int pair = 0;
-    for (int i = 0; i < nh; ++i)
+    int ijh = 0;
+    for (int ih = 0; ih < nh; ++ih)
     {
-        for (int j = i; j < nh; ++j)
+        for (int jh = ih; jh < nh; ++jh)
         {
-            std::complex<double> *const row = &q(pair, 0);
-            projectors.radial_fft_q(cpu, npw, i, j, type, norms, harmonics.c, row);
-            ++pair;
+            std::complex<double> *const qg_ij = &qg(ijh, 0);
+            projectors.radial_fft_q(cpu, npw, ih, jh, itype, qnorm_ptr, ylm.c, qg_ij);
+            ++ijh;
         }
     }
 }
@@ -102,99 +102,99 @@ const std::complex<double> phases[] = {{1, 0}, {0, -1}, {-1, 0}, {0, 1}};
 template <typename Real, typename AngularFactor>
 void sum_multipoles(
     const pseudopot_cell_vnl &pp,
-    const int type,
-    const int i,
-    const int j,
+    const int itype,
+    const int ih,
+    const int jh,
     const int npw,
-    const Real *lengths,
+    const Real *qnorm,
     const AngularFactor &factor,
-    std::complex<Real> *out)
+    std::complex<Real> *multipole_sum)
 {
     if (npw == 0)
     {
         return;
     }
-    const int first = pp.indv(type, i);
-    const int second = pp.indv(type, j);
-    const int pair = radial_pair(first, second);
-    const int left = pp.nhtolm(type, i);
-    const int right = pp.nhtolm(type, j);
-    const int terms = pp.lpx(left, right);
+    const int ibeta = pp.indv(itype, ih);
+    const int jbeta = pp.indv(itype, jh);
+    const int beta_pair = radial_pair(ibeta, jbeta);
+    const int lm_i = pp.nhtolm(itype, ih);
+    const int lm_j = pp.nhtolm(itype, jh);
+    const int nlm = pp.lpx(lm_i, lm_j);
     const double spacing = pp.table_dq();
     const int count = pp.qrad.getBound4();
     const std::complex<Real> zero(0, 0);
-    std::fill_n(out, npw, zero);
-    for (int term = 0; term < terms; ++term)
+    std::fill_n(multipole_sum, npw, zero);
+    for (int term = 0; term < nlm; ++term)
     {
-        const int lm = pp.lpl(left, right, term);
+        const int lm = pp.lpl(lm_i, lm_j, term);
         const int l = static_cast<int>(std::sqrt(lm));
         assert(l < pp.qrad.getBound2());
-        const double *const samples = &pp.qrad(type, l, pair, 0);
-        const std::complex<double> amplitude = phases[l % 4] * pp.ap(lm, left, right);
+        const double *const samples = &pp.qrad(itype, l, beta_pair, 0);
+        const std::complex<double> amplitude = phases[l % 4] * pp.ap(lm, lm_i, lm_j);
         const std::complex<Real> coefficient = static_cast<std::complex<Real>>(amplitude);
 
         // Preserve the radial shell tolerance, comparing with the first
         // radius of the shell rather than chaining adjacent differences.
         double shell = 0.0;
         RadialSample radial = {};
-        for (int k = 0; k < npw; ++k)
+        for (int ig = 0; ig < npw; ++ig)
         {
-            const double distance = lengths[k] - shell;
-            if (k == 0 || std::abs(distance) > 1e-6)
+            const double distance = qnorm[ig] - shell;
+            if (ig == 0 || std::abs(distance) > 1e-6)
             {
-                shell = lengths[k];
+                shell = qnorm[ig];
                 radial = interpolate(samples, count, spacing, shell);
             }
-            out[k] += coefficient * factor(lm, k, radial);
+            multipole_sum[ig] += coefficient * factor(lm, ig, radial);
         }
     }
 }
 
 template <typename Real>
-void transform(
+void assemble_qg(
     const pseudopot_cell_vnl &pp,
-    const int type,
-    const int i,
-    const int j,
+    const int itype,
+    const int ih,
+    const int jh,
     const int npw,
-    const Real *lengths,
-    const Real *harmonics,
+    const Real *qnorm,
+    const Real *ylm,
     const int stride,
-    std::complex<Real> *out)
+    std::complex<Real> *qg)
 {
     sum_multipoles(
-        pp, type, i, j, npw, lengths, [harmonics, stride](int lm, int k, const RadialSample &radial)
-        { return static_cast<Real>(radial.value) * harmonics[lm * stride + k]; }, out);
+        pp, itype, ih, jh, npw, qnorm, [ylm, stride](int lm, int ig, const RadialSample &radial)
+        { return static_cast<Real>(radial.value) * ylm[lm * stride + ig]; }, qg);
 }
 } // namespace
 
-void gradient(
+void grad_qg(
     const pseudopot_cell_vnl &pp,
-    const int type,
-    const int first,
-    const int second,
+    const int itype,
+    const int ih,
+    const int jh,
     const int axis,
     const int npw,
-    const ModuleBase::Vector3<double> *g,
-    const double *lengths,
+    const ModuleBase::Vector3<double> *gcar,
+    const double *qnorm,
     const double tpiba,
-    const ModuleBase::matrix &harmonics,
-    const ModuleBase::matrix &angular_derivative,
-    std::complex<double> *out)
+    const ModuleBase::matrix &ylm,
+    const ModuleBase::matrix &dylm,
+    std::complex<double> *dqg)
 {
     sum_multipoles(
-        pp, type, first, second, npw, lengths,
-        [&](int lm, int k, const RadialSample &radial) -> double
+        pp, itype, ih, jh, npw, qnorm,
+        [&](int lm, int ig, const RadialSample &radial) -> double
         {
-            double derivative = radial.value * angular_derivative(lm, k) / tpiba;
-            if (lengths[k] > 1e-9)
+            double derivative = radial.value * dylm(lm, ig) / tpiba;
+            if (qnorm[ig] > 1e-9)
             {
-                const double direction = tpiba * g[k][axis] / lengths[k];
-                derivative += radial.slope * harmonics(lm, k) * direction;
+                const double direction = tpiba * gcar[ig][axis] / qnorm[ig];
+                derivative += radial.slope * ylm(lm, ig) * direction;
             }
             return derivative;
         },
-        out);
+        dqg);
 }
 } // namespace uspp
 } // namespace pw
@@ -207,9 +207,9 @@ void pseudopot_cell_vnl::compute_qrad(UnitCell &cell)
     const double normalization = ModuleBase::FOUR_PI / cell.omega;
     const int samples = qrad.getBound4();
     qrad.zero_out();
-    for (int type = 0; type < cell.ntype; ++type)
+    for (int itype = 0; itype < cell.ntype; ++itype)
     {
-        const Atom_pseudo &pp = cell.atoms[type].ncpp;
+        const Atom_pseudo &pp = cell.atoms[itype].ncpp;
         if (!pp.tvanp || pp.kkbeta <= 0)
         {
             continue;
@@ -223,21 +223,21 @@ void pseudopot_cell_vnl::compute_qrad(UnitCell &cell)
         double *const values = integrand.data();
         for (int l = 0; l < pp.nqlc; ++l)
         {
-            std::vector<int> pairs;
-            for (int j = 0; j < pp.nbeta; ++j)
+            std::vector<int> beta_pairs;
+            for (int jbeta = 0; jbeta < pp.nbeta; ++jbeta)
             {
-                for (int i = 0; i <= j; ++i)
+                for (int ibeta = 0; ibeta <= jbeta; ++ibeta)
                 {
-                    const int sum = pp.lll[i] + pp.lll[j];
-                    const int difference = pp.lll[i] - pp.lll[j];
+                    const int sum = pp.lll[ibeta] + pp.lll[jbeta];
+                    const int difference = pp.lll[ibeta] - pp.lll[jbeta];
                     if (std::abs(difference) <= l && l <= sum && (sum - l) % 2 == 0)
                     {
-                        const int pair = pw::uspp::radial_pair(i, j);
-                        pairs.push_back(pair);
+                        const int beta_pair = pw::uspp::radial_pair(ibeta, jbeta);
+                        beta_pairs.push_back(beta_pair);
                     }
                 }
             }
-            if (pairs.empty())
+            if (beta_pairs.empty())
             {
                 continue;
             }
@@ -245,16 +245,16 @@ void pseudopot_cell_vnl::compute_qrad(UnitCell &cell)
             {
                 const double q = sample * table_dq_;
                 ModuleBase::Sphbes::sphbesj(mesh, radius, q, l, jl);
-                for (const int pair : pairs)
+                for (const int beta_pair : beta_pairs)
                 {
-                    const double *const charge = &pp.qfuncl(l, pair, 0);
+                    const double *const charge = &pp.qfuncl(l, beta_pair, 0);
                     for (int ir = 0; ir < mesh; ++ir)
                     {
                         values[ir] = jl[ir] * charge[ir];
                     }
                     double integral = 0.0;
                     ModuleBase::Integral::Simpson_Integral(mesh, values, weights, integral);
-                    qrad(type, l, pair, sample) = normalization * integral;
+                    qrad(itype, l, beta_pair, sample) = normalization * integral;
                 }
             }
         }
@@ -270,12 +270,12 @@ void pseudopot_cell_vnl::radial_fft_q(
     const ModuleBase::matrix ylm,
     std::complex<double> *qg) const
 {
-    pw::uspp::transform(*this, itype, ih, jh, ng, qnorm, ylm.c, ylm.nc, qg);
+    pw::uspp::assemble_qg(*this, itype, ih, jh, ng, qnorm, ylm.c, ylm.nc, qg);
 }
 
 template <typename FPTYPE, typename Device>
 void pseudopot_cell_vnl::radial_fft_q(
-    Device *,
+    Device *ctx,
     const int ng,
     const int ih,
     const int jh,
@@ -284,7 +284,8 @@ void pseudopot_cell_vnl::radial_fft_q(
     const FPTYPE *ylm,
     std::complex<FPTYPE> *qg) const
 {
-    pw::uspp::transform(*this, itype, ih, jh, ng, qnorm, ylm, ng, qg);
+    static_cast<void>(ctx);
+    pw::uspp::assemble_qg(*this, itype, ih, jh, ng, qnorm, ylm, ng, qg);
 }
 
 template void pseudopot_cell_vnl::radial_fft_q<float, base_device::DEVICE_CPU>(

@@ -269,7 +269,7 @@ class Stress_Func
         const int itype,
         const int ipol,
         const int ng,
-        const ModuleBase::Vector3<FPTYPE> *g,
+        const ModuleBase::Vector3<FPTYPE> *gcar,
         const FPTYPE *qnorm,
         const FPTYPE &tpiba,
         const ModuleBase::matrix &ylmk0,

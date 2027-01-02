@@ -34,39 +34,39 @@ void Stress_PW<FPTYPE, Device>::stress_us(
     const pw::uspp::AugmentationGrid grid(nlpp, rho_basis->npw, ucell.tpiba, rho_basis->gcar);
     pw::uspp::AugmentationResponse response(*weights, ucell.nat, nlpp.nhm, potential);
     ModuleBase::matrix contribution(3, 3);
-    const int harmonics = grid.harmonics.nr;
-    ModuleBase::matrix dy(harmonics, grid.npw);
-    const double *const lengths = grid.lengths.data();
-    const double *const coordinates = reinterpret_cast<const double *>(grid.g);
+    const int harmonics = grid.ylm.nr;
+    ModuleBase::matrix dylm(harmonics, grid.npw);
+    const double *const qnorm = grid.qnorm.data();
+    const double *const coordinates = reinterpret_cast<const double *>(grid.gcar);
     for (int column = 0; column < 3 && grid.npw > 0; ++column)
     {
-        hamilt::Nonlocal_maths<FPTYPE, Device>::dylmr2(harmonics, grid.npw, coordinates, dy.c, column);
-        for (int type = 0; type < ucell.ntype; ++type)
+        hamilt::Nonlocal_maths<FPTYPE, Device>::dylmr2(harmonics, grid.npw, coordinates, dylm.c, column);
+        for (int itype = 0; itype < ucell.ntype; ++itype)
         {
-            const Atom &species = ucell.atoms[type];
+            const Atom &species = ucell.atoms[itype];
             if (!species.ncpp.tvanp)
             {
                 continue;
             }
             const int nh = species.ncpp.nh;
             const int pairs = nh * (nh + 1) / 2;
-            ModuleBase::ComplexMatrix dq(pairs, grid.npw);
-            int pair = 0;
-            for (int i = 0; i < nh; ++i)
+            ModuleBase::ComplexMatrix dqg(pairs, grid.npw);
+            int ijh = 0;
+            for (int ih = 0; ih < nh; ++ih)
             {
-                for (int j = i; j < nh; ++j)
+                for (int jh = ih; jh < nh; ++jh)
                 {
-                    std::complex<double> *const derivative = &dq(pair, 0);
+                    std::complex<double> *const dqg_ij = &dqg(ijh, 0);
                     this->dqvan2(
-                        nlpp, i, j, type, column, grid.npw, grid.g, lengths, grid.tpiba, grid.harmonics, dy,
-                        derivative);
-                    ++pair;
+                        nlpp, ih, jh, itype, column, grid.npw, grid.gcar, qnorm, grid.tpiba, grid.ylm, dylm,
+                        dqg_ij);
+                    ++ijh;
                 }
             }
             for (int site = 0; site < species.na; ++site)
             {
-                const int atom = ucell.itia2iat(type, site);
-                const pw::uspp::Moment moment = response.moment(atom, species.tau[site], grid.g, dq);
+                const int atom = ucell.itia2iat(itype, site);
+                const pw::uspp::Moment moment = response.moment(atom, species.tau[site], grid.gcar, dqg);
                 for (int row = 0; row <= column; ++row)
                 {
                     contribution(row, column) += grid.tpiba * moment[row].real();
@@ -94,14 +94,14 @@ void Stress_Func<FPTYPE, Device>::dqvan2(
     const int itype,
     const int ipol,
     const int ng,
-    const ModuleBase::Vector3<FPTYPE> *g,
+    const ModuleBase::Vector3<FPTYPE> *gcar,
     const FPTYPE *qnorm,
     const FPTYPE &tpiba,
     const ModuleBase::matrix &ylmk0,
     const ModuleBase::matrix &dylmk0,
     std::complex<FPTYPE> *dqg)
 {
-    pw::uspp::gradient(nlpp, itype, ih, jh, ipol, ng, g, qnorm, tpiba, ylmk0, dylmk0, dqg);
+    pw::uspp::grad_qg(nlpp, itype, ih, jh, ipol, ng, gcar, qnorm, tpiba, ylmk0, dylmk0, dqg);
 }
 
 template class Stress_PW<double, base_device::DEVICE_CPU>;

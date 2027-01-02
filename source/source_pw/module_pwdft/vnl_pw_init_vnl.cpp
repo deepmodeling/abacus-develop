@@ -192,11 +192,12 @@ void build_overlap(
 }
 } // namespace
 
-void pseudopot_cell_vnl::init_vnl(UnitCell &cell, const ModulePW::PW_Basis *)
+void pseudopot_cell_vnl::init_vnl(UnitCell &cell, const ModulePW::PW_Basis *rho_basis)
 {
     ModuleBase::TITLE("pseudopot_cell_vnl", "init_vnl");
     ModuleBase::timer::start("ppcell_vnl", "init_vnl");
 
+    static_cast<void>(rho_basis); // The G=0 overlap comes directly from the radial table.
     table_dq_ = PARAM.globalv.dq;
     if (!std::isfinite(table_dq_) || table_dq_ <= 0.0)
     {

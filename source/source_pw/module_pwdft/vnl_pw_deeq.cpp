@@ -210,9 +210,9 @@ void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW
     const ModuleBase::ComplexMatrix potential = pw::uspp::weighted_fourier_potential(*basis, veff);
     const int width = 2 * grid.npw;
     const std::complex<double> phase_unit = ModuleBase::IMAG_UNIT * ModuleBase::TWO_PI;
-    for (int type = 0; type < cell.ntype; ++type)
+    for (int itype = 0; itype < cell.ntype; ++itype)
     {
-        const Atom &species = cell.atoms[type];
+        const Atom &species = cell.atoms[itype];
         const int nh = species.ncpp.nh;
         if (!species.ncpp.tvanp || nh == 0 || grid.npw == 0)
         {
@@ -220,7 +220,7 @@ void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW
         }
         const int pairs = nh * (nh + 1) / 2;
         ModuleBase::ComplexMatrix transforms(pairs, grid.npw);
-        grid.transform_pairs(*this, type, nh, transforms);
+        grid.transform_pairs(*this, itype, nh, transforms);
         const double *const q = reinterpret_cast<const double *>(transforms.c);
 
         ModuleBase::ComplexMatrix translated(veff.nr, grid.npw);
@@ -228,30 +228,30 @@ void pseudopot_cell_vnl::newq(const ModuleBase::matrix &veff, const ModulePW::PW
         const double *const v = reinterpret_cast<const double *>(translated.c);
         for (int site = 0; site < species.na; ++site)
         {
-            const int atom = cell.itia2iat(type, site);
-            for (int k = 0; k < grid.npw; ++k)
+            const int atom = cell.itia2iat(itype, site);
+            for (int ig = 0; ig < grid.npw; ++ig)
             {
-                const double cycles = grid.g[k] * species.tau[site];
+                const double cycles = grid.gcar[ig] * species.tau[site];
                 const std::complex<double> angle = phase_unit * cycles;
                 const std::complex<double> phase = ModuleBase::libm::exp(angle);
                 for (int spin = 0; spin < veff.nr; ++spin)
                 {
-                    translated(spin, k) = phase * potential(spin, k);
+                    translated(spin, ig) = phase * potential(spin, ig);
                 }
             }
             BlasConnector::gemm(
                 'N', 'T', veff.nr, pairs, width, cell.omega, v, width, q, width, 0.0, projections.c, pairs);
             for (int spin = 0; spin < veff.nr; ++spin)
             {
-                int pair = 0;
-                for (int i = 0; i < nh; ++i)
+                int ijh = 0;
+                for (int ih = 0; ih < nh; ++ih)
                 {
-                    for (int j = i; j < nh; ++j)
+                    for (int jh = ih; jh < nh; ++jh)
                     {
-                        const double element = projections(spin, pair);
-                        deeq(spin, atom, i, j) = element;
-                        deeq(spin, atom, j, i) = element;
-                        ++pair;
+                        const double element = projections(spin, ijh);
+                        deeq(spin, atom, ih, jh) = element;
+                        deeq(spin, atom, jh, ih) = element;
+                        ++ijh;
                     }
                 }
             }

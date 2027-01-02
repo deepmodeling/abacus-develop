@@ -98,23 +98,23 @@ TEST_F(AugmentationProjectors, OddMultipolePhaseAndCartesianDerivative)
     }
 
     const double scale = 2.0;
-    const ModuleBase::Vector3<double> g(0.3, 0.0, 0.4);
-    const double q = scale * g.norm();
+    const ModuleBase::Vector3<double> gcar(0.3, 0.0, 0.4);
+    const double qnorm = scale * gcar.norm();
     ModuleBase::matrix y(9, 2);
     ModuleBase::matrix dy(9, 1);
     y(1, 0) = 0.8;
     dy(1, 0) = -0.96;
-    std::complex<double> value;
-    vnl.radial_fft_q(1, 0, 1, 0, &q, y, &value);
-    EXPECT_NEAR(value.real(), 0.0, 1e-14);
-    EXPECT_NEAR(value.imag(), -1.6, 1e-14);
-    std::complex<double> derivative;
-    pw::uspp::gradient(vnl, 0, 0, 1, 0, 1, &g, &q, scale, y, dy, &derivative);
-    EXPECT_NEAR(derivative.imag(), -0.96, 1e-12);
+    std::complex<double> qg;
+    vnl.radial_fft_q(1, 0, 1, 0, &qnorm, y, &qg);
+    EXPECT_NEAR(qg.real(), 0.0, 1e-14);
+    EXPECT_NEAR(qg.imag(), -1.6, 1e-14);
+    std::complex<double> dqg;
+    pw::uspp::grad_qg(vnl, 0, 0, 1, 0, 1, &gcar, &qnorm, scale, y, dy, &dqg);
+    EXPECT_NEAR(dqg.imag(), -0.96, 1e-12);
 
     const double h = 1e-5;
-    const double x = g.x * scale;
-    const double z = g.z * scale;
+    const double x = gcar.x * scale;
+    const double z = gcar.z * scale;
     const double xplus = x + h;
     const double xminus = x - h;
     const double plus = std::hypot(xplus, z);
@@ -126,7 +126,7 @@ TEST_F(AugmentationProjectors, OddMultipolePhaseAndCartesianDerivative)
     std::complex<double> lower;
     vnl.radial_fft_q(1, 0, 1, 0, &minus, y, &lower);
     const std::complex<double> fd = (upper - lower) / (2 * h);
-    EXPECT_NEAR(derivative.imag(), fd.imag(), 1e-9);
+    EXPECT_NEAR(dqg.imag(), fd.imag(), 1e-9);
 
     float harmonics[9] = {};
     harmonics[1] = 0.8f;

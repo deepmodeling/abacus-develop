@@ -34,21 +34,21 @@ void Forces<FPTYPE, Device>::cal_force_us(
     ModuleBase::matrix contribution(ucell.nat, 3);
     const double scale = -ucell.omega * ucell.tpiba;
 
-    for (int type = 0; type < ucell.ntype; ++type)
+    for (int itype = 0; itype < ucell.ntype; ++itype)
     {
-        const Atom &species = ucell.atoms[type];
+        const Atom &species = ucell.atoms[itype];
         if (!species.ncpp.tvanp || grid.npw == 0)
         {
             continue;
         }
         const int nh = species.ncpp.nh;
         const int pairs = nh * (nh + 1) / 2;
-        ModuleBase::ComplexMatrix q(pairs, grid.npw);
-        grid.transform_pairs(nlpp, type, nh, q);
+        ModuleBase::ComplexMatrix qg(pairs, grid.npw);
+        grid.transform_pairs(nlpp, itype, nh, qg);
         for (int site = 0; site < species.na; ++site)
         {
-            const int atom = ucell.itia2iat(type, site);
-            const pw::uspp::Moment moment = response.moment(atom, species.tau[site], grid.g, q);
+            const int atom = ucell.itia2iat(itype, site);
+            const pw::uspp::Moment moment = response.moment(atom, species.tau[site], grid.gcar, qg);
             for (int axis = 0; axis < 3; ++axis)
             {
                 contribution(atom, axis) = scale * moment[axis].imag();

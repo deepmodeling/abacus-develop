@@ -13,7 +13,7 @@ namespace uspp
 {
 // The UPF radial table packs by the larger index. The angular-pair
 // density matrix instead traverses rows of its upper triangle.
-int radial_pair(int first, int second);
+int radial_pair(int ibeta, int jbeta);
 
 struct RadialSample
 {
@@ -29,10 +29,10 @@ RadialSample interpolate(
 
 // All ranks in the FFT pool must agree before any local transform or
 // empty-partition return. Recheck the actual vectors after cell changes.
-inline bool radial_table_covers_pool(const int count, const double spacing, const std::vector<double> &lengths)
+inline bool radial_table_covers_pool(const int count, const double spacing, const std::vector<double> &qnorm)
 {
     int invalid = 0;
-    for (const double q : lengths)
+    for (const double q : qnorm)
     {
         if (!(spacing > 0.0 && q >= 0.0 && q / spacing < count - 3))
         {
@@ -48,20 +48,20 @@ struct AugmentationGrid
 {
     int npw;
     double tpiba;
-    const ModuleBase::Vector3<double> *g;
-    ModuleBase::matrix harmonics;
-    std::vector<double> lengths;
+    const ModuleBase::Vector3<double> *gcar;
+    ModuleBase::matrix ylm;
+    std::vector<double> qnorm;
 
     AugmentationGrid(
         const pseudopot_cell_vnl &projectors,
         int npw,
         double tpiba,
-        const ModuleBase::Vector3<double> *g);
+        const ModuleBase::Vector3<double> *gcar);
     void transform_pairs(
         const pseudopot_cell_vnl &projectors,
-        int type,
+        int itype,
         int nh,
-        ModuleBase::ComplexMatrix &q) const;
+        ModuleBase::ComplexMatrix &qg) const;
 };
 
 // Spin rows include conjugate multiplicities for real-valued projections
@@ -70,20 +70,20 @@ ModuleBase::ComplexMatrix weighted_fourier_potential(
     const ModulePW::PW_Basis &basis, const ModuleBase::matrix &potential);
 
 // Cartesian derivative with respect to the physical reciprocal vector.
-// angular_derivative is dY/dg_axis for the dimensionless input g.
-void gradient(
+// dylm is the derivative of Y with respect to dimensionless gcar[axis].
+void grad_qg(
     const pseudopot_cell_vnl &projectors,
-    int type,
-    int first,
-    int second,
+    int itype,
+    int ih,
+    int jh,
     int axis,
     int npw,
-    const ModuleBase::Vector3<double> *g,
-    const double *lengths,
+    const ModuleBase::Vector3<double> *gcar,
+    const double *qnorm,
     double tpiba,
-    const ModuleBase::matrix &harmonics,
-    const ModuleBase::matrix &angular_derivative,
-    std::complex<double> *out);
+    const ModuleBase::matrix &ylm,
+    const ModuleBase::matrix &dylm,
+    std::complex<double> *dqg);
 } // namespace uspp
 } // namespace pw
 
