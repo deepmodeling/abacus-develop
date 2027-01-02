@@ -83,3 +83,4 @@ scf_nspin4_soc_hr
 scf_sccs_pcc2d
 scf_u_occ
 relax_cell_rvv10
+scf_u_soc_star_raw

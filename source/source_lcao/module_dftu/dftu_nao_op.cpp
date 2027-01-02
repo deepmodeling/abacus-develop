@@ -160,7 +160,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contribute_from_symmetri
     const std::vector<ModuleBase::Vector3<double>> kvec_d_full
         = this->build_full_bz_kvectors(nspin0);
     const int nks_full = static_cast<int>(kvec_d_full.size());
-    module_dm::DensityMatrix<TK, double> dmr_sym(&pv, nspin0, kvec_d_full, nks_full);
+    module_dm::DensityMatrix<TK, double> dmr_sym(&pv, nspin0, kvec_d_full, nks_full, this->nspin);
     dmr_sym.init_dmr(*this->dm_->get_dmr_ptr(1));
     dmr_sym.get_dmk_vec()
         = this->symrot_.restore_dm(*this->kv_, this->dm_->get_dmk_vec(), pv.para_2d());

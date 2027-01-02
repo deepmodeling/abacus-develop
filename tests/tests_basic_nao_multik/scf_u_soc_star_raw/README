@@ -1,0 +1,1 @@
+Check the first DFT+U on-site projection of a nonmagnetic SOC density matrix restored from symmetry-reduced k points. Two SCF steps isolate that projection; compare the spin-summed on-site traces.
