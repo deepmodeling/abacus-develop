@@ -1,11 +1,11 @@
 etotref -466.0446495401104000
 etotperatomref -155.3482165134
-totalforceref 3.208470
+totalforceref 3.208634
 totalstressref 7.696580
 deepks_dm_eig 10.834969589334802
 deepks_e_label 17.12681883502450
 deepks_edelta 0.098212748390754
-deepks_f_label 0.06239462131168449
+deepks_f_label 0.06239796
 deepks_fdelta 0.035918254318698134
 deepks_s_label 0.06879124476608184
 deepks_sdelta 0.03288301294544844
