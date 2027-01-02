@@ -143,6 +143,18 @@ static inline hipsolverFillMode_t hipsolver_fill_mode(const char& uplo)
         throw std::runtime_error("hipsolver_fill_mode: unknown uplo");
 }
 
+static inline hipsolverEigRange_t hipsolver_eig_range(const char& range)
+{
+    if (range == 'A' || range == 'a')
+        return HIPSOLVER_EIG_RANGE_ALL;
+    else if (range == 'V' || range == 'v')
+        return HIPSOLVER_EIG_RANGE_V;
+    else if (range == 'I' || range == 'i')
+        return HIPSOLVER_EIG_RANGE_I;
+    else
+        throw std::runtime_error("hipsolver_eig_range: unknown range");
+}
+
 // hipSOLVER API errors
 static const char* hipsolverGetErrorEnum(hipsolverStatus_t error)
 {

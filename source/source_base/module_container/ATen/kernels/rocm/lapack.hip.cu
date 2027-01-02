@@ -1,3 +1,5 @@
+#include <cassert>
+#include <memory>
 #include <vector>
 #include <ATen/kernels/lapack.h>
 #include <base/third_party/lapack.h>
@@ -97,20 +99,45 @@ template <typename T>
 struct lapack_heevd<T, DEVICE_GPU> {
     using Real = typename GetTypeReal<T>::type;
     void operator()(
-        const char& jobz,
-        const char& uplo,
+        const int dim,
         T* Mat,
-        const int& dim,
+        const int lda,
         Real* eigen_val)
     {
-        // hipSolverConnector::heevd(hipsolver_handle, jobz, uplo, dim, Mat, dim, eigen_val);
-        std::vector<T> H_Mat(dim * dim, static_cast<T>(0.0));
-        std::vector<Real> H_eigen_val(dim, static_cast<Real>(0.0));
-        hipMemcpy(H_Mat.data(), Mat, sizeof(T) * H_Mat.size(), hipMemcpyDeviceToHost);
-        hipMemcpy(H_eigen_val.data(), eigen_val, sizeof(Real) * H_eigen_val.size(), hipMemcpyDeviceToHost);
-        lapack_heevd<T, DEVICE_CPU>()(jobz, uplo, H_Mat.data(), dim, H_eigen_val.data());
-        hipMemcpy(Mat, H_Mat.data(), sizeof(T) * H_Mat.size(), hipMemcpyHostToDevice);
-        hipMemcpy(eigen_val, H_eigen_val.data(), sizeof(Real) * H_eigen_val.size(), hipMemcpyHostToDevice);
+        if (dim == 0)
+        {
+            return;
+        }
+        assert(dim > 0 && lda >= dim);
+        const char jobz = 'V';
+        const char uplo = 'U';
+        hipSolverConnector::heevd(hipsolver_handle, jobz, uplo, dim, Mat, lda, eigen_val);
+    }
+};
+
+template <typename T>
+struct lapack_heevx<T, DEVICE_GPU> {
+    using Real = typename GetTypeReal<T>::type;
+    void operator()(
+        const int n,
+        const int lda,
+        const T* Mat,
+        const int neig,
+        Real* eigen_val,
+        T* eigen_vec)
+    {
+        assert(n <= lda);
+        // hipSOLVER overwrites its input, so solve in eigen_vec and keep Mat.
+        const size_t matrix_bytes = sizeof(T) * n * lda;
+        hipErrcheck(hipMemcpy(eigen_vec, Mat, matrix_bytes, hipMemcpyDeviceToDevice));
+
+        const char jobz = 'V';
+        const char uplo = 'L';
+        const char range = 'I';
+        const Real unused = 0; // vl and vu are only read for range 'V'
+        int meig = 0;
+        hipSolverConnector::heevdx(hipsolver_handle, n, lda, eigen_vec, jobz, uplo, range, 1, neig,
+                                   unused, unused, eigen_val, &meig);
     }
 };
 
@@ -128,8 +155,21 @@ struct lapack_hegvd<T, DEVICE_GPU> {
         const int itype = 1;
         const char jobz = 'V';
         const char uplo = 'U';
-        hipErrcheck(hipMemcpy(eigen_vec, Mat_A, sizeof(T) * dim * lda, hipMemcpyDeviceToDevice));
-        hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, Mat_A, lda, Mat_B, lda, eigen_val);
+        const size_t matrix_bytes = sizeof(T) * dim * lda;
+
+        // Davidson reuses the leading block of A when expanding the subspace.
+        if (eigen_vec != Mat_A)
+        {
+            hipErrcheck(hipMemcpy(eigen_vec, Mat_A, matrix_bytes, hipMemcpyDeviceToDevice));
+        }
+
+        // hipSOLVER overwrites B during Cholesky factorization. The backup is freed
+        // even if hegvd throws, because Diago_DavSubspace catches that and retries.
+        T* b_work = nullptr;
+        hipErrcheck(hipMalloc(&b_work, matrix_bytes));
+        const std::unique_ptr<T, hipError_t (*)(void*)> b_backup(b_work, hipFree);
+        hipErrcheck(hipMemcpy(b_work, Mat_B, matrix_bytes, hipMemcpyDeviceToDevice));
+        hipSolverConnector::hegvd(hipsolver_handle, itype, jobz, uplo, dim, eigen_vec, lda, b_work, lda, eigen_val);
     }
 };
 
@@ -152,6 +192,11 @@ template struct lapack_heevd<float,  DEVICE_GPU>;
 template struct lapack_heevd<double, DEVICE_GPU>;
 template struct lapack_heevd<std::complex<float>,  DEVICE_GPU>;
 template struct lapack_heevd<std::complex<double>, DEVICE_GPU>;
+
+template struct lapack_heevx<float, DEVICE_GPU>;
+template struct lapack_heevx<double, DEVICE_GPU>;
+template struct lapack_heevx<std::complex<float>, DEVICE_GPU>;
+template struct lapack_heevx<std::complex<double>, DEVICE_GPU>;
 
 template struct lapack_hegvd<float,  DEVICE_GPU>;
 template struct lapack_hegvd<double, DEVICE_GPU>;

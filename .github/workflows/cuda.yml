@@ -118,6 +118,13 @@ jobs:
         run: |
           ctest --test-dir build -V --timeout 1700 -R '^(MODULE_LCAO_tddft_radial_interpolation_cuda_test|MODULE_LCAO_tddft_snap_psibeta_half_test|MODULE_LCAO_radial_tables_gpu)$'
 
+      - name: Container generalized eigenvectors on CPU and CUDA
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          ctest --test-dir build -V --timeout 120 --no-tests=error -R '^MODULE_BASE_container_hegvd$'
+
       - name: Module_HSolver CUDA Unittests
         env:
           OMP_NUM_THREADS: '1'

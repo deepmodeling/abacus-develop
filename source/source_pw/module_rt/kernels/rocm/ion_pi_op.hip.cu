@@ -2,7 +2,7 @@
 
 #include <base/macros/macros.h>
 #include <hip/hip_runtime.h>
-#include <hipcub/block/block_reduce.hpp>
+#include <hipcub/hipcub.hpp>
 #include <thrust/complex.h>
 
 #include <cstdint>

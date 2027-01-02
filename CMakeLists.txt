@@ -465,6 +465,7 @@ endif()
 # version. Use cmake with AMD-ROCm:
 # https://rocmdocs.amd.com/en/latest/Installation_Guide/Using-CMake-with-AMD-ROCm.html
 if(USE_ROCM)
+  set_if_higher(CMAKE_CXX_STANDARD 14)
   message(
     DEPRECATION
       "Option USE_ROCM is deprecated and will be ignored in a future release. ")
@@ -485,7 +486,6 @@ if(USE_ROCM)
     endif()
   endif()
   set(CMAKE_MODULE_PATH "${HIP_PATH}/cmake" ${CMAKE_MODULE_PATH})
-  set(HIP_HIPCC_FLAGS -fno-gpu-rdc; --std=c++14) # --amdgpu-target=gfx906
 
   # find_package(ROCM REQUIRED)
   find_package(HIP REQUIRED)

@@ -25,14 +25,23 @@ void destroyGpuBlasHandle() {
 
 template <typename T>
 struct blas_nrm2<T, DEVICE_GPU> {
-    T operator()(
+    using Real = typename GetTypeReal<T>::type;
+    Real operator()(
         const int n,
         const T *x,
         const int incx)
     {
-        T result;
+        Real result;
         hipBlasConnector::nrm2(hipblas_handle, n, x, incx, &result);
         return result;
+    }
+};
+
+template <typename T>
+struct blas_copy<T, DEVICE_GPU> {
+    void operator()(const int n, const T* x, const int incx, T* y, const int incy)
+    {
+        hipBlasConnector::copy(hipblas_handle, n, x, incx, y, incy);
     }
 };
 
@@ -209,6 +218,11 @@ struct blas_gemm_batched_strided<T, DEVICE_GPU> {
 };
 
 // Explicitly instantiate functors for the types of functor registered.
+template struct blas_copy<float, DEVICE_GPU>;
+template struct blas_copy<double, DEVICE_GPU>;
+template struct blas_copy<std::complex<float>, DEVICE_GPU>;
+template struct blas_copy<std::complex<double>, DEVICE_GPU>;
+
 template struct blas_nrm2<float , DEVICE_GPU>;
 template struct blas_nrm2<double, DEVICE_GPU>;
 template struct blas_nrm2<std::complex<float> , DEVICE_GPU>;
