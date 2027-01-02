@@ -85,6 +85,7 @@ if(ENABLE_MPI)
       SOURCES
         test_dftu_nao_op.cpp
         test_dftu_nao_op_occ.cpp
+        ../../../source_cell/parallel_kpoints.cpp
         ../dftu_nao_op.cpp
         ../dftu_nao_op_occ.cpp
         ../dftu_nao_adj.cpp
