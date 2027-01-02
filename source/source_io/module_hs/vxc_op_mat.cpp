@@ -145,10 +145,15 @@ void write_Vxc(const int nspin,
         &vxcs_R_ao[0], ucell, kv, Hexxd, Hexxc, &exx_info, hamilt::Add_Hexx_Type::k);
     std::vector<std::vector<double>> e_orb_exx; // orbital energy (EXX)
 #endif
-    // The full and first-zeta Hubbard projectors live in R and k space,
-    // respectively. Reuse the converged operator's projector snapshot.
+    // Only Full DFT+U needs a stored real-space Hubbard potential.
     std::vector<hamilt::HContainer<TR>> vu_R;
-    if (dft_plus_u == 1)
+    switch (dft_plus_u)
+    {
+    case 0: // DFT+U is disabled.
+        break;
+    case 2: // First-zeta uses the overlap at each k-point below.
+        break;
+    case 1: // Full DFT+U: reuse the converged projector snapshot.
     {
         using Onsite = hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>;
         hamilt::Operator<TK>* op = hamiltonian.getOperator();
@@ -169,6 +174,11 @@ void write_Vxc(const int nspin,
             vu_R.emplace_back(hr);
             onsite->add_stored_potential(vu_R.back(), is);
         }
+        break;
+    }
+    default:
+        ModuleBase::WARNING("write_Vxc", "Unsupported dft_plus_u value; the Vxc output omits the Hubbard potential.");
+        break;
     }
 
     const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(ks_solver);

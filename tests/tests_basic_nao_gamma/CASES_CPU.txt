@@ -42,4 +42,4 @@ scf_sccs_sa_pcc2d
 scf_sccs_water
 scf_sccs_water_delay
 relax_sccs_pcc0d_h3o
-scf_u_spin2_dftu2_eband_only
+scf_u_out_eband
